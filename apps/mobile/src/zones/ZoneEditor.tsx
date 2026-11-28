@@ -22,7 +22,7 @@ import { newLocalPlaceId, placeIdFromOsm, type FilterZone, type PlaceGeometry } 
 import type { LineString, MultiLineString, MultiPolygon, Polygon } from 'geojson';
 
 import Map from '../components/map/Map';
-import { baseMapFor } from '../components/map/baseMap';
+import { useBaseMap } from '../components/map/baseMapChoice';
 import type { LatLon, MapRegion } from '../components/map/types';
 import { MapAttribution } from '../components/MapAttribution';
 import type { SaveFields } from '../components/SaveEditor';
@@ -100,6 +100,7 @@ function areaCenter(g: Polygon | MultiPolygon): LatLon {
 export function ZoneEditor({ purpose = 'save' }: { purpose?: 'save' | 'list' }) {
   const c = useUiColors();
   const dark = useIsDark();
+  const baseMap = useBaseMap(dark);
   const tr = useI18n();
   const { t } = tr;
   const router = useRouter();
@@ -604,7 +605,7 @@ export function ZoneEditor({ purpose = 'save' }: { purpose?: 'save' | 'list' }) 
   return (
     <View style={[styles.root, { backgroundColor: c.background }]} onLayout={(e: LayoutChangeEvent) => setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
       <Map
-        baseMap={baseMapFor(dark)}
+        baseMap={baseMap}
         center={initial.center}
         zoom={initial.zoom}
         camera={camera}

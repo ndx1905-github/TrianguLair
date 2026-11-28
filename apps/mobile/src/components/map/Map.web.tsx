@@ -7,6 +7,10 @@ import { PIN_VIEWBOX, pinLayout, pinScale, pinSvg } from '../../pins/pinSvg';
 import { BADGE_VIEWBOX, badgeSvg } from '../../zones/badgeSvg';
 import { PRESSABLE_LAYERS, SHAPE_LAYERS, SHAPES_SOURCE, shapesToGeoJSON } from '../../zones/shapes';
 import { BaseMapFallback, specKey, type BaseMapStatus, type BaseMapStyle } from './baseMap';
+import { redactToken } from './baseMapChoice';
+import { OVERLAY_BEFORE, OVERLAY_LAYER_IDS, TOILETS_SOURCE, analyzeStyle, overlayLayers, overlayPlan } from './mapOverlays';
+import { ToiletsLoader } from './toiletsOverpass';
+import { osmClient } from '../../osm/client';
 import { clusterBubbleSize, clusterColors } from './cluster';
 import type { MapCluster, MapPin, MapRegion, MapViewProps } from './types';
 
@@ -21,6 +25,10 @@ import type { MapCluster, MapPin, MapRegion, MapViewProps } from './types';
  *
  * Base map fallback (baseMap.ts): an error loading the style, its TileJSON or a run of its tiles
  * switches to the next configured address, then to a built-in blank style.
+ *
+ * Over the base map, after every style load: the shops and places and the public toilets of
+ * Settings › Map (mapOverlays.ts), under the zones; the toilets come from Overpass when the
+ * style's tiles have none (toiletsOverpass.ts).
  */
 type MapLibreModule = typeof import('maplibre-gl');
 
@@ -139,6 +147,42 @@ export default function Map({
   cb.current = { onPinPress, onLongPress, onMapPress, onRegionChange, onClusterPress, onUserMoveStart, onShapePress };
   const shapesRef = useRef(shapes);
   shapesRef.current = shapes;
+  const overlays = baseMap.overlays ?? { pois: false, toilets: false };
+  const overlaysRef = useRef(overlays);
+  overlaysRef.current = overlays;
+  const darkRef = useRef(baseMap.dark);
+  darkRef.current = baseMap.dark;
+  const toiletsRef = useRef<ToiletsLoader | null>(null);
+  const [overlayIds, setOverlayIds] = useState('');
+
+  /** (Re)draws the overlays for the loaded style and the current settings. */
+  const applyOverlays = (m: GLMap) => {
+    const style = m.getStyle();
+    if (!style) return;
+    const dark = darkRef.current;
+    const info = analyzeStyle(style as Parameters<typeof analyzeStyle>[0]);
+    const plan = overlayPlan(info, overlaysRef.current);
+    for (const id of OVERLAY_LAYER_IDS) if (m.getLayer(id)) m.removeLayer(id);
+    if (plan.toilets === 'overpass') {
+      toiletsRef.current ??= new ToiletsLoader({
+        query: (ql, signal) => osmClient().overpass.query(ql, { signal }),
+        onData: (data) => (mapRef.current?.getSource(TOILETS_SOURCE) as { setData?: (d: unknown) => void } | undefined)?.setData?.(data),
+      });
+      if (!m.getSource(TOILETS_SOURCE)) m.addSource(TOILETS_SOURCE, { type: 'geojson', data: toiletsRef.current.data() });
+      toiletsRef.current.update(regionOf(m));
+    } else {
+      toiletsRef.current?.dispose();
+      toiletsRef.current = null;
+      if (m.getSource(TOILETS_SOURCE)) m.removeSource(TOILETS_SOURCE);
+    }
+    const layers = overlayLayers(info, plan, dark);
+    for (const layer of layers) {
+      m.addLayer(layer as Parameters<GLMap['addLayer']>[0], m.getLayer(OVERLAY_BEFORE) ? OVERLAY_BEFORE : undefined);
+    }
+    setOverlayIds(layers.map((l) => l.id).join(' '));
+  };
+  const applyRef = useRef(applyOverlays);
+  applyRef.current = applyOverlays;
 
   // Create the map once.
   useEffect(() => {
@@ -185,20 +229,22 @@ export default function Map({
       };
       map.on('style.load', () => {
         fallbackRef.current?.styleLoad();
+        applyRef.current(map!);
         addShapes();
       });
       // The style, or the base map's tiles, failed and the cache had nothing: next address.
       map.on('error', (e) => {
         // Say what failed (URL, status), so a self-hoster can tell a blocked worker or style apart.
         const err = (e as { error?: { message?: string; url?: string; status?: number } }).error;
-        console.warn('[map] base map error', err?.status ?? '', err?.url ?? '', err?.message ?? e);
+        // Never log an access token (Jawg).
+        console.warn('[map] base map error', err?.status ?? '', redactToken(err?.url ?? ''), redactToken(err?.message ?? String(e)));
         const fb = fallbackRef.current;
-        if (!fb?.error(e as { sourceId?: string; tile?: unknown }, [SHAPES_SOURCE])) return;
+        if (!fb?.error(e as { sourceId?: string; tile?: unknown }, [SHAPES_SOURCE, TOILETS_SOURCE])) return;
         setBaseStatus(fb.status());
         map!.setStyle(glStyle(fb.current()), { diff: false });
       });
       map.on('sourcedata', (e) => {
-        if (e.tile && e.sourceId !== SHAPES_SOURCE) fallbackRef.current?.tileLoad();
+        if (e.tile && e.sourceId !== SHAPES_SOURCE && e.sourceId !== TOILETS_SOURCE) fallbackRef.current?.tileLoad();
       });
       if (map.isStyleLoaded()) addShapes();
       // Right click on desktop, long press on touch screens.
@@ -206,7 +252,10 @@ export default function Map({
         cb.current.onLongPress?.({ lat: e.lngLat.lat, lon: e.lngLat.lng }),
       );
       const m = map;
-      m.on('moveend', () => cb.current.onRegionChange?.(regionOf(m)));
+      m.on('moveend', () => {
+        toiletsRef.current?.update(regionOf(m));
+        cb.current.onRegionChange?.(regionOf(m));
+      });
       // Only gestures carry an originalEvent (jumpTo / flyTo do not).
       m.on('movestart', (e: { originalEvent?: unknown }) => {
         if (e.originalEvent) cb.current.onUserMoveStart?.();
@@ -223,6 +272,8 @@ export default function Map({
     })();
     return () => {
       cancelled = true;
+      toiletsRef.current?.dispose();
+      toiletsRef.current = null;
       markersRef.current.forEach(({ marker }) => marker.remove());
       markersRef.current.clear();
       clusterMarkersRef.current.forEach(({ marker }) => marker.remove());
@@ -248,6 +299,12 @@ export default function Map({
     mapRef.current?.setStyle(glStyle(fb.current()));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, baseKey]);
+
+  // Settings › Map: shops and toilets on or off (no style reload).
+  useEffect(() => {
+    const m = mapRef.current;
+    if (ready && m?.isStyleLoaded()) applyRef.current(m);
+  }, [ready, overlays.pois, overlays.toilets]);
 
   // Camera requests (cluster taps, "show on map").
   const camKey = useRef<number | null>(null);
@@ -322,7 +379,7 @@ export default function Map({
 
   return (
     <View style={[styles.fill, style]}>
-      <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} data-testid="map" data-base-map={baseStatus} />
+      <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} data-testid="map" data-base-map={baseStatus} data-overlays={overlayIds} />
     </View>
   );
 }

@@ -4,7 +4,7 @@ import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import type { PlaceFeature } from '@triangulair/sync';
 
 import Map from '../components/map/Map';
-import { baseMapFor } from '../components/map/baseMap';
+import { useBaseMap } from '../components/map/baseMapChoice';
 import type { CameraTarget } from '../components/map/types';
 import { MapAttribution } from '../components/MapAttribution';
 import { INITIAL_CENTER, INITIAL_ZOOM } from '../config';
@@ -15,6 +15,7 @@ import { featurePins } from './sharing';
 export function PreviewMap({ features, selectedId, onSelect }: { features: readonly PlaceFeature[]; selectedId?: string | null; onSelect?: (id: string | null) => void }) {
   const c = useUiColors();
   const dark = useIsDark();
+  const baseMap = useBaseMap(dark);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const pins = useMemo(() => featurePins(features), [features]);
   const camera = useMemo<CameraTarget | null>(() => {
@@ -32,7 +33,7 @@ export function PreviewMap({ features, selectedId, onSelect }: { features: reado
     <View style={[styles.box, { borderColor: c.border, backgroundColor: c.surfaceAlt }]} onLayout={(e: LayoutChangeEvent) => setSize(e.nativeEvent.layout)} testID="preview-map">
       {size.width > 0 && camera && (
         <Map
-          baseMap={baseMapFor(dark)}
+          baseMap={baseMap}
           center={camera.center}
           zoom={camera.zoom}
           camera={camera}

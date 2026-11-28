@@ -10,6 +10,7 @@ import { sharedListsFr } from './sharedLists.fr';
 import { photosFr } from './photos.fr';
 import { privacyFr } from './privacy.fr';
 import { pwaFr } from './pwa.fr';
+import { baseMapFr } from './baseMap.fr';
 
 /** Français. */
 export const fr: Messages = {
@@ -32,6 +33,7 @@ export const fr: Messages = {
   ...privacyFr,
   // The installable web app (PWA), kept in its own file.
   ...pwaFr,
+  ...baseMapFr,
 
   'common.back': 'Retour',
   'common.cancel': 'Annuler',

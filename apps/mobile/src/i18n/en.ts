@@ -10,6 +10,7 @@ import { sharedListsEn } from './sharedLists.en';
 import { photosEn } from './photos.en';
 import { privacyEn } from './privacy.en';
 import { pwaEn } from './pwa.en';
+import { baseMapEn } from './baseMap.en';
 
 /** English (reference dictionary: every key exists here). */
 export const en: Messages = {
@@ -32,6 +33,7 @@ export const en: Messages = {
   ...privacyEn,
   // The installable web app (PWA), kept in its own file.
   ...pwaEn,
+  ...baseMapEn,
 
   'common.back': 'Back',
   'common.cancel': 'Cancel',

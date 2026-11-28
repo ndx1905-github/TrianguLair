@@ -7,7 +7,7 @@ import type { BBox } from '@triangulair/data';
 import { ClosureNotice } from '../components/ClosureNotice';
 import { FilterBar } from '../components/FilterBar';
 import Map from '../components/map/Map';
-import { baseMapFor } from '../components/map/baseMap';
+import { useBaseMap } from '../components/map/baseMapChoice';
 import { BaseMapNote } from '../components/map/BaseMapNote';
 import type { CameraTarget, LatLon, MapRegion } from '../components/map/types';
 import { MapAttribution } from '../components/MapAttribution';
@@ -65,6 +65,7 @@ function startPosition(): LatLon | null {
 function MapScreen() {
   const c = useUiColors();
   const dark = useIsDark();
+  const baseMap = useBaseMap(dark);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { t, region: country } = useI18n();
@@ -210,7 +211,7 @@ function MapScreen() {
   return (
     <View style={[styles.root, { backgroundColor: c.background }]}>
       <Map
-        baseMap={baseMapFor(dark)}
+        baseMap={baseMap}
         center={initial.center}
         zoom={initial.zoom}
         camera={camera}

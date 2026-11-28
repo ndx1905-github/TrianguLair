@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Camera, GeoJSONSource, Layer, Map as MLMap, Marker, type CameraRef, type LayerProps } from '@maplibre/maplibre-react-native';
+import { Camera, GeoJSONSource, Layer, Map as MLMap, Marker, OfflineManager, type CameraRef, type LayerProps } from '@maplibre/maplibre-react-native';
 import { SvgXml } from 'react-native-svg';
 
 import { PIN_VIEWBOX, pinLayout, pinScale, pinSvg } from '../../pins/pinSvg';
 import { BADGE_VIEWBOX, badgeSvg } from '../../zones/badgeSvg';
 import { SHAPE_LAYERS, SHAPES_SOURCE, shapesToGeoJSON } from '../../zones/shapes';
-import { BaseMapFallback, specKey } from './baseMap';
+import { BaseMapFallback, specKey, type BaseMapStyle } from './baseMap';
+import { OVERLAY_BEFORE, TOILETS_SOURCE, analyzeStyle, overlayLayers, overlayPlan, type StyleInfo } from './mapOverlays';
+import { ToiletsLoader, type ToiletFeatures } from './toiletsOverpass';
+import { osmClient } from '../../osm/client';
 import { clusterBubbleSize, clusterColors } from './cluster';
 import type { MapCluster, MapPin, MapViewProps } from './types';
 
@@ -22,7 +25,41 @@ import type { MapCluster, MapPin, MapViewProps } from './types';
  * when the style cannot be loaded (`onDidFailLoadingMap`), the next configured address is used,
  * then a built-in blank style. MapLibre React Native 11 reports no per-tile error, so a tile host
  * that fails while its style loads is only covered by the cache.
+ *
+ * The ambient cache (the areas viewed, kept across launches, least recently used dropped first) is
+ * on by default in MapLibre Native; its cap is raised to AMBIENT_CACHE_BYTES once per launch.
+ *
+ * Overlays (mapOverlays.ts): the loaded style is read once per address (a fetch of its JSON, as
+ * MapLibre React Native does not expose the style), then the shops and toilets layers are drawn
+ * under the zones; toilets from Overpass when the style's tiles have none.
  */
+/** MapLibre Native's ambient cache cap (its default is 50 MB). */
+const AMBIENT_CACHE_BYTES = 100 * 1024 * 1024;
+let ambientCacheSet = false;
+function setAmbientCache(): void {
+  if (ambientCacheSet) return;
+  ambientCacheSet = true;
+  OfflineManager.setMaximumAmbientCacheSize(AMBIENT_CACHE_BYTES).catch(() => {});
+}
+
+const styleInfos = new globalThis.Map<string, Promise<StyleInfo>>();
+/** What a style offers to draw on (its JSON, read once per address for the session). */
+function styleInfoOf(style: BaseMapStyle): Promise<StyleInfo> {
+  if (typeof style !== 'string') return Promise.resolve(analyzeStyle(style));
+  let p = styleInfos.get(style);
+  if (!p) {
+    p = fetch(style)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => analyzeStyle(json))
+      .catch(() => {
+        styleInfos.delete(style);
+        return analyzeStyle(null);
+      });
+    styleInfos.set(style, p);
+  }
+  return p;
+}
+
 /** Ignore a map press right after a pin press (both can fire on some platforms). */
 const PIN_PRESS_GUARD_MS = 350;
 
@@ -101,8 +138,39 @@ export default function Map({
   const baseKey = specKey(baseMap);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const fallback = useMemo(() => new BaseMapFallback(baseMap), [baseKey]);
-  const [, setStyleIndex] = useState(fallback.index);
+  const [styleIndex, setStyleIndex] = useState(fallback.index);
   const mapStyle = fallback.current() as ComponentProps<typeof MLMap>['mapStyle'];
+  useEffect(setAmbientCache, []);
+
+  // Overlays: the loaded style's info, then the layers for the current settings.
+  const [loaded, setLoaded] = useState<{ key: string; index: number } | null>(null);
+  const [info, setInfo] = useState<StyleInfo | null>(null);
+  useEffect(() => {
+    setInfo(null);
+    if (!loaded || loaded.key !== fallback.key || loaded.index !== fallback.index) return;
+    let live = true;
+    void styleInfoOf(fallback.current()).then((i) => live && setInfo(i));
+    return () => {
+      live = false;
+    };
+  }, [loaded, fallback, styleIndex]);
+  const overlays = baseMap.overlays ?? { pois: false, toilets: false };
+  const plan = useMemo(() => (info ? overlayPlan(info, overlays) : null), [info, overlays.pois, overlays.toilets]); // eslint-disable-line react-hooks/exhaustive-deps
+  const overlayList = useMemo(() => (info && plan ? overlayLayers(info, plan, baseMap.dark) : []), [info, plan, baseMap.dark]);
+  const [toilets, setToilets] = useState<ToiletFeatures | null>(null);
+  const toiletsRef = useRef<ToiletsLoader | null>(null);
+  const lastRegion = useRef<{ bbox: [number, number, number, number]; zoom: number } | null>(null);
+  const overpassToilets = plan?.toilets === 'overpass';
+  useEffect(() => {
+    if (!overpassToilets) return;
+    const loader = new ToiletsLoader({ query: (ql, signal) => osmClient().overpass.query(ql, { signal }), onData: setToilets });
+    toiletsRef.current = loader;
+    if (lastRegion.current) loader.update(lastRegion.current);
+    return () => {
+      loader.dispose();
+      toiletsRef.current = null;
+    };
+  }, [overpassToilets]);
 
   const handlePinPress = useCallback(
     (id: string) => {
@@ -133,7 +201,10 @@ export default function Map({
       <MLMap
         style={styles.fill}
         mapStyle={mapStyle}
-        onDidFinishLoadingStyle={() => fallback.styleLoad()}
+        onDidFinishLoadingStyle={() => {
+          fallback.styleLoad();
+          setLoaded({ key: fallback.key, index: fallback.index });
+        }}
         onDidFailLoadingMap={() => {
           if (fallback.styleError()) setStyleIndex(fallback.index);
         }}
@@ -155,6 +226,8 @@ export default function Map({
         }}
         onRegionDidChange={(e) => {
           const { bounds, center: c, zoom: z } = e.nativeEvent;
+          lastRegion.current = { bbox: [bounds[0], bounds[1], bounds[2], bounds[3]], zoom: z };
+          toiletsRef.current?.update(lastRegion.current);
           onRegionChange?.({ bbox: [bounds[0], bounds[1], bounds[2], bounds[3]], center: { lon: c[0], lat: c[1] }, zoom: z });
         }}
       >
@@ -175,6 +248,10 @@ export default function Map({
             <Layer key={layer.id} {...(layer as LayerProps)} />
           ))}
         </GeoJSONSource>
+        {overpassToilets && <GeoJSONSource id={TOILETS_SOURCE} data={toilets ?? { type: 'FeatureCollection', features: [] }} />}
+        {overlayList.map((layer) => (
+          <Layer key={`${fallback.key}#${fallback.index}#${layer.id}`} {...(layer as unknown as LayerProps)} beforeId={OVERLAY_BEFORE} />
+        ))}
         {clusters.map((c) => (
           <ClusterMarker key={c.id} cluster={c} onPress={handleClusterPress} />
         ))}

@@ -1,9 +1,10 @@
 /**
  * Shared setup for the end-to-end tests: fixed clock (Friday 23 October 2026, 18:30 in Paris, so
  * "open now" is deterministic), offline base map and photos, and a check that the page logged no
- * uncaught error. Each test gets a new browser context, so a new IndexedDB and the demo seed.
+ * uncaught error. Each test gets a new browser context, so a new IndexedDB and the demo seed. The
+ * base map is the app's own style on OpenFreeMap's tiles, answered here with empty tiles.
  */
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, test as base, type Page, type Route } from '@playwright/test';
 
 export const NOW = new Date('2026-10-23T16:30:00Z');
 
@@ -13,6 +14,26 @@ function style(dark: boolean): string {
     sources: {},
     layers: [{ id: 'bg', type: 'background', paint: { 'background-color': dark ? '#1D232B' : '#ECEBE6' } }],
   });
+}
+
+/** The TileJSON of the app's own style (OpenFreeMap's planet), with empty tiles. */
+export const TILEJSON = JSON.stringify({
+  tilejson: '3.0.0',
+  tiles: ['https://tiles.openfreemap.org/planet/test/{z}/{x}/{y}.pbf'],
+  minzoom: 0,
+  maxzoom: 14,
+  vector_layers: [{ id: 'transportation', fields: {} }, { id: 'poi', fields: {} }],
+});
+
+/**
+ * OpenFreeMap, offline: a blank style for every style address, the TileJSON of the planet, empty
+ * tiles and glyphs (the app's own style then draws its land colour, the overlays their layers).
+ */
+export function fulfillOpenFreeMap(r: Route, dark: boolean, styleBody = style(dark)): Promise<void> {
+  const path = new URL(r.request().url()).pathname;
+  if (path === '/planet') return r.fulfill({ status: 200, contentType: 'application/json', body: TILEJSON });
+  if (path.endsWith('.pbf')) return r.fulfill({ status: 200, contentType: 'application/x-protobuf', body: Buffer.alloc(0) });
+  return r.fulfill({ status: 200, contentType: 'application/json', body: styleBody });
 }
 
 const PHOTO =
@@ -29,9 +50,8 @@ export async function preparePage(page: Page, dark = false): Promise<string[]> {
     if (m.type() === 'warning' || m.type() === 'error') consoleLog(page).push(`${m.type()}: ${m.text().slice(0, 300)}`);
   });
   await page.clock.setSystemTime(NOW);
-  await page.route('https://tiles.openfreemap.org/**', (r) =>
-    r.fulfill({ status: 200, contentType: 'application/json', body: style(dark) }),
-  );
+  // On the context, so the service worker's requests (base map cache, PWA build) are answered too.
+  await page.context().route('https://tiles.openfreemap.org/**', (r) => fulfillOpenFreeMap(r, dark));
   await page.route(
     (u) => u.hostname === 'upload.wikimedia.org' || u.hostname.includes('panoramax'),
     (r) => r.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO }),
@@ -93,6 +113,14 @@ export async function jump(page: Page, lat: number, lon: number, zoom: number): 
   );
   // Let the viewport query and the pins settle.
   await page.waitForTimeout(700);
+}
+
+/** The name of the web map's current style (`triangulair-light`, `triangulair-dark`…). */
+export async function mapStyleName(page: Page): Promise<string | null> {
+  return page.evaluate(() => {
+    const m = (window as unknown as { __tlMap?: { getStyle(): { name?: string } | undefined } }).__tlMap;
+    return m?.getStyle()?.name ?? null;
+  });
 }
 
 /** Screen position of a coordinate on the map. */
