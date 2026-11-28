@@ -270,7 +270,7 @@ export const en: Messages = {
   'add.title': 'Add a place',
   'add.search': 'Search by name or address',
   'add.dropPoint': 'Drop a point at the map center',
-  'add.longPressHint': 'Tip: tap the map where a place is to see the places around it and pick one, or create a point exactly there.',
+  'add.longPressHint': 'Tip: press and hold on the map where a place is to see the places around it and pick one, or create a point exactly there.',
   'add.nearby': 'Nearby',
   'add.nearbyOnDevice': 'Nearby, on this device',
   'add.results': 'Results',

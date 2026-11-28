@@ -1,7 +1,9 @@
 /**
  * Color bands of a multi-tag pin: the pin body (round head) is split into up
- * to `max` horizontal bands of equal height, stacked top to bottom in tag
- * order and centered on the head. Pure logic, unit-tested.
+ * to `max` horizontal bands of equal height, centered on the head and stacked
+ * from the BOTTOM up in tag order: the main tag (first color) takes the bottom
+ * band, which the pin extends down to its tip (the larger area). Bands are
+ * returned in tag order (first = main tag = bottom). Pure logic, unit-tested.
  */
 export interface Band {
   color: string;
@@ -44,8 +46,8 @@ export function computeBands(colors: readonly string[], opts: BandOptions): Band
   const h = (bottom - top) / list.length;
   return list.map((color, i) => ({
     color,
-    y0: top + i * h,
-    // Last band ends exactly on `bottom` (avoid float drift).
-    y1: i === list.length - 1 ? bottom : top + (i + 1) * h,
+    // The last (highest) band starts exactly on `top`, the first ends on `bottom` (no float drift).
+    y0: i === list.length - 1 ? top : bottom - (i + 1) * h,
+    y1: i === 0 ? bottom : bottom - i * h,
   }));
 }

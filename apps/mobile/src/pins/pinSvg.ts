@@ -107,11 +107,11 @@ export function pinSvg(spec: PinSpec, size = { width: 40, height: 52 }): string 
     max: MAX_PIN_BANDS,
     fallback: UNTAGGED_COLOR,
   });
-  // First band also covers anything above the head, last band covers the tail.
+  // The main tag's band (first, at the bottom) also covers the tail; the highest band, anything above the head.
   const rects = bands
     .map((b, i) => {
-      const y0 = i === 0 ? 0 : b.y0;
-      const y1 = i === bands.length - 1 ? PIN_VIEWBOX.height : b.y1;
+      const y0 = i === bands.length - 1 ? 0 : b.y0;
+      const y1 = i === 0 ? PIN_VIEWBOX.height : b.y1;
       return `<rect x="0" y="${y0}" width="${PIN_VIEWBOX.width}" height="${y1 - y0}" fill="${esc(b.color)}"/>`;
     })
     .join('');

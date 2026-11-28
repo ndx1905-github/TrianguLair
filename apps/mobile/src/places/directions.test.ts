@@ -1,25 +1,52 @@
 import { describe, expect, it } from 'vitest';
 
-import { defaultDirectionsUrl, directionsUrl, openInTargets, openInUrl } from './directions';
+import { appleMapsUrl, directionsLink, geoUri, googleDirectionsUrl, osmDirectionsUrl, webDevice } from './directions';
 
-const P = { name: 'Le Baron Rouge', lat: 48.849612345, lon: 2.3782, address: '1 Rue Théophile Roussel, Paris', osmType: 'node' as const, osmId: 42 };
+const P = { name: 'Le Baron Rouge', lat: 48.849612345, lon: 2.3782 };
 
-describe('directions and "open in" links', () => {
-  it('opens the place in Apple Maps, Google Maps and OpenStreetMap', () => {
-    expect(openInUrl('apple', P)).toBe('https://maps.apple.com/?q=Le%20Baron%20Rouge&ll=48.849612,2.3782');
-    expect(openInUrl('google', P)).toBe(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('Le Baron Rouge, 1 Rue Théophile Roussel, Paris')}`);
-    expect(openInUrl('osm', P)).toBe('https://www.openstreetmap.org/node/42');
-    expect(openInUrl('osm', { ...P, osmType: null, osmId: null })).toBe('https://www.openstreetmap.org/?mlat=48.849612&mlon=2.3782#map=18/48.849612/2.3782');
+const UA = {
+  iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+  macSafari: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+  macChrome: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  android: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+  linux: 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0',
+};
+
+describe('directions: one link, the system default', () => {
+  it('builds each address', () => {
+    expect(geoUri(P)).toBe('geo:48.849612,2.3782?q=48.849612,2.3782(Le%20Baron%20Rouge)');
+    expect(appleMapsUrl(P)).toBe('https://maps.apple.com/?daddr=48.849612,2.3782&q=Le%20Baron%20Rouge');
+    expect(googleDirectionsUrl(P)).toBe('https://www.google.com/maps/dir/?api=1&destination=48.849612,2.3782');
+    expect(osmDirectionsUrl(P)).toBe('https://www.openstreetmap.org/directions?route=%3B48.849612,2.3782');
   });
 
-  it('directions in each app, and the phone’s own', () => {
-    expect(directionsUrl('apple', P)).toBe('https://maps.apple.com/?daddr=48.849612,2.3782&q=Le%20Baron%20Rouge');
-    expect(directionsUrl('google', P)).toBe('https://www.google.com/maps/dir/?api=1&destination=48.849612,2.3782');
-    expect(directionsUrl('osm', P)).toBe('https://www.openstreetmap.org/directions?to=48.849612,2.3782');
-    expect(defaultDirectionsUrl('android', P)).toBe('geo:48.849612,2.3782?q=48.849612,2.3782(Le%20Baron%20Rouge)');
-    expect(defaultDirectionsUrl('ios', P)).toBe(directionsUrl('apple', P));
-    expect(defaultDirectionsUrl('web', P)).toBe(directionsUrl('google', P));
-    expect(openInTargets('android')[0]).toBe('google');
-    expect(openInTargets('ios')[0]).toBe('apple');
+  it('Android: the geo: intent (default app or chooser), Google Maps on the web as a fallback', () => {
+    expect(directionsLink('android', P)).toEqual({ url: geoUri(P), fallback: googleDirectionsUrl(P) });
+  });
+
+  it('iOS: Apple Maps, its https address as a fallback', () => {
+    expect(directionsLink('ios', P)).toEqual({ url: 'maps://?daddr=48.849612,2.3782&q=Le%20Baron%20Rouge', fallback: appleMapsUrl(P) });
+  });
+
+  it('web: Apple Maps on Apple devices, the geo: intent on Android, OpenStreetMap on desktops', () => {
+    expect(directionsLink('web', P, 'apple')).toEqual({ url: appleMapsUrl(P) });
+    const android = directionsLink('web', P, 'android');
+    expect(android.sameTab).toBe(true);
+    expect(android.url).toBe(
+      `intent:48.849612,2.3782?q=48.849612,2.3782(Le%20Baron%20Rouge)#Intent;scheme=geo;S.browser_fallback_url=${encodeURIComponent(googleDirectionsUrl(P))};end`,
+    );
+    expect(directionsLink('web', P, 'desktop')).toEqual({ url: osmDirectionsUrl(P) });
+    expect(directionsLink('web', P)).toEqual({ url: osmDirectionsUrl(P) });
+  });
+
+  it('tells the browser’s device from its user agent', () => {
+    expect(webDevice(UA.iphone)).toBe('apple');
+    expect(webDevice(UA.macSafari)).toBe('apple');
+    expect(webDevice(UA.macChrome)).toBe('desktop');
+    // iPadOS reports a Mac with a touch screen.
+    expect(webDevice(UA.macSafari, 5)).toBe('apple');
+    expect(webDevice(UA.macChrome, 5)).toBe('apple');
+    expect(webDevice(UA.android)).toBe('android');
+    expect(webDevice(UA.linux)).toBe('desktop');
   });
 });

@@ -117,6 +117,15 @@ export async function tapMap(page: Page, lat: number, lon: number): Promise<void
   await page.waitForTimeout(600);
 }
 
+/** Long press on the map at a coordinate (mouse held still ~700 ms): adds a place there. */
+export async function longPressMap(page: Page, lat: number, lon: number): Promise<void> {
+  const { x, y } = await mapPoint(page, lat, lon);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  await page.mouse.up();
+}
+
 /** Ids of the pins currently on the map. */
 export async function pinIds(page: Page): Promise<string[]> {
   return page.locator('[data-pin-id]').evaluateAll((els) => els.map((e) => e.getAttribute('data-pin-id') ?? ''));

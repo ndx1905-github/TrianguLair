@@ -1,67 +1,78 @@
 /**
- * Directions and "open in" links from the place card (T-116): the phone's
- * navigation app, Apple Maps, Google Maps, OpenStreetMap. Pure, unit-tested.
- * On web these are plain https URLs opened in a new tab.
+ * "Directions" from the place card (T-116): one action that hands the destination to the system's
+ * default navigation app. Pure, unit-tested.
+ *
+ * - Android: the `geo:` intent, so the user's default app (or the system chooser) applies:
+ *   Google Maps, Organic Maps, OsmAnd, Citymapper…
+ * - iOS: Apple Maps (`maps://`, with the https address as a fallback).
+ * - Web: Apple Maps on iOS and on macOS Safari, the `geo:` intent on Android browsers (with Google
+ *   Maps as Chrome's fallback), OpenStreetMap's directions on desktops.
  */
-export type MapsTarget = 'apple' | 'google' | 'osm';
 export type Os = 'ios' | 'android' | 'web' | 'other';
+/** The device a web page runs on, as far as directions are concerned. */
+export type WebDevice = 'apple' | 'android' | 'desktop';
 
 export interface LinkPlace {
   name: string;
   lat: number;
   lon: number;
-  /** One-line address, when known (helps Apple / Google find the business). */
-  address?: string | null;
-  osmType?: 'node' | 'way' | 'relation' | null;
-  osmId?: number | null;
 }
 
 const coord = (n: number) => String(Math.round(n * 1e6) / 1e6);
 const ll = (p: LinkPlace) => `${coord(p.lat)},${coord(p.lon)}`;
 const q = (s: string) => encodeURIComponent(s);
-/** Name plus address: what a search for the business needs. */
-const label = (p: LinkPlace) => [p.name, p.address].filter(Boolean).join(', ');
 
-/** Opens the place itself (to read reviews, photos, hours) in another map. */
-export function openInUrl(target: MapsTarget, p: LinkPlace): string {
-  switch (target) {
-    case 'apple':
-      return `https://maps.apple.com/?q=${q(p.name)}&ll=${ll(p)}`;
-    case 'google':
-      // A text query near the point finds the business listing (reviews, photos); coordinates alone only drop a pin.
-      return `https://www.google.com/maps/search/?api=1&query=${q(label(p) || ll(p))}`;
-    case 'osm':
-      return p.osmType && p.osmId != null
-        ? `https://www.openstreetmap.org/${p.osmType}/${p.osmId}`
-        : `https://www.openstreetmap.org/?mlat=${coord(p.lat)}&mlon=${coord(p.lon)}#map=18/${coord(p.lat)}/${coord(p.lon)}`;
+/** Apple Maps directions, as an https address (opens the Maps app on Apple devices). */
+export function appleMapsUrl(p: LinkPlace): string {
+  return `https://maps.apple.com/?daddr=${ll(p)}&q=${q(p.name)}`;
+}
+
+/** Android's `geo:` URI with a labelled point: the default navigation app, or the chooser. */
+export function geoUri(p: LinkPlace): string {
+  return `geo:${ll(p)}?q=${ll(p)}(${q(p.name)})`;
+}
+
+/** Google Maps' web directions (the fallback when no app takes `geo:`). */
+export function googleDirectionsUrl(p: LinkPlace): string {
+  return `https://www.google.com/maps/dir/?api=1&destination=${ll(p)}`;
+}
+
+/** OpenStreetMap's directions, the destination filled in (desktop browsers). */
+export function osmDirectionsUrl(p: LinkPlace): string {
+  return `https://www.openstreetmap.org/directions?route=%3B${ll(p)}`;
+}
+
+/** Which device a browser runs on, from its user agent (and touch support, for iPadOS). */
+export function webDevice(userAgent: string, maxTouchPoints = 0): WebDevice {
+  if (/android/i.test(userAgent)) return 'android';
+  if (/iPhone|iPad|iPod/.test(userAgent)) return 'apple';
+  // iPadOS reports itself as a Mac, but has a touch screen.
+  if (/Macintosh/.test(userAgent) && maxTouchPoints > 1) return 'apple';
+  // macOS Safari (Chrome, Firefox and Edge also say "Safari").
+  if (/Macintosh/.test(userAgent) && /Safari\//.test(userAgent) && !/Chrome|Chromium|CriOS|Firefox|FxiOS|Edg\//.test(userAgent)) return 'apple';
+  return 'desktop';
+}
+
+export interface DirectionsLink {
+  /** The address to open. */
+  url: string;
+  /** Tried when `url` cannot be opened (native only). */
+  fallback?: string;
+  /** Web: open in the current tab (an app link), not a new one. */
+  sameTab?: boolean;
+}
+
+/** The one "Directions" link for this platform. */
+export function directionsLink(os: Os, p: LinkPlace, device: WebDevice = 'desktop'): DirectionsLink {
+  if (os === 'android') return { url: geoUri(p), fallback: googleDirectionsUrl(p) };
+  if (os === 'ios') return { url: `maps://?daddr=${ll(p)}&q=${q(p.name)}`, fallback: appleMapsUrl(p) };
+  if (os === 'web' && device === 'apple') return { url: appleMapsUrl(p) };
+  if (os === 'web' && device === 'android') {
+    // Chrome's intent URL: the `geo:` intent, Google Maps on the web when no app takes it.
+    return {
+      url: `intent:${ll(p)}?q=${ll(p)}(${q(p.name)})#Intent;scheme=geo;S.browser_fallback_url=${q(googleDirectionsUrl(p))};end`,
+      sameTab: true,
+    };
   }
-}
-
-/** Directions to the place in a given app. */
-export function directionsUrl(target: MapsTarget, p: LinkPlace): string {
-  switch (target) {
-    case 'apple':
-      return `https://maps.apple.com/?daddr=${ll(p)}&q=${q(p.name)}`;
-    case 'google':
-      return `https://www.google.com/maps/dir/?api=1&destination=${ll(p)}`;
-    case 'osm':
-      return `https://www.openstreetmap.org/directions?to=${ll(p)}`;
-  }
-}
-
-/**
- * "Directions" with the phone's own navigation app: the `geo:` intent on
- * Android (the system offers every installed app: Google Maps, Organic Maps,
- * OsmAnd, Citymapper…), Apple Maps on iOS, Google Maps' web directions
- * elsewhere.
- */
-export function defaultDirectionsUrl(os: Os, p: LinkPlace): string {
-  if (os === 'android') return `geo:${ll(p)}?q=${ll(p)}(${q(p.name)})`;
-  if (os === 'ios') return directionsUrl('apple', p);
-  return directionsUrl('google', p);
-}
-
-/** Targets offered under "Open in", the platform's own first. */
-export function openInTargets(os: Os): MapsTarget[] {
-  return os === 'android' ? ['google', 'osm', 'apple'] : ['apple', 'google', 'osm'];
+  return { url: osmDirectionsUrl(p) };
 }

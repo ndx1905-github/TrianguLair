@@ -180,11 +180,6 @@ export const frFiltersTags: Messages = {
 
   'dir.title': 'Y aller',
   'dir.directions': 'Itinéraire',
-  'dir.openIn': 'Ouvrir dans',
-  'dir.apple': 'Plans d’Apple',
-  'dir.google': 'Google Maps',
-  'dir.osm': 'OpenStreetMap',
-  'dir.a11y': 'Ouvrir {name} dans {app}',
   'dir.directionsA11y': 'Itinéraire vers {name}',
   'demoTag.pizza': 'Pizza',
   'dir.failed': 'Aucune app n’a pu ouvrir ce lien.',

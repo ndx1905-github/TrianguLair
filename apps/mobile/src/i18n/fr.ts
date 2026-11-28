@@ -269,7 +269,7 @@ export const fr: Messages = {
   'add.title': 'Ajouter un lieu',
   'add.search': 'Chercher par nom ou adresse',
   'add.dropPoint': 'Poser un point au centre de la carte',
-  'add.longPressHint': 'Astuce : touchez la carte à l’endroit d’un lieu pour voir les lieux autour et en choisir un, ou créer un point exactement là.',
+  'add.longPressHint': 'Astuce : restez appuyé sur la carte à l’endroit d’un lieu pour voir les lieux autour et en choisir un, ou créer un point exactement là.',
   'add.nearby': 'À proximité',
   'add.nearbyOnDevice': 'À proximité, sur cet appareil',
   'add.results': 'Résultats',

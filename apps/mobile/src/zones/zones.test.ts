@@ -5,19 +5,10 @@ import { describe, expect, it } from 'vitest';
 import type { LatLon } from '../components/map/types';
 import { EMPTY_POINTS, pointsProblem, pointsToPolygon, tapPoints, undoPoint, type PointsDraft } from './drawing';
 import { latLonToScreen, localFrame, metresPerPixel, ringSelfIntersects, screenToLatLon, signedArea, type XY } from './geo';
-import {
-  assembleRings,
-  lightenArea,
-  neighbourhoodQuery,
-  parseNeighbourhoods,
-  parseNominatimAreas,
-  parseStreets,
-  streetsQuery,
-  type OverpassGeomElement,
-} from './osmZones';
+import { lightenArea, parseNominatimAreas } from './osmZones';
 import { bufferLines, rasterize, strokesToArea, traceRings } from './raster';
 import { chaikinRing, countPositions, simplifyLine, simplifyRing } from './simplify';
-import { linesLengthM, segmentsToGeometry, StreetNetwork } from './streets';
+import { linesLengthM, linesOf } from './streets';
 import { loadZoneFixtures } from '../osm/zoneFixtures';
 
 const O: LatLon = { lat: 48.86, lon: 2.36 };
@@ -116,7 +107,7 @@ describe('simplification', () => {
   });
 });
 
-describe('painting: strokes to a smoothed, simplified area', () => {
+describe('strokes to a smoothed, simplified area (zones painted earlier, street buffers)', () => {
   it('one stroke gives one valid polygon covering the stroke', () => {
     const stroke = { points: [at(0, 0), at(100, 0), at(100, 80)], radiusM: 15 };
     const g = strokesToArea([stroke]);
@@ -173,42 +164,12 @@ describe('painting: strokes to a smoothed, simplified area', () => {
   });
 });
 
-describe('street segments', () => {
-  const fx = loadZoneFixtures();
-  const net = new StreetNetwork(parseStreets(fx.streets.elements));
-
-  it('parses named ways with their nodes', () => {
-    expect([...net.ways.values()].map((w) => w.name).sort()).toContain('Rue de Bretagne');
-  });
-  it('a path follows the streets through intersections', () => {
-    // From Rue des Archives (south part) to Rue de Turenne (north part).
-    const from = net.snap({ lat: 48.8585, lon: 2.3561 }, 50)!;
-    const to = net.snap({ lat: 48.864, lon: 2.3662 }, 50)!;
-    expect(net.ways.get(from.wayId)!.name).toBe('Rue des Archives');
-    expect(net.ways.get(to.wayId)!.name).toBe('Rue de Turenne');
-    const path = net.path(from, to);
-    expect(path.length).toBeGreaterThan(3);
-    // Every intermediate point is a street node; the path is not much longer than the straight line.
-    const direct = linesLengthM([[from.point, to.point]]);
-    expect(linesLengthM([path])).toBeLessThan(direct * 1.6);
-    expect(linesLengthM([path])).toBeGreaterThanOrEqual(direct);
-  });
-  it('cuts a single street between two points on the same segment', () => {
-    const a = net.snap({ lat: 48.8631, lon: 2.3610 }, 30)!;
-    const b = net.snap({ lat: 48.8630, lon: 2.3625 }, 30)!;
-    expect(net.path(a, b)).toEqual([a.point, b.point]);
-  });
-  it('builds LineString / MultiLineString, chaining contiguous segments', () => {
-    const s1 = [at(0, 0), at(50, 0)];
-    const s2 = [at(50, 0), at(50, 50)];
-    const s3 = [at(200, 0), at(250, 0)];
-    const one = segmentsToGeometry([s1, s2])!;
-    expect(one.type).toBe('LineString');
-    expect(one.coordinates).toHaveLength(3);
-    const many = segmentsToGeometry([s1, s3])!;
-    expect(many.type).toBe('MultiLineString');
-    assertValidGeometry(many);
-    expect(segmentsToGeometry([[at(0, 0)]])).toBeNull();
+describe('street zones (saved earlier)', () => {
+  it('reads their lines and measures them', () => {
+    const lines = linesOf({ type: 'MultiLineString', coordinates: [[[2.36, 48.86], [2.361, 48.86]], [[2.37, 48.86], [2.37, 48.861]]] });
+    expect(lines).toHaveLength(2);
+    expect(lines[0]![0]).toEqual({ lat: 48.86, lon: 2.36 });
+    expect(linesLengthM([[at(0, 0), at(30, 40)]])).toBeCloseTo(50, 1);
   });
   it('buffers street lines into a polygon for list zones', () => {
     const g = bufferLines([[at(0, 0), at(200, 0)]], 25);
@@ -216,10 +177,6 @@ describe('street segments', () => {
     expect(pointInArea(at(100, 20), g as AreaGeometry)).toBe(true);
     expect(pointInArea(at(100, 35), g as AreaGeometry)).toBe(false);
     expect(pointInArea(at(-20, 0), g as AreaGeometry)).toBe(true); // round cap
-  });
-  it('queries carry a marker and a bbox in Overpass order', () => {
-    expect(streetsQuery([2.35, 48.85, 2.37, 48.87])).toContain('/* tl:streets */');
-    expect(neighbourhoodQuery([2.35, 48.85, 2.37, 48.87])).toContain('(48.850000,2.350000,48.870000,2.370000)');
   });
 });
 
@@ -263,41 +220,15 @@ describe('freehand by points', () => {
   });
 });
 
-describe('OSM neighbourhoods', () => {
-  it('assembles rings from ways in any direction', () => {
-    const a = [
-      { lat: 0, lon: 0 },
-      { lat: 0, lon: 1 },
-    ];
-    const b = [
-      { lat: 1, lon: 1 },
-      { lat: 0, lon: 1 },
-    ]; // reversed
-    const c = [
-      { lat: 1, lon: 1 },
-      { lat: 1, lon: 0 },
-      { lat: 0, lon: 0 },
-    ];
-    const r = assembleRings([a, b, c]);
-    expect(r).toHaveLength(1);
-    expect(r[0]).toHaveLength(5);
-    expect(assembleRings([a])).toEqual([]);
-  });
-  it('parses the fixture neighbourhoods (ways and a multipolygon relation) as valid areas', () => {
-    const areas = parseNeighbourhoods(loadZoneFixtures().neighbourhoods.elements);
-    expect(areas.map((a) => a.name)).toEqual(['Archives', 'Arts-et-Métiers', 'Enfants-Rouges', 'Sainte-Avoie']);
+describe('areas by name (Nominatim)', () => {
+  it('parses the fixture areas as valid, light polygons', () => {
+    const areas = parseNominatimAreas(loadZoneFixtures().nominatimAreas);
+    expect(areas.map((a) => a.name)).toEqual(['Arts-et-Métiers', 'Enfants-Rouges', 'Archives', 'Sainte-Avoie', 'Paris']);
     for (const a of areas) expectValidArea(a.geometry);
     const archives = areas.find((a) => a.name === 'Archives')!;
     expect(archives).toMatchObject({ osmType: 'relation', category: 'place=quarter' });
     // The Trattoria (fixture place) is in the Archives quarter.
     expect(pointInArea({ lat: 48.8591, lon: 2.36215 }, archives.geometry)).toBe(true);
-  });
-  it('skips unnamed or unclosed elements', () => {
-    const els: OverpassGeomElement[] = [
-      { type: 'way', id: 1, tags: { place: 'quarter' }, geometry: [{ lat: 0, lon: 0 }] },
-      { type: 'way', id: 2, tags: { name: 'X' }, geometry: [{ lat: 0, lon: 0 }, { lat: 1, lon: 0 }] },
-    ];
-    expect(parseNeighbourhoods(els)).toEqual([]);
   });
   it('lightens a large Nominatim area under the point budget', () => {
     const ring: Position[] = [];

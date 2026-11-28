@@ -9,8 +9,11 @@ Wired to the workspace packages `@triangulair/data` (local SQLite + document) an
   out (T-103 basic), filter bar driven by my tags and OSM criteria (open now, terrace, happy
   hour, vegetarian), filtered display (matching pins in color, the others grey, faded, smaller).
 - **Add a place** (`/add`, T-105): nearby OSM places around the map center sorted by distance,
-  search as you type (Photon session) plus the local part (my and friends' places), long press /
-  right click on the map or "drop a point" for a manual point; each candidate says "Already in my
+  search as you type (Photon session) plus the local part (my and friends' places), long press
+  (touch: held ~500 ms; mouse: held, or right click; `components/map/longPress.ts` on web) on the
+  map or "drop a point" for a manual point. A single tap on the map never adds (it only closes the
+  card or folds the filter bar), so double-tap zoom and one-finger zoom (tap, then hold and slide)
+  stay free; each candidate says "Already in my
   places" / "Saved by N friends"; the form sets tags (first = main), status, price, comment and its
   visibility, sharing.
 - **Place card** (sheet on the map, side panel on wide screens, `/place/[id]` page; T-107 UI):
@@ -101,20 +104,19 @@ Wired to the workspace packages `@triangulair/data` (local SQLite + document) an
   most monthly; the card shows "Maybe closed" with reasons and date, "Confirm closed" / "Still open"
   (answers kept per device and fed back so dismissed signals do not return); the pin gets a small
   grey cross; "Report closed" on my places.
-- **Go there** (T-116): directions in the phone's navigation app (`geo:` on Android, Apple Maps on
-  iOS, Google Maps on web) and "open in" Apple Maps / Google Maps / OpenStreetMap (new tab on web).
-- **Zones** (`/zone/new`, T-110): from an OSM neighbourhood (Overpass `place=neighbourhood|quarter|suburb`
-  in the visible area, tap one on the map, or Nominatim search by name), from street segments (tap a
-  start and an end, the path follows the streets through intersections; "Add a segment" chains
-  contiguous or separate ones; saved as LineString / MultiLineString), or drawn by points (tap the
-  first point to close, then move a vertex or add one on an edge; self-intersections refused) or by
-  painting (three thicknesses, eraser, "move map"; strokes rasterized in metres, merged, traced,
-  Douglas–Peucker + Chaikin, saved as a "fuzzy outline" polygon). Zones are drawn with a ~20 % fill
-  and a 2.5 px outline (painted: three blurred rings; streets: thick translucent line + centre line),
-  a rounded-square badge without tip, greyed outside the filter. The zone card has the same personal
-  fields as a place plus "places inside" (`src/zones/`).
+- **Go there** (T-116): one "Directions" button, opening the system's default navigation app
+  (`src/places/directions.ts`): the `geo:` intent on Android (the user's default app, or the
+  chooser), Apple Maps on iOS; on web, Apple Maps on iOS and macOS Safari, Chrome's `geo:` intent
+  with Google Maps as its fallback on Android, OpenStreetMap's directions on desktops.
+- **Zones** (`/zone/new`, T-110): drawn by points (tap the corners, tap the first point to close,
+  then move a vertex or add one on an edge; self-intersections refused), saved as a polygon.
+  Creating a zone from an OSM neighbourhood, from street segments or by finger painting was removed;
+  zones made that way before are kept, shown and edited as before. Zones are drawn with a ~20 %
+  fill and a 2.5 px outline (painted earlier: three blurred rings; streets: thick translucent line +
+  centre line), a rounded-square badge without tip, greyed outside the filter. The zone card has the
+  same personal fields as a place plus "places inside" (`src/zones/`).
 - **Lists** (`/lists`, `/lists/[id]`, `/lists/edit`, T-112): saved filter (tags with sub-tags,
-  categories, statuses, prices, zones from my zones / by name via Nominatim / outlined on the map,
+  categories, statuses, prices, zones from my zones / by name via Nominatim / outlined by points on the map,
   exceptions added or removed by hand) or manual selection; live preview (map with the zones, members
   in color, others faded, count) and, for every place, why it is in or out ("Private: never in a
   list", "Does not match: tags, zones"…). Membership always comes from `Repository.evaluateList`.
@@ -783,7 +785,7 @@ Filter bar, tags and closed places (`scripts/shots_filters.py`, same setup; `SHO
 | `docs/phone-filters-expanded.png` | Expanded bar: tag + its sub-tags, friends' tags, Eat & drink with type and cuisine, Terrace |
 | `docs/phone-filters-collapsed.png` | Collapsed summary: one removable pill per filter, matching pins in color, the rest grey |
 | `docs/phone-maybe-closed-card.png`, `docs/phone-dark-maybe-closed.png` | Card: "Maybe closed" with reason, date, confirm / still open |
-| `docs/phone-card-directions.png` | Card: directions and open in Apple Maps / Google Maps / OSM |
+| `docs/phone-card-directions.png` | Card: the one "Directions" button (system default navigation app) |
 | `docs/phone-tags.png`, `docs/phone-tag-editor.png` | Tag tree; editor of the sub-tag "Restaurant › Pizza" |
 | `docs/phone-friend-tags.png` | Friends' tags: author colors, color clash warning, link picker |
 | `docs/tablet-filters-expanded.png`, `docs/tablet-tag-new.png` | Tablet: Culture + "Entry ≤ €20"; new tag with suggested icon |
@@ -813,12 +815,9 @@ Zones and lists (`scripts/shots_zones.py`, same setup):
 
 | File | Shows |
 | --- | --- |
-| `docs/phone-zone-neighbourhood.png`, `docs/tablet-zone-neighbourhood.png` | OSM neighbourhoods to tap, one picked |
-| `docs/phone-zone-draw-points.png`, `docs/phone-dark-zone-draw.png` | Drawing by points (closed; a vertex selected to move, dark mode) |
-| `docs/phone-zone-paint.png` | Painted zone with fuzzy outline |
-| `docs/phone-zone-streets.png` | Street segment following the streets between two handles |
+| `docs/phone-zone-draw-points.png`, `docs/tablet-zone-draw-points.png`, `docs/phone-dark-zone-draw.png` | Drawing a zone by points, the only way to create one (closed; a vertex selected to move, dark mode) |
 | `docs/phone-zone-card.png`, `docs/tablet-map-zone-card.png` | Zone card (places inside, tags, status…) |
-| `docs/phone-map-zones.png` | Zones on the map: outlined, painted, street, badges |
+| `docs/phone-map-zones.png` | Zones on the map: outlines and badges |
 | `docs/phone-list-editor.png`, `docs/tablet-list-editor.png` | List editor: tags, statuses, zones (mine, by name), visibility |
 | `docs/phone-list-preview.png`, `docs/phone-list-reasons.png` | Preview map and count; why each place is in or out (private never) |
 | `docs/phone-list-view.png`, `docs/phone-list-view-rows.png`, `docs/tablet-list-view.png` | A list: map, rows, card |

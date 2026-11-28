@@ -26,8 +26,8 @@ export function badgeSvg(spec: PinSpec, size: { width: number; height: number } 
   });
   const rects = bands
     .map((b, i) => {
-      const y0 = i === 0 ? 0 : b.y0;
-      const y1 = i === bands.length - 1 ? BADGE_VIEWBOX.height : b.y1;
+      const y0 = i === bands.length - 1 ? 0 : b.y0;
+      const y1 = i === 0 ? BADGE_VIEWBOX.height : b.y1;
       return `<rect x="0" y="${y0}" width="${BADGE_VIEWBOX.width}" height="${y1 - y0}" fill="${esc(b.color)}"/>`;
     })
     .join('');

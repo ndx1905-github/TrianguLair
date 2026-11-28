@@ -180,11 +180,6 @@ export const enFiltersTags: Messages = {
 
   'dir.title': 'Go there',
   'dir.directions': 'Directions',
-  'dir.openIn': 'Open in',
-  'dir.apple': 'Apple Maps',
-  'dir.google': 'Google Maps',
-  'dir.osm': 'OpenStreetMap',
-  'dir.a11y': 'Open {name} in {app}',
   'dir.directionsA11y': 'Directions to {name}',
   'demoTag.pizza': 'Pizza',
   'dir.failed': 'No app could open this link.',

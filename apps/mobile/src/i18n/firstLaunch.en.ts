@@ -70,7 +70,7 @@ export const firstLaunchEn: Messages = {
   'examples.settingsTitle': 'Example places',
   'examples.settingsHelp': 'The sample places and the example friend shown since the first launch. Your own places and tags stay.',
 
-  'hint.add': 'Tap + to add your first place',
+  'hint.add': 'Tap + to add your first place, or press and hold on the map where it is',
   'hint.dismiss': 'Got it',
 
   'phase2.badge': 'Available with sharing (phase 2)',

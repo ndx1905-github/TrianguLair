@@ -217,7 +217,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
         </View>
       )}
 
-      <DirectionsSection place={place} address={card.address} />
+      <DirectionsSection place={place} />
 
       <PhotoGallery placeId={placeId} mine={!!save} />
 

@@ -26,6 +26,22 @@ All notable changes to TrianguLair are listed here. The format follows
   (30 s per query, no long waits or retries on the same server). A query that fails everywhere is tried once more
   at the end, then its places are left as points to check. Places without coordinates are searched two at a time.
 - The import progress counts places ("120 of 505 places") instead of areas.
+- Adding a place from the map is now a long press only (touch: hold about half a second; mouse: press and hold,
+  or right click). A single tap no longer opens "add a point": it closes the open card, else folds the filter
+  bar, else does nothing. Double-tap zoom and one-finger zoom (tap, then tap again and hold, slide down to zoom
+  in, up to zoom out, as in Apple Maps) work again on iPhone, Android and the web. The hints say so.
+- Pins with several tags: the main tag's colour now fills the bottom band and the tip, the largest part of the
+  pin; the other tags are stacked above it. Zone badges follow the same order.
+- Directions: one "Directions" button opens the system's default navigation app (Android: the `geo:` intent,
+  so your default app or the chooser; iOS: Apple Maps; web: Apple Maps on Apple devices, the Android intent
+  on Android, OpenStreetMap's directions on desktops). The "Open in" Apple Maps / Google Maps / OpenStreetMap
+  buttons are gone.
+
+### Removed
+
+- Creating a zone from an OSM neighbourhood, from street segments or by painting with a finger: a zone is now
+  drawn as a polygon by points. Zones made the other ways before are kept and shown as before. Lists can still
+  take an area by name (city, region, country).
 
 ### Fixed
 

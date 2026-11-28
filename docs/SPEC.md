@@ -14,7 +14,7 @@ The principle: each person has a single key. My app writes all my content, encry
 
 The price of this choice: no instant notifications (friends' additions appear at the next sync), no account directory, and a key that must not be lost. In exchange: no server to operate, no centralized moderation, and privacy that does not depend on the host.
 
-Decisions made so far: Android and iOS apps in React Native, local-first, storage of your choice (WebDAV, S3, SFTP, HTTPS), per-person encrypted sharing with an invitation link and a return link; pins colored by tag with a white icon outlined in gray, color bands for places with several tags; collapsible filter bar that fades places outside the filter; practical filters drawn from OpenStreetMap; zones (neighborhoods, streets, free drawing) in addition to places; monthly check for closed places.
+Decisions made so far: Android and iOS apps in React Native, local-first, storage of your choice (WebDAV, S3, SFTP, HTTPS), per-person encrypted sharing with an invitation link and a return link; pins colored by tag with a white icon outlined in gray, color bands for places with several tags; collapsible filter bar that fades places outside the filter; practical filters drawn from OpenStreetMap; zones (polygons drawn by points) in addition to places; monthly check for closed places.
 
 ## Goals and non-goals
 
@@ -175,7 +175,7 @@ All building blocks use an existing standard; the only project-specific format i
 | Signature | Ed25519 | Content authenticity |
 | Multi-device synchronization | CRDT (Yjs) | Automatic merging of modifications; pure JavaScript, so it runs in React Native's engine (Hermes) |
 | Sharing links | URL with key in the fragment (#) | The fragment is never sent to the server |
-| Place data | OpenStreetMap (ODbL license) | Name, category, hours, cuisine, diets, terrace, reservation, entry price, website, phone; free photos via Wikimedia Commons and Panoramax; neighborhood boundaries and street paths for zones |
+| Place data | OpenStreetMap (ODbL license) | Name, category, hours, cuisine, diets, terrace, reservation, entry price, website, phone; free photos via Wikimedia Commons and Panoramax; boundaries of areas by name (city, region, country) for lists filtered by zone |
 | Place identifiers | OpenStreetMap (node/123, way/456) | Name and coordinates copied locally |
 | Base maps | Vector tiles (MVT), PMTiles, MapLibre style | A single file, hostable statically |
 | Address search | Nominatim / Photon API | Public or self-hosted services |
@@ -194,9 +194,9 @@ The MVP covers solo use and sharing between friends via WebDAV storage and per-p
 - [ ] Identity creation (key pair on the phone, recovery phrase), profile (name, avatar); optional connection to a WebDAV storage
 - [ ] Full-screen map with your places and zones, clustered when zoomed out
 - [ ] List view with sorting (recent, distance, name) and text search
-- [ ] **Add a place**: the add screen immediately displays the known places around the visible area (or my position), sorted by increasing distance; then search by name (Photon/Nominatim), long press on the map, or current position
+- [ ] **Add a place**: the add screen immediately displays the known places around the visible area (or my position), sorted by increasing distance; then search by name (Photon/Nominatim), long press on the map (a single tap never adds: it is kept for the map's own gestures), or current position
   - [ ] Each suggested place indicates whether it is already in my places or saved by friends
-- [ ] **Add a zone**: existing neighborhood, one or more street segments, or free drawing (by points or by finger painting) — details below
+- [ ] **Add a zone**: a polygon drawn by points — details below
 - [ ] Place card automatically enriched: practical info, free photos and opening hours when they exist (details below)
 - [ ] Personal tags with color and icon, sub-tags possible ("Restaurant › Neapolitan pizza")
 - [ ] **Filter bar** on the map and the list: categories, sub-filters of the category (types of cuisine, museum, shop), practical criteria from OSM (open now, happy hour, terrace, diet, reservation, free entry, entry price), status, visibility, price level, text search; collapsible into a one-line summary, state remembered
@@ -209,7 +209,7 @@ The MVP covers solo use and sharing between friends via WebDAV storage and per-p
 - [ ] **Visibility of sharing lists**: set in the list itself: public (visible to all) or accessible only with the link; a list never displays a private place
 - [ ] **Closed places**: automatic monthly check and flagging (details below)
 - [ ] Sharing a place, a zone or a list by web link (viewable without an account for a public or link-only list)
-- [ ] Open directions in the phone's navigation app, and open the place in Maps or Google Maps to view reviews and photos
+- [ ] One "Directions" action that opens the system's default navigation app
 - [ ] Import from Google Maps, Mapstr, Pin Drop and others (Takeout, CSV, KML, GeoJSON); full GeoJSON export
 - [ ] Android and iOS apps (React Native) + "View on uMap" link for public lists
 
@@ -219,7 +219,7 @@ A list combines criteria; any new place that meets them enters it automatically.
 
 - **Categories and tags**: one or more (Restaurant, Bar, "brunch"…), with the usual sub-filters and statuses (tried, favorite…).
 - **Zones, by name**: search for a city, a region or a country; boundaries come from OpenStreetMap (administrative boundaries), several zones possible ("Lyon" + "Portugal").
-- **Zones, by outlining**: zoom out and circle part of the map with a finger, with the same tools as for drawing a zone (by points or by painting).
+- **Zones, by outlining**: zoom out and outline part of the map by points, with the same tool as for drawing a zone.
 - **Exceptions**: remove or add a place by hand, without breaking the filter.
 - **Preview**: map of the chosen zones, retained places in color and others faded, and number of places before confirming.
 - **Sharing**: link-only or public, as for any list.
@@ -379,28 +379,24 @@ Common rules:
 - A place without the information is not silently excluded: it appears in an "unknown info" group, faded like places outside the filter.
 - The place card offers to fill in missing information, and to contribute it to OpenStreetMap if the user wishes.
 
-### Zones: neighborhoods, street segments
+### Zones
 
 A zone can be saved instead of a point: it has the same tags, notes, photos, visibility and filters as a place, and is displayed as a filled area or a line in the color of its tag, with a badge at its center.
 
-Three ways to create one:
+One way to create one: **a polygon by points**. Place the vertices one by one, tap the first point to close, then move or add points. Geometry: a polygon (user input, sharp outline).
 
-| Mode | Gesture | Geometry | Source |
-| --- | --- | --- | --- |
-| Existing neighborhood | Tap a neighborhood on the map or search for it by name | Polygon | OSM boundaries (`place=neighbourhood`, `quarter`, `suburb`), copied locally |
-| Street segment | Tap a street, then drag two handles to choose the start and the end; "Add a segment" to chain others, contiguous (the path follows the streets through intersections) or separate | One or more lines following the streets | Street path in OSM, cut between the two points |
-| Freehand drawing | Two variants. By points: place the vertices one by one, tap the first point to close, then move or add points. By painting: shade the zone with a finger like a marker (adjustable thickness, eraser), and the app derives a smoothed shape | Polygon | User input; the painted variant is marked "fuzzy outline" |
+Creating a zone from an OSM neighborhood, from street segments or by painting with a finger was removed. Zones made that way before stay as they are: shown, filtered, shared, exported and listed like any other zone.
 
 Display:
 
 - Zone: transparent fill (about 20%) with a 2.5 px outline in the color of the main tag. Painted zone (fuzzy outline): no outline, but a gradient edge in three rings of decreasing opacity, to signal an approximate boundary.
-- Street segment: thick transparent line along the street, with a thin solid line at the center.
+- Street segment (zones made that way before): thick transparent line along the street, with a thin solid line at the center.
 - Zone icon: a square badge with rounded corners (same size, colors, icon, border and multi-tag bands as pins), but without a tip, to signal an area and not a precise point. It is placed at the most central point inside the shape (even for an L-shaped or crescent-shaped one), and at the middle of the longest segment for a street. When zoomed out, only the badge remains.
 - Outside the filter, the zone fades like pins.
 - A zone's card also lists the places saved inside it (your own and those of visible friends).
 - No opening hours or closure detection for a zone.
 
-Technical: the local database (SQLite with a spatial extension) accepts a point, line or polygon, with an edge indicator (sharp / fuzzy). A painted zone is computed on the phone: each stroke is widened to its thickness, the strokes are merged, then the shape is smoothed and simplified (Turf.js library); only the final shape is saved. In exports as in shared packs, the zone is a GeoJSON Polygon, LineString or MultiLineString object (several segments).
+Technical: the local database (SQLite with a spatial extension) accepts a point, line or polygon, with an edge indicator (sharp / fuzzy; fuzzy only for zones painted before painting was removed). In exports as in shared packs, the zone is a GeoJSON Polygon, LineString or MultiLineString object (several segments).
 
 ### v2 — advanced sharing
 
@@ -433,7 +429,7 @@ Of the 25 features identified in existing place-saving apps, 13 are carried over
 | See friends' addresses and comments | Yes, v1 | "Also at my friends'" filter, choice of which friends are displayed, details and comments in the place card |
 | Private or public map, selective sharing | Yes, v1 | Finer-grained: visibility per place and per list |
 | Sharing by link, even with friends without the app | Yes, v1 | Public lists viewable in uMap; link-only lists in the app |
-| Directions via Google Maps, Citymapper, Uber | Yes, v1 | Opens the chosen navigation app |
+| Directions via Google Maps, Citymapper, Uber | Yes, v1 | Opens the system's default navigation app (on Android, the user's default or the chooser) |
 | Import from Google Maps, Foursquare | Yes, v1 | Google Takeout in v1, other formats afterwards |
 | Web version | Yes, v1 | Public lists via uMap in v1; home-made page in v2 |
 | Follow friends | Yes, v1 | By invitation link and return link, or QR code |
@@ -451,7 +447,7 @@ Of the 25 features identified in existing place-saving apps, 13 are carried over
 | Place limit on a free tier, paid subscription | No | Unlimited; the only limit is the space on your storage |
 | Paid offer for restaurants, hotels, brands | No | Out of scope |
 
-What the project adds: storage at home, end-to-end encryption, full export as GeoJSON, combinable filters based on OpenStreetMap (open now, terrace, diet, admission price…), lists defined by a filter that update themselves, zones (neighborhoods, street segments, freehand drawing), closed place detection.
+What the project adds: storage at home, end-to-end encryption, full export as GeoJSON, combinable filters based on OpenStreetMap (open now, terrace, diet, admission price…), lists defined by a filter that update themselves, zones (polygons drawn by points), closed place detection.
 
 
 ## Interface
@@ -472,7 +468,7 @@ Colors and categories:
 - Vivid palette of 17 predefined colors: red #EF4444, pink #EC4899, fuchsia #C026D3, violet #8B5CF6, indigo #6366F1, blue #3B82F6, sky #0284C7, cyan #0891B2, turquoise #0D9488, green #16A34A, lime #65A30D, yellow #FACC15, amber #D97706, orange #EA580C, earth #A16207, slate #475569, ink #1E293B. The icon is always white, outlined in dark gray (#1F2937) of about 1 px on all colors, which keeps it legible even on yellow and gives a consistent look. This outline is drawn in the icon files themselves, not added by an effect. Any free color is therefore possible, including very light ones.
 - Library of about 150 freely licensed icons, grouped by category (eat, drink, go out, culture, nature, shopping, services, travel): Maki and Temaki base (CC0), completed as needed.
 - Each new tag gets a suggested color and icon based on its name ("sushi" → sushi icon), which can be changed.
-- A place can have several tags: the upper half of the pin, where the icon sits, takes the color and icon of the main tag; the lower half, toward the tip, is cut into equal horizontal bands in the colors of the other tags (3 bands maximum, hence 4 tags displayed; beyond that, a small "+N" next to the pin). When zoomed out (24 px), the pin goes back to the main tag's color only. When a filter is active, the pin takes the color and icon of the filtered tag. Active filters: matching pins stay in color, the others turn gray, at about 35% opacity and smaller (28 px), to keep context without hindering reading; with no filter, all are in color. In the place card, all tags are displayed as pills; reordering them changes the main tag.
+- A place can have several tags: the pin's head is cut into equal horizontal bands, one per tag (3 bands maximum; beyond that, a small "+N" next to the pin). The main tag's color fills the bottom band and the tip below it, the largest area of the pin, and the main tag gives the icon; the other tags' colors are stacked above it, the last one at the top. When zoomed out (24 px), the pin goes back to the main tag's color only. When a filter is active, the pin takes the color and icon of the filtered tag. Active filters: matching pins stay in color, the others turn gray, at about 35% opacity and smaller (28 px), to keep context without hindering reading; with no filter, all are in color. In the place card, all tags are displayed as pills; reordering them changes the main tag.
 
 Others' tags: on my map, my vocabulary and my colors always apply; the tags of the people I follow attach to it as follows:
 
@@ -486,7 +482,7 @@ Others' tags: on my map, my vocabulary and my colors always apply; the tags of t
 
 Main screens:
 
-- **Map** full screen, search bar and filter bar at the top, "+" button to add. The filter bar shows the categories, then the sub-filters of the chosen category (types of cuisine present in your places, coming from OSM or from your sub-tags, with their count), then the practical criteria (also at my friends', vegetarian, open now), the number of matching places and a "Clear filters" button. The bar collapses into a single summary line (one pill per active filter, with a cross to remove it, and a "Filters (3)" button to expand again); it collapses by itself when the map is scrolled, and the chosen state is remembered. **Whose places** is the filter bar's first row: "Me" and each friend as chips (avatar or initial, in the friend's colour), to tick several; a long press shows only that person's places, and a panel holds the shortcuts ("Everyone", "Only mine", "Only my friends", "Only Léa"), a search and the number of places per friend. The choice is remembered on the device and never shows nobody; when my places are hidden, one of mine stays if a friend shown has it. The visibility filter ("Private", "Shared") applies to my own places.
+- **Map** full screen, search bar and filter bar at the top, "+" button to add. Gestures: a long press on the map (mouse: press and hold, or right click) lists the places around that spot to add one, or creates a point there; a single tap only closes the open card or folds the filter bar, so that double-tap zoom and one-finger zoom (tap, then tap again and hold, slide down to zoom in, up to zoom out, as in Apple Maps) work. The filter bar shows the categories, then the sub-filters of the chosen category (types of cuisine present in your places, coming from OSM or from your sub-tags, with their count), then the practical criteria (also at my friends', vegetarian, open now), the number of matching places and a "Clear filters" button. The bar collapses into a single summary line (one pill per active filter, with a cross to remove it, and a "Filters (3)" button to expand again); it collapses by itself when the map is scrolled, and the chosen state is remembered. **Whose places** is the filter bar's first row: "Me" and each friend as chips (avatar or initial, in the friend's colour), to tick several; a long press shows only that person's places, and a panel holds the shortcuts ("Everyone", "Only mine", "Only my friends", "Only Léa"), a search and the number of places per friend. The choice is remembered on the device and never shows nobody; when my places are hidden, one of mine stays if a friend shown has it. The visibility filter ("Private", "Shared") applies to my own places.
 - **Tag management**: each tag with its color, its icon, its number of places, its linked OSM categories and its mappings with friends' tags.
 - **Place card** as a panel sliding up from the bottom: photo, name, opening status, colored tags, your note, then "On the maps of: Ben, Léa" with their dots (a name shows only that person's places), the friends who saved it and their comments.
 - **A friend's page**: their colour, and "See their places on the map" (shows only theirs).

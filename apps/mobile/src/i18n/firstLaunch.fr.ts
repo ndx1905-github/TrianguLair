@@ -70,7 +70,7 @@ export const firstLaunchFr: Messages = {
   'examples.settingsTitle': 'Lieux d’exemple',
   'examples.settingsHelp': 'Les lieux d’exemple et l’amie d’exemple affichés depuis le premier lancement. Vos propres lieux et étiquettes restent.',
 
-  'hint.add': 'Touchez + pour ajouter votre premier lieu',
+  'hint.add': 'Touchez + pour ajouter votre premier lieu, ou restez appuyé sur la carte à son emplacement',
   'hint.dismiss': 'Compris',
 
   'phase2.badge': 'Disponible avec le partage (phase 2)',

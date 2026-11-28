@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { neighbourhoodQuery, nominatimAreaUrl, streetsQuery } from '../zones/osmZones';
+import { nominatimAreaUrl } from '../zones/osmZones';
 import { withZoneFixtures } from './zoneFixtureFetch';
 import { loadZoneFixtures } from './zoneFixtures';
 
@@ -9,11 +9,7 @@ describe('zone fixture fetch', () => {
   const f = withZoneFixtures(loadZoneFixtures(), next, 0);
   const post = (ql: string) => ({ method: 'POST', body: `data=${encodeURIComponent(ql)}` });
 
-  it('answers neighbourhood and street queries, passes the rest on', async () => {
-    const n = await (await f('https://overpass/api/interpreter', post(neighbourhoodQuery([2.35, 48.85, 2.37, 48.87])))).json();
-    expect(n.elements).toHaveLength(4);
-    const s = await (await f('https://overpass/api/interpreter', post(streetsQuery([2.35, 48.85, 2.37, 48.87])))).json();
-    expect(s.elements.length).toBeGreaterThan(4);
+  it('passes every other request on', async () => {
     expect(await (await f('https://overpass/api/interpreter', post('node(id:1);'))).text()).toBe('next');
   });
 

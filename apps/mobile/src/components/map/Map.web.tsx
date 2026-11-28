@@ -8,6 +8,7 @@ import { BADGE_VIEWBOX, badgeSvg } from '../../zones/badgeSvg';
 import { PRESSABLE_LAYERS, SHAPE_LAYERS, SHAPES_SOURCE, shapesToGeoJSON } from '../../zones/shapes';
 import { BaseMapFallback, specKey, type BaseMapStatus, type BaseMapStyle } from './baseMap';
 import { clusterBubbleSize, clusterColors } from './cluster';
+import { LongPressDetector } from './longPress';
 import type { MapCluster, MapPin, MapRegion, MapViewProps } from './types';
 
 /**
@@ -156,13 +157,63 @@ export default function Map({
         zoom,
         // Attribution is drawn by our own always-visible overlay (MapAttribution).
         attributionControl: false,
+        // Double-click / double-tap zoom, and one-finger zoom (tap, then hold and slide: down zooms
+        // in, up zooms out), part of touchZoomRotate. Both are maplibre-gl's defaults: kept on.
+        doubleClickZoom: true,
+        touchZoomRotate: true,
       });
       // Zoom buttons for mouse users on wide windows. Bottom-left: the filter
       // panel is top-left, the place side panel top-right, the attribution bottom-right.
       if (containerRef.current.clientWidth >= 600) {
         map.addControl(new lib.NavigationControl({ showCompass: true }), 'bottom-left');
       }
+      // Long press (maplibre-gl has none): see longPress.ts. Coordinates are relative to the canvas.
+      const canvas = map.getCanvas();
+      const press = new LongPressDetector(
+        (x, y) => {
+          const at = map!.unproject([x, y]);
+          cb.current.onLongPress?.({ lat: at.lat, lon: at.lng });
+        },
+        { now: () => Date.now(), setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) },
+      );
+      const local = (cx: number, cy: number): [number, number] => {
+        const r = canvas.getBoundingClientRect();
+        return [cx - r.left, cy - r.top];
+      };
+      canvas.addEventListener(
+        'touchstart',
+        (ev) => {
+          const t = ev.touches[0];
+          if (!t) return;
+          press.down('touch', ...local(t.clientX, t.clientY), ev.touches.length);
+        },
+        { passive: true },
+      );
+      canvas.addEventListener(
+        'touchmove',
+        (ev) => {
+          const t = ev.touches[0];
+          if (t) press.move(...local(t.clientX, t.clientY), ev.touches.length);
+        },
+        { passive: true },
+      );
+      canvas.addEventListener('touchend', () => press.up('touch'), { passive: true });
+      canvas.addEventListener('touchcancel', () => press.touchCancel(), { passive: true });
+      // No browser menu on a long press or right click on the map.
+      canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
+      canvas.addEventListener('mousedown', (ev) => {
+        if (ev.button === 0) press.down('mouse', ...local(ev.clientX, ev.clientY));
+      });
+      canvas.addEventListener('mousemove', (ev) => press.move(...local(ev.clientX, ev.clientY)));
+      canvas.addEventListener('mouseup', () => press.up('mouse'));
+      canvas.addEventListener('mouseleave', () => press.cancel());
+      // Right click on desktop (a touch held on Android also fires it: the touch's own timer decides).
+      map.on('contextmenu', (e) => press.contextMenu(e.point.x, e.point.y));
+      // A pan, zoom or rotation is not a long press.
+      map.on('movestart', () => press.cancel());
       map.on('click', (e) => {
+        // The release of a long press is not also a tap.
+        if (press.swallowClick()) return;
         // A pressable shape (zone, candidate neighbourhood or street) takes the tap.
         const m = map!;
         const layers = PRESSABLE_LAYERS.filter((id) => m.getLayer(id));
@@ -201,10 +252,6 @@ export default function Map({
         if (e.tile && e.sourceId !== SHAPES_SOURCE) fallbackRef.current?.tileLoad();
       });
       if (map.isStyleLoaded()) addShapes();
-      // Right click on desktop, long press on touch screens.
-      map.on('contextmenu', (e) =>
-        cb.current.onLongPress?.({ lat: e.lngLat.lat, lon: e.lngLat.lng }),
-      );
       const m = map;
       m.on('moveend', () => cb.current.onRegionChange?.(regionOf(m)));
       // Only gestures carry an originalEvent (jumpTo / flyTo do not).

@@ -141,6 +141,12 @@ export default function Map({
         attribution={false}
         logo={false}
         compass
+        // Double-tap zoom and one-finger "quick zoom" (double-tap, hold, slide), as in Apple Maps:
+        // MapLibre Native's defaults, set here so they stay on. A single tap never adds a place
+        // (index.tsx): adding is a long press, so the first tap of these gestures does nothing.
+        touchZoom
+        doubleTapZoom
+        doubleTapHoldZoom
         onPress={(e) => {
           if (Date.now() - lastPinPress.current < PIN_PRESS_GUARD_MS) return;
           const [lon, lat] = e.nativeEvent.lngLat;

@@ -219,11 +219,11 @@ function MapScreen() {
         selectedPinId={selectedId}
         onPinPress={setSelectedId}
         onClusterPress={onClusterPress}
-        // A tap on the map: closes the open card; otherwise lists the places around that spot (to add one).
-        onMapPress={(at) => {
+        // A tap on the map closes the open card, else folds the filter bar, else does nothing: a tap
+        // is also the start of a double-tap or one-finger zoom. Adding a place is a long press only.
+        onMapPress={() => {
           if (selectedId !== null) setSelectedId(null);
           else if (barOpen) setAutoCollapsed(true);
-          else onLongPress(at);
         }}
         onLongPress={onLongPress}
         onRegionChange={setRegion}

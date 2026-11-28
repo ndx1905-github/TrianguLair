@@ -49,16 +49,6 @@ async def tap_at(page, lat, lon):
     await page.mouse.click(x, y)
     await page.wait_for_timeout(700)  # slower than a double click (which zooms the map)
 
-async def paint(page, pts):
-    xy = [await px(page, lat, lon) for lat, lon in pts]
-    await page.mouse.move(*xy[0])
-    await page.mouse.down()
-    for (x0, y0), (x1, y1) in zip(xy, xy[1:]):
-        for k in range(1, 9):
-            await page.mouse.move(x0 + (x1 - x0) * k / 8, y0 + (y1 - y0) * k / 8)
-    await page.mouse.up()
-    await page.wait_for_timeout(400)
-
 async def open_map(page, path='/'):
     await page.goto(url(path))
     await page.wait_for_selector('[data-pin-id]' if path == '/' else '[data-testid="map"]', timeout=30000)
@@ -93,20 +83,9 @@ async def phone(p):
     await jump(page, 48.8615, 2.3605, 15.2)
     await make_private(page, 'local:demoplace12')  # Marché des Enfants Rouges: private, so never in a list
 
-    # 1. Neighbourhood: candidates from OSM (fixtures), tap one.
+    # 1. A zone by points (the only way to create one): five corners, tap the first to close.
     await new_zone(page)
     # The panel covers the lower half of a phone: keep what is tapped in the upper half.
-    await jump(page, 48.8572, 2.3612, 14.3)
-    await page.wait_for_selector('[data-testid="zone-area-Archives"]', timeout=15000)
-    await tap_at(page, 48.8592, 2.3625)  # inside Archives
-    await page.wait_for_timeout(500)
-    await shot(page, 'phone-zone-neighbourhood')
-    await save_zone(page, 'Archives', 'Museum')
-    await page.get_by_test_id('card-close').click()
-
-    # 2. Freehand by points: five corners, tap the first to close.
-    await new_zone(page)
-    await page.get_by_test_id('zone-mode').get_by_text('Draw', exact=True).click()
     await jump(page, 48.8630, 2.3630, 15.4)
     corners = [(48.8657, 2.3606), (48.8658, 2.3648), (48.8645, 2.3655), (48.8624, 2.3646), (48.8625, 2.3606)]
     for lat, lon in corners + [corners[0]]:
@@ -117,36 +96,11 @@ async def phone(p):
     await shot(page, 'phone-zone-card')
     await page.get_by_test_id('card-close').click()
 
-    # 3. Painting: two strokes and the eraser.
-    await new_zone(page)
-    await page.get_by_test_id('zone-mode').get_by_text('Draw', exact=True).click()
-    await page.get_by_test_id('zone-draw-kind').get_by_text('By painting', exact=True).click()
-    await jump(page, 48.8565, 2.3640, 15.6)
-    await page.get_by_test_id('zone-brush-L').click()
-    await paint(page, [(48.8585, 2.3615), (48.8588, 2.3640), (48.8580, 2.3662)])
-    await paint(page, [(48.8572, 2.3618), (48.8575, 2.3645), (48.8568, 2.3665)])
-    await page.wait_for_timeout(500)
-    await shot(page, 'phone-zone-paint')
-    await save_zone(page, 'Sunday stroll', 'Park')
-    await page.get_by_test_id('card-close').click()
-
-    # 4. Street segments: start on Rue des Archives, end on Rue de Turenne (the path follows the streets).
-    await new_zone(page)
-    await page.get_by_test_id('zone-mode').get_by_text('Streets', exact=True).click()
-    await jump(page, 48.8612, 2.3626, 15.0)
-    await page.wait_for_timeout(1200)
-    await tap_at(page, 48.8618, 2.3592)
-    await tap_at(page, 48.8628, 2.3659)
-    await page.wait_for_timeout(500)
-    await shot(page, 'phone-zone-streets')
-    await save_zone(page, 'Rue de Bretagne', 'Restaurant')
-    await page.get_by_test_id('card-close').click()
-
-    # 5. Zones on the map.
+    # 2. Zones on the map.
     await jump(page, 48.8606, 2.3628, 14.7)
     await shot(page, 'phone-map-zones')
 
-    # 6. Lists: a filter list (statuses + zone), with exceptions and the reasons.
+    # 3. Lists: a filter list (statuses + zone), with exceptions and the reasons.
     await page.get_by_test_id('open-lists').click()
     await page.wait_for_selector('[data-testid="new-list"]')
     await page.get_by_test_id('new-list').click()
@@ -183,11 +137,12 @@ async def tablet(p):
     b, page, errors = await setup(p, 1180, 820)
     await open_map(page)
     await new_zone(page)
-    await jump(page, 48.8615, 2.3600, 14.8)
-    await page.wait_for_selector('[data-testid="zone-area-Enfants-Rouges"]', timeout=15000)
-    await page.get_by_test_id('zone-area-Enfants-Rouges').click()
+    await jump(page, 48.8628, 2.3640, 15.4)
+    corners = [(48.8672, 2.3605), (48.8665, 2.3665), (48.8625, 2.3680), (48.8605, 2.3625), (48.8640, 2.3590)]
+    for lat, lon in corners + [corners[0]]:
+        await tap_at(page, lat, lon)
     await page.wait_for_timeout(600)
-    await shot(page, 'tablet-zone-neighbourhood')
+    await shot(page, 'tablet-zone-draw-points')
     await save_zone(page, 'Enfants-Rouges', 'Restaurant')
     await jump(page, 48.8628, 2.3700, 15.0)
     await shot(page, 'tablet-map-zone-card')
@@ -220,7 +175,6 @@ async def dark(p):
     b, page, errors = await setup(p, 390, 844, dark=True)
     await open_map(page)
     await new_zone(page)
-    await page.get_by_test_id('zone-mode').get_by_text('Draw', exact=True).click()
     await jump(page, 48.8640, 2.3630, 15.4)
     corners = [(48.8666, 2.3606), (48.8667, 2.3648), (48.8650, 2.3655), (48.8640, 2.3612)]
     for lat, lon in corners + [corners[0]]:

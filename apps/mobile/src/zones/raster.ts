@@ -1,8 +1,8 @@
 /**
- * Strokes to an area (pure, unit-tested): used for finger painting (spec:
- * "each stroke is widened to its thickness, the strokes are merged, then the
- * shape is smoothed and simplified") and for buffering street segments into
- * a polygon (a street zone used as a list filter, "places on this street").
+ * Strokes to an area (pure, unit-tested): buffers street segments into a
+ * polygon (a street zone used as a list filter, "places on this street").
+ * Zones can no longer be painted with a finger; the smoothing option is kept
+ * for its tests and for shapes made that way before.
  *
  * Instead of a polygon union (fragile, and heavy as a dependency), strokes are
  * rasterized on a fine grid in metres: a cell is filled when its centre is

@@ -115,7 +115,7 @@ the web test build) from meeting a v1 promise.
 | MVP | Add: "or my position" / "current position" | partial | Nearby places use the map center, and long press and "Drop a point" work. The map has "center on me" (`app/location/LocateButton.tsx`; e2e `locate.spec.ts`, Android smoke test), so the add screen opened next lists the places around the position; there is no "Here" button on the add screen itself | Add "Here" (current position) |
 | MVP | Add: search by name (Photon/Nominatim), long press | done | `osm/search.ts` (Photon, Nominatim fallback); `search.test.ts`; e2e `places.spec.ts` | — |
 | MVP | Each suggestion: already mine / saved by friends | done | `app/app/add.tsx` (`add.friends`: "Saved by N friends", "Already in my places") | — |
-| MVP | Add a zone: neighborhood, street segments, drawing by points or painting | done | `app/zones/*`; `zones.test.ts`; e2e `zones-lists.spec.ts`; shots `phone-zone-*.png` | — |
+| MVP | Add a zone: a polygon drawn by points | done | `app/zones/ZoneEditor.tsx`, `drawing.ts`; `zones.test.ts`; e2e `zones-lists.spec.ts` | — |
 | MVP | Enriched place card | partial | See "Place card" below (no e-mail/social, no Wikipedia, no user photos) | Place card, second pass |
 | MVP | Personal tags with color and icon | done | `app/app/tags.tsx`, `app/components/TagEditor.tsx`; `tags.test.ts`, `pins/bands.test.ts`, `theme.test.ts` (palette) | — |
 | MVP | Sub-tags ("Restaurant › Neapolitan pizza") | done | `parent_id` (`data/sqlite/schema.ts`), `app/tags/tree.ts`; card paths, sub-tag narrowing in the filter; shot `phone-tag-editor.png` | — |
@@ -140,7 +140,7 @@ the web test build) from meeting a v1 promise.
 | MVP | Visibility of lists: public or link-only; never a private place | done | `sync/lists.ts`, `public-lists.ts`; sync `lists.test.ts`; e2e `lists-sharing.spec.ts` | — |
 | MVP | Closed places: monthly check and flagging | partial | See "Closed places" below | Closure, second pass |
 | MVP | Sharing a place, a zone or a list by web link | partial | Lists: done (`/l#…`). A single place or zone has no web link of its own (only through a list) | Decide: a place link, or a one-place list |
-| MVP | Directions in the navigation app; open in Maps / Google Maps | done | `app/places/directions.ts` (`geo:` on Android, Apple Maps on iOS); `directions.test.ts`; shot `phone-card-directions.png` | — |
+| MVP | One "Directions" action, the system's default navigation app | done | `app/places/directions.ts` (`geo:` on Android, Apple Maps on iOS; web: Apple Maps on Apple devices, `geo:` intent on Android, OpenStreetMap on desktops); `directions.test.ts` | — |
 | MVP | Import from Google, Mapstr, Pin Drop (Takeout, CSV, KML, GeoJSON) | done | `import/*`; import `parsers.test.ts`, `match.test.ts`, `apply.test.ts`; e2e `import-export.spec.ts`. Mapstr and Pin Drop verified on a real export each (`formats/mapstr.ts`, `formats/pindrop.ts`; `mapstr.test.ts`, `pindrop.test.ts`; T-009) | — |
 | MVP | Full GeoJSON export | done | `import/formats/triangulair.ts`; `roundtrip.test.ts`; e2e `import-export.spec.ts` (re-import on a fresh device) | — |
 | MVP | Android and iOS apps (React Native) | partial | Expo SDK 57 app, `eas.json`; native builds not yet run on a device (README: the native SQLite driver and libsodium on Hermes are not timed or run on a device) | Native smoke test on devices |
@@ -153,7 +153,7 @@ the web test build) from meeting a v1 promise.
 | Create list | New places meeting the criteria enter automatically | done | `Repository.evaluateList`; data `lists.test.ts` | — |
 | Create list | Categories and tags, sub-filters, statuses | done | `app/lists/ListEditor.tsx`; shot `phone-list-editor.png` | — |
 | Create list | Zones by name (OSM admin boundaries), several | done | Nominatim by name in `ListEditor.tsx`, saved as OSM id + simplified shape | — |
-| Create list | Zones by outlining (points or painting) | done | Same tools as zones; README "outlined on the map" | — |
+| Create list | Zones by outlining (by points) | done | Same tools as zones; README "outlined on the map" | — |
 | Create list | Exceptions: add or remove by hand | done | `ListsSection.tsx` ("Add by hand", "Leave out", "Follow the filter"); shot `phone-list-reasons.png` | — |
 | Create list | Preview: map, colored or faded, count | done | `app/lists/PreviewMap.tsx`; shot `phone-list-preview.png` | — |
 | Create list | Sharing: link-only or public | done | `/lists/share`; e2e `lists-sharing.spec.ts` | — |
@@ -274,9 +274,7 @@ the web test build) from meeting a v1 promise.
 | Section | Statement | Status | Evidence / what is missing | Suggested task |
 | --- | --- | --- | --- | --- |
 | Zones | Same tags, notes, visibility and filters as a place | partial | Same as places, except photos | T-111b photos |
-| Zones | Existing neighborhood (tap or search) | done | `app/zones/osmZones.ts`; shot `phone-zone-neighbourhood.png` | — |
-| Zones | Street segments following the streets, chained | done | `app/zones/streets.ts`; `zones.test.ts` | — |
-| Zones | Freehand by points or painting (thickness, eraser, fuzzy outline) | done | `drawing.ts`, `raster.ts`, `PaintOverlay.tsx`; e2e `zones-lists.spec.ts` | — |
+| Zones | Polygon by points (creating from a neighborhood, street segments or painting removed; existing ones kept) | done | `drawing.ts`; e2e `zones-lists.spec.ts` | — |
 | Zones | Display: 20 % fill, 2.5 px outline; fuzzy rings; street line; rounded-square badge at the central point | done | `zoneLayer.ts`, `badgeSvg.ts`, `geo.ts`; shot `phone-map-zones.png` | — |
 | Zones | Zone card lists the places inside | done | `ZoneCard.tsx`, `useZonePlaces.ts`; shot `phone-zone-card.png` | — |
 | Zones | No opening hours or closure detection for a zone | done | `ZoneCard.tsx` | — |
@@ -295,7 +293,7 @@ the web test build) from meeting a v1 promise.
 | v1 | Friends' addresses and comments, choice of friends | done | See MVP | — |
 | v1 | Private or public, visibility per place and per list | done | See MVP | — |
 | v1 | Sharing by link; public lists in uMap | done | See lists | — |
-| v1 | Directions in the chosen navigation app | done | Android `geo:` offers every app; iOS opens Apple Maps (Citymapper and others only through "Open in" Google or OSM) | — |
+| v1 | Directions in the chosen navigation app | done | Android `geo:` opens the default app or the chooser; iOS opens Apple Maps | — |
 | v1 | Import from Google | done | See Import | — |
 | v1 | Web version: public lists via uMap | done | See above | — |
 | v1 | Follow friends by invitation, return link or QR | done | See MVP | — |

@@ -29,7 +29,9 @@ test('draw a zone by points and see it on the map', async ({ page }) => {
   await expect(page.locator('[data-pin-id][data-badge="1"]')).toHaveCount(0);
   await page.getByTestId('open-new-zone').click();
   await expect(page.getByTestId('zone-panel')).toBeVisible();
-  await page.getByTestId('zone-mode').getByText('Draw', { exact: true }).click();
+  // By points is the only way to create a zone: no neighbourhood, street or painting mode.
+  await expect(page.getByTestId('zone-mode')).toHaveCount(0);
+  await expect(page.getByTestId('zone-hint')).toHaveText('Tap the map to place the corners of the zone.');
   // The panel covers the lower half of a phone: draw in the upper half.
   await jump(page, 48.863, 2.363, 15.4);
   const corners: [number, number][] = [
