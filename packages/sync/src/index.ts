@@ -40,6 +40,7 @@ export {
   parsePublicList,
   publicListsUrl,
   umapUrl,
+  umapCanReach,
   isListId,
   isTombstone,
   ListLinkError,

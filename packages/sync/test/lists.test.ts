@@ -16,6 +16,7 @@ import {
   parseListLinkFragment,
   publicListsUrl,
   umapUrl,
+  umapCanReach,
   type ListLink,
 } from '../src/index.ts';
 import { addDevice, befriend, friendSaves, makeUser, point, World, type Device } from './helpers.ts';
@@ -71,6 +72,55 @@ describe('list links', () => {
     expect(u.searchParams.get('dataUrl')).toBe(file);
     expect(u.searchParams.get('dataFormat')).toBe('geojson');
     expect(new URL(umapUrl(file, { lang: '../x' })).pathname).toBe('/en/map/new/');
+  });
+
+  /** What uMap's `loadDataFromQueryString` hands to its proxy: `decodeURIComponent(searchParams.get('dataUrl'))`. */
+  const umapReads = (link: string) => decodeURIComponent(new URL(link).searchParams.get('dataUrl')!);
+
+  it('uMap gets the file address back unchanged, also with % escapes (it decodes the value twice)', () => {
+    const nc = publicListsUrl('https://cloud.example.org/public.php/dav/files/AbC123/');
+    expect(nc).toBe('https://cloud.example.org/public.php/dav/files/AbC123/public/lists.geojson');
+    expect(umapReads(umapUrl(nc))).toBe(nc);
+    expect(new URL(umapUrl(nc)).searchParams.get('dataUrl')).toBe(nc); // no escape: as is, like uMap's docs
+    for (const f of [
+      'https://cloud.example.org/nextcloud/public.php/dav/files/AbC123/public/lists.geojson',
+      'https://s3.example.org/bucket/my%20places/public/lists.geojson',
+      'https://dav.example.org/files/alice%40example.org/TrianguLair/public/lists.geojson',
+      'https://dav.example.org/a+b/%25/public/lists.geojson?x=1&y=2',
+    ]) {
+      expect(umapReads(umapUrl(f))).toBe(new URL(f).href);
+    }
+    expect(() => umapUrl('ftp://example.org/lists.geojson')).toThrow(/http/);
+  });
+
+  it('tells whether uMap’s server can download the file (its proxy refuses private addresses)', () => {
+    for (const ok of [
+      'https://cloud.example.org/public.php/dav/files/AbC123/public/lists.geojson',
+      'http://files.example.org/public/lists.geojson',
+      'https://93.184.215.14/public/lists.geojson',
+      'https://[2001:db8::1]/public/lists.geojson',
+    ]) {
+      expect(umapCanReach(ok), ok).toBe(true);
+    }
+    for (const no of [
+      'http://localhost:8080/public/lists.geojson',
+      'http://127.0.0.1/public/lists.geojson',
+      'http://192.168.1.20/public/lists.geojson',
+      'http://10.0.0.5/public/lists.geojson',
+      'http://172.20.0.2/public/lists.geojson',
+      'http://169.254.1.1/public/lists.geojson',
+      'http://100.100.1.1/public/lists.geojson',
+      'http://[::1]/public/lists.geojson',
+      'http://[fd12::1]/public/lists.geojson',
+      'http://[::ffff:192.168.0.1]/public/lists.geojson',
+      'http://nas/public/lists.geojson',
+      'http://nas.local/public/lists.geojson',
+      'http://cloud.home.arpa/public/lists.geojson',
+      'https://friends.triangulair.test/pub/x/public/lists.geojson',
+      'not a url',
+    ]) {
+      expect(umapCanReach(no), no).toBe(false);
+    }
   });
 });
 

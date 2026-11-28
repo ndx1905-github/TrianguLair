@@ -10,7 +10,9 @@
  *   like a home; confirming publishes those of a filter list as explicit "include"s), the places
  *   a public filter list holds back because they look like a home (publish them or leave them out,
  *   review M-02), then the address of the GeoJSON file on my storage, "View on uMap" (a uMap map
- *   that imports the file) and the in-app link to follow it.
+ *   that imports the file; uMap's server downloads it), "Check the file" (read anonymously, as
+ *   uMap and strangers would: password, login page, private address, CORS for other websites) and
+ *   the in-app link to follow it.
  * - **Details**: whether link-only and public lists show my tag names (off by default; dates are
  *   always rounded to the day: review L-03). One setting for all my lists, kept in my vault.
  * - **Friends**: pick who sees this list (its name and places) among my contacts.
@@ -19,11 +21,12 @@
  * `useStorageForSharing().ensure()` and comes back here.
  */
 import { useMemo, useState } from 'react';
-import { Linking, Text, View } from 'react-native';
+import { Linking, Platform, Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { umapUrl } from '@triangulair/sync';
 
 import { DataGate } from '../../components/DataGate';
+import { PUBLIC_LISTS_GUIDE_URL } from '../../config';
 import { Banner, Button, Segmented } from '../../components/ui';
 import { shareMessage } from '../../contacts/links';
 import { Card, LinkActions, QrCode, Strong } from '../../contacts/ui';
@@ -32,6 +35,7 @@ import { ToggleRow } from '../../firstLaunch/ToggleRow';
 import { useUiColors } from '../../hooks/useUiColors';
 import { useI18n } from '../../i18n';
 import { HomeConfirm, PublicWarning } from '../../lists/PublicWarning';
+import { checkPublicFile, type PublicFileCheck } from '../../lists/publicFileCheck';
 import { buildListLink, confirmInFilter, homeLikePlaces } from '../../lists/sharing';
 import { useListPlaceIds } from '../../lists/useListData';
 import { Muted, Section, StorageScreen } from '../../storage/components';
@@ -57,6 +61,8 @@ function ShareListScreen() {
   const [failed, setFailed] = useState(false);
   const [confirmNew, setConfirmNew] = useState(false);
   const [confirmPublic, setConfirmPublic] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [check, setCheck] = useState<{ file: string; result: PublicFileCheck } | null>(null);
   const here = `/lists/share?id=${encodeURIComponent(listId)}`;
 
   if (!list) {
@@ -211,6 +217,22 @@ function ShareListScreen() {
               {umapUrl(pub.file, { lang: locale })}
             </Text>
             <Muted>{t('sharing.public.umapHelp')}</Muted>
+            <Button
+              kind="secondary"
+              label={t('sharing.public.check')}
+              disabled={checking}
+              onPress={() => {
+                const file = pub.file;
+                setChecking(true);
+                setCheck(null);
+                void checkPublicFile(file, list.id, { web: Platform.OS === 'web' })
+                  .then((result) => setCheck({ file, result }))
+                  .finally(() => setChecking(false));
+              }}
+              testID="share-public-check"
+            />
+            {checking && <Muted testID="share-public-checking">{t('sharing.public.checking')}</Muted>}
+            {check && check.file === pub.file && !checking && <CheckResult check={check.result} />}
           </Card>
           <Card testID="share-public-follow">
             <Strong>{t('sharing.public.appLink')}</Strong>
@@ -254,6 +276,48 @@ function ShareListScreen() {
         )}
       </Section>
     </StorageScreen>
+  );
+}
+
+/** What "Check the file" found: can strangers, uMap's server and other websites read the public file? */
+function CheckResult({ check }: { check: PublicFileCheck }) {
+  const c = useUiColors();
+  const { t } = useI18n();
+  const f = check.file;
+  const web = Platform.OS === 'web';
+  const lines: { key: string; text: string }[] = [];
+  const ok = f.kind === 'ok' && check.umap;
+  if (f.kind === 'ok') {
+    lines.push({ key: 'ok', text: t('sharing.public.checkOk', { count: f.places }) });
+    lines.push(check.umap ? { key: 'umap-ok', text: t('sharing.public.checkUmapOk') } : { key: 'umap-no', text: t('sharing.public.checkUmapNo') });
+    if (check.anyOrigin === true) lines.push({ key: 'cors-yes', text: t('sharing.public.checkCorsYes') });
+    else if (check.anyOrigin === false) lines.push({ key: 'cors-no', text: t('sharing.public.checkCorsNo') });
+    else lines.push({ key: 'cors-unknown', text: t('sharing.public.checkCorsUnknown') });
+    if (check.umap) lines.push({ key: 'umap-import', text: t('sharing.public.checkUmapImport') });
+  } else if (f.kind === 'auth') lines.push({ key: 'auth', text: t('sharing.public.checkAuth', { status: f.status }) });
+  else if (f.kind === 'missing') lines.push({ key: 'missing', text: t('sharing.public.checkMissing') });
+  else if (f.kind === 'notGeojson') lines.push({ key: 'not-geojson', text: t('sharing.public.checkNotGeojson') });
+  else if (f.kind === 'http') lines.push({ key: 'http', text: t('sharing.public.checkHttp', { status: f.status }) });
+  else lines.push({ key: 'unreachable', text: t(web ? 'sharing.public.checkUnreachableWeb' : 'sharing.public.checkUnreachable') });
+  const needsGuide = !ok || check.anyOrigin !== true;
+  return (
+    <View style={{ gap: 6 }} testID="share-public-check-result">
+      <Banner tone={ok ? 'info' : 'warning'} testID={`share-public-check-${f.kind}`}>
+        {lines[0]!.text}
+      </Banner>
+      {lines.slice(1).map((l) => (
+        <Muted key={l.key} testID={`share-public-check-${l.key}`}>
+          {l.text}
+        </Muted>
+      ))}
+      {needsGuide && (
+        <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(PUBLIC_LISTS_GUIDE_URL)} testID="share-public-check-guide">
+          <Text style={{ color: c.accent, fontSize: 14, textDecorationLine: 'underline' }} maxFontSizeMultiplier={2}>
+            {t('sharing.public.checkGuide')}
+          </Text>
+        </Pressable>
+      )}
+    </View>
   );
 }
 

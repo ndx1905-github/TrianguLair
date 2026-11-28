@@ -95,5 +95,8 @@ export const APP_CONTACT_URL: string =
 export const WEB_HOSTING_GUIDE_URL: string =
   process.env.EXPO_PUBLIC_WEB_GUIDE_URL ?? `${APP_CONTACT_URL}/blob/main/docs/self-host-web.md`;
 
+/** The guide's section on public lists: what uMap and other websites need to read the public file. */
+export const PUBLIC_LISTS_GUIDE_URL: string = `${WEB_HOSTING_GUIDE_URL.replace(/#.*$/, '')}#public-lists-umap-and-other-websites`;
+
 /** Force the UI language ("en" or "fr"); default: the device language. */
 export const FORCED_LOCALE: string | undefined = process.env.EXPO_PUBLIC_LOCALE || undefined;

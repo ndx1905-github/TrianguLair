@@ -7,6 +7,17 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Share screen of a public list: **Check the file** reads the public lists file like a stranger would (no
+  password, no cookie) and says what is wrong: a password or login page (401, 403, an HTML page), no file yet
+  (404), an address uMap's server cannot reach (`localhost`, a private IP, a local name), and, in the phone
+  apps, whether other websites may read it (CORS, `Access-Control-Allow-Origin: *`). On the web, no answer
+  is explained as no network or CORS.
+- docs/self-host-web.md: "Public lists (uMap and other websites)": how uMap reads the file, an nginx rule
+  that lets any website read the Nextcloud public share (`GET`, `HEAD`, `OPTIONS` on `/public.php/dav/`
+  only), checks with `curl`, and the YunoHost login page case.
+
 ### Changed
 
 - Importing a large file is much faster: matching to OpenStreetMap asks only for a small area around each place
@@ -20,6 +31,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 - The osm package's default response cache ages entries on the client's clock (its tests no longer depend on
   today's date).
+- "View on uMap" with a file address that contains `%` escapes: uMap decodes `dataUrl` twice, so such an
+  address is now encoded once more and reaches uMap unchanged.
+- The help under "View on uMap" says what the link needs: uMap's server downloads the file, so it must be
+  readable by anyone on the Internet without a password or login page; no CORS rule is needed for it.
 
 ## [0.9.0-beta.10] - 2026-11-23
 

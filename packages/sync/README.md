@@ -208,8 +208,11 @@ Places (kind 1), version 1, a GeoJSON FeatureCollection (so a decrypted pack is 
   stays out of the file until the author confirms it as an explicit `include` of the filter (`heldPublicPlaces` lists
   the ones waiting; the app warns before a place enters a public list by hand: review M-02). "View on uMap" = `umapUrl(publicListsUrl(location))`:
   `https://umap.openstreetmap.fr/<lang>/map/new/?dataUrl=<file>&dataFormat=geojson` (uMap's own query parameters,
-  read by `loadDataFromQueryString`; the instance fetches the file through its proxy, so no CORS rule is needed for
-  uMap). It opens a new uMap map with a copy of the file's current content, all my public lists in one layer.
+  read by `loadDataFromQueryString`; the instance fetches the file through its proxy, `/ajax-proxy/<ttl>/?url=…`, so
+  no CORS rule is needed for uMap, but the file must answer anyone, at a public address: `umapCanReach(file)` is false
+  for `localhost`, private IPs and local names, which the proxy refuses; uMap decodes `dataUrl` once more, so an
+  address with `%` escapes is encoded twice). It opens a new uMap map with a copy of the file's current content, all
+  my public lists in one layer.
 
 ## Personal photos (T-111b)
 
