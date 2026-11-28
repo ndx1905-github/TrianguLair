@@ -167,13 +167,31 @@ No tag is ever preselected as "Don't import".
 
 ## Matching to OpenStreetMap
 
-- **Network.** Places are grouped into tiles of 0.01° (about 1 km); each tile
-  is **one** Overpass bbox query (named POIs, widened by the 250 m search
-  radius, under the osm package's area limit). Places without coordinates are
-  searched by name (and address) **with Photon only** (`autocomplete` mode):
-  Nominatim's policy discourages bulk geocoding. The osm client's rate limits,
-  cache and failover apply. Offline, places become manual points
-  (`lookupFailed`), and those without coordinates stay unlocated.
+- **Network.** Few requests, two at a time, failing fast (`FETCH_RULES`).
+  Places are grouped into tiles of 0.01° (about 1 km); a tile asks only for a
+  small bbox around its places (their extent widened by the 250 m search
+  radius, or one bbox per place when they are far apart in the tile), so an
+  isolated place costs about 500 m × 500 m, not a whole tile. Up to 40 such
+  bboxes (about 12 km² in all, in spatial order) go in **one** Overpass query
+  (`OverpassClient.inBBoxes`: a union of `nwr(bbox)[name]…` statements,
+  `out tags center`, at most 5,000 elements); an answer that hits the cap is
+  asked again in two halves, so no candidate is lost in dense areas. Each
+  place is then classified against the candidates of its own bbox only, so
+  the matching is the same as with one query per place. Two queries run at a
+  time on two different servers (the osm client keeps one query in flight per
+  server). A query has 30 s (`[timeout:25]` on the server); a 429, 5xx,
+  timeout or unreadable answer moves it to the next server at once, without
+  waiting, and that server is tried last for 30 s (doubling, up to 5 min). A
+  query that failed everywhere is tried once more at the end, in two halves;
+  if that fails too, its places become manual points flagged `lookupFailed`
+  ("to check"). Example: 500 places spread over 200 towns take about 13
+  requests instead of about 490 tile queries. Places without coordinates are
+  searched by name (and address) **with Photon only** (`autocomplete` mode),
+  two at a time (Photon's client limit): Nominatim's policy discourages bulk
+  geocoding. The progress counts places (`onProgress(done, total)`). Offline,
+  places become manual points (`lookupFailed`), and those without coordinates
+  stay unlocated. A lookup without `inBBoxes` (tests, older clients) gets one
+  `inBBox` call per bbox.
 - **Score.** Name similarity from `@triangulair/data` (Sørensen–Dice on
   bigrams, generic words ignored, whole-word containment = 1), +0.15 when the
   candidate's street address appears in the imported address; distance costs
@@ -206,7 +224,7 @@ No tag is ever preselected as "Don't import".
   all out or keeps them (kept by default). Written places get the closure
   system's flag (`status: 'maybe_closed'` and `closedSignals` in the place
   cache), so the card shows the "Maybe closed" badge. No extra network query:
-  the tags come with the tile queries. The tile query returns live POIs only,
+  the tags come with the bbox queries. The bbox query returns live POIs only,
   so a place mapped only as `disused:amenity=…` is seen as "not found nearby".
 
 ## Writing
@@ -281,5 +299,6 @@ ignored, warning); a higher `version` is refused.
 4. **Preview on a map.** The spec says doubtful matches are validated "on the
    map"; the preview is a list with distances for now.
 5. **Large files.** Parsing is synchronous (a few ms per thousand rows);
-   writing is batched. A 10,000-place Takeout would mean about 100 Overpass
-   tile queries for a city-scale export, far more for places spread worldwide.
+   writing is batched. A 10,000-place Takeout spread worldwide would mean
+   about 250 Overpass queries (40 bboxes each), fewer for a city-scale export
+   (merged bboxes), more in very dense areas (answers split at 5,000 elements).

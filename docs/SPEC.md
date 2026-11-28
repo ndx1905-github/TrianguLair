@@ -306,6 +306,7 @@ Processing:
 - A tag of the source that is really a status ("À essayer", "to try") becomes the status. Practical criteria (terrace, vegetarian, takeaway) come from OpenStreetMap, so such tags stay tags.
 - Places that may no longer exist according to OpenStreetMap (the matched object carries a closed signal of "Closed place detection", or the source gives a category and OSM has no place of that name nearby) are counted in the preview; I keep them, flagged "maybe closed", or leave them out. Nothing is dropped silently.
 - Final summary: number of places imported, linked to OSM, to check, ignored; import can be undone in one gesture for a few days.
+- Network: matching a large file takes minutes, not hours, while staying light on the public OSM servers. Only a small area around each place is asked for, and many such areas go in one Overpass query (about 40 per query: 500 places spread over 200 towns take about 13 queries). Two queries run at a time, on two different servers; a busy or failing server (rate limit, error, no answer within 30 s) is skipped at once for the next one and set aside for a while. A query that fails on every server is tried once more at the end; its places then become manual points "to check". Places without coordinates are searched by name with Photon, two at a time. The progress shows the places matched so far ("120 of 505 places").
 
 ### Closed place detection
 

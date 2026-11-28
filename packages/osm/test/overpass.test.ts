@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { AbortError, InvalidArgumentError, RateLimitedError } from '../src/errors.ts';
 import { MemoryCache } from '../src/http/cache.ts';
-import { OverpassClient, OverpassRuntimeError, buildAroundQuery, buildElementsQuery } from '../src/overpass.ts';
-import { fakeFetch, fixture, testHttp } from './support/fake.ts';
+import { OverpassClient, OverpassRuntimeError, buildAroundQuery, buildBBoxesQuery, buildElementsQuery } from '../src/overpass.ts';
+import { fakeClock, fakeFetch, fixture, json, testHttp } from './support/fake.ts';
 
 const A = 'https://overpass-a.test/api/interpreter';
 const B = 'https://overpass-b.test/api/interpreter';
+const C = 'https://overpass-c.test/api/interpreter';
 const center = { lat: 48.859, lon: 2.362 };
 
 const decode = (body: string | undefined) => decodeURIComponent((body ?? '').replace(/^data=/, ''));
@@ -59,7 +60,8 @@ describe('OverpassClient against recorded responses', () => {
 
   it('nearby honors limit and caches the answer', async () => {
     const ff = fakeFetch().on('around', fixture('overpass/nearby-marais.json'));
-    const client = new OverpassClient({ http: testHttp(ff, { cache: new MemoryCache() }), endpoints: [A] });
+    const clock = fakeClock();
+    const client = new OverpassClient({ http: testHttp(ff, { clock, cache: new MemoryCache({ now: clock.now }) }), endpoints: [A] });
     expect(await client.nearby(center, { limit: 3 })).toHaveLength(3);
     await client.nearby(center, { limit: 3 });
     expect(ff.calls).toHaveLength(1);
@@ -96,8 +98,9 @@ describe('OverpassClient against recorded responses', () => {
       .on((c) => c.url === A, new Response('Too Many Requests', { status: 429 }), 1)
       .on((c) => c.url === A, fixture('overpass/runtime-error.json'), 1)
       .on((c) => c.url === B, fixture('overpass/nearby-marais.json'));
-    const cache = new MemoryCache();
-    const client = new OverpassClient({ http: testHttp(ff, { cache }), endpoints: [A, B] });
+    const clock = fakeClock();
+    const cache = new MemoryCache({ now: clock.now });
+    const client = new OverpassClient({ http: testHttp(ff, { clock, cache }), endpoints: [A, B] });
     expect((await client.nearby(center)).length).toBeGreaterThan(0);
     expect(ff.calls.map((c) => c.url)).toEqual([A, B]);
     // Cached under an endpoint-independent key: served from cache next time.
@@ -144,5 +147,90 @@ describe('OverpassClient against recorded responses', () => {
       { center: { lat: 48.8601, lon: 2.3633 } },
     );
     expect(places[0]!.name).toBe('Fromagerie Martin');
+  });
+});
+
+describe('inBBoxes (bulk, fail fast)', () => {
+  const box1 = { south: 48.858, west: 2.36, north: 48.861, east: 2.365 };
+  const box2 = { south: 45.76, west: 4.83, north: 45.765, east: 4.836 };
+
+  it('one query for several bboxes: a union of named-POI statements, capped output', () => {
+    expect(buildBBoxesQuery([box1, box2], 25, 3000)).toBe(
+      [
+        '[out:json][timeout:25];',
+        '(',
+        'nwr(48.858,2.36,48.861,2.365)[name][~"^(amenity|shop|tourism|leisure|historic|craft|office|natural)$"~"."];',
+        'nwr(45.76,4.83,45.765,4.836)[name][~"^(amenity|shop|tourism|leisure|historic|craft|office|natural)$"~"."];',
+        ');',
+        'out tags center qt 3000;',
+      ].join('\n'),
+    );
+  });
+
+  it('returns the places of every bbox and whether the answer hit the cap', async () => {
+    const ff = fakeFetch().on('nwr(45.76', fixture('overpass/nearby-marais.json'));
+    const client = new OverpassClient({ http: testHttp(ff), endpoints: [A] });
+    const r = await client.inBBoxes([box1, box2]);
+    expect(ff.calls).toHaveLength(1);
+    expect(r.places.map((p) => p.name)).toContain('Fromagerie Martin');
+    expect(r.places.map((p) => p.name)).not.toContain('Parking Saint-Gilles');
+    expect(r.truncated).toBe(false);
+    const capped = await client.inBBoxes([box1, box2], { limit: 2, cache: 'no-store' });
+    expect(capped.truncated).toBe(true);
+  });
+
+  it('refuses too many or too large bboxes', async () => {
+    const client = new OverpassClient({ http: testHttp(fakeFetch()), endpoints: [A] });
+    await expect(client.inBBoxes([{ south: 48, west: 2, north: 49, east: 3 }])).rejects.toBeInstanceOf(InvalidArgumentError);
+    await expect(client.inBBoxes(Array.from({ length: 51 }, () => box1))).rejects.toBeInstanceOf(InvalidArgumentError);
+  });
+
+  it('lanes start on different endpoints', async () => {
+    const ff = fakeFetch().on('interpreter', fixture('overpass/empty.json'));
+    const client = new OverpassClient({ http: testHttp(ff), endpoints: [A, B, C] });
+    await Promise.all([client.inBBoxes([box1], { lane: 0 }), client.inBBoxes([box2], { lane: 1 })]);
+    expect(ff.calls.map((c) => c.url).sort()).toEqual([A, B]);
+  });
+
+  it('a 502, 429, timeout or HTML page moves to the next endpoint at once, without retrying the same one', async () => {
+    const clock = fakeClock();
+    const ff = fakeFetch()
+      .on((c) => c.url === A, new Response('<html>Bad Gateway</html>', { status: 502 }))
+      .on((c) => c.url === B, () => json('<html>busy</html>'))
+      .on((c) => c.url === C, fixture('overpass/nearby-marais.json'));
+    const client = new OverpassClient({ http: testHttp(ff, { clock }), endpoints: [A, B, C] });
+    const r = await client.inBBoxes([box1]);
+    expect(r.places.length).toBeGreaterThan(0);
+    expect(ff.calls.map((c) => c.url)).toEqual([A, B, C]);
+    // No backoff sleep between endpoints.
+    expect(clock.sleeps.filter((ms) => ms > 1000)).toEqual([]);
+    // A and B failed: the next bulk query starts on C, even on lane 0.
+    await client.inBBoxes([box2]);
+    expect(ff.calls.map((c) => c.url)).toEqual([A, B, C, C]);
+    // After the cooldown, A is tried first again.
+    clock.advance(60_000);
+    await client.inBBoxes([box1], { cache: 'no-store', limit: 7 });
+    expect(ff.calls.slice(4).map((c) => c.url)).toEqual([A, B, C]);
+  });
+
+  it('a request that hangs times out after the bulk timeout and fails over', async () => {
+    const ff = fakeFetch()
+      .on((c) => c.url === A, () => new Promise<Response>(() => {}))
+      .on((c) => c.url === B, fixture('overpass/empty.json'));
+    const client = new OverpassClient({ http: testHttp(ff), endpoints: [A, B] });
+    const r = await client.inBBoxes([box1], { timeoutMs: 20 });
+    expect(r.places).toEqual([]);
+    expect(ff.calls.map((c) => c.url)).toEqual([A, B]);
+  });
+
+  it('throws when every endpoint failed; a bad query (400) does not fail over', async () => {
+    const ff = fakeFetch().on('interpreter', new Response('', { status: 504 }));
+    const client = new OverpassClient({ http: testHttp(ff), endpoints: [A, B] });
+    await expect(client.inBBoxes([box1])).rejects.toMatchObject({ status: 504 });
+    expect(ff.calls).toHaveLength(2);
+    const bad = fakeFetch().on('interpreter', new Response('syntax', { status: 400 }));
+    const c2 = new OverpassClient({ http: testHttp(bad), endpoints: [A, B] });
+    await expect(c2.inBBoxes([box1])).rejects.toMatchObject({ status: 400 });
+    expect(bad.calls).toHaveLength(1);
   });
 });

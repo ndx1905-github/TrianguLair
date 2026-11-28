@@ -28,7 +28,7 @@ describeOpening(openingStatus(card.openingHours, new Date(), openingContextOf(ca
 | Module | What |
 | --- | --- |
 | `http/` | Shared HTTP layer: identification headers, per-service rate limits, request coalescing, cache with TTL and stale-if-error, timeouts, retries honoring `Retry-After`, per-caller abort |
-| `overpass.ts` | `nearby`, `inBBox`, `getElement`/`getPlace`, `getElements` (batches), endpoint failover |
+| `overpass.ts` | `nearby`, `inBBox`, `inBBoxes` (bulk: many bboxes in one query, fail-fast failover by lane), `getElement`/`getPlace`, `getElements` (batches), endpoint failover |
 | `search.ts` | `PhotonClient`, `NominatimClient`, `PlaceSearch` (fallback rules), `SearchSession` (debounce + abort) |
 | `categories.ts` | Stable category ids (`CATEGORY_IDS`), groups and suggested Maki icons |
 | `normalize.ts` | `normalizeElement` → `PlaceInfo` (cuisine, `diet:*`, terrace, happy hours, reservation, fee/charge, contact, address…) |
@@ -46,7 +46,7 @@ describeOpening(openingStatus(card.openingHours, new Date(), openingContextOf(ca
 | All | Identifying `User-Agent` (name, version, contact; stock agents refused) and `Referer` on native platforms. Browsers forbid setting them: there the page's own Referer identifies the app, and Wikimedia gets `Api-User-Agent`. Addresses are configurable. |
 | Nominatim | 1 request per second max, one at a time; results cached 7 days; **never** used for search-as-you-type (forbidden by the policy), only for an explicit search or when Photon is down; `email=` when configured. |
 | Photon | Made for search-as-you-type; debounced, superseded requests aborted, results cached. |
-| Overpass | One query in flight per endpoint, 1 s between queries, 429/504 pause the endpoint (`Retry-After`), failover to the next endpoint, results cached, refreshes batched (100 ids per query), monthly at most per place. |
+| Overpass | One query in flight per endpoint, 1 s between queries, 429/504 pause the endpoint (`Retry-After`), failover to the next endpoint, results cached, refreshes batched (100 ids per query), monthly at most per place. Bulk queries (`inBBoxes`, import): up to 50 bboxes per query, no retry on the same endpoint (a 429/5xx/timeout moves to the next at once and sets that endpoint aside for 30 s, doubling up to 5 min), a `lane` so two callers start on two endpoints, not cached. |
 | OSM API | Only for elements Overpass no longer returns, at most 10 per run, 1 request per second. |
 | Wikimedia | Serial requests, titles batched, metadata cached 30 days, `origin=*`. |
 | Panoramax | Two requests in flight at most, cached 7 days. |

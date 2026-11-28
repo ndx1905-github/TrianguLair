@@ -49,8 +49,9 @@ describe('cache', () => {
 
   it('reload bypasses the read, no-store bypasses both', async () => {
     const ff = fakeFetch().on('a', json({ n: 1 }));
-    const cache = new MemoryCache();
-    const http = testHttp(ff, { cache });
+    const clock = fakeClock();
+    const cache = new MemoryCache({ now: clock.now });
+    const http = testHttp(ff, { clock, cache });
     await http.getJson(req('https://x.test/a'), { cache: 'no-store' });
     expect(cache.size).toBe(0);
     await http.getJson(req('https://x.test/a'));

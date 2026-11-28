@@ -88,6 +88,8 @@ export interface HttpRequest {
   acceptStatus?: number[];
   /** Override `maxRetries` for this request (used for endpoint failover). */
   retries?: number;
+  /** Override the per-attempt timeout for this request, ms. */
+  timeoutMs?: number;
   /**
    * Cache and coalescing key; defaults to method + URL + body. Overpass sets
    * one without the endpoint, so a failover result is found again later.
@@ -153,8 +155,10 @@ export class HttpClient {
     // Keep `this` unbound: some platforms' fetch throws when called as a method.
     this.fetchFn = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.platform = options.platform ?? detectPlatform();
-    this.cache = options.cache ?? new MemoryCache();
     this.clock = options.clock ?? realClock;
+    // The default cache ages entries on the same clock as the client.
+    const clock = this.clock;
+    this.cache = options.cache ?? new MemoryCache({ now: () => clock.now() });
     this.rateLimits = { ...DEFAULT_RATE_LIMITS, ...options.rateLimits };
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.maxRetries = options.maxRetries ?? 1;
@@ -299,10 +303,11 @@ export class HttpClient {
     const onOuter = () => controller.abort();
     outer.addEventListener('abort', onOuter, { once: true });
     let timedOut = false;
+    const timeoutMs = req.timeoutMs ?? this.timeoutMs;
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, this.timeoutMs);
+    }, timeoutMs);
     try {
       let res: Response;
       try {
@@ -314,7 +319,7 @@ export class HttpClient {
         });
       } catch (e) {
         if (outer.aborted) throw new AbortError();
-        if (timedOut) throw new TimeoutError(req.url, this.timeoutMs);
+        if (timedOut) throw new TimeoutError(req.url, timeoutMs);
         throw new NetworkError(req.url, e);
       }
       let text: string;
@@ -322,7 +327,7 @@ export class HttpClient {
         text = await res.text();
       } catch (e) {
         if (outer.aborted) throw new AbortError();
-        if (timedOut) throw new TimeoutError(req.url, this.timeoutMs);
+        if (timedOut) throw new TimeoutError(req.url, timeoutMs);
         throw new NetworkError(req.url, e);
       }
       if (req.acceptStatus?.includes(res.status)) {

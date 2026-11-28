@@ -7,6 +7,20 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Importing a large file is much faster: matching to OpenStreetMap asks only for a small area around each place
+  and puts about 40 of them in one Overpass query (500 places spread over 200 towns: about 13 queries instead of
+  about 490), runs two queries at a time on two different servers, and skips a busy or failing server at once
+  (30 s per query, no long waits or retries on the same server). A query that fails everywhere is tried once more
+  at the end, then its places are left as points to check. Places without coordinates are searched two at a time.
+- The import progress counts places ("120 of 505 places") instead of areas.
+
+### Fixed
+
+- The osm package's default response cache ages entries on the client's clock (its tests no longer depend on
+  today's date).
+
 ## [0.9.0-beta.10] - 2026-11-23
 
 Sync to a WebDAV storage behind a compressing proxy (YunoHost's nginx) no longer fails with 412.

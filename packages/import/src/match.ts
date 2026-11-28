@@ -5,11 +5,15 @@
  * no coordinates. Confident matches are automatic, doubtful ones are offered
  * for a choice, and with no match the place becomes a manual point.
  *
- * Network use is kept low: places are grouped into tiles of about 1 km and
- * each tile is one Overpass bbox query (named POIs), whatever the number of
- * places in it; text searches run one at a time, only for places without
- * coordinates. The lookup is an interface: the app adapts its OSM client
- * (`osmLookupFromClient`), tests use fixtures.
+ * Network use is kept low and fast: places are grouped into tiles of about
+ * 1 km; each tile asks for the named POIs of a small bbox around its places
+ * only (their extent widened by the search radius), and up to 40 such bboxes
+ * go in one Overpass query. Two queries run at a time, on two different
+ * servers; a server that fails is skipped at once, a failed batch is tried
+ * again (split) at the end, then its places become manual points to check.
+ * Text searches (places without coordinates) run two at a time. The lookup
+ * is an interface: the app adapts its OSM client (`osmLookupFromClient`),
+ * tests use fixtures.
  */
 import { haversineM, nameSimilarity, normalizeText, type LatLon, type OsmType } from '@triangulair/data';
 
@@ -45,9 +49,21 @@ export interface BBoxLike {
   east: number;
 }
 
+export interface BBoxesAnswer {
+  candidates: OsmCandidate[];
+  /** The answer hit its element cap: some candidates may be missing. */
+  truncated: boolean;
+}
+
 export interface OsmLookup {
   /** Named POIs in a bbox (at most about 1.5 km across). */
   inBBox(bbox: BBoxLike, signal?: AbortSignal): Promise<OsmCandidate[]>;
+  /**
+   * Named POIs in several such bboxes, in one request. `lane` (0, 1…) tells
+   * parallel callers apart so they start on different servers. Optional:
+   * without it, each bbox is one `inBBox` call.
+   */
+  inBBoxes?(bboxes: BBoxLike[], opts: { signal?: AbortSignal; lane?: number }): Promise<BBoxesAnswer>;
   /** Text search, for places without coordinates. Optional (offline: those places stay unlocated). */
   search?(query: string, opts: { near?: LatLon; signal?: AbortSignal }): Promise<SearchHit[]>;
 }
@@ -75,12 +91,26 @@ export type MatchOutcome =
 
 export interface MatchOptions {
   signal?: AbortSignal;
+  /** Places looked up so far, out of the places to look up (those with coordinates or a name to search). */
   onProgress?: (done: number, total: number) => void;
   /** Tile size in degrees (default 0.01, about 1.1 km north–south). */
   tileDeg?: number;
   /** Search radius around an imported point, meters (default 250). */
   radiusM?: number;
+  /** Requests in flight at a time, bbox queries and text searches each (default 2). */
+  concurrency?: number;
+  /** Most bboxes in one request (default 40). */
+  maxBBoxesPerRequest?: number;
+  /** Most total bbox area in one request, km² (default 12). */
+  maxAreaPerRequestKm2?: number;
 }
+
+/** Defaults of the batching, exported for the tests and the README. */
+export const FETCH_RULES = {
+  concurrency: 2,
+  maxBBoxesPerRequest: 40,
+  maxAreaPerRequestKm2: 12,
+} as const;
 
 /** Thresholds, exported for the tests and the README. */
 export const MATCH_RULES = {
@@ -183,6 +213,104 @@ function aborted(signal?: AbortSignal): void {
   throw e;
 }
 
+/** Smallest bbox holding every place, widened by `marginM` (meters) on each side. */
+export function placesBBox(ps: readonly { lat?: number; lon?: number }[], marginM: number): BBoxLike {
+  let south = 90;
+  let north = -90;
+  let west = 180;
+  let east = -180;
+  for (const p of ps) {
+    if (p.lat === undefined || p.lon === undefined) continue;
+    south = Math.min(south, p.lat);
+    north = Math.max(north, p.lat);
+    west = Math.min(west, p.lon);
+    east = Math.max(east, p.lon);
+  }
+  const mLat = marginM / 111_320;
+  // The widest longitude margin of the box (at its latitude farthest from the equator).
+  const maxAbsLat = Math.min(89, Math.max(Math.abs(south), Math.abs(north)) + mLat);
+  const mLon = marginM / (111_320 * Math.max(0.2, Math.cos((maxAbsLat * Math.PI) / 180)));
+  return {
+    south: Math.max(-90, south - mLat),
+    north: Math.min(90, north + mLat),
+    west: Math.max(-180, west - mLon),
+    east: Math.min(180, east + mLon),
+  };
+}
+
+/** Approximate area of a bbox, km². */
+export function bboxAreaKm2(b: BBoxLike): number {
+  const mid = ((b.south + b.north) / 2) * (Math.PI / 180);
+  return (b.north - b.south) * 111.32 * Math.abs(b.east - b.west) * 111.32 * Math.cos(mid);
+}
+
+const inBox = (b: BBoxLike, c: { lat: number; lon: number }) => c.lat >= b.south && c.lat <= b.north && c.lon >= b.west && c.lon <= b.east;
+
+/** One bbox of a request and the places it serves. */
+interface Area {
+  bbox: BBoxLike;
+  places: ImportedPlace[];
+}
+
+/**
+ * The bboxes of a tile's places: one around all of them, or one per place
+ * when they are far apart in the tile (so a tile with two distant places does
+ * not fetch the whole tile).
+ */
+function tileAreas(ps: ImportedPlace[], radius: number): Area[] {
+  const all = placesBBox(ps, radius);
+  if (ps.length === 1) return [{ bbox: all, places: ps }];
+  const single = (2 * radius) / 1000;
+  if (bboxAreaKm2(all) <= 1.5 * ps.length * single * single) return [{ bbox: all, places: ps }];
+  return ps.map((p) => ({ bbox: placesBBox([p], radius), places: [p] }));
+}
+
+/** Under the osm client's cap on one bulk query (0.006 deg²; it matters near the poles). */
+const MAX_REQUEST_DEG2 = 0.005;
+
+/** Packs areas, in spatial order, into requests under the bbox count and area caps. */
+function packRequests(areas: Area[], maxBoxes: number, maxKm2: number): Area[][] {
+  // Coarse cells of 0.25° first, so a request covers one region rather than a stripe of the world.
+  const cell = (a: Area) => [Math.floor(a.bbox.south / 0.25), Math.floor(a.bbox.west / 0.25), a.bbox.south, a.bbox.west] as const;
+  const sorted = [...areas].sort((a, b) => {
+    const x = cell(a);
+    const y = cell(b);
+    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || x[3] - y[3];
+  });
+  const out: Area[][] = [];
+  let cur: Area[] = [];
+  let km2 = 0;
+  let deg2 = 0;
+  for (const a of sorted) {
+    const k = bboxAreaKm2(a.bbox);
+    const d = (a.bbox.north - a.bbox.south) * (a.bbox.east - a.bbox.west);
+    if (cur.length > 0 && (cur.length >= maxBoxes || km2 + k > maxKm2 || deg2 + d > MAX_REQUEST_DEG2)) {
+      out.push(cur);
+      cur = [];
+      km2 = 0;
+      deg2 = 0;
+    }
+    cur.push(a);
+    km2 += k;
+    deg2 += d;
+  }
+  if (cur.length > 0) out.push(cur);
+  return out;
+}
+
+function halves<T>(xs: T[]): T[][] {
+  const mid = Math.ceil(xs.length / 2);
+  return [xs.slice(0, mid), xs.slice(mid)];
+}
+
+/** Runs `work` over a queue with `n` workers (worker index = lane); the queue may grow while running. */
+async function runQueue<T>(queue: T[], n: number, work: (item: T, lane: number) => Promise<void>): Promise<void> {
+  const worker = async (lane: number) => {
+    for (let item = queue.shift(); item !== undefined; item = queue.shift()) await work(item, lane);
+  };
+  await Promise.all(Array.from({ length: Math.max(1, n) }, (_, i) => worker(i)));
+}
+
 /**
  * Matches every place. Returns outcomes keyed by place key. Places the
  * source already ties to OSM, and zones, are not looked up.
@@ -191,6 +319,7 @@ export async function matchPlaces(places: readonly ImportedPlace[], lookup: OsmL
   const out = new Map<string, MatchOutcome>();
   const deg = opts.tileDeg ?? 0.01;
   const radius = opts.radiusM ?? MATCH_RULES.maxDistanceM;
+  const concurrency = Math.max(1, opts.concurrency ?? FETCH_RULES.concurrency);
   const tiles = new Map<string, ImportedPlace[]>();
   const toSearch: ImportedPlace[] = [];
   for (const p of places) {
@@ -205,64 +334,124 @@ export async function matchPlaces(places: readonly ImportedPlace[], lookup: OsmL
       toSearch.push(p);
     }
   }
-  const total = tiles.size + toSearch.length;
+  let located = 0;
+  for (const ps of tiles.values()) located += ps.length;
+  const total = located + toSearch.length;
   let done = 0;
+  const progress = (n: number) => {
+    done += n;
+    opts.onProgress?.(done, total);
+  };
   opts.onProgress?.(0, total);
-  for (const [k, ps] of tiles) {
-    aborted(opts.signal);
-    let pois: OsmCandidate[] | null = null;
-    if (lookup) {
-      try {
-        pois = await lookup.inBBox(tileBBox(k, deg, radius), opts.signal);
-      } catch (e) {
-        aborted(opts.signal);
-        pois = null;
-        void e;
+  aborted(opts.signal);
+
+  const fetchAreas = async (areas: Area[], lane: number): Promise<BBoxesAnswer> => {
+    const boxes = areas.map((a) => a.bbox);
+    const signal = opts.signal;
+    if (lookup!.inBBoxes) return lookup!.inBBoxes(boxes, { lane, ...(signal && { signal }) });
+    const candidates: OsmCandidate[] = [];
+    for (const b of boxes) candidates.push(...(await lookup!.inBBox(b, signal)));
+    return { candidates, truncated: false };
+  };
+  const settle = (areas: Area[], candidates: OsmCandidate[] | null) => {
+    let n = 0;
+    for (const a of areas) {
+      for (const p of a.places) {
+        if (!candidates) {
+          out.set(p.key, { kind: 'manual', candidates: [], lookupFailed: true });
+        } else {
+          // Only the candidates in the place's own bbox: the request also holds other regions.
+          const b = a.places.length === 1 ? a.bbox : placesBBox([p], radius);
+          out.set(p.key, classify(p, candidates.filter((c) => inBox(b, c)), radius));
+        }
+        n++;
       }
     }
-    for (const p of ps) {
-      out.set(p.key, pois ? classify(p, pois, radius) : { kind: 'manual', candidates: [], lookupFailed: true });
+    progress(n);
+  };
+
+  const bboxPhase = async () => {
+    const areas: Area[] = [];
+    for (const ps of tiles.values()) areas.push(...tileAreas(ps, radius));
+    if (!lookup) {
+      settle(areas, null);
+      return;
     }
-    opts.onProgress?.(++done, total);
-  }
-  for (const p of toSearch) {
-    aborted(opts.signal);
-    if (!lookup?.search) {
-      out.set(p.key, { kind: 'unlocated', candidates: [], lookupFailed: !lookup });
-    } else {
+    const failed: Area[][] = [];
+    const attempt = (retry: boolean) => async (req: Area[], lane: number) => {
+      aborted(opts.signal);
+      let answer: BBoxesAnswer;
       try {
-        const q = p.address ? `${p.name}, ${p.address}` : p.name;
-        let hits = await lookup.search(q, opts.signal ? { signal: opts.signal } : {});
-        if (hits.length === 0 && p.address) hits = await lookup.search(p.address, opts.signal ? { signal: opts.signal } : {});
-        out.set(p.key, classifySearch(p, hits));
+        answer = await fetchAreas(req, lane);
       } catch {
         aborted(opts.signal);
-        out.set(p.key, { kind: 'unlocated', candidates: [], lookupFailed: true });
+        if (retry) settle(req, null);
+        // Tried again at the end, in halves (a smaller query is likelier to pass a busy server).
+        else failed.push(...(req.length > 1 ? halves(req) : [req]));
+        return;
       }
-    }
-    opts.onProgress?.(++done, total);
-  }
-  return out;
+      if (answer.truncated && req.length > 1) {
+        // Too many POIs for one answer: ask again in two halves.
+        queue.unshift(...halves(req));
+        return;
+      }
+      settle(req, answer.candidates);
+    };
+    const queue = packRequests(areas, opts.maxBBoxesPerRequest ?? FETCH_RULES.maxBBoxesPerRequest, opts.maxAreaPerRequestKm2 ?? FETCH_RULES.maxAreaPerRequestKm2);
+    await runQueue(queue, concurrency, attempt(false));
+    queue.push(...failed);
+    await runQueue(queue, concurrency, attempt(true));
+  };
+
+  const searchPhase = async () => {
+    const searchOpts = opts.signal ? { signal: opts.signal } : {};
+    await runQueue([...toSearch], concurrency, async (p) => {
+      aborted(opts.signal);
+      if (!lookup?.search) {
+        out.set(p.key, { kind: 'unlocated', candidates: [], lookupFailed: !lookup });
+      } else {
+        try {
+          const q = p.address ? `${p.name}, ${p.address}` : p.name;
+          let hits = await lookup.search(q, searchOpts);
+          if (hits.length === 0 && p.address) hits = await lookup.search(p.address, searchOpts);
+          out.set(p.key, classifySearch(p, hits));
+        } catch {
+          aborted(opts.signal);
+          out.set(p.key, { kind: 'unlocated', candidates: [], lookupFailed: true });
+        }
+      }
+      progress(1);
+    });
+  };
+
+  // Overpass and Photon are different services: both phases run side by side.
+  await Promise.all([bboxPhase(), searchPhase()]);
+  aborted(opts.signal);
+  // Same order as the input, whatever order the answers came in.
+  return new Map(places.filter((p) => out.has(p.key)).map((p) => [p.key, out.get(p.key)!]));
 }
 
 // ------------------------------------------------------------------ adapter for @triangulair/osm
 
 /** The parts of `@triangulair/osm`'s client the import uses (structural, so this package does not depend on it). */
+/** A place as `@triangulair/osm` returns it (the fields the import reads). */
+export interface OsmPlaceLike {
+  ref: { type: OsmType; id: number };
+  name?: string;
+  location: LatLon | null;
+  primaryTag?: { key: string; value: string };
+  address: { formatted?: string };
+  tags: Record<string, string>;
+}
+
 export interface OsmClientLike {
   overpass: {
-    inBBox(
-      bbox: BBoxLike,
-      opts?: { signal?: AbortSignal; limit?: number },
-    ): Promise<
-      {
-        ref: { type: OsmType; id: number };
-        name?: string;
-        location: LatLon | null;
-        primaryTag?: { key: string; value: string };
-        address: { formatted?: string };
-        tags: Record<string, string>;
-      }[]
-    >;
+    /** Bulk query, fail-fast across servers (osm ≥ the import speed-up). Optional for older clients and tests. */
+    inBBoxes?(
+      bboxes: BBoxLike[],
+      opts?: { signal?: AbortSignal; lane?: number; limit?: number; timeoutMs?: number },
+    ): Promise<{ places: OsmPlaceLike[]; truncated: boolean }>;
+    inBBox(bbox: BBoxLike, opts?: { signal?: AbortSignal; limit?: number }): Promise<OsmPlaceLike[]>;
   };
   search?: {
     search(
@@ -282,23 +471,35 @@ export interface OsmClientLike {
   };
 }
 
+/** Per-request timeout of the import's bulk queries (the Overpass query itself has `[timeout:25]`). */
+export const IMPORT_QUERY_TIMEOUT_MS = 30_000;
+
+const toCandidates = (r: OsmPlaceLike[]): OsmCandidate[] =>
+  r
+    .filter((p) => p.location && p.name)
+    .map((p) => ({
+      ref: p.ref,
+      name: p.name!,
+      lat: p.location!.lat,
+      lon: p.location!.lon,
+      category: p.primaryTag ? `${p.primaryTag.key}=${p.primaryTag.value}` : null,
+      ...(p.address.formatted && { address: p.address.formatted }),
+      tags: p.tags,
+    }));
+
 export function osmLookupFromClient(client: OsmClientLike): OsmLookup {
   const search = client.search;
+  const overpass = client.overpass;
   return {
     async inBBox(bbox, signal) {
-      const r = await client.overpass.inBBox(bbox, { limit: 500, ...(signal && { signal }) });
-      return r
-        .filter((p) => p.location && p.name)
-        .map((p) => ({
-          ref: p.ref,
-          name: p.name!,
-          lat: p.location!.lat,
-          lon: p.location!.lon,
-          category: p.primaryTag ? `${p.primaryTag.key}=${p.primaryTag.value}` : null,
-          ...(p.address.formatted && { address: p.address.formatted }),
-          tags: p.tags,
-        }));
+      return toCandidates(await overpass.inBBox(bbox, { limit: 500, ...(signal && { signal }) }));
     },
+    ...(overpass.inBBoxes && {
+      async inBBoxes(bboxes: BBoxLike[], o: { signal?: AbortSignal; lane?: number }) {
+        const r = await overpass.inBBoxes!(bboxes, { timeoutMs: IMPORT_QUERY_TIMEOUT_MS, ...(o.lane !== undefined && { lane: o.lane }), ...(o.signal && { signal: o.signal }) });
+        return { candidates: toCandidates(r.places), truncated: r.truncated };
+      },
+    }),
     ...(search && {
       async search(q: string, o: { near?: LatLon; signal?: AbortSignal }) {
         // Photon only ("autocomplete" mode): Nominatim's policy discourages bulk geocoding.

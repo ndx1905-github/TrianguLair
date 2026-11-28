@@ -7,6 +7,11 @@
  * slots per IP; 429/504 mean "slow down". We keep one query in flight per
  * endpoint, cache results, fail over to the next configured endpoint, and
  * batch identifiers for refreshes.
+ *
+ * Bulk work (import matching) uses `inBBoxes`: many small bboxes in one
+ * query, no retry on the same endpoint (an overloaded server is skipped at
+ * once and set aside for a while), and a `lane` so two callers start on two
+ * different endpoints.
  */
 import { categorize } from './categories.ts';
 import { BadResponseError, HttpError, InvalidArgumentError, NetworkError, RateLimitedError, TimeoutError, isAbortError } from './errors.ts';
@@ -42,6 +47,24 @@ export interface BBoxOptions extends RequestOptions {
   limit?: number;
 }
 
+export interface BBoxesOptions extends RequestOptions {
+  /** Which endpoint to start with (`lane % endpoints`), so parallel callers use different servers. Default 0. */
+  lane?: number;
+  /** Per-attempt timeout, ms. Default 30 s (the query's own server timeout stays `queryTimeoutSec`). */
+  timeoutMs?: number;
+  /** Element cap of the answer. Default 5000. */
+  limit?: number;
+  /** Cache lifetime; default 0 (bulk answers are large and not asked again). */
+  ttlMs?: number;
+}
+
+export interface BBoxesResult {
+  /** Named places in any of the bboxes (each once), in no particular order. */
+  places: PlaceInfo[];
+  /** The answer hit the element cap: some places may be missing (split the bboxes and ask again). */
+  truncated: boolean;
+}
+
 export interface ElementsResult {
   /** Elements Overpass returned, by `type/id`. */
   found: Map<string, OsmElement>;
@@ -71,6 +94,13 @@ const MAX_BBOX_DEG2 = 0.0006;
 /** Hard cap on elements per answer, as a safety net for dense areas. */
 const MAX_OUT = 500;
 export const ELEMENT_BATCH_SIZE = 100;
+/** `inBBoxes`: most bboxes in one query, their total area (deg², ≈ 40 km² at mid latitudes), default element cap. */
+export const MAX_BBOXES_PER_QUERY = 50;
+const MAX_MULTI_BBOX_DEG2 = 0.006;
+export const MULTI_BBOX_DEFAULT_LIMIT = 5000;
+/** An endpoint that failed a bulk query is tried last for this long (doubling per failure, capped). */
+const COOLDOWN_MS = 30_000;
+const MAX_COOLDOWN_MS = 5 * 60_000;
 
 /** Overpass "remark" values that mean the answer is incomplete. */
 function checkRemark(data: unknown): void {
@@ -112,6 +142,19 @@ export function buildBBoxQuery(b: BBox, timeoutSec = 25): string {
   return [`[out:json][timeout:${timeoutSec}];`, `nwr(${bb})[name][~"^(${keys})$"~"."];`, `out tags center qt ${MAX_OUT};`].join('\n');
 }
 
+/** Union of several bbox queries (named POIs), one answer of at most `limit` elements. */
+export function buildBBoxesQuery(boxes: BBox[], timeoutSec = 25, limit = MULTI_BBOX_DEFAULT_LIMIT): string {
+  if (boxes.length === 0) throw new InvalidArgumentError('At least one bbox is required');
+  const keys = POI_KEYS.join('|');
+  const parts = boxes.map((b) => {
+    assertBBox(b);
+    const bb = [b.south, b.west, b.north, b.east].map((n) => fmtCoord(n)).join(',');
+    return `nwr(${bb})[name][~"^(${keys})$"~"."];`;
+  });
+  const n = Math.max(1, Math.floor(limit));
+  return [`[out:json][timeout:${timeoutSec}];`, '(', ...parts, ');', `out tags center qt ${n};`].join('\n');
+}
+
 export function buildElementsQuery(refs: OsmRef[], timeoutSec = 25): string {
   const ids = { node: [] as number[], way: [] as number[], relation: [] as number[] };
   for (const r of refs) {
@@ -133,6 +176,8 @@ export class OverpassClient {
   private readonly timeoutSec: number;
   private readonly nearbyTtlMs: number;
   private readonly elementTtlMs: number;
+  /** Bulk-query health per endpoint: consecutive failures and until when it is tried last. */
+  private readonly health = new Map<string, { failures: number; until: number }>();
 
   constructor(o: OverpassClientOptions) {
     if (o.endpoints.length === 0) throw new InvalidArgumentError('At least one Overpass endpoint is required');
@@ -170,6 +215,77 @@ export class OverpassClient {
       }
     }
     throw lastError;
+  }
+
+  /**
+   * Runs a bulk query fast: starts on endpoint `lane % n`, then the others;
+   * endpoints that failed recently (or are paused by a 429) go last. No
+   * retry on the same endpoint: a 429, 5xx, timeout or network error moves to
+   * the next one at once. Throws the last error when every endpoint failed.
+   */
+  async queryFast(ql: string, opts: RequestOptions & { lane?: number; timeoutMs?: number; ttlMs?: number } = {}): Promise<OverpassResponse> {
+    const lane = Math.max(0, Math.floor(opts.lane ?? 0));
+    const now = this.http.clock.now();
+    const cooling = (url: string) => (this.health.get(url)?.until ?? 0) > now || this.http.limiter('overpass', url).pausedUntilMs > now;
+    // Lanes spread over the healthy endpoints first, so two callers keep using two servers.
+    const rotate = (xs: string[]) => xs.map((_, i) => xs[(lane + i) % xs.length]!);
+    const order = [...rotate(this.endpoints.filter((u) => !cooling(u))), ...rotate(this.endpoints.filter(cooling))];
+    let lastError: unknown;
+    for (const url of order) {
+      try {
+        const r = await this.http.getJson<OverpassResponse>(
+          {
+            service: 'overpass',
+            url,
+            method: 'POST',
+            body: `data=${encodeURIComponent(ql)}`,
+            contentType: 'application/x-www-form-urlencoded; charset=UTF-8',
+            ttlMs: opts.ttlMs ?? 0,
+            key: `overpass\n${ql}`,
+            validate: checkRemark,
+            retries: 0,
+            timeoutMs: opts.timeoutMs ?? 30_000,
+          },
+          opts,
+        );
+        this.health.delete(url);
+        return r;
+      } catch (e) {
+        // An overloaded server may also answer with an HTML page: fail over on a bad answer too.
+        if (isAbortError(e) || !(failoverable(e) || e instanceof BadResponseError)) throw e;
+        const h = this.health.get(url);
+        const failures = (h?.failures ?? 0) + 1;
+        this.health.set(url, { failures, until: this.http.clock.now() + Math.min(COOLDOWN_MS * 2 ** (failures - 1), MAX_COOLDOWN_MS) });
+        lastError = e;
+      }
+    }
+    throw lastError;
+  }
+
+  /**
+   * Named places in several small bboxes, in one query (import matching).
+   * Each bbox stays under the `inBBox` area limit; at most 50 bboxes and
+   * about 40 km² in all. Fails fast across endpoints (`queryFast`).
+   */
+  async inBBoxes(boxes: BBox[], opts: BBoxesOptions = {}): Promise<BBoxesResult> {
+    if (boxes.length > MAX_BBOXES_PER_QUERY) throw new InvalidArgumentError(`At most ${MAX_BBOXES_PER_QUERY} bboxes per query`);
+    let total = 0;
+    for (const b of boxes) {
+      assertBBox(b);
+      const area = (b.north - b.south) * Math.abs(b.east - b.west);
+      if (area > MAX_BBOX_DEG2) throw new InvalidArgumentError('Area too large for an Overpass query; zoom in');
+      total += area;
+    }
+    if (total > MAX_MULTI_BBOX_DEG2) throw new InvalidArgumentError('Areas too large for one Overpass query; split them');
+    const limit = opts.limit ?? MULTI_BBOX_DEFAULT_LIMIT;
+    const r = await this.queryFast(buildBBoxesQuery(boxes, this.timeoutSec, limit), opts);
+    const places: PlaceInfo[] = [];
+    for (const el of r.elements) {
+      if (!el.tags || !categorize(el.tags)) continue;
+      const p = normalizeElement(el);
+      if (p?.location) places.push(p);
+    }
+    return { places, truncated: r.elements.length >= limit };
   }
 
   /** Named places around a point, nearest first (the add screen's list). */

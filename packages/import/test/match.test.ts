@@ -3,7 +3,12 @@ import { newLocalPlaceId } from '@triangulair/data';
 import { describe, expect, it } from 'vitest';
 
 import {
+  bboxAreaKm2,
   buildPlan,
+  FETCH_RULES,
+  placesBBox,
+  type BBoxLike,
+  type OsmLookup,
   classify,
   matchPlaces,
   osmLookupFromClient,
@@ -85,8 +90,55 @@ describe('tiles', () => {
   });
 });
 
+describe('bulk requests', () => {
+  const recorder = () => {
+    const requests: BBoxLike[][] = [];
+    const lookup: OsmLookup = {
+      async inBBox() {
+        return [];
+      },
+      async inBBoxes(b) {
+        requests.push(b);
+        return { candidates: [], truncated: false };
+      },
+    };
+    return { lookup, requests };
+  };
+
+  it('a place alone gets a small bbox (the search radius), places close together share one', async () => {
+    const { lookup, requests } = recorder();
+    await matchPlaces([place('A', 48.8501, 2.3501), place('B', 48.8503, 2.3504), place('C', 45.7601, 4.8301)], lookup);
+    expect(requests).toHaveLength(1);
+    const boxes = requests[0]!;
+    expect(boxes).toHaveLength(2);
+    for (const b of boxes) expect(bboxAreaKm2(b)).toBeLessThan(0.35);
+  });
+
+  it('two places at opposite corners of a tile get one bbox each, not the whole tile', async () => {
+    const { lookup, requests } = recorder();
+    await matchPlaces([place('A', 48.8501, 2.3501), place('B', 48.8599, 2.3599)], lookup);
+    expect(requests[0]).toHaveLength(2);
+  });
+
+  it('requests stay under the osm client caps, even far north', async () => {
+    const { lookup, requests } = recorder();
+    const ps = Array.from({ length: 300 }, (_, i) => place(`P${i}`, 78 + (i % 20) * 0.05, 15 + Math.floor(i / 20) * 0.05));
+    await matchPlaces(ps, lookup);
+    for (const r of requests) {
+      expect(r.length).toBeLessThanOrEqual(FETCH_RULES.maxBBoxesPerRequest);
+      expect(r.reduce((s, b) => s + (b.north - b.south) * (b.east - b.west), 0)).toBeLessThanOrEqual(0.006);
+    }
+  });
+
+  it('a place near a bbox edge still sees a POI just inside its radius', () => {
+    const b = placesBBox([{ lat: 60, lon: 10 }], 250);
+    // 240 m east at 60° N.
+    expect(10 + 240 / (111_320 * Math.cos((60 * Math.PI) / 180))).toBeLessThan(b.east);
+  });
+});
+
 describe('matchPlaces (fixture lookup, offline)', () => {
-  it('one bbox query per tile, searches only for places without coordinates', async () => {
+  it('one bbox query for the tile, searches only for places without coordinates; progress counts places', async () => {
     const lookup = fixtureLookup();
     const ps = [
       place('Trattoria Da Lucia', 48.8591, 2.36215),
@@ -103,7 +155,8 @@ describe('matchPlaces (fixture lookup, offline)', () => {
     // Found by name only: never automatic.
     expect(m.get('Fromagerie Martin')!.kind).toBe('ambiguous');
     expect(m.get('Nowhere at all')!.kind).toBe('unlocated');
-    expect(progress.at(-1)).toEqual([3, 3]);
+    expect(progress[0]).toEqual([0, 5]);
+    expect(progress.at(-1)).toEqual([5, 5]);
   });
 
   it('source ids and zones are not looked up', async () => {

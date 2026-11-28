@@ -37,6 +37,11 @@ export class RateLimiter {
     return this.waiters.length;
   }
 
+  /** Until when new requests wait (ms since epoch; 0 or past when not paused). */
+  get pausedUntilMs(): number {
+    return this.pausedUntil;
+  }
+
   /** Stop starting requests until `timestamp` (ms since epoch). */
   pauseUntil(timestamp: number): void {
     this.pausedUntil = Math.max(this.pausedUntil, timestamp);

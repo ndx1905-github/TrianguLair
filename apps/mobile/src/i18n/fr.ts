@@ -402,7 +402,7 @@ export const fr: Messages = {
   'import.mapping.needPosition': 'Choisissez les coordonnées, une adresse ou une colonne de liens.',
   'import.mapping.continue': 'Continuer',
   'import.matching': 'Recherche de ces lieux sur OpenStreetMap…',
-  'import.matchingProgress': '{done} zones sur {total}',
+  'import.matchingProgress': '{done} lieux sur {total}',
   'import.offline': 'OpenStreetMap est injoignable : certains lieux seront des points manuels. Vous pourrez réimporter plus tard pour les relier.',
   'import.preview.title': 'Aperçu',
   'import.preview.summary': '{total} lieux dans {file}',

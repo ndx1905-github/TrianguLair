@@ -403,7 +403,7 @@ export const en: Messages = {
   'import.mapping.needPosition': 'Choose the coordinates, an address or a link column.',
   'import.mapping.continue': 'Continue',
   'import.matching': 'Looking for these places on OpenStreetMap…',
-  'import.matchingProgress': '{done} of {total} areas',
+  'import.matchingProgress': '{done} of {total} places',
   'import.offline': 'OpenStreetMap could not be reached: some places will be manual points. You can import again later to link them.',
   'import.preview.title': 'Preview',
   'import.preview.summary': '{total} places in {file}',
