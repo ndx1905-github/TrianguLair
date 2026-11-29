@@ -28,7 +28,6 @@ All notable changes to TrianguLair are listed here. The format follows
   session (about 100 m) is served from memory.
 - "Search by name or address" on the add screen: my places and the base map's first (instant), then Photon in the
   neighbourhood of the point (1.5 km), then more broadly, still nearest first.
-
 - **Removed devices leave no trace.** Settings › Devices lists only my current devices: a device removed or
   declared lost is no longer shown (crossed out, with its removal date), and its entry (certificate, name, date
   added) is deleted from my recovery vault, also when an older copy from another device brings it back. What
