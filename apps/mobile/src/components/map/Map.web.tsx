@@ -20,6 +20,7 @@ import {
   POI_TAP_LAYERS,
   analyzeStyle,
   needsOverpassAmenities,
+  overlayBeforeId,
   overlayLayers,
   overlayPlan,
   poiShownAt,
@@ -31,6 +32,7 @@ import { basePoiFromFeature } from '../../places/basePoi';
 import { osmClient } from '../../osm/client';
 import { clusterBubbleSize, clusterColors } from './cluster';
 import { LongPressDetector } from './longPress';
+import { clusterZIndex, pinZIndex } from './markerOrder';
 import { slideUpZoomsIn } from './oneFingerZoom';
 import { PoiDuplicates } from './poiDuplicates';
 import type { MapCluster, MapPin, MapRegion, MapViewProps } from './types';
@@ -51,7 +53,10 @@ import type { MapCluster, MapPin, MapRegion, MapViewProps } from './types';
  * and metro and tram lines of Settings › Map (mapOverlays.ts), under the zones, with their glyph
  * images (poiGlyphs.ts, drawn here); the toilets and water come from Overpass when the style's
  * tiles have none (amenitiesOverpass.ts). A tap on a place of the base map (ours, or the style's
- * own) reports it (onBasePoiPress) instead of a tap on the map.
+ * own) reports it (onBasePoiPress) instead of a tap on the map; the cursor is a pointer over one.
+ *
+ * Markers stack by markerOrder.ts (CSS z-index): the selected place, then the places matching the
+ * filter, then the greyed ones.
  */
 type MapLibreModule = typeof import('maplibre-gl');
 
@@ -95,7 +100,7 @@ function makePinElement(pin: MapPin, selected: boolean, onPress: (id: string) =>
   if (pin.dots) el.dataset.dots = `${pin.dots.colors.length + pin.dots.more}`;
   el.style.cssText =
     `width:${width}px;height:${height}px;padding:0;margin:0;border:0;background:none;` +
-    `cursor:pointer;display:block;z-index:${selected ? 3 : pin.greyed ? 0 : 1}`;
+    `cursor:pointer;display:block;z-index:${pinZIndex(pin, selected)}`;
   const spec = { colors: pin.colors, iconPath: pin.iconPath, faded: pin.faded, greyed: pin.greyed, maybeClosed: !!pin.maybeClosed, dots: pin.dots ?? null };
   el.innerHTML = pin.badge ? badgeSvg(spec, { width, height }) : pinSvg(spec, { width: PIN_VIEWBOX.width * scale, height: PIN_VIEWBOX.height * scale });
   el.addEventListener('click', (ev) => {
@@ -118,7 +123,7 @@ function makeClusterElement(c: MapCluster, onPress: (id: string) => void): HTMLE
   el.style.cssText =
     `width:${size}px;height:${size}px;border-radius:50%;border:2.5px solid #fff;` +
     `box-shadow:0 0 0 1px rgba(15,23,42,0.35),0 2px 6px rgba(0,0,0,0.25);background:${fill};` +
-    `color:${text};font:700 ${size > 40 ? 15 : 13}px system-ui,sans-serif;cursor:pointer;padding:0;z-index:2;` +
+    `color:${text};font:700 ${size > 40 ? 15 : 13}px system-ui,sans-serif;cursor:pointer;padding:0;z-index:${clusterZIndex(c)};` +
     `display:flex;align-items:center;justify-content:center;opacity:${c.color ? 1 : 0.75}`;
   el.textContent = String(c.count);
   el.addEventListener('click', (ev) => {
@@ -224,7 +229,8 @@ export default function Map({
     baseFiltersRef.current = new globalThis.Map(overlayLayers(info, plan, dark).map((l) => [l.id, l.filter]));
     const layers = overlayLayers(info, plan, dark, hiddenRef.current);
     for (const layer of layers) {
-      m.addLayer(layer as Parameters<GLMap['addLayer']>[0], m.getLayer(OVERLAY_BEFORE) ? OVERLAY_BEFORE : undefined);
+      const before = overlayBeforeId(info, layer.id);
+      m.addLayer(layer as Parameters<GLMap['addLayer']>[0], m.getLayer(before) ? before : m.getLayer(OVERLAY_BEFORE) ? OVERLAY_BEFORE : undefined);
     }
     setOverlayIds(layers.map((l) => l.id).join(' '));
   };
@@ -341,49 +347,89 @@ export default function Map({
       map.on('contextmenu', (e) => press.contextMenu(e.point.x, e.point.y));
       // A pan, zoom or rotation is not a long press.
       map.on('movestart', () => press.cancel());
+      /** The pressable shape (a zone) under a point, if any. */
+      const shapeAt = (point: { x: number; y: number }): string | null => {
+        const m = map!;
+        const layers = PRESSABLE_LAYERS.filter((id) => m.getLayer(id));
+        const hit = layers.length ? m.queryRenderedFeatures([point.x, point.y], { layers }).find((f) => f.properties?.press === 1) : undefined;
+        return hit ? String(hit.properties!.id) : null;
+      };
+      /** The place of the base map (ours, or the style's own) nearest to a point, within POI_TAP_RADIUS. */
+      const poiAt = (point: { x: number; y: number }) => {
+        const m = map!;
+        const poiLayers = [...POI_TAP_LAYERS, ...(infoRef.current?.poiLayerIds ?? [])].filter((id) => m.getLayer(id));
+        if (!poiLayers.length) return undefined;
+        const r = POI_TAP_RADIUS;
+        const zoom = m.getZoom();
+        return m
+          .queryRenderedFeatures(
+            [
+              [point.x - r, point.y - r],
+              [point.x + r, point.y + r],
+            ],
+            { layers: poiLayers },
+          )
+          // Ours are hidden by opacity below their zoom: not tappable then.
+          .filter((f) => !(f.layer.id === POI_DOT || f.layer.id === POI_LABEL) || poiShownAt(f.properties?.rank, zoom))
+          .map((f) => {
+            const poi = basePoiFromFeature({ id: f.id, properties: f.properties, geometry: f.geometry as { type: string; coordinates: unknown } });
+            const at = poi ? m.project([poi.lon, poi.lat]) : null;
+            return poi && at ? { poi, d: Math.hypot(at.x - point.x, at.y - point.y) } : null;
+          })
+          .filter((x): x is NonNullable<typeof x> => x !== null)
+          .sort((a, b) => a.d - b.d)[0]?.poi;
+      };
       map.on('click', (e) => {
         // The release of a long press is not also a tap.
         if (press.swallowClick()) return;
         // A pressable shape (a zone) takes the tap.
-        const m = map!;
-        const layers = PRESSABLE_LAYERS.filter((id) => m.getLayer(id));
-        const hit = layers.length
-          ? m.queryRenderedFeatures(e.point, { layers }).find((f) => f.properties?.press === 1)
-          : undefined;
-        if (hit && cb.current.onShapePress) {
-          cb.current.onShapePress(String(hit.properties!.id));
+        const shape = cb.current.onShapePress ? shapeAt(e.point) : null;
+        if (shape !== null && cb.current.onShapePress) {
+          cb.current.onShapePress(shape);
           return;
         }
         // A place of the base map (ours, or the style's own) offers to add it.
         if (cb.current.onBasePoiPress) {
-          const poiLayers = [...POI_TAP_LAYERS, ...(infoRef.current?.poiLayerIds ?? [])].filter((id) => m.getLayer(id));
-          const r = POI_TAP_RADIUS;
-          const zoom = m.getZoom();
-          const found = poiLayers.length
-            ? m
-                .queryRenderedFeatures(
-                  [
-                    [e.point.x - r, e.point.y - r],
-                    [e.point.x + r, e.point.y + r],
-                  ],
-                  { layers: poiLayers },
-                )
-                // Ours are hidden by opacity below their zoom: not tappable then.
-                .filter((f) => !(f.layer.id === POI_DOT || f.layer.id === POI_LABEL) || poiShownAt(f.properties?.rank, zoom))
-                .map((f) => {
-                  const poi = basePoiFromFeature({ id: f.id, properties: f.properties, geometry: f.geometry as { type: string; coordinates: unknown } });
-                  const at = poi ? m.project([poi.lon, poi.lat]) : null;
-                  return poi && at ? { poi, d: Math.hypot(at.x - e.point.x, at.y - e.point.y) } : null;
-                })
-                .filter((x): x is NonNullable<typeof x> => x !== null)
-                .sort((a, b) => a.d - b.d)[0]
-            : undefined;
-          if (found) {
-            cb.current.onBasePoiPress(found.poi);
+          const poi = poiAt(e.point);
+          if (poi) {
+            cb.current.onBasePoiPress(poi);
             return;
           }
         }
         cb.current.onMapPress?.({ lat: e.lngLat.lat, lon: e.lngLat.lng });
+      });
+      // A hand over what a click would take (a place of the base map, a pressable zone); the map's
+      // own cursor (grab, grabbing while dragging) elsewhere. Our pins and bubbles are buttons with
+      // a pointer cursor of their own. At most one look per frame.
+      let hoverAt: { x: number; y: number } | null = null;
+      let hoverFrame = 0;
+      const setCursor = (c: '' | 'pointer') => {
+        if (canvas.style.cursor !== c) canvas.style.cursor = c;
+      };
+      const clickableAt = (point: { x: number; y: number }): boolean =>
+        (!!cb.current.onShapePress && shapeAt(point) !== null) || (!!cb.current.onBasePoiPress && poiAt(point) !== undefined);
+      map.on('mousemove', (e) => {
+        // A drag: the map's grabbing cursor.
+        if ((e.originalEvent as MouseEvent | undefined)?.buttons) {
+          hoverAt = null;
+          setCursor('');
+          return;
+        }
+        hoverAt = e.point;
+        if (hoverFrame) return;
+        hoverFrame = requestAnimationFrame(() => {
+          hoverFrame = 0;
+          if (cancelled || !hoverAt) return;
+          try {
+            setCursor(clickableAt(hoverAt) ? 'pointer' : '');
+          } catch {
+            // A style being replaced: the next move looks again.
+          }
+        });
+      });
+      map.on('mouseout', () => {
+        hoverAt = null;
+        setCursor('');
       });
       // Zones and drafts: one GeoJSON source, added again after every style change (dark mode).
       const addShapes = () => {
