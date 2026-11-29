@@ -7,6 +7,14 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **With a filter on, the map shows only the matching places (no more greyed places).** The places outside the
+  filter (or without the information it needs) leave the map, zones with their shape, and the bubbles count only
+  the matching ones; the filter bar still says how many match ("13 of 1130 places"), and the place whose card is
+  open stays. What's new "See on the map" works the same way: only those places. The list still shows the others,
+  faded.
+
 ## [0.9.0-beta.14] - 2026-11-29
 
 iPhone Home Screen web app: no white bands in dark mode; removed devices leave no trace; reads cut by the server are retried.
@@ -23,11 +31,6 @@ iPhone Home Screen web app: no white bands in dark mode; removed devices leave n
   (about 3 px at zoom 12, 5.5 px from zoom 16), no longer dashed underground (just a little lighter there); trams
   a little thinner; drawn under the street and place names so these stay readable. Light and dark variants; the
   stations keep their small rings and names, in the lines' colour.
-- **With a filter on, the map shows only the matching places (no more greyed places).** The places outside the
-  filter (or without the information it needs) leave the map, zones with their shape, and the bubbles count only
-  the matching ones; the filter bar still says how many match ("13 of 1130 places"), and the place whose card is
-  open stays. What's new "See on the map" works the same way: only those places. The list still shows the others,
-  faded.
 
 ### Fixed
 
@@ -43,6 +46,9 @@ iPhone Home Screen web app: no white bands in dark mode; removed devices leave n
   connection is cut before or during the answer is sent once more at once. WsgiDAV and some NAS write an upload
   in place and cut a download of the same file that races it (my other device publishing at the same moment), as
   do proxies; this showed as "Reading index.json failed: terminated" and made the real-server CI job flaky.
+- **With a filter on, the matching places are drawn above the greyed ones.** A grey bubble no longer covers a
+  coloured pin: from top to bottom, the selected place, then the matching pins and bubbles, then the greyed ones
+  (web and phones).
 - Web: the cursor becomes a hand over a shop or place of the base map that a click would add (and over a zone
   that can be tapped), and goes back to the map's grab cursor elsewhere.
 
