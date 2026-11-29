@@ -7,7 +7,8 @@
  * `https://friends.triangulair.test/pub/<folder>/` answered from Apache's /pub). Ben has no storage
  * and is not her contact: he follows her link-only list with its link alone, then loses it when
  * she makes a new link. Then Anna makes the list public: its GeoJSON file opens (valid, with the
- * ODbL notice) and the uMap link is well-formed; Ben follows the public list by its link too.
+ * ODbL notice), its public page opens for a stranger and the uMap link is well-formed; Ben follows
+ * the public list by its link too.
  *
  * `SHOTS=1` also writes the screenshots of docs/ (share sheet, follow preview, followed lists,
  * gone link, public warning, uMap; French, dark mode, tablet).
@@ -306,6 +307,17 @@ test('link-only list: followed without being a contact, cut by a new link; publi
   if (opened) await opened.waitForURL((u) => u.href.startsWith('https://'), { waitUntil: 'commit', timeout: 15_000 }).catch(() => {});
   expect(opened ? opened.url() : a.url()).toBe(umap.href);
   await opened?.close();
+  // "Public page", the first way: the web app's own read-only page of the file, opened by a
+  // stranger (a new browser context: no identity, no storage) with the list on the map.
+  const pageLink = (await a.getByTestId('share-public-page-link').textContent())!;
+  expect(pageLink.startsWith(`${new URL(a.url()).origin}/v#`)).toBe(true);
+  await expect(a.getByTestId('share-public-page-qr')).toBeVisible();
+  const stranger = await context(browser);
+  await stranger.page.goto(pageLink);
+  await expect(stranger.page.getByTestId('viewer-list-name')).toHaveText(LIST, { timeout: 30_000 });
+  await expect(stranger.page.locator('[data-pin-id]')).toHaveCount(2);
+  expect(stranger.errors).toEqual([]);
+  await stranger.ctx.close();
   await shot(a, 'phone-list-share-public.png');
 
   // Ben follows the public list with its in-app link.

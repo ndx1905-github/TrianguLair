@@ -9,10 +9,12 @@
  * - **Public**: a warning first (anyone can read it, the author is responsible, places that look
  *   like a home; confirming publishes those of a filter list as explicit "include"s), the places
  *   a public filter list holds back because they look like a home (publish them or leave them out,
- *   review M-02), then the address of the GeoJSON file on my storage, "View on uMap" (a uMap map
- *   that imports the file; uMap's server downloads it), "Check the file" (read anonymously, as
- *   uMap and strangers would: password, login page, private address, CORS for other websites) and
- *   the in-app link to follow it.
+ *   review M-02), then the "Public page" of the web app (`/v#<file>`, app/v.tsx: the lists on a
+ *   map for anyone, with its QR code), the address of the GeoJSON file on my storage, "Check the
+ *   file" (read anonymously, as strangers would: password, login page, private address, CORS for
+ *   other websites), "View on uMap" as a second way (a uMap map that imports the file; uMap's
+ *   server downloads it; with the manual import when uMap's link fails) and the in-app link to
+ *   follow it.
  * - **Details**: whether link-only and public lists show my tag names (off by default; dates are
  *   always rounded to the day: review L-03). One setting for all my lists, kept in my vault.
  * - **Friends**: pick who sees this list (its name and places) among my contacts.
@@ -38,9 +40,11 @@ import { HomeConfirm, PublicWarning } from '../../lists/PublicWarning';
 import { checkPublicFile, type PublicFileCheck } from '../../lists/publicFileCheck';
 import { buildListLink, confirmInFilter, homeLikePlaces } from '../../lists/sharing';
 import { useListPlaceIds } from '../../lists/useListData';
+import { linkOrigin, linkOriginIsPlaceholder } from '../../links/origin';
 import { Muted, Section, StorageScreen } from '../../storage/components';
 import { StorageNeeded, useStorageForSharing } from '../../storage/useStorageForSharing';
 import { useSync } from '../../sync/SyncProvider';
+import { buildViewerLink } from '../../viewer/link';
 
 type Busy = null | 'link' | 'new' | 'remove' | 'public' | 'private';
 
@@ -209,14 +213,10 @@ function ShareListScreen() {
 
       {list.visibility === 'public' && pub && busy !== 'public' && (
         <Section title={t('sharing.public.title')}>
+          <PublicPageCard file={pub.file} name={list.name} />
           <Card testID="share-public-ready">
             <Strong>{t('sharing.public.file')}</Strong>
             <LinkActions link={pub.file} message={shareMessage(t('sharing.public.sentence', { name: list.name }), pub.file)} testID="share-public-file" />
-            <Button label={t('sharing.public.umap')} onPress={() => void Linking.openURL(umapUrl(pub.file, { lang: locale }))} testID="share-umap" />
-            <Text selectable style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={1.6} testID="share-umap-url" numberOfLines={2}>
-              {umapUrl(pub.file, { lang: locale })}
-            </Text>
-            <Muted>{t('sharing.public.umapHelp')}</Muted>
             <Button
               kind="secondary"
               label={t('sharing.public.check')}
@@ -233,6 +233,13 @@ function ShareListScreen() {
             />
             {checking && <Muted testID="share-public-checking">{t('sharing.public.checking')}</Muted>}
             {check && check.file === pub.file && !checking && <CheckResult check={check.result} />}
+            <Strong>{t('sharing.public.other')}</Strong>
+            <Button kind="secondary" label={t('sharing.public.umap')} onPress={() => void Linking.openURL(umapUrl(pub.file, { lang: locale }))} testID="share-umap" />
+            <Text selectable style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={1.6} testID="share-umap-url" numberOfLines={2}>
+              {umapUrl(pub.file, { lang: locale })}
+            </Text>
+            <Muted>{t('sharing.public.umapHelp')}</Muted>
+            <Muted testID="share-umap-manual">{t('sharing.public.umapManual')}</Muted>
           </Card>
           <Card testID="share-public-follow">
             <Strong>{t('sharing.public.appLink')}</Strong>
@@ -276,6 +283,38 @@ function ShareListScreen() {
         )}
       </Section>
     </StorageScreen>
+  );
+}
+
+/**
+ * "Public page" (the first way to show a public list): the web app's read-only page of the public
+ * file, `https://<app>/v#<file>` (app/v.tsx), with its QR code, share / copy and "Open the page".
+ */
+function PublicPageCard({ file, name }: { file: string; name: string }) {
+  const { t } = useI18n();
+  const page = buildViewerLink(file, linkOrigin());
+  return (
+    <Card testID="share-public-page">
+      <Strong>{t('sharing.public.page')}</Strong>
+      <Muted>{t('sharing.public.pageLead')}</Muted>
+      {linkOriginIsPlaceholder() && (
+        <Banner tone="warning" testID="share-public-page-placeholder">
+          {t('linkOrigin.placeholderWarning')}
+        </Banner>
+      )}
+      <QrCode value={page} testID="share-public-page-qr" label={t('sharing.public.pageQrLabel')} />
+      <LinkActions link={page} message={shareMessage(t('sharing.public.pageSentence', { name }), page)} testID="share-public-page" />
+      <Button
+        kind="secondary"
+        label={t('sharing.public.pageOpen')}
+        onPress={() => {
+          if (Platform.OS === 'web') globalThis.open?.(page, '_blank', 'noopener');
+          else void Linking.openURL(page);
+        }}
+        testID="share-public-page-open"
+      />
+      <Muted>{t('sharing.public.pageCors')}</Muted>
+    </Card>
   );
 }
 

@@ -1,0 +1,508 @@
+/**
+ * The public page of public lists: `https://<app>/v#<file>` (spec "Viewing without the app";
+ * viewer/link.ts). Read-only, for anyone, with no account: it needs no identity, no storage and no
+ * local database (on the web, the root layout mounts none of them for this page), creates no key
+ * and saves nothing. It reads the public GeoJSON file straight from the author's storage, with a
+ * plain anonymous GET (viewer/load.ts), and shows its lists on the app's own base map, with the
+ * author's pins, a compact card (name, tags, public comment, address and hours when the file has
+ * them, Directions) and "Get TrianguLair" (this web app's address). The OpenStreetMap credit and
+ * the ODbL notice are always shown. Search engines are asked not to index it (`noindex`), and
+ * nothing is measured or sent anywhere but the file's own address.
+ *
+ * Web: the fragment is read from the address bar (and kept there: the page can be reloaded and
+ * shared again). Phones: the link that opened the app.
+ */
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import * as ExpoLinking from 'expo-linking';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import Map from '../components/map/Map';
+import { useBaseMap } from '../components/map/baseMapChoice';
+import type { CameraTarget } from '../components/map/types';
+import { MapAttribution } from '../components/MapAttribution';
+import { Banner, Button, Pill, Segmented } from '../components/ui';
+import { INITIAL_CENTER, INITIAL_ZOOM, PUBLIC_LISTS_GUIDE_URL } from '../config';
+import { useIsDark, useUiColors } from '../hooks/useUiColors';
+import { useI18n } from '../i18n';
+import { linkOrigin } from '../links/origin';
+import { categoryIdOf } from '../lists/listLogic';
+import { fitCamera } from '../places/camera';
+import { categoryLabel } from '../places/card';
+import { directionsLink, webDevice, type DirectionsLink, type Os } from '../places/directions';
+import { decodeViewerFragment } from '../viewer/link';
+import { loadPublicFile, type ViewerLoad } from '../viewer/load';
+import { viewerPins, viewerShapes } from '../viewer/pins';
+import type { ViewerFile, ViewerList, ViewerPlace } from '../viewer/publicFile';
+
+const WEB = Platform.OS === 'web';
+
+function webHash(): string {
+  return WEB && typeof window !== 'undefined' ? window.location.hash : '';
+}
+
+/** The file address of the page: the address bar's fragment (web) or the link that opened the app. */
+function useFileUrl(): string | null {
+  const native = ExpoLinking.useLinkingURL();
+  const [hash, setHash] = useState(webHash);
+  useEffect(() => {
+    if (!WEB || typeof window === 'undefined') return;
+    const on = () => setHash(window.location.hash);
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  if (WEB) return decodeViewerFragment(hash);
+  const i = native ? native.indexOf('#') : -1;
+  return i >= 0 ? decodeViewerFragment(native!.slice(i)) : null;
+}
+
+/** Web: not for search engines, and a title of its own, while this page is shown. */
+function useWebHead(title: string) {
+  useEffect(() => {
+    if (!WEB || typeof document === 'undefined') return;
+    // The static host's copy of the page (scripts/pwa.mjs) already says it.
+    if (document.querySelector('meta[name="robots"]')) return;
+    const meta = document.createElement('meta');
+    meta.name = 'robots';
+    meta.content = 'noindex, nofollow';
+    meta.setAttribute('data-tl-viewer', '');
+    document.head.appendChild(meta);
+    return () => meta.remove();
+  }, []);
+  useEffect(() => {
+    if (!WEB || typeof document === 'undefined') return;
+    const before = document.title;
+    document.title = title;
+    return () => {
+      document.title = before;
+    };
+  }, [title]);
+}
+
+function os(): Os {
+  return Platform.OS === 'ios' || Platform.OS === 'android' || Platform.OS === 'web' ? Platform.OS : 'other';
+}
+
+async function openDirections({ url, fallback, sameTab }: DirectionsLink) {
+  try {
+    if (WEB) {
+      if (sameTab) globalThis.location.href = url;
+      else globalThis.open?.(url, '_blank', 'noopener');
+      return;
+    }
+    await Linking.openURL(url);
+  } catch {
+    if (fallback) await Linking.openURL(fallback).catch(() => undefined);
+  }
+}
+
+function openExternal(url: string) {
+  if (WEB) globalThis.open?.(url, '_blank', 'noopener,noreferrer');
+  else void Linking.openURL(url).catch(() => undefined);
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+export default function PublicViewerRoute() {
+  const c = useUiColors();
+  const { t } = useI18n();
+  const insets = useSafeAreaInsets();
+  const fileUrl = useFileUrl();
+  const [attempt, setAttempt] = useState(0);
+  const [load, setLoad] = useState<ViewerLoad | null>(null);
+  const [listId, setListId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!fileUrl) return;
+    let cancelled = false;
+    setLoad(null);
+    void loadPublicFile(fileUrl).then((r) => {
+      if (!cancelled) setLoad(r);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [fileUrl, attempt]);
+
+  const file = load?.kind === 'ok' ? load.file : null;
+  const list = file ? (file.lists.find((l) => l.id === listId) ?? file.lists[0] ?? null) : null;
+  useWebHead(list?.name ? `${list.name} · TrianguLair` : `${t('viewer.title')} · TrianguLair`);
+
+  return (
+    <View style={[styles.root, { backgroundColor: c.background, paddingTop: insets.top }]} testID="viewer">
+      {!fileUrl ? (
+        <Centered>
+          <Banner tone="warning" testID="viewer-bad-link">
+            {t('viewer.badLink')}
+          </Banner>
+          <GetApp />
+        </Centered>
+      ) : !load ? (
+        <Centered>
+          <Text style={{ color: c.textMuted, fontSize: 15 }} maxFontSizeMultiplier={2} testID="viewer-loading">
+            {t('viewer.loading')}
+          </Text>
+        </Centered>
+      ) : load.kind !== 'ok' ? (
+        <Centered>
+          <Problem load={load} fileUrl={fileUrl} onRetry={() => setAttempt((n) => n + 1)} />
+          <GetApp />
+        </Centered>
+      ) : (
+        <Lists
+          file={load.file}
+          list={list}
+          fileUrl={fileUrl}
+          onPickList={setListId}
+        />
+      )}
+    </View>
+  );
+}
+
+function Centered({ children }: { children: ReactNode }) {
+  return (
+    <ScrollView contentContainerStyle={styles.centered}>
+      <View style={styles.column}>{children}</View>
+    </ScrollView>
+  );
+}
+
+/** Why the file cannot be shown, and what its owner can do. */
+function Problem({ load, fileUrl, onRetry }: { load: Exclude<ViewerLoad, { kind: 'ok' }>; fileUrl: string; onRetry: () => void }) {
+  const c = useUiColors();
+  const { t } = useI18n();
+  const origin = WEB && typeof window !== 'undefined' ? window.location.origin : '';
+  const message =
+    load.kind === 'auth' || load.kind === 'http'
+      ? t(`viewer.problem.${load.kind}`, { status: load.status })
+      : load.kind === 'unreachable'
+        ? WEB
+          ? t('viewer.problem.unreachable', { origin })
+          : t('viewer.problem.unreachableNative')
+        : t(`viewer.problem.${load.kind}`);
+  return (
+    <View style={{ gap: 10 }} testID={`viewer-problem-${load.kind}`}>
+      <Banner tone="warning">{message}</Banner>
+      <Text selectable style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={1.6} numberOfLines={3} testID="viewer-file">
+        {t('viewer.file', { url: fileUrl })}
+      </Text>
+      <View style={styles.row}>
+        <Button label={t('viewer.retry')} onPress={onRetry} testID="viewer-retry" />
+      </View>
+      {load.kind !== 'missing' && load.kind !== 'http' && (
+        <Pressable accessibilityRole="link" onPress={() => openExternal(PUBLIC_LISTS_GUIDE_URL)} testID="viewer-guide">
+          <Text style={{ color: c.accent, fontSize: 14, textDecorationLine: 'underline' }} maxFontSizeMultiplier={2}>
+            {t('viewer.guide')}
+          </Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+/** "Get TrianguLair": this web app's own address (a full page load: the app, not this page). */
+function GetApp() {
+  const c = useUiColors();
+  const { t } = useI18n();
+  if (!WEB) return null;
+  const home = `${linkOrigin()}/`;
+  return (
+    <View style={[styles.getApp, { borderColor: c.border, backgroundColor: c.surface }]} testID="viewer-get-app">
+      <Text style={{ color: c.textMuted, fontSize: 13, flexShrink: 1 }} maxFontSizeMultiplier={2}>
+        {t('viewer.getAppLead')}
+      </Text>
+      <Pressable
+        accessibilityRole="link"
+        onPress={() => {
+          globalThis.location.assign(home);
+        }}
+        testID="viewer-get-app-link"
+        aria-label={t('viewer.getApp')}
+      >
+        <Text style={{ color: c.accent, fontSize: 15, fontWeight: '700' }} maxFontSizeMultiplier={2}>
+          {t('viewer.getApp')}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function Lists({ file, list, fileUrl, onPickList }: { file: ViewerFile; list: ViewerList | null; fileUrl: string; onPickList: (id: string) => void }) {
+  const c = useUiColors();
+  const { t, locale } = useI18n();
+  const insets = useSafeAreaInsets();
+  const [mode, setMode] = useState<'map' | 'list'>('map');
+  const [selected, setSelected] = useState<string | null>(null);
+  const [focus, setFocus] = useState<ViewerPlace | null>(null);
+  const places = list?.places ?? [];
+  const place = places.find((p) => p.id === selected) ?? null;
+  useEffect(() => {
+    setSelected(null);
+    setFocus(null);
+  }, [list?.id]);
+
+  const day = (d: string) => {
+    try {
+      return new Date(`${d}T12:00:00Z`).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' });
+    } catch {
+      return d;
+    }
+  };
+  const meta = [
+    file.author ? t('viewer.by', { name: file.author }) : null,
+    list ? t('viewer.count', { count: places.length }) : null,
+    list?.updated ? t('viewer.updated', { date: day(list.updated) }) : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  return (
+    <View style={styles.root}>
+      <View style={[styles.header, { borderColor: c.border, backgroundColor: c.surface, paddingLeft: 12 + insets.left, paddingRight: 12 + insets.right }]}>
+        <Text style={[styles.title, { color: c.text }]} accessibilityRole="header" maxFontSizeMultiplier={1.8} testID="viewer-list-name">
+          {list ? list.name || (list.name === null ? t('viewer.places') : t('viewer.untitled')) : t('viewer.title')}
+        </Text>
+        {meta ? (
+          <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2} testID="viewer-meta">
+            {meta}
+          </Text>
+        ) : null}
+        <Text style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={1.6} numberOfLines={1} testID="viewer-source">
+          {t('viewer.from', { host: hostOf(fileUrl) })}
+        </Text>
+        {list?.description ? (
+          <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2} numberOfLines={4} testID="viewer-description">
+            {list.description}
+          </Text>
+        ) : null}
+        {file.lists.length > 1 && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pills} accessibilityLabel={t('viewer.lists')} testID="viewer-lists">
+            {file.lists.map((l) => (
+              <Pill
+                key={l.id}
+                label={l.name || (l.name === null ? t('viewer.places') : t('viewer.untitled'))}
+                count={l.places.length}
+                selected={l.id === list?.id}
+                onPress={() => onPickList(l.id)}
+                testID={`viewer-list-${l.id || 'places'}`}
+              />
+            ))}
+          </ScrollView>
+        )}
+        {file.lists.length > 0 && (
+          <Segmented
+            options={[
+              { value: 'map' as const, label: t('viewer.showMap') },
+              { value: 'list' as const, label: t('viewer.showList') },
+            ]}
+            value={mode}
+            onChange={setMode}
+            testID="viewer-mode"
+          />
+        )}
+      </View>
+
+      {file.lists.length === 0 ? (
+        <Centered>
+          <Banner testID="viewer-no-lists">{t('viewer.noLists')}</Banner>
+        </Centered>
+      ) : mode === 'map' ? (
+        <View style={styles.root}>
+          <ViewerMap places={places} selectedId={selected} focus={focus} onSelect={setSelected} />
+          {place && <PlaceCard place={place} onClose={() => setSelected(null)} />}
+        </View>
+      ) : (
+        <ScrollView contentContainerStyle={[styles.listBody, { paddingLeft: 12 + insets.left, paddingRight: 12 + insets.right }]} testID="viewer-place-list">
+          {places.length === 0 && <Text style={{ color: c.textMuted }} maxFontSizeMultiplier={2}>{t('viewer.empty')}</Text>}
+          {places.map((p) => (
+            <Pressable
+              key={p.id}
+              onPress={() => {
+                setSelected(p.id);
+                setFocus(p);
+                setMode('map');
+              }}
+              style={[styles.placeRow, { borderColor: c.border, backgroundColor: c.surface }]}
+              accessibilityRole="button"
+              testID={`viewer-row-${p.id}`}
+            >
+              <Text style={{ color: c.text, fontSize: 16, fontWeight: '700' }} maxFontSizeMultiplier={2}>
+                {p.kind === 'zone' ? `◱ ${p.name}` : p.name}
+              </Text>
+              <PlaceLine place={p} />
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
+
+      <View style={[styles.footer, { borderColor: c.border, backgroundColor: c.surface, paddingBottom: 6 + insets.bottom, paddingLeft: 12 + insets.left, paddingRight: 12 + insets.right }]}>
+        {list && places.length === 0 && mode === 'map' && (
+          <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2} testID="viewer-empty">
+            {t('viewer.empty')}
+          </Text>
+        )}
+        {file.skipped > 0 && (
+          <Text style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={2} testID="viewer-skipped">
+            {t('viewer.skipped', { count: file.skipped })}
+          </Text>
+        )}
+        <Text style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={1.6} testID="viewer-odbl">
+          <Text accessibilityRole="link" onPress={() => openExternal('https://www.openstreetmap.org/copyright')} style={{ textDecorationLine: 'underline' }}>
+            {t('viewer.odbl')}
+          </Text>
+          {' · '}
+          {t('viewer.readOnly')}
+        </Text>
+        <GetApp />
+      </View>
+    </View>
+  );
+}
+
+/** Category or tags, status and price, in one muted line. */
+function PlaceLine({ place }: { place: ViewerPlace }) {
+  const c = useUiColors();
+  const tr = useI18n();
+  const parts = [
+    place.tags.map((x) => x.name).join(', ') || (place.category ? categoryLabel(categoryIdOf(place.category), tr) : place.kind === 'zone' ? tr.t('viewer.zone') : null),
+    place.status ? tr.t(`status.${place.status}`) : null,
+    place.priceLevel ? '€'.repeat(place.priceLevel) : null,
+  ].filter(Boolean);
+  if (!parts.length) return null;
+  return (
+    <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2} numberOfLines={2}>
+      {parts.join(' · ')}
+    </Text>
+  );
+}
+
+function ViewerMap({ places, selectedId, focus, onSelect }: { places: readonly ViewerPlace[]; selectedId: string | null; focus: ViewerPlace | null; onSelect: (id: string | null) => void }) {
+  const c = useUiColors();
+  const dark = useIsDark();
+  const baseMap = useBaseMap(dark);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const pins = useMemo(() => viewerPins(places), [places]);
+  const shapes = useMemo(() => viewerShapes(places, pins, selectedId), [places, pins, selectedId]);
+  const camera = useMemo<CameraTarget | null>(() => {
+    if (size.width === 0) return null;
+    if (focus) return { center: { lat: focus.lat, lon: focus.lon }, zoom: 16, key: Date.now() };
+    const cam = fitCamera(
+      pins.map((p) => ({ lat: p.lat, lon: p.lon })),
+      { width: Math.max(80, size.width - 60), height: Math.max(80, size.height - 120), maxZoom: 15.5, fallback: { center: INITIAL_CENTER, zoom: INITIAL_ZOOM } },
+    );
+    return { ...cam, key: Date.now() };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pins, focus, size.width > 0]);
+  const onLayout = useCallback((e: LayoutChangeEvent) => setSize(e.nativeEvent.layout), []);
+  return (
+    <View style={[styles.root, { backgroundColor: c.surfaceAlt }]} onLayout={onLayout} testID="viewer-map">
+      {size.width > 0 && camera && (
+        <Map
+          baseMap={baseMap}
+          center={camera.center}
+          zoom={camera.zoom}
+          camera={camera}
+          pins={pins}
+          shapes={shapes}
+          selectedPinId={selectedId}
+          onPinPress={(id) => onSelect(id)}
+          onShapePress={(id) => onSelect(id)}
+          onMapPress={() => onSelect(null)}
+        />
+      )}
+      <MapAttribution bottom={6} right={6} />
+    </View>
+  );
+}
+
+/** The compact card of a place: name, tags, public comment, address and hours, Directions. */
+function PlaceCard({ place, onClose }: { place: ViewerPlace; onClose: () => void }) {
+  const c = useUiColors();
+  const { t } = useI18n();
+  const onDirections = () => {
+    const nav = WEB ? (globalThis.navigator as Navigator | undefined) : undefined;
+    const device = nav ? webDevice(nav.userAgent ?? '', nav.maxTouchPoints ?? 0) : undefined;
+    void openDirections(directionsLink(os(), { name: place.name, lat: place.lat, lon: place.lon }, device));
+  };
+  return (
+    <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border, shadowColor: c.shadow }]} testID="viewer-card">
+      <ScrollView style={{ maxHeight: 260 }} contentContainerStyle={{ gap: 6 }}>
+        <View style={styles.cardHead}>
+          <Text style={{ color: c.text, fontSize: 18, fontWeight: '700', flex: 1 }} maxFontSizeMultiplier={1.8} accessibilityRole="header" testID="viewer-card-name">
+            {place.name}
+          </Text>
+          <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('viewer.close')} testID="viewer-card-close">
+            <Text style={{ color: c.textMuted, fontSize: 18 }} maxFontSizeMultiplier={1.4}>
+              ✕
+            </Text>
+          </Pressable>
+        </View>
+        <PlaceLine place={place} />
+        {place.tags.length > 0 && (
+          <View style={styles.tagRow} testID="viewer-card-tags">
+            {place.tags.map((tag, i) => (
+              <Pill key={`${tag.name}-${i}`} label={tag.name} color={tag.color ?? c.textMuted} />
+            ))}
+          </View>
+        )}
+        {place.comment ? (
+          <Text style={{ color: c.text, fontSize: 15 }} maxFontSizeMultiplier={2} testID="viewer-card-comment">
+            {place.comment}
+          </Text>
+        ) : null}
+        {place.address ? (
+          <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2} testID="viewer-card-address">
+            {`${t('viewer.address')}: ${place.address}`}
+          </Text>
+        ) : null}
+        {place.hours ? (
+          <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2} testID="viewer-card-hours">
+            {`${t('viewer.hours')}: ${place.hours}`}
+          </Text>
+        ) : null}
+        <View style={styles.row}>
+          <Button label={`➜ ${t('dir.directions')}`} onPress={onDirections} accessibilityLabel={t('dir.directionsA11y', { name: place.name })} testID="viewer-directions" />
+          {place.osmUrl && <Button kind="secondary" label={t('viewer.osm')} onPress={() => openExternal(place.osmUrl!)} testID="viewer-osm" />}
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  centered: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 20 },
+  column: { width: '100%', maxWidth: 560, gap: 14 },
+  header: { gap: 6, paddingTop: 10, paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth },
+  title: { fontSize: 20, fontWeight: '700' },
+  pills: { gap: 8, paddingVertical: 2 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  listBody: { gap: 8, paddingTop: 12, paddingBottom: 24 },
+  placeRow: { padding: 12, borderRadius: 14, borderWidth: 1, gap: 2 },
+  footer: { gap: 6, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth },
+  getApp: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: 10, borderRadius: 12, borderWidth: 1 },
+  card: {
+    position: 'absolute',
+    left: 10,
+    right: 10,
+    bottom: 28,
+    maxWidth: 560,
+    alignSelf: 'center',
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  cardHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+});

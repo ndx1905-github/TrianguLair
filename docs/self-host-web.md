@@ -317,9 +317,21 @@ in the phone apps.
 A **public** list is published as one plain GeoJSON file, `public/lists.geojson`, in the folder of
 your read address. With a Nextcloud share link as read address, the app reads it at
 `https://cloud.example.org/public.php/dav/files/<token>/public/lists.geojson` (Nextcloud 29 and
-later serve this address **without a password** when the share link has none). Two kinds of
+later serve this address **without a password** when the share link has none). Three kinds of
 readers:
 
+- **The public page** (share screen › *Public page*, the first choice):
+  `https://<your web app>/v#<file>`, a read-only page of this web app that shows the lists of the
+  file on the app's own map, with your pins, a card per place (tags if you publish their names,
+  public comment, Directions) and "Get TrianguLair". Anyone can open it in a browser, without the
+  app or an account; it creates nothing in their browser (no identity, no database). The file's
+  address is after the `#` (base64url), so it never reaches the web app's server or its logs. The
+  **visitor's browser** reads the file, anonymously (no password, no cookie, no referrer): the
+  storage must allow the web app's address, or `*`, on the public path (CORS, below). The page
+  says what is wrong otherwise (no file, a password, a login page, CORS). It is not for search
+  engines (`noindex`) and measures nothing. The page is part of the web app: host the web app
+  (sections 1–3) for it to exist; the phone apps build the link with the address of Settings ›
+  Friends.
 - **"View on uMap"** opens `https://umap.openstreetmap.fr/<lang>/map/new/?dataUrl=<file>&dataFormat=geojson`.
   uMap does **not** read `dataUrl` from the browser: it hands it to its own server (its
   *ajax proxy*, `/ajax-proxy/<ttl>/?url=<file>`), which downloads the file and keeps it for about
@@ -327,9 +339,12 @@ readers:
   anyone (no password on the share link, no YunoHost login page), at an address on the Internet
   (uMap's server refuses `localhost`, private IP addresses and names it cannot resolve), within
   10 seconds and under 25 MB.
-- **Pages that read the file from the browser**: uMap's own *Import data › Copy into the layer*,
-  other map websites (geojson.io…), and friends who use the web version of TrianguLair at another
-  address. Those need `Access-Control-Allow-Origin: *` on the file.
+  Since uMap 3.8.0 this link can fail with *Cannot load remote data*: uMap calls its proxy without
+  the cache time (`/ajax-proxy//?url=…`, a uMap bug). Do it by hand meanwhile (below).
+- **Pages that read the file from the browser**: the public page above, uMap's own *Import data ›
+  Copy into the layer*, other map websites (geojson.io…), and friends who use the web version of
+  TrianguLair at another address. Those need `Access-Control-Allow-Origin: *` on the file (or, for
+  the public page alone, your web app's address).
 
 On the share screen of a public list, **Check the file** reads it like a stranger would (no
 password) and says which of these work. In the phone apps it also says whether other websites may
@@ -391,9 +406,10 @@ Expected: `HTTP/2 200` and `access-control-allow-origin: *`. Instead:
   shows its own login page everywhere except share links).
 - `404`: no public list was published yet, or the read address is not the TrianguLair folder.
 
-If uMap still says *Cannot load remote data* while the check is fine: in uMap, *Import data*,
-paste the file's address, format *GeoJSON*, and choose *Link to the layer as remote data* (uMap's
-server reads it, and the map follows the file when it changes).
+If uMap still says *Cannot load remote data* while the check is fine: on uMap, *Create a map*, then
+*Import data*, paste the file's address, format *GeoJSON*, and choose *Link to the layer as remote
+data*; in the layer's settings › *Remote data*, turn on *Proxy request* (uMap's server reads it, so
+no CORS rule is needed, and the map follows the file when it changes).
 
 ## 5. Install the app on a phone
 
@@ -478,6 +494,13 @@ guide, keeps them apart; that is why it is the recommended setup.
 - **Less protection than the phone apps.** No Face ID / Keychain: the app lock uses a code of your
   own; the local database is not encrypted; keys are encrypted with a browser key that scripts of
   the same site could use. A dedicated domain (section 2) limits who those scripts can be.
+- **Status bar.** iOS ignores `theme-color` for a Home Screen web app's status bar and reads
+  `apple-mobile-web-app-status-bar-style` once, at launch. The build asks for `black-translucent`
+  (white clock and battery, the page under them, `viewport-fit=cover`); the app paints that strip
+  with its own background in the dark theme and a dark band in the light theme. A Home Screen
+  icon added before this version keeps the old light bar until it is removed and added again.
+- **App Library.** iOS files Home Screen web apps under no App Store category; the manifest's
+  `categories` (navigation, travel, lifestyle) is for stores and other platforms that read it.
 - **No install button.** Safari never offers the installation itself: the user goes through Share ›
   Add to Home Screen.
 - **Storage space** is limited by iOS (a share of the free disk space), shared by the database, the
