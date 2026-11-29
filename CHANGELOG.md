@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.11] - 2026-11-29
+
+A softer default base map with shops and toilets, long press to add and one-finger zoom, a much faster import, one Directions button, and a check for public lists.
+
 ### Added
 
 - A base map style of the app's own, "TrianguLair" (light and dark): soft, light and readable, on OpenFreeMap's
