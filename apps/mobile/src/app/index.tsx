@@ -127,7 +127,7 @@ function MapScreen() {
   const bbox = useMemo(() => (region ? padBBox(region.bbox, VIEWPORT_MARGIN) : null), [region]);
   const facts = useViewportFacts(bbox);
   const zones = useZonePlaces(useMemo(() => facts.map((f) => f.id), [facts]));
-  // What's new "See on the map": those places in color, the others faded (like a filter).
+  // What's new "See on the map": only those places (like a filter).
   const highlighted = useMemo(() => (highlight ? new Set(highlight.placeIds) : null), [highlight]);
   const filterActive = isFilterActive(filter) || !!highlighted;
   const now = useMemo(() => new Date(), [facts, filter]); // re-evaluated with the data or the filter
@@ -148,6 +148,8 @@ function MapScreen() {
       const match = highlighted && m === 'match' && !highlighted.has(f.id) ? 'nomatch' : m;
       // Closed places stay in my places but leave the map (unless the "Closed" status is chosen).
       if (match === 'hidden') return [];
+      // With a filter on, only what matches is on the map (the open card's place stays).
+      if (filterActive && match !== 'match' && f.id !== selectedId) return [];
       return [{
         ...buildPin({ facts: f, match }, filter, tags, byId, filterActive, colorOf),
         label: pinLabel(f, nameOf, onMaps),
