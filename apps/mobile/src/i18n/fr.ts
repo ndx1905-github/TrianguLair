@@ -11,6 +11,7 @@ import { photosFr } from './photos.fr';
 import { privacyFr } from './privacy.fr';
 import { pwaFr } from './pwa.fr';
 import { baseMapFr } from './baseMap.fr';
+import { viewerFr } from './viewer.fr';
 
 /** Français. */
 export const fr: Messages = {
@@ -34,6 +35,7 @@ export const fr: Messages = {
   // The installable web app (PWA), kept in its own file.
   ...pwaFr,
   ...baseMapFr,
+  ...viewerFr,
 
   'common.back': 'Retour',
   'common.cancel': 'Annuler',

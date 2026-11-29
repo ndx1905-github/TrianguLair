@@ -1,4 +1,5 @@
 import '../polyfills';
+import { Platform } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -10,10 +11,20 @@ import { ThemeProvider, useIsDark, useUiColors } from '../hooks/useUiColors';
 import { I18nProvider } from '../i18n';
 import { IdentityProvider } from '../identity/IdentityProvider';
 import { LockProvider } from '../identity/LockGate';
+import { StatusBarBand } from '../pwa/StatusBarBand';
 import { PwaUpdatePrompt } from '../pwa/UpdatePrompt';
 import { AppStateProvider } from '../state/AppState';
 import { StorageProvider } from '../storage/StorageProvider';
 import { SyncProvider } from '../sync/SyncProvider';
+import { isViewerPath } from '../viewer/link';
+
+/**
+ * The public page (`/v#…`, app/v.tsx) opened in a browser: read-only, for anyone. It gets the
+ * language, theme and service worker only: no identity, storage, local database or sync is
+ * mounted, so opening it creates no key and touches no data of this browser. Decided once, from
+ * the page's first address; "Get TrianguLair" leaves it with a full page load.
+ */
+const PUBLIC_PAGE = Platform.OS === 'web' && isViewerPath(globalThis.location?.pathname, process.env.EXPO_BASE_URL ?? '');
 
 function ThemedStack() {
   const c = useUiColors();
@@ -27,11 +38,24 @@ function ThemedStack() {
           contentStyle: { backgroundColor: c.background },
         }}
       />
+      <StatusBarBand />
     </>
   );
 }
 
 export default function RootLayout() {
+  if (PUBLIC_PAGE) {
+    return (
+      <SafeAreaProvider>
+        <I18nProvider>
+          <ThemeProvider>
+            <ThemedStack />
+            <PwaUpdatePrompt />
+          </ThemeProvider>
+        </I18nProvider>
+      </SafeAreaProvider>
+    );
+  }
   return (
     <SafeAreaProvider>
       <I18nProvider>

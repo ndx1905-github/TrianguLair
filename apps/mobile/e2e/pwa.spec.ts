@@ -8,6 +8,8 @@
  *   outside the app's own files);
  * - everything works under the sub-path: routes, deep links (/l#…, /i#…, /r#…), assets, the map's worker.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 
 import { autostart, expect, jump, openMap, test } from './helpers';
@@ -60,6 +62,10 @@ test('the manifest is served and valid, with the icons and iOS tags; the service
   expect(pngSize(await (await request.get(apple!)).body())).toEqual({ width: 180, height: 180 });
   await expect(page.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveAttribute('content', 'yes');
   await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute('content', 'TrianguLair');
+  // iOS ignores theme-color for a Home Screen app's status bar: the page runs under it (white text).
+  await expect(page.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).toHaveAttribute('content', 'black-translucent');
+  await expect(page.locator('meta[name="viewport"]')).toHaveAttribute('content', /viewport-fit=cover/);
+  expect(m.categories).toEqual(['navigation', 'travel', 'lifestyle']);
   await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute('content', /^#/);
 
   // The service worker: registered for the sub-path, controls the page, its cache holds the shell.
@@ -123,6 +129,34 @@ test('after one visit, the app opens offline with my places', async ({ page, con
   expect(baseMap.map((c) => c.url)).toContain('https://tiles.openfreemap.org/planet');
   expect(baseMap.filter((c) => !c.url.startsWith('https://tiles.openfreemap.org/'))).toEqual([]);
   expect(cached.filter((c) => c.cache !== `triangulair-basemap ${BASE}/ v1` && !c.cache.startsWith('triangulair-shell'))).toEqual([]);
+});
+
+test('the public page (/v#…) opens from the shell, offline too, and its file is never cached', async ({ page, context }) => {
+  const file = 'https://cloud.example.org/public.php/dav/files/AbCdEf123/public/lists.geojson';
+  const body = readFileSync(join(__dirname, 'fixtures', 'public-lists.geojson'), 'utf8');
+  await context.route('https://cloud.example.org/**', (r) => r.fulfill({ status: 200, contentType: 'application/geo+json', headers: { 'access-control-allow-origin': '*' }, body }));
+  const url = `${BASE}/v#${Buffer.from(file).toString('base64url')}`;
+  await page.goto(url);
+  await expect(page.getByTestId('viewer-list-name')).toHaveText('Brunch', { timeout: 30_000 });
+  await expect(page.locator('[data-pin-id]')).toHaveCount(3);
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+  await controlled(page);
+
+  // Offline: the page itself comes from the service worker; the file is not there (never cached).
+  await context.unroute('https://cloud.example.org/**');
+  await context.route('https://cloud.example.org/**', (r) => r.abort('internetdisconnected'));
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByTestId('viewer-problem-unreachable')).toBeVisible({ timeout: 30_000 });
+  await context.setOffline(false);
+  const cached = await page.evaluate(async () => {
+    const urls: string[] = [];
+    for (const name of await caches.keys()) for (const r of await (await caches.open(name)).keys()) urls.push(r.url);
+    return urls;
+  });
+  expect(cached.filter((u) => u.includes('cloud.example.org') || u.includes('geojson'))).toEqual([]);
+  // No identity or database was created for the page.
+  expect(await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).toEqual([]);
 });
 
 test('the base map is kept by the service worker: the next visit does not download it again', async ({ page }) => {

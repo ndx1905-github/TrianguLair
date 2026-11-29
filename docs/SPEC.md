@@ -103,7 +103,7 @@ Each direction of the relationship is independent:
 - Everything is signed with my key: my friends' apps verify that the content comes from me and has not been modified by the storage.
 - Removing someone: their wraps disappear and the affected pack keys are renewed; their app can no longer decrypt this content and erases it from its cache at the next sync; only copies deliberately made (screenshot, export) or a purposely modified app escape this.
 - "Link-only" list: a key specific to the list, placed after the # in the URL, a part that is never sent to the server; the link opens in the app.
-- "Public" list: published in plaintext (GeoJSON) on the storage, readable by all, including in uMap.
+- "Public" list: published in plaintext (GeoJSON) on the storage, readable by all: on the web app's public page, and in uMap.
 
 ### Organization on the storage
 
@@ -233,7 +233,7 @@ A public list or one received by link can be followed without an account, withou
 Opening a list link:
 
 - **App installed**: preview (map and list of places, author's name, update date), then three actions: "Follow this list", "Add places to my places" (one by one or all), "Ask to follow the author" (sends a request by return link).
-- **App not installed**: a public list is displayed in uMap; a link-only list redirects to the store page.
+- **App not installed**: a public list is displayed on the web app's public page (or in uMap); a link-only list redirects to the store page.
 
 Once followed:
 
@@ -251,11 +251,10 @@ Technical: the list carries its author's public key and signature, which makes i
 
 ### Viewing without the app
 
-In v1, no custom web page:
-
-- **Public list**: already published as plaintext GeoJSON on the author's storage; the app offers a "View on uMap" link, which opens the list on a uMap web map (public instance of OpenStreetMap France or another instance). uMap reads remote data, going through its server if needed, which avoids CORS issues, and updates when the file changes. The author's colors are included in the GeoJSON in a form that uMap can read, at least in part.
+- **Public list, public page** (first choice): the web app has a read-only page, `https://<web app>/v#<file>`, where the fragment is the address of the public GeoJSON file (base64url; after the `#`, so it never reaches the web app's server). The page needs no identity, storage or local database and creates nothing in the visitor's browser; it reads the file with a plain anonymous GET (no credentials, no referrer, never cached by the service worker), validates it defensively (bounded sizes, cleaned strings, invalid features skipped), and shows its lists (switcher), the author's pins on the app's base map, a compact card (name, tags when published, public comment, address and hours when present, Directions) and "Get TrianguLair" (the web app's own address). The OpenStreetMap / ODbL credit is shown; `noindex`; no tracking. The visitor's browser reads the file, so the storage must allow the web app's address or `*` on the public path (CORS); the page explains the error otherwise (no file, password, login page, CORS). The share screen offers it first, with its QR code.
+- **Public list, uMap** (second choice): already published as plaintext GeoJSON on the author's storage; the app offers a "View on uMap" link, which opens the list on a uMap web map (public instance of OpenStreetMap France or another instance). uMap reads remote data, going through its server if needed, which avoids CORS issues, and updates when the file changes. The author's colors are included in the GeoJSON in a form that uMap can read, at least in part.
 - **"Link-only" list**: encrypted, therefore unreadable by uMap; the link opens the app if it is installed, otherwise the store page.
-- Accepted limitations: uMap's own rendering (not our pins or our filters); the uMap server sees the data, which is not a problem for a public list.
+- Accepted limitations: uMap's own rendering (not our pins or our filters); the uMap server sees the data, which is not a problem for a public list. Since uMap 3.8.0 the `dataUrl` link can fail (uMap calls its proxy without a cache time); the share screen explains the manual import (remote data, proxy on).
 
 In v2, if encrypted sharing outside the app is missing: a custom static web page that decrypts in the browser (key in the URL fragment), with map, list, place cards and calls to install the app; hosted on the author's storage when it can serve web pages, or on static hosting run by the project (CORS reading to be verified, especially for Nextcloud).
 
@@ -793,7 +792,7 @@ The app is the only active component: it reads and writes the encrypted packs on
 | Synchronization | Yjs (CRDT) | Automerge (its core is WebAssembly, which Hermes lacks); custom synchronization | Conflict-free merging between devices; pure JavaScript, no WebAssembly or native module, same code on the phone and in tests |
 | Encryption | libsodium | Web Crypto | Proven primitives, same libraries on phone and browser |
 | Storage | WebDAV, S3 or SFTP, behind a common adapter | Read-only HTTPS | Standard, often already available |
-| Viewing without the app | uMap for public lists (v1); custom page in v2 | — | No web code to develop or host in v1 |
+| Viewing without the app | Public lists: the web app's public page `/v#<file>`, and uMap; encrypted page in v2 | — | The web app already exists: the page is one route of it, nothing more to host |
 | Base map | OpenFreeMap (free vector tiles, no key) | PMTiles on one's own storage; OSM vector tiles; Protomaps API | Free, no account; configurable address (details below) |
 | Search | Public Photon or Nominatim | Self-hosted Photon | Search as you type |
 | Place cards | Overpass API | — | Opening hours, cuisine, diets, outdoor seating, entry prices |
@@ -1035,7 +1034,7 @@ Flows to detail:
 - [ ] Editing and deleting: decided (see Features)
 - [ ] Error cases: decided (see Error cases)
 - [ ] Following a list without being a friend: decided (see Features)
-- [ ] Viewing without the app: decided (uMap for public lists in v1, custom page in v2)
+- [ ] Viewing without the app: decided (public lists: the web app's public page and uMap in v1; encrypted page in v2)
 - [x] Imports: decided (see Features); Mapstr and Pin Drop export formats verified (T-009)
 
 Non-functional requirements:

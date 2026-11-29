@@ -7,6 +7,29 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Public page** of public lists in the web app: `https://<web app>/v#<file>`, a read-only page for anyone, without
+  the app or an account. It shows the lists of the public file (switcher), the author's pins on the app's map, a
+  compact card per place (tags when published, public comment, address and hours when present, Directions) and
+  "Get TrianguLair". It needs no identity, storage or local database and creates nothing in the visitor's browser;
+  the file's address is after the `#`, so it never reaches the web app's server; the file is read anonymously
+  (no password, cookie or referrer) and never cached by the service worker. The OpenStreetMap / ODbL credit is
+  shown, the page is `noindex` and measures nothing. Clear messages when the file is missing, asks for a password,
+  answers with a login page, or the storage does not allow the page (CORS), with the guide.
+- Share screen of a public list: **Public page** first, with its QR code, share, copy and "Open the page".
+
+### Changed
+
+- "View on uMap" is now the second choice, with the manual import explained (create a map, Import data, link to
+  the layer as remote data, proxy on): uMap's `dataUrl` link fails since uMap 3.8.0 (a uMap bug; draft report in
+  `docs/notes/umap-bug-dataurl-ttl.md`).
+- iPhone / iPad Home Screen web app: the status bar no longer shows a light band over the dark theme. iOS ignores
+  `theme-color` there; the build now uses `apple-mobile-web-app-status-bar-style` `black-translucent` with
+  `viewport-fit=cover`, and the app paints the strip itself (its background in the dark theme, a dark band in the
+  light theme so the white clock stays readable). Remove and add the Home Screen icon again to get it.
+- Web manifest: `categories` listed as navigation, travel, lifestyle (used by stores that read it; not by iOS).
+
 ## [0.9.0-beta.11] - 2026-11-29
 
 A softer default base map with shops and toilets, long press to add and one-finger zoom, a much faster import, one Directions button, and a check for public lists.

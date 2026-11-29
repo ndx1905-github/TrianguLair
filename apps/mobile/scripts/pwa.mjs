@@ -12,7 +12,7 @@
 //   version derived from their contents, so every build that changes a file gets a new cache, and
 //   the base map hosts (mapHosts(): OpenFreeMap, Jawg and the build's EXPO_PUBLIC_MAP_* hosts);
 // - copies index.html to <route>/index.html for every route without a parameter (/l, /i, /r,
-//   /settings, /lists/follow…), so a plain static host (YunoHost "My webapp": try_files $uri $uri/)
+//   /settings, /lists/follow, the public page /v…), so a plain static host (YunoHost "My webapp": try_files $uri $uri/)
 //   opens a deep link without a server-side fallback. Routes with a parameter (/place/<id>) are
 //   answered by the service worker once it is installed, and before that by the host's "not
 //   found" page, which is the app too: 404.html (GitHub Pages, Netlify, Codeberg Pages…) and
@@ -131,13 +131,21 @@ const head = [
   `<meta name="apple-mobile-web-app-capable" content="yes">`,
   `<meta name="mobile-web-app-capable" content="yes">`,
   `<meta name="apple-mobile-web-app-title" content="${NAME}">`,
-  `<meta name="apple-mobile-web-app-status-bar-style" content="default">`,
+  // iOS ignores theme-color for a Home Screen web app's status bar and reads this once, at launch:
+  // "default" is a light bar, also over the dark theme. "black-translucent" (with viewport-fit=cover,
+  // below) runs the page under it, white text; the app paints that area (src/pwa/StatusBarBand.tsx).
+  `<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">`,
   `<meta name="format-detection" content="telephone=no">`,
 ];
 if (!html.includes('rel="manifest"')) {
   html = html.replace('</head>', `${head.join('\n')}\n</head>`);
   writeFileSync(indexPath, html);
 }
+// The page may run under the status bar and the home indicator (safe-area insets, as the phone apps).
+html = html.replace(/<meta name="viewport" content="([^"]*)"/, (m, content) =>
+  content.includes('viewport-fit') ? m : `<meta name="viewport" content="${content}, viewport-fit=cover"`,
+);
+writeFileSync(indexPath, html);
 
 // 2. The manifest.
 const appVersion = JSON.parse(readFileSync(join(appDir, 'app.json'), 'utf8')).expo.version;
@@ -154,7 +162,8 @@ const manifest = {
   orientation: 'any',
   background_color: LIGHT,
   theme_color: LIGHT,
-  categories: ['travel', 'lifestyle', 'navigation'],
+  // W3C manifest member; browsers' stores may use it. iOS does not (App Library: App Store data).
+  categories: ['navigation', 'travel', 'lifestyle'],
   icons: [
     { src: `${base}/icons/icon-192.png`, sizes: '192x192', type: 'image/png', purpose: 'any' },
     { src: `${base}/icons/icon-512.png`, sizes: '512x512', type: 'image/png', purpose: 'any' },
@@ -190,7 +199,9 @@ for (const route of statics) {
   const dir = dirname(target);
   if (existsSync(dir) && !statSync(dir).isDirectory()) continue;
   mkdirSync(dir, { recursive: true });
-  writeFileSync(target, html);
+  // The public page of public lists (src/app/v.tsx) is not for search engines (the page adds the
+  // tag itself too, for hosts that answer /v with the app's index.html).
+  writeFileSync(target, route === 'v' ? html.replace('</head>', '<meta name="robots" content="noindex, nofollow">\n</head>') : html);
 }
 for (const page of NOT_FOUND_PAGES) {
   mkdirSync(dirname(join(dist, page)), { recursive: true });

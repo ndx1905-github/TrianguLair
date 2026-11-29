@@ -24,7 +24,7 @@ export const sharedListsFr: Messages = {
   'sharing.link.newConfirm': 'Faire un nouveau lien',
   'sharing.link.remove': 'Ne plus partager par lien',
 
-  'sharing.public.lead': 'Tout le monde peut lire une liste publique, même sans l’app (dans uMap). Les lieux connus comme fermés sont retirés.',
+  'sharing.public.lead': 'Tout le monde peut lire une liste publique, même sans l’app (sur sa page publique, ou dans uMap). Les lieux connus comme fermés sont retirés.',
   'sharing.public.title': 'Publique',
   'sharing.public.file': 'Le fichier de la liste (GeoJSON)',
   'sharing.public.sentence': 'Ma liste publique « {name} » :',

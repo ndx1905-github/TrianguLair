@@ -11,6 +11,7 @@ import { photosEn } from './photos.en';
 import { privacyEn } from './privacy.en';
 import { pwaEn } from './pwa.en';
 import { baseMapEn } from './baseMap.en';
+import { viewerEn } from './viewer.en';
 
 /** English (reference dictionary: every key exists here). */
 export const en: Messages = {
@@ -34,6 +35,7 @@ export const en: Messages = {
   // The installable web app (PWA), kept in its own file.
   ...pwaEn,
   ...baseMapEn,
+  ...viewerEn,
 
   'common.back': 'Back',
   'common.cancel': 'Cancel',
