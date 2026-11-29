@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.15] - 2026-11-29
+
+With a filter on, the map shows only the matching places.
+
 ### Changed
 
 - **With a filter on, the map shows only the matching places (no more greyed places).** The places outside the
