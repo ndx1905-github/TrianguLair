@@ -10,6 +10,7 @@ export type { SqlDriver, SqlValue, SqlParams, Row, RunResult } from './driver/ty
 export * from './ids.ts';
 export * from './geo.ts';
 export * from './text.ts';
+export * from './lang.ts';
 export * from './dedup.ts';
 export * from './filter.ts';
 export * from './place.ts';
@@ -51,6 +52,8 @@ export {
   readDeletedAt,
   readSharing,
   readRating,
+  readCommentLang,
+  readCommentTr,
   updateText,
 } from './crdt/doc.ts';
 export type { DataDoc, EditContext, SaveInput, SavePatch, TagInput, TagDeletion, TagInheritance, ListInput, ListPatch, MediaInput, DocMedia, MediaUpload, TrashItemRef } from './crdt/doc.ts';

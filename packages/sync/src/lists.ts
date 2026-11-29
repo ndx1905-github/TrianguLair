@@ -56,12 +56,16 @@ import {
 } from '@triangulair/crypto';
 import { isLocalPlaceId, parseOsmPlaceId } from '@triangulair/data';
 import { PayloadError } from './errors.ts';
-import { parseFeatureArray, type ParsedFeature, type PlaceFeature } from './features.ts';
+import { hasCommentLang, parseFeatureArray, type ParsedFeature, type PlaceFeature } from './features.ts';
 import { parseJsonBody, utf8 } from './payload.ts';
 
 export const LIST_LINK_VERSION = 1;
 export const LISTS_VERSION = 1;
-export const LISTS_MINOR = 0;
+/**
+ * Minor 1: `comment_lang` and `comment_tr` on the places of a link-only list (features.ts), declared
+ * only when one of them has them (an older reader reads such a pack leniently, without them).
+ */
+export const LISTS_MINOR = 1;
 /** Tombstones of deleted link-only lists stay this long (spec: deletion markers are kept six months). */
 export const LIST_TOMBSTONE_MS = 180 * 24 * 3600 * 1000;
 /** Places per link-only list pack (a bigger list is cut in several packs). */
@@ -252,7 +256,7 @@ export function listsCollection(lists: readonly ListEntry[], features: readonly 
     o.items = l.items;
     return o;
   });
-  const meta: Record<string, unknown> = { kind: 'lists', version: LISTS_VERSION };
+  const meta: Record<string, unknown> = { kind: 'lists', version: LISTS_VERSION, ...(features.some(hasCommentLang) && { minor: 1 }) };
   if (opts.author) meta.author = clean(opts.author, 100);
   meta.lists = out;
   return utf8(JSON.stringify({ type: 'FeatureCollection', triangulair: meta, features }));
@@ -338,6 +342,8 @@ export interface PublicListRead {
 }
 
 const PUBLIC_EXTRA = new Set(['list', 'list_name', 'description', '_umap_options', 'url']);
+/** Fields of a public feature's `triangulair` foreign member (public-lists.ts) read as properties. */
+const PUBLIC_MEMBER = ['comment_lang', 'comment_tr'] as const;
 
 /**
  * One list of a public lists file (built by `buildPublicLists`): its definition (null when the file
@@ -369,6 +375,12 @@ export function parsePublicList(bytes: Uint8Array, owner: string, listId: string
     if (!isObj(f) || !isObj(f.properties) || (f.properties as Record<string, unknown>).list !== listId) continue;
     const props: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(f.properties as Record<string, unknown>)) if (!PUBLIC_EXTRA.has(k)) props[k] = v;
+    // The comment's language and versions (a foreign member, so that earlier readers, which read
+    // the properties strictly, skip them): validated like properties, only next to a comment.
+    const extra = (f as Record<string, unknown>).triangulair;
+    if (isObj(extra) && typeof props.comment === 'string') {
+      for (const k of PUBLIC_MEMBER) if (extra[k] !== undefined) props[k] = extra[k];
+    }
     const id = typeof f.id === 'string' && f.id.startsWith(`${listId}/`) ? f.id.slice(listId.length + 1) : null;
     mine.push({ type: 'Feature', id, geometry: f.geometry, properties: props });
   }

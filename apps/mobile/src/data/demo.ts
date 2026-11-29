@@ -49,6 +49,9 @@ export interface DemoPlace {
   status?: SaveStatus;
   price?: PriceLevel;
   comment?: string;
+  /** The comment's language and the author's versions in other languages. */
+  commentLang?: string;
+  commentTr?: Record<string, string>;
   /** The demo friend's rating of the place (stars). */
   friendRating?: Rating;
   /** Days before the seed date (for the "recent" sort). */
@@ -80,7 +83,7 @@ export const DEMO_PLACES: DemoPlace[] = [
   { id: p(7), name: 'Shakespeare and Company', lat: 48.8526, lon: 2.3471, tags: ['shop', 'cafe', 'museum'], ownerIsMe: true, category: 'shop=books', osmTags: { shop: 'books', opening_hours: 'Mo-Su 10:00-20:00', second_hand: 'yes' }, ageDays: 120 },
   { id: p(8), name: 'New Morning', lat: 48.8723, lon: 2.3532, tags: ['music', 'bar'], ownerIsMe: true, category: 'amenity=music_venue', osmTags: { amenity: 'music_venue', opening_hours: 'Mo-Su 19:30-01:00' }, status: 'to_try', ageDays: 8 },
   { id: p(9), name: 'Parc des Buttes-Chaumont', lat: 48.8809, lon: 2.3828, tags: ['park'], ownerIsMe: false, category: 'leisure=park', osmTags: { leisure: 'park', opening_hours: 'Mo-Su 07:00-22:00' }, ageDays: 30 },
-  { id: p(10), name: 'Le Perchoir', lat: 48.8612, lon: 2.3811, tags: ['bar', 'view'], ownerIsMe: false, category: 'amenity=bar', osmTags: { amenity: 'bar', opening_hours: 'Mo-Su 18:00-02:00', outdoor_seating: 'roof', happy_hours: 'Mo-Fr 18:00-20:00' }, ageDays: 12 },
+  { id: p(10), name: 'Le Perchoir', lat: 48.8612, lon: 2.3811, tags: ['bar', 'view'], ownerIsMe: false, category: 'amenity=bar', osmTags: { amenity: 'bar', opening_hours: 'Mo-Su 18:00-02:00', outdoor_seating: 'roof', happy_hours: 'Mo-Fr 18:00-20:00' }, comment: 'Le toit est superbe au coucher du soleil, mais il faut venir tôt.', commentLang: 'fr', commentTr: { en: 'The rooftop is superb at sunset, but come early.' }, ageDays: 12 },
   { id: p(11), name: 'Musée Rodin', lat: 48.8553, lon: 2.3158, tags: ['museum', 'park'], ownerIsMe: false, category: 'tourism=museum', osmTags: { tourism: 'museum', museum: 'art', opening_hours: 'Tu-Su 10:00-18:30', fee: 'yes', outdoor_seating: 'yes' }, ageDays: 25 },
   { id: p(12), name: 'Marché des Enfants Rouges', lat: 48.8628, lon: 2.3618, tags: ['restaurant', 'shop'], ownerIsMe: true, category: 'amenity=marketplace', osmTags: { amenity: 'marketplace', opening_hours: 'Tu-Sa 08:30-20:30; Su 08:30-17:00', outdoor_seating: 'yes', 'diet:vegetarian': 'yes', cuisine: 'moroccan;japanese;italian' }, status: 'tried', price: 2, comment: 'Moroccan stall at the back.', ageDays: 3 },
   { id: p(13), name: 'Hôtel Grand Amour', lat: 48.8746, lon: 2.3597, tags: ['hotel', 'bar', 'restaurant', 'cafe'], ownerIsMe: false, category: 'tourism=hotel', osmTags: { tourism: 'hotel', outdoor_seating: 'yes' }, ageDays: 50 },
@@ -215,6 +218,10 @@ export function seedDemoData(store: DataStore, opts: SeedOptions): boolean {
           ownerId: DEMO_FRIEND.id,
           place,
           ...(d.friendRating && { rating: d.friendRating }),
+          // Her own comment (a place only she has), in French with her English version.
+          ...(!d.ownerIsMe && d.comment && { comment: d.comment, commentVisibility: 'friends' as const }),
+          ...(!d.ownerIsMe && d.comment && d.commentLang && { commentLang: d.commentLang }),
+          ...(!d.ownerIsMe && d.comment && d.commentTr && { commentTr: d.commentTr }),
           theirTags: [...d.tags.map((t) => TAGS[t].label), ...(DEMO_FRIEND_EXTRA_TAGS[d.id] ?? [])],
           createdAt: now - d.ageDays * day,
           updatedAt: now - d.ageDays * day,
@@ -288,6 +295,8 @@ export function seedExamples(store: DataStore, opts: ExampleOptions): boolean {
         priceLevel: d.price ?? null,
         ...(d.friendRating && { rating: d.friendRating }),
         ...(d.comment ? { comment: d.comment, commentVisibility: 'friends' as const } : {}),
+        ...(d.comment && d.commentLang && { commentLang: d.commentLang }),
+        ...(d.comment && d.commentTr && { commentTr: d.commentTr }),
         theirTags: [...d.tags.map((t) => opts.tagName(t)), ...(DEMO_FRIEND_EXTRA_TAGS[d.id] ?? [])],
         createdAt: now - d.ageDays * day,
         updatedAt: now - d.ageDays * day,

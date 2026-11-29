@@ -129,8 +129,8 @@ describe('migration to schema 4 (rating)', () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   it('adds the column and projects ratings already in the document (written by a newer device)', () => {
-    expect(SCHEMA_VERSION).toBe(4);
-    expect(PROJECTION_VERSION).toBe(4);
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(4);
+    expect(PROJECTION_VERSION).toBeGreaterThanOrEqual(4);
     const file = join(dir, 'v3.db');
     const s = DataStore.open({ driver: new NodeSqliteDriver(file), meId: ME, actor: hexActor(7) });
     s.putSave({ place: osmPoint(1, 'Napoli', 48.85, 2.35), status: 'tried', rating: 4 });
@@ -139,11 +139,12 @@ describe('migration to schema 4 (rating)', () => {
       id: `${FRIEND}:3`, ownerId: FRIEND, place: normalizeSnapshot(osmPoint(3, 'Tacos', 48.87, 2.37)), createdAt: 1, updatedAt: 1,
     });
     // Back to what a version-3 app left: no column, an older projection.
-    s.repo.db.exec(`ALTER TABLE saves DROP COLUMN rating; PRAGMA user_version = 3`);
+    s.repo.db.exec(`ALTER TABLE saves DROP COLUMN rating; ALTER TABLE saves DROP COLUMN comment_lang;
+      ALTER TABLE saves DROP COLUMN comment_tr; PRAGMA user_version = 3`);
     s.repo.db.run(`UPDATE meta SET value = '3' WHERE key = 'projection_version'`);
     s.close();
     const r = DataStore.open({ driver: new NodeSqliteDriver(file), meId: ME, actor: hexActor(7) });
-    expect(r.repo.db.get<{ user_version: number }>('PRAGMA user_version')!.user_version).toBe(4);
+    expect(r.repo.db.get<{ user_version: number }>('PRAGMA user_version')!.user_version).toBe(SCHEMA_VERSION);
     expect(r.repo.getSave(r.saveId(P1))).toMatchObject({ status: 'tried', rating: 4 });
     expect(r.repo.getSave(r.saveId('osm:node/2'))!.rating).toBeNull();
     expect(r.repo.getSave(`${FRIEND}:3`)!.rating).toBeNull();

@@ -28,6 +28,7 @@ import { protocolOf } from '../storage/config';
 import { useStorage } from '../storage/StorageProvider';
 import { THEME_MODES, type ThemeMode } from '../theme/themeMode';
 import { PhotoSettings } from '../photos/PhotoSettings';
+import { TranslationSettings } from '../translation/TranslationSettings';
 import { BaseMapSettings } from '../components/map/BaseMapSettings';
 import { MyContentSection } from '../privacy/SettingsSection';
 import { BrowserStorageSection } from '../pwa/BrowserStorageSection';
@@ -288,6 +289,7 @@ function SettingsScreen() {
 
           <BaseMapSettings />
           <PhotoSettings />
+          <TranslationSettings />
           <MyContentSection />
 
           <Section title={t('settings.appearance')}>

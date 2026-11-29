@@ -22,6 +22,12 @@
  *   openstreetmap.org.
  * - Dates are rounded to the day, and tag names are left out unless I opted in
  *   (`featureFor(…, 'public')`, review L-03).
+ * - The comment's language and my versions of it in other languages
+ *   (`comment_lang`, `comment_tr`, only with a public comment) are a foreign
+ *   member of the feature, `"triangulair":{"comment_lang":"fr","comment_tr":{"en":"…"}}`,
+ *   not properties: earlier versions of the app read the properties strictly
+ *   and would refuse the file, and uMap shows every property in its popup.
+ *   Readers that do not know the member ignore it (GeoJSON, RFC 7946 §6.1).
  * - The file names its author's identity (`triangulair.owner`), so a reader
  *   that follows a public list by link (followed.ts) checks it against the
  *   verified index, like everything else.
@@ -71,12 +77,20 @@ export function buildPublicLists(repo: Repository, items: readonly OwnItem[], op
       const it = bySave.get(saveId);
       if (!it || !publishable(l, it)) continue;
       const f = featureFor(it, 'public', { tagNames: !!opts.tagNames });
-      const props: Record<string, unknown> = { ...f.properties, list: l.id, list_name: l.name };
+      const { comment_lang, comment_tr, ...rest } = f.properties;
+      const props: Record<string, unknown> = { ...rest, list: l.id, list_name: l.name };
       if (f.properties.comment) props.description = f.properties.comment;
       const osm = parseOsmPlaceId(it.placeId);
       if (osm) props.url = `https://www.openstreetmap.org/${osm.osmType}/${osm.osmId}`;
       props._umap_options = umapStyle(it);
-      features.push({ type: 'Feature', id: `${l.id}/${it.placeId}`, geometry: f.geometry, properties: props });
+      const member = { ...(comment_lang && { comment_lang }), ...(comment_tr && { comment_tr }) };
+      features.push({
+        type: 'Feature',
+        id: `${l.id}/${it.placeId}`,
+        geometry: f.geometry,
+        properties: props,
+        ...(Object.keys(member).length && { triangulair: member }),
+      });
       count++;
     }
     m.count = count;

@@ -26,6 +26,7 @@ import { CommentsSection } from './CommentsSection';
 import { Banner, Button, Pill, SectionTitle } from './ui';
 import { RatingBadge } from './RatingStars';
 import { tagPath } from '../tags/tree';
+import { detectLanguage } from '../translation/detect';
 
 /** Refresh the OSM data of a place at most this often when its card opens. */
 const REFRESH_AFTER_MS = 7 * 24 * 3600_000;
@@ -233,7 +234,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
         </View>
       ) : null}
 
-      <CommentsSection placeId={placeId} myComment={save?.comment ?? ''} />
+      <CommentsSection placeId={placeId} myComment={save?.comment ?? ''} myLang={save?.commentLang ?? null} />
 
       {manage ? (
         <>
@@ -289,10 +290,29 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
 
           {fields && (
             <>
-              <SaveEditor value={fields} tags={tags} onChange={apply} onCommentCommit={(text) => {
-                // Typing only updates the field; the comment is saved when the field is left.
-                if (save && text !== save.comment) mutate((st) => st.updateSave(placeId, { comment: text }));
-              }} />
+              <SaveEditor
+                value={fields}
+                tags={tags}
+                onChange={apply}
+                onCommentCommit={(text) => {
+                  // Typing only updates the field; the comment is saved when the field is left.
+                  if (!save || text === save.comment) return;
+                  const hadText = !!save.comment.trim();
+                  mutate((st) => st.updateSave(placeId, { comment: text, ...(!text.trim() && { commentLang: null }) }));
+                  // Its language, detected on this device, unless I set one already (I can correct it below).
+                  if (text.trim() && (!save.commentLang || !hadText)) {
+                    void detectLanguage(text).then((lang) => {
+                      if (lang && lang !== save.commentLang) mutate((st) => st.updateSave(placeId, { commentLang: lang }));
+                    });
+                  }
+                }}
+                languages={{
+                  commentLang: save?.commentLang ?? null,
+                  versions: save?.commentTr ?? {},
+                  onLangChange: (lang) => mutate((st) => st.updateSave(placeId, { commentLang: lang })),
+                  onSaveVersion: (lang, text) => mutate((st) => st.updateSave(placeId, { commentTr: { [lang]: text } })),
+                }}
+              />
               <View style={[styles.wrap, { marginTop: 8 }]}>
                 <Button kind="secondary" label={t('fb.manageTags')} onPress={() => router.push('/tags')} testID="card-manage-tags" />
                 {place.status === 'open' && (

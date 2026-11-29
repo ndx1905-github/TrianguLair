@@ -4,6 +4,8 @@
  * further down (the save's fields); a friend's private comment never reaches me, and one they marked
  * private on their save is not shown. A friend's rating shows next to their name ("★ 4"), like
  * their status in the friends section: also for a friend who wrote no comment.
+ * A friend's comment shows in my language when they wrote a version in it, and can be translated
+ * on this device otherwise (`CommentText`).
  */
 import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -16,8 +18,9 @@ import { RatingBadge } from './RatingStars';
 import { useFriendColors } from '../sync/friendColors';
 import { FriendDot } from '../sync/FriendsPicker';
 import { friendSavesOf } from '../sync/FriendsSection';
+import { CommentText, langProps } from '../translation/CommentText';
 
-export function CommentsSection({ placeId, myComment }: { placeId: string; myComment: string }) {
+export function CommentsSection({ placeId, myComment, myLang = null }: { placeId: string; myComment: string; myLang?: string | null }) {
   const c = useUiColors();
   const { t } = useI18n();
   const { repo, version } = useData();
@@ -40,7 +43,7 @@ export function CommentsSection({ placeId, myComment }: { placeId: string; myCom
           <Text style={[styles.who, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
             {t('card.myComment')}
           </Text>
-          <Text style={[styles.text, { color: c.text }]} maxFontSizeMultiplier={2}>
+          <Text style={[styles.text, { color: c.text }]} maxFontSizeMultiplier={2} {...langProps(myLang)}>
             {mine}
           </Text>
         </View>
@@ -55,9 +58,7 @@ export function CommentsSection({ placeId, myComment }: { placeId: string; myCom
             {s.rating !== null ? <RatingBadge value={s.rating} testID="card-friend-rating" /> : null}
           </View>
           {text ? (
-            <Text style={[styles.text, { color: c.text }]} maxFontSizeMultiplier={2}>
-              {text}
-            </Text>
+            <CommentText text={text} lang={s.commentLang} versions={s.commentTr} style={[styles.text, { color: c.text }]} testID="card-friend-comment-body" />
           ) : null}
         </View>
       ))}

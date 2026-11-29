@@ -160,8 +160,14 @@ function mergeImported(primary: ImportedPlace, others: readonly ImportedPlace[])
   const created = all.map((p) => p.createdAt).filter((t): t is number => t !== undefined);
   const status = statuses.sort((a, b) => STATUS_RANK[b] - STATUS_RANK[a])[0];
   const rating = all.find((p) => p.rating !== undefined)?.rating;
+  // Comments put together: their language and versions no longer match, unless one comment is left.
+  const single = comments.length <= 1;
+  const withComment = all.find((p) => p.comment?.trim());
+  const { commentLang: _l, commentTr: _t, ...rest } = primary;
   return {
-    ...primary,
+    ...rest,
+    ...(single && withComment?.commentLang && { commentLang: withComment.commentLang }),
+    ...(single && withComment?.commentTr && { commentTr: withComment.commentTr }),
     tags: [...new Set(all.flatMap((p) => p.tags))],
     ...(comments.length > 0 && { comment: comments.join('\n\n') }),
     ...(status && { status }),
@@ -413,6 +419,8 @@ export async function applyImport(store: DataStore, plan: ImportPlan, opts: Appl
             ...(place.status && { status: place.status }),
             ...(place.priceLevel && { priceLevel: place.priceLevel }),
             ...(place.rating !== undefined && { rating: place.rating }),
+            ...(place.comment && place.commentLang && { commentLang: place.commentLang }),
+            ...(place.comment && place.commentTr && Object.keys(place.commentTr).length > 0 && { commentTr: place.commentTr }),
             ...(place.sharing && { sharing: place.sharing }),
             ...(place.commentVisibility && { commentVisibility: place.commentVisibility }),
             ...(place.createdAt && { createdAt: place.createdAt }),

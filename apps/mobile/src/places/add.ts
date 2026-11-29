@@ -17,6 +17,7 @@ import {
 import type { CategoryId, NearbyPlace, OsmRef, OsmTags, SearchResult } from '@triangulair/osm';
 
 import type { AppTag } from './model';
+import { detectLanguageLocally } from '../translation/detect';
 
 /** `basemap`: a place of the base map tapped on the map (basePoi.ts). */
 export type CandidateSource = 'nearby' | 'search' | 'local' | 'manual' | 'basemap';
@@ -193,6 +194,8 @@ export function toSaveInput(c: Candidate, form: SaveForm, newId?: () => string):
     ...(form.rating !== null && { rating: form.rating }),
     sharing: form.sharing,
     ...(form.comment.trim() ? { comment: form.comment.trim() } : {}),
+    // Its language, guessed on the device (the card's manage mode can correct it).
+    ...(form.comment.trim() && detectLanguageLocally(form.comment) ? { commentLang: detectLanguageLocally(form.comment)! } : {}),
     commentVisibility: form.commentVisibility,
   };
 }

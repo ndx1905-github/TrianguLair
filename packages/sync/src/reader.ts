@@ -38,7 +38,7 @@ import {
   type KeyPair,
   type SignedIndex,
 } from '@triangulair/crypto';
-import { foreignMediaId, saveIdFor, type DataStore } from '@triangulair/data';
+import { cleanCommentTr, foreignMediaId, saveIdFor, type DataStore } from '@triangulair/data';
 import { NotFound, fetchHighestIndex, indexPath, type StorageAdapter } from '@triangulair/storage';
 import { fingerprint } from './audience.ts';
 import { classifyError, type SyncProblem } from './errors.ts';
@@ -377,6 +377,7 @@ export class FriendReader {
             if (before.priceLevel !== (input.priceLevel ?? null)) fields.push('price_level');
             if (before.rating !== (input.rating ?? null)) fields.push('rating');
             if (before.commentVisibility !== input.commentVisibility) fields.push('comment_visibility');
+            if (JSON.stringify(before.commentTr ?? {}) !== JSON.stringify(cleanCommentTr(input.commentTr))) fields.push('comment_tr');
             if (fields.length === 0) fields.push('details'); // name, tags, geometry
             const meaningful = (fields.includes('comment') && !!input.comment) || (fields.includes('status') && MEANINGFUL_STATUS.has(input.status ?? '')) || newPhotos.length > 0;
             wn.changed.push({ placeId: id, meaningful, fields });

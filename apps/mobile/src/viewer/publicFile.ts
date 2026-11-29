@@ -9,7 +9,12 @@
  *                 "properties":{"name":"…","category"?:"amenity=cafe","kind"?:"zone","comment"?:"…",
  *                               "status"?:"tried","price_level"?:2,"tags"?:[{"name","color","icon"}],
  *                               "list":"<list id>","list_name":"Brunch","url"?:"https://www.openstreetmap.org/…",
- *                               "_umap_options":{"color":"#EF4444",…}}}]}
+ *                               "_umap_options":{"color":"#EF4444",…}},
+ *                 "triangulair"?:{"comment_lang":"fr","comment_tr":{"en":"…"}}}]}
+ *
+ * The `triangulair` member of a feature (later versions) gives the public comment's language and
+ * the author's versions of it in other languages; it is a foreign member so that earlier readers
+ * and uMap leave it aside.
  *
  * The file comes from a stranger's link, so it is read defensively and leniently (a display, not
  * an import): bounded sizes, every string cleaned (no control or bidirectional override
@@ -20,7 +25,7 @@
  *
  * Pure, unit-tested.
  */
-import { assertValidGeometry, representativePoint, type PlaceGeometry } from '@triangulair/data';
+import { assertValidGeometry, cleanCommentTr, normalizeLangTag, representativePoint, type PlaceGeometry } from '@triangulair/data';
 
 /** Largest file read (characters of its text); TrianguLair's own files stay far below. */
 export const MAX_FILE_CHARS = 10_000_000;
@@ -56,6 +61,10 @@ export interface ViewerPlace {
   lon: number;
   /** The author's public comment. */
   comment?: string;
+  /** Its language (BCP-47), when the file says. */
+  commentLang?: string;
+  /** The author's versions of the comment in other languages. */
+  commentTr?: Record<string, string>;
   /** Tag names, colours and icons (only when the author publishes tag names). */
   tags: ViewerTag[];
   /** The main tag's colour from the uMap style, for files without tag names. */
@@ -165,7 +174,18 @@ function place(f: Record<string, unknown>, fallbackId: string): ViewerPlace | nu
   if (typeof props.category === 'string' && CATEGORY_RE.test(props.category)) p.category = props.category;
   // The public comment (`description` is its copy for uMap's popups; other files use it alone).
   const comment = text(props.comment, 5000, true) ?? text(props.description, 5000, true);
-  if (comment && props.comment_visibility !== 'friends' && props.comment_visibility !== 'private') p.comment = comment;
+  if (comment && props.comment_visibility !== 'friends' && props.comment_visibility !== 'private') {
+    p.comment = comment;
+    const extra = isObj(f.triangulair) ? f.triangulair : {};
+    const lang = normalizeLangTag(extra.comment_lang);
+    if (lang) p.commentLang = lang;
+    const tr: Record<string, string> = {};
+    for (const [k, v] of Object.entries(cleanCommentTr(extra.comment_tr))) {
+      const shown = text(v, 5000, true);
+      if (shown) tr[k] = shown;
+    }
+    if (Object.keys(tr).length) p.commentTr = tr;
+  }
   const umap = isObj(props._umap_options) ? props._umap_options : null;
   if (umap && typeof umap.color === 'string' && COLOR_RE.test(umap.color)) p.color = umap.color.toUpperCase();
   if (props.status === 'to_try' || props.status === 'tried' || props.status === 'favorite') p.status = props.status;

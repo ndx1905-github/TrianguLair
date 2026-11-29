@@ -12,6 +12,7 @@ import { privacyFr } from './privacy.fr';
 import { pwaFr } from './pwa.fr';
 import { baseMapFr } from './baseMap.fr';
 import { viewerFr } from './viewer.fr';
+import { translationFr } from './translation.fr';
 
 /** Français. */
 export const fr: Messages = {
@@ -36,6 +37,7 @@ export const fr: Messages = {
   ...pwaFr,
   ...baseMapFr,
   ...viewerFr,
+  ...translationFr,
 
   'common.back': 'Retour',
   'common.cancel': 'Annuler',

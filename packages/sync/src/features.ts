@@ -22,6 +22,13 @@
  * `rating` (minor 2): the owner's rating, 1 to 5 stars. Only in friends'
  * packs (like photos): lists packs and the public file are read strictly by
  * every earlier version, which would refuse the whole file for it.
+ *
+ * `comment_lang` and `comment_tr` (places minor 3, lists minor 1): the
+ * language of the comment (BCP-47) and the author's own versions of it in
+ * other languages (`{"en":"…"}`), present only with the comment itself (same
+ * visibility rule). A payload declares the minor only when one of its places
+ * has them, so an older reader reads it leniently, without them. In the
+ * public file they are a foreign member of the feature (public-lists.ts).
  */
 import {
   assertValidGeometry,
@@ -36,6 +43,10 @@ import {
   type PriceLevel,
   type Rating,
   type Repository,
+  MAX_COMMENT_TRANSLATIONS,
+  MAX_TRANSLATION_CHARS,
+  cleanCommentTr,
+  normalizeLangTag,
   type SavePlaceSnapshot,
   type SaveStatus,
 } from '@triangulair/data';
@@ -53,7 +64,11 @@ export const PLACES_VERSION = 1;
  * Minor 2: `rating` on a place. A pack declares it only when one of its places has a rating, so an
  * older reader reads such a pack leniently, without the ratings (and keeps reading the photos).
  */
-export const PLACES_MINOR = 2;
+/**
+ * Minor 3: `comment_lang` and `comment_tr` on a place (declared only when one of its places has
+ * them; an older reader then reads the pack leniently, without them).
+ */
+export const PLACES_MINOR = 3;
 /**
  * Reader limits (checked before projecting anything). The writer puts at
  * most `capacity` places in a pack (default 200, never more than this).
@@ -86,6 +101,10 @@ export interface PlaceFeature {
     edge?: 'blurred';
     comment?: string;
     comment_visibility?: 'friends' | 'public';
+    /** Language of the comment, BCP-47 (places minor 3, lists minor 1). */
+    comment_lang?: string;
+    /** The author's versions of the comment in other languages (places minor 3, lists minor 1). */
+    comment_tr?: Record<string, string>;
     status?: SaveStatus;
     price_level?: PriceLevel;
     /** The owner's rating, 1 to 5 stars (minor 2; friends' packs only). */
@@ -108,6 +127,10 @@ export interface OwnItem {
   status: SaveStatus | null;
   priceLevel: PriceLevel | null;
   rating: Rating | null;
+  /** Language of the comment (null: unknown). */
+  commentLang: string | null;
+  /** My versions of the comment in other languages. */
+  commentTr: Record<string, string>;
   createdAt: number;
   updatedAt: number;
   name: string;
@@ -161,11 +184,11 @@ export function readOwnItems(repo: Repository): OwnItem[] {
   return repo.db
     .all<{
       id: string; place_id: string; comment: string; comment_visibility: CommentVisibility; status: SaveStatus | null;
-      price_level: PriceLevel | null; rating: Rating | null; sharing: 'private' | 'friends'; created_at: number; updated_at: number;
+      price_level: PriceLevel | null; rating: Rating | null; comment_lang: string | null; comment_tr: string | null; sharing: 'private' | 'friends'; created_at: number; updated_at: number;
       snap: string | null; osm_fields: string; name: string; category: string | null; kind: 'place' | 'zone';
       edge: 'sharp' | 'blurred'; geom: string; pstatus: string; address: string | null;
     }>(
-      `SELECT s.id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.rating, s.sharing, s.created_at,
+      `SELECT s.id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.rating, s.comment_lang, s.comment_tr, s.sharing, s.created_at,
          s.updated_at, s.place_snapshot AS snap, p.osm_fields, p.name, p.category, p.kind, p.edge, p.geom, p.status AS pstatus, p.address
        FROM saves s JOIN places p ON p.id = s.place_id
        WHERE s.owner_id = ? AND s.deleted_at IS NULL ORDER BY s.place_id`,
@@ -186,6 +209,8 @@ export function readOwnItems(repo: Repository): OwnItem[] {
         status: r.status,
         priceLevel: r.price_level,
         rating: r.rating,
+        commentLang: normalizeLangTag(r.comment_lang),
+        commentTr: r.comment_tr ? cleanCommentTr(JSON.parse(r.comment_tr)) : {},
         createdAt: r.created_at,
         updatedAt: r.updated_at,
         name: osm.has('name') ? r.name : mine.name,
@@ -230,6 +255,10 @@ export function featureFor(item: OwnItem, audience: 'friends' | 'public', opts: 
   if (visible && item.comment) {
     props.comment = clean(item.comment, 20_000, true);
     props.comment_visibility = item.commentVisibility as 'friends' | 'public';
+    // The language and my versions in other languages go with the comment, under its visibility.
+    if (item.commentLang) props.comment_lang = item.commentLang;
+    const tr = cleanTr(item.commentTr);
+    if (Object.keys(tr).length) props.comment_tr = tr;
   }
   if (item.status) props.status = item.status;
   if (item.priceLevel) props.price_level = item.priceLevel;
@@ -253,24 +282,38 @@ function clean(v: string, max: number, multiline = false): string {
   return out.length > max ? out.slice(0, max) : out;
 }
 
+function cleanTr(tr: Readonly<Record<string, string>> | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(cleanCommentTr(tr))) {
+    const t = clean(v, MAX_TRANSLATION_CHARS, true);
+    if (t.trim()) out[k] = t;
+  }
+  return out;
+}
+
+/** Whether a feature carries a comment language or versions (places minor 3, lists minor 1). */
+export const hasCommentLang = (f: PlaceFeature): boolean => f.properties.comment_lang !== undefined || f.properties.comment_tr !== undefined;
+
 /** Short content hash of a feature (what changed between two versions of an item). */
 export function featureHash(f: PlaceFeature): string {
   return packHash(utf8(JSON.stringify(f))).slice(7, 29);
 }
 
 export function placesCollection(features: PlaceFeature[]): Uint8Array {
-  const minor = features.some((f) => f.properties.rating !== undefined)
-    ? { minor: 2 }
-    : features.some((f) => f.properties.photos?.length)
-      ? { minor: 1 }
-      : {};
+  const minor = features.some(hasCommentLang)
+    ? { minor: 3 }
+    : features.some((f) => f.properties.rating !== undefined)
+      ? { minor: 2 }
+      : features.some((f) => f.properties.photos?.length)
+        ? { minor: 1 }
+        : {};
   return utf8(JSON.stringify({ type: 'FeatureCollection', triangulair: { kind: 'places', version: PLACES_VERSION, ...minor }, features }));
 }
 
 // ------------------------------------------------------------------ reader side
 
 const STATUSES = new Set(['to_try', 'tried', 'favorite']);
-const PROPS = new Set(['name', 'category', 'kind', 'edge', 'comment', 'comment_visibility', 'status', 'price_level', 'rating', 'tags', 'photos', 'created', 'updated']);
+const PROPS = new Set(['name', 'category', 'kind', 'edge', 'comment', 'comment_visibility', 'comment_lang', 'comment_tr', 'status', 'price_level', 'rating', 'tags', 'photos', 'created', 'updated']);
 const TAG_KEYS = new Set(['name', 'color', 'icon', 'parent']);
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/;
 
@@ -354,6 +397,15 @@ export function parseFeatureArray(features: unknown, lenient: boolean, opts: { f
     if (p.edge !== undefined && p.edge !== 'blurred') fail('bad edge');
     if (p.comment !== undefined) str(p.comment, 20_000, 'comment', true);
     if (p.comment_visibility !== undefined && p.comment_visibility !== 'friends' && p.comment_visibility !== 'public') fail('bad comment_visibility');
+    if (p.comment_lang !== undefined && (typeof p.comment_lang !== 'string' || normalizeLangTag(p.comment_lang) !== p.comment_lang)) fail('bad comment_lang');
+    if (p.comment_tr !== undefined) {
+      const tr = p.comment_tr;
+      if (!isObj(tr) || Object.keys(tr).length === 0 || Object.keys(tr).length > MAX_COMMENT_TRANSLATIONS) fail('bad comment_tr');
+      for (const [k, v] of Object.entries(tr as Record<string, unknown>)) {
+        if (normalizeLangTag(k) !== k) fail('bad comment_tr language');
+        if (!str(v, MAX_TRANSLATION_CHARS, 'comment_tr', true).trim()) fail('empty comment_tr');
+      }
+    }
     if (p.status !== undefined && !STATUSES.has(p.status as string)) fail('bad status');
     if (p.price_level !== undefined && ![1, 2, 3, 4].includes(p.price_level as number)) fail('bad price_level');
     if (p.rating !== undefined) {
@@ -417,6 +469,8 @@ export function toForeignSave(owner: string, f: PlaceFeature, now: number = Date
     status: p.status ?? null,
     priceLevel: p.price_level ?? null,
     rating: p.rating ?? null,
+    commentLang: p.comment_lang ?? null,
+    commentTr: p.comment_tr ?? null,
     theirTags,
     createdAt: clamp(p.created),
     updatedAt: clamp(p.updated),

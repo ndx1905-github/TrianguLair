@@ -294,6 +294,17 @@ const V4 = `
 ALTER TABLE saves ADD COLUMN rating INTEGER CHECK (rating BETWEEN 1 AND 5);
 `;
 
+/**
+ * Version 5: the language of a comment (`comment_lang`, BCP-47) and the
+ * author's versions of it in other languages (`comment_tr`, JSON object
+ * language → text), on my saves and on friends' saves. The projection is
+ * rebuilt after the upgrade (PROJECTION_VERSION 5).
+ */
+const V5 = `
+ALTER TABLE saves ADD COLUMN comment_lang TEXT;
+ALTER TABLE saves ADD COLUMN comment_tr TEXT;
+`;
+
 const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -320,6 +331,12 @@ const MIGRATIONS: readonly Migration[] = [
     version: 4,
     up(db) {
       db.exec(V4);
+    },
+  },
+  {
+    version: 5,
+    up(db) {
+      db.exec(V5);
     },
   },
 ];

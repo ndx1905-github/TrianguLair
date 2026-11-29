@@ -106,6 +106,9 @@ export interface ImportedPlace {
    * save already in my places only when it has no rating yet (even without "merge").
    */
   rating?: Rating;
+  /** The comment's language (BCP-47) and my versions of it in other languages (TrianguLair export). */
+  commentLang?: string;
+  commentTr?: Record<string, string>;
   /**
    * Photos the source keeps on its own server (Mapstr, Pin Drop). Counted in the preview; downloaded
    * only if the user asks for it there (`setDownloadRemotePhotos`). Their URLs stay in memory: never

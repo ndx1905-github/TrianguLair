@@ -114,6 +114,10 @@ export interface SaveRecord {
   priceLevel: PriceLevel | null;
   /** The owner's rating, 1 to 5 stars (null: none). */
   rating: Rating | null;
+  /** Language of the comment, a BCP-47 tag (null or absent: unknown). See lang.ts. */
+  commentLang?: string | null;
+  /** Versions of the comment in other languages, by language tag (absent: none). See lang.ts. */
+  commentTr?: Readonly<Record<string, string>>;
   sharing: Sharing;
   mainTagId: string | null;
   /** Main tag first, then the others by name. */

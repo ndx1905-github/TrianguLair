@@ -107,6 +107,20 @@ describe('public file', () => {
     expect(f.lists[1]!.places[0]).toMatchObject({ address: "1 rue de l'Exemple, Paris", hours: 'Mo-Su 10:00-20:00', comment: 'Second-hand English books upstairs.' });
   });
 
+  it("reads the public comment's language and the author's versions (a foreign member), only next to a public comment", () => {
+    const doc = JSON.parse(FIXTURE);
+    const cafe = doc.features[0];
+    cafe.triangulair = { comment_lang: 'EN', comment_tr: { fr: 'Super pancakes, venez tôt.', 'not a tag': 'x', de: '' } };
+    doc.features[1].triangulair = { comment_lang: 'fr', comment_tr: { en: 'No comment here' } };
+    const f = parseViewerFile(JSON.stringify(doc));
+    const [p0, p1] = f.lists[0]!.places;
+    expect(p0).toMatchObject({ comment: 'Great pancakes, go early.', commentLang: 'en', commentTr: { fr: 'Super pancakes, venez tôt.' } });
+    expect(p1!.commentLang).toBeUndefined();
+    expect(p1!.commentTr).toBeUndefined();
+    // Files without the member (earlier versions, other tools) read as before.
+    expect(parseViewerFile(FIXTURE).lists[0]!.places[0]!.commentLang).toBeUndefined();
+  });
+
   it('keeps a list that holds no place, and the lists in the file’s order', () => {
     const doc = JSON.parse(FIXTURE);
     doc.features = doc.features.filter((x: { properties: { list: string } }) => x.properties.list !== 'L2books000000000');

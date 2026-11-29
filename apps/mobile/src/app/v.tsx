@@ -4,8 +4,9 @@
  * local database (on the web, the root layout mounts none of them for this page), creates no key
  * and saves nothing. It reads the public GeoJSON file straight from the author's storage, with a
  * plain anonymous GET (viewer/load.ts), and shows its lists on the app's own base map, with the
- * author's pins, a compact card (name, tags, public comment, address and hours when the file has
- * them, Directions) and "Get TrianguLair" (this web app's address). The OpenStreetMap credit and
+ * author's pins, a compact card (name, tags, public comment, in the reader's language when the
+ * author wrote a version in it, else with "Translate" on the device when the browser can; address
+ * and hours when the file has them, Directions) and "Get TrianguLair" (this web app's address). The OpenStreetMap credit and
  * the ODbL notice are always shown. Search engines are asked not to index it (`noindex`), and
  * nothing is measured or sent anywhere but the file's own address.
  *
@@ -34,6 +35,7 @@ import { decodeViewerFragment } from '../viewer/link';
 import { loadPublicFile, type ViewerLoad } from '../viewer/load';
 import { viewerPins, viewerShapes } from '../viewer/pins';
 import type { ViewerFile, ViewerList, ViewerPlace } from '../viewer/publicFile';
+import { CommentText } from '../translation/CommentText';
 
 const WEB = Platform.OS === 'web';
 
@@ -453,9 +455,7 @@ function PlaceCard({ place, onClose }: { place: ViewerPlace; onClose: () => void
           </View>
         )}
         {place.comment ? (
-          <Text style={{ color: c.text, fontSize: 15 }} maxFontSizeMultiplier={2} testID="viewer-card-comment">
-            {place.comment}
-          </Text>
+          <CommentText text={place.comment} lang={place.commentLang} versions={place.commentTr} style={{ color: c.text, fontSize: 15 }} testID="viewer-card-comment" />
         ) : null}
         {place.address ? (
           <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2} testID="viewer-card-address">

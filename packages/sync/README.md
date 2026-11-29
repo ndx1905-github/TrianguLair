@@ -182,6 +182,13 @@ Places (kind 1), version 1, a GeoJSON FeatureCollection (so a decrypted pack is 
   from 1 to 5. A reader of minor 0 or 1 reads such a pack leniently, without the ratings. Friends' packs only:
   lists packs and the public lists file never carry it, because every earlier reader parses their features
   strictly (minor 0) and would refuse the whole file.
+- `comment_lang` and `comment_tr` (places payload minor 3, lists payload minor 1, declared only when one of the
+  places has them): the comment's language (a BCP-47 tag `language[-Script][-REGION]`, in its canonical form) and the
+  owner's versions of the comment in other languages (`{"en":"…"}`: at most 6, non-empty, 5,000 characters each).
+  Present only together with the comment, so under its visibility (a friends-only comment's versions never reach a
+  link-only list or the public file). An earlier reader reads such a payload leniently, without them. In the public
+  lists file they are a foreign member of the feature, `"triangulair":{"comment_lang":"fr","comment_tr":{…}}`, not
+  properties: earlier versions read the properties strictly, and uMap shows every property in its popups.
 - Readers refuse duplicate keys and non-written forms (`JSON.stringify(JSON.parse(s)) === s`, the crypto rule for
   canonical JSON, which itself allows no floats), unknown fields unless `triangulair.minor` is higher than theirs,
   ids that are not place ids, invalid or oversized geometries (20,000 positions), more than 1,000 features, 32 tags,

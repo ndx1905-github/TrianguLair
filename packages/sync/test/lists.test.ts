@@ -19,6 +19,7 @@ import {
   umapCanReach,
   type ListLink,
 } from '../src/index.ts';
+import { saveIdFor } from '@triangulair/data';
 import { addDevice, befriend, friendSaves, makeUser, point, World, type Device } from './helpers.ts';
 
 await listsReady();
@@ -368,6 +369,61 @@ describe('public lists', () => {
     expect((await ben.engine.sync()).lists![0]).toMatchObject({ status: 'gone', gone: 'deleted' });
     // The index still verifies for anyone (sanity).
     verifyIndex((await w.readAdapter(a.user.location).get('index.json'))!.data, { expectedOwner: a.user.owner, location: a.user.location });
+  });
+});
+
+describe('comment language and versions', () => {
+  it('travel with the comment, under its visibility: friends, link-only lists and the public file (foreign member)', async () => {
+    const w = new World();
+    const a = addDevice(w, makeUser(w, 'anna'), { author: 'Anna' });
+    const ben = addDevice(w, makeUser(w, 'ben'));
+    const cleo = addDevice(w, makeUser(w, 'cleo'));
+    const s = a.store;
+    s.putSave({ place: point(1, 'Open'), comment: 'Super brunch', commentVisibility: 'public', commentLang: 'fr', commentTr: { en: 'Great brunch' } });
+    s.putSave({ place: point(2, 'Friends'), comment: 'Entre amis', commentLang: 'fr', commentTr: { en: 'Among friends' } });
+    s.putSave({ place: point(3, 'Secret'), comment: 'Rien', commentVisibility: 'private', commentLang: 'fr', commentTr: { en: 'Nothing' } });
+    const pub = s.createList({ name: 'Brunch', kind: 'manual', visibility: 'public' });
+    const link = s.createList({ name: 'Link', kind: 'manual', visibility: 'link', linkKey: newListKey() });
+    for (const l of [pub, link]) for (const id of ['osm:node/1', 'osm:node/2', 'osm:node/3']) s.addToList(l, id);
+    for (const d of [a, ben, cleo]) await d.engine.sync();
+    await befriend(w, a, ben);
+    await a.engine.sync();
+    await ben.engine.sync();
+    const got = (d: Device, owner: string, place: string) => d.store.repo.getSave(saveIdFor(owner, place));
+    // A friend: friends and public comments with their versions; never the private one.
+    expect(got(ben, a.user.owner, 'osm:node/1')).toMatchObject({ commentLang: 'fr', commentTr: { en: 'Great brunch' } });
+    expect(got(ben, a.user.owner, 'osm:node/2')).toMatchObject({ comment: 'Entre amis', commentLang: 'fr', commentTr: { en: 'Among friends' } });
+    expect(got(ben, a.user.owner, 'osm:node/3')).toMatchObject({ comment: '', commentLang: null, commentTr: {} });
+
+    // The public file: only the public comment's, as a foreign member; the properties stay what earlier readers accept.
+    const bytes = (await w.readAdapter(a.user.location).get('public/lists.geojson'))!.data;
+    const text = new TextDecoder().decode(bytes);
+    expect(text).not.toContain('Among friends');
+    expect(text).not.toContain('Nothing');
+    const geo = JSON.parse(text);
+    const open = geo.features.find((f: { properties: { name: string } }) => f.properties.name === 'Open');
+    expect(open.triangulair).toEqual({ comment_lang: 'fr', comment_tr: { en: 'Great brunch' } });
+    const earlier = new Set(['name', 'category', 'kind', 'edge', 'comment', 'comment_visibility', 'status', 'price_level', 'tags', 'created', 'updated',
+      'list', 'list_name', 'description', '_umap_options', 'url']);
+    for (const f of geo.features) for (const k of Object.keys(f.properties)) expect(earlier).toContain(k);
+    for (const f of geo.features.filter((x: { properties: { name: string } }) => x.properties.name !== 'Open')) expect(f.triangulair).toBeUndefined();
+
+    // Followed by link: the public list and the link-only list both carry it, for the public comment only.
+    for (const l of [
+      listLinkFragment({ kind: 'public', owner: a.user.owner, location: a.user.location, listId: pub }),
+      linkOf(a, link),
+    ]) {
+      await cleo.engine.followList(l);
+      const id = followIdOf(parseListLinkFragment(l));
+      expect(got(cleo, id, 'osm:node/1')).toMatchObject({ comment: 'Super brunch', commentLang: 'fr', commentTr: { en: 'Great brunch' } });
+      expect(got(cleo, id, 'osm:node/2')).toMatchObject({ comment: '', commentTr: {} });
+    }
+
+    // Removing a version reaches the friend.
+    s.updateSave('osm:node/2', { commentTr: { en: null } });
+    await a.engine.sync();
+    await ben.engine.sync();
+    expect(got(ben, a.user.owner, 'osm:node/2')!.commentTr).toEqual({});
   });
 });
 

@@ -20,8 +20,10 @@
  * A save entry is one flat Y.Map (the bulk of the document, so kept small):
  * `place` (snapshot: name, category, kind, edge, geometry, a point as
  * `[lon, lat]`; the OSM identity is the place id), `comment` (Y.Text),
- * `commentVisibility`, `status`, `priceLevel`, `rating`, `mainTagId`, `createdAt`,
- * `updatedAt`, and keyed elements: `t:<tagId>` (tag set), `m:<mediaId>`
+ * `commentVisibility`, `commentLang` (BCP-47 tag of the comment's language),
+ * `status`, `priceLevel`, `rating`, `mainTagId`, `createdAt`,
+ * `updatedAt`, and keyed elements: `t:<tagId>` (tag set), `tr:<lang>` (my
+ * version of the comment in that language, a plain string), `m:<mediaId>`
  * (photo metadata), `u:<mediaId>` (where that photo is on my storage, its key;
  * kept apart from `m:` so that an upload racing a removal cannot bring the
  * photo back), `s:<client>` (sharing register), `d:<client>` (deletion
@@ -68,6 +70,7 @@ import * as Y from 'yjs';
 import { canonicalJson } from '../filter.ts';
 import { parseOsmPlaceId, randomId, type IdGenerator } from '../ids.ts';
 import { normalizeSnapshot, type PlaceSnapshotInput } from '../place.ts';
+import { MAX_COMMENT_TRANSLATIONS, MAX_TRANSLATION_CHARS, cleanCommentTr, normalizeLangTag } from '../lang.ts';
 import type {
   AreaGeometry,
   CommentVisibility,
@@ -104,8 +107,10 @@ const BASE_CLIENT = 0;
 const SEP = '\n';
 
 /** Scalar keys and element prefixes of a save entry that this version knows (others are preserved and copied). */
-const SAVE_KEYS = new Set(['place', 'comment', 'commentVisibility', 'status', 'priceLevel', 'rating', 'mainTagId', 'createdAt', 'updatedAt']);
+const SAVE_KEYS = new Set(['place', 'comment', 'commentVisibility', 'commentLang', 'status', 'priceLevel', 'rating', 'mainTagId', 'createdAt', 'updatedAt']);
 const TAG = 't:';
+/** My version of the comment in another language (`tr:<lang>`, a string; last writer wins per language). */
+const TRANSLATION = 'tr:';
 const MEDIA = 'm:';
 const SHARING = 's:';
 const DELETED = 'd:';
@@ -114,7 +119,7 @@ const ABSORBED = 'a:';
 const UPLOAD = 'u:';
 /** On a deleted sub-tag: what its deletion moved to its parent (`TagInheritance`). */
 const INHERITED = 'inherited';
-const SAVE_PREFIXES = [TAG, MEDIA, SHARING, DELETED, ABSORBED, UPLOAD];
+const SAVE_PREFIXES = [TAG, TRANSLATION, MEDIA, SHARING, DELETED, ABSORBED, UPLOAD];
 const isKnownSaveKey = (k: string) => SAVE_KEYS.has(k) || SAVE_PREFIXES.some((p) => k.startsWith(p));
 
 let baseUpdate: Uint8Array | null = null;
@@ -542,6 +547,10 @@ export interface SaveInput {
   priceLevel?: PriceLevel | null;
   /** My rating, 1 to 5 stars (null: none). */
   rating?: Rating | null;
+  /** Language of the comment (BCP-47, see lang.ts; null: unknown). */
+  commentLang?: string | null;
+  /** My versions of the comment in other languages (lang.ts limits). */
+  commentTr?: Readonly<Record<string, string>>;
   /** Default "friends" (spec). */
   sharing?: Sharing;
   tagIds?: readonly string[];
@@ -560,6 +569,14 @@ export interface SavePatch {
   status?: SaveStatus | null;
   priceLevel?: PriceLevel | null;
   rating?: Rating | null;
+  /** Language of the comment (null: unknown, the key is removed). */
+  commentLang?: string | null;
+  /**
+   * Versions of the comment in other languages, per language: a text sets
+   * that version, null (or an empty text) removes it; languages not named
+   * are left as they are.
+   */
+  commentTr?: Readonly<Record<string, string | null>>;
   sharing?: Sharing;
   mainTagId?: string | null;
   /** Manual places and drawn zones only: rename, move, redraw. */
@@ -699,6 +716,51 @@ export function readRating(m: YMap): Rating | null {
   return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 5 ? (v as Rating) : null;
 }
 
+function checkLang(v: string | null): string | null {
+  if (v === null) return null;
+  const tag = normalizeLangTag(v);
+  if (!tag) throw new TypeError(`invalid language tag: ${String(v)}`);
+  return tag;
+}
+/** The language of a save entry's comment, or null (absent, or a value this version cannot read). */
+export function readCommentLang(m: YMap): string | null {
+  return normalizeLangTag(m.get('commentLang'));
+}
+/** My versions of a save entry's comment (`tr:<lang>` keys), within the limits of lang.ts. */
+export function readCommentTr(m: YMap): Record<string, string> {
+  const raw: Record<string, unknown> = {};
+  for (const [k, v] of m.entries()) if (k.startsWith(TRANSLATION)) raw[k.slice(TRANSLATION.length)] = v;
+  return cleanCommentTr(raw);
+}
+/**
+ * Validates a change of translations against the entry's current ones (a
+ * refused edit writes nothing): normalized tags, texts within the limit, and
+ * at most `MAX_COMMENT_TRANSLATIONS` languages once applied.
+ */
+function checkTr(current: YMap | null, patch: Readonly<Record<string, string | null>>): [string, string | null][] {
+  const out = new Map<string, string | null>();
+  for (const [k, v] of Object.entries(patch)) {
+    const tag = normalizeLangTag(k);
+    if (!tag) throw new TypeError(`invalid language tag: ${k}`);
+    if (v !== null && typeof v !== 'string') throw new TypeError(`invalid translation for ${tag}`);
+    if (v !== null && v.length > MAX_TRANSLATION_CHARS) throw new TypeError(`translation too long (${tag})`);
+    out.set(tag, v === null || !v.trim() ? null : v);
+  }
+  const langs = new Set(current ? Object.keys(readCommentTr(current)) : []);
+  for (const [k, v] of out) if (v === null) langs.delete(k);
+  else langs.add(k);
+  if (langs.size > MAX_COMMENT_TRANSLATIONS) throw new TypeError(`at most ${MAX_COMMENT_TRANSLATIONS} translations of a comment`);
+  return [...out];
+}
+function writeTr(s: YMap, changes: [string, string | null][]): void {
+  for (const [tag, v] of changes) {
+    const k = TRANSLATION + tag;
+    if (v === null) {
+      if (s.has(k)) s.delete(k);
+    } else if (s.get(k) !== v) s.set(k, v);
+  }
+}
+
 /**
  * All edits of the user's own data, applied to a Yjs document. Use through
  * `DataStore.change(tx => …)`, or `doc.transact(() => new DocTx(doc, ctx)…)`
@@ -761,6 +823,8 @@ export class DocTx {
       const status = input.status == null ? null : check(input.status, SAVE_STATUSES, 'status');
       const priceLevel = checkPrice(input.priceLevel ?? null);
       const rating = checkRating(input.rating ?? null);
+      const commentLang = checkLang(input.commentLang ?? null);
+      const tr = checkTr(null, input.commentTr ?? {});
       const sharing = check(input.sharing ?? 'friends', SHARINGS, 'sharing');
       const tags = [...new Set(input.tagIds ?? [])];
       const main = input.mainTagId ?? tags[0] ?? null;
@@ -772,6 +836,8 @@ export class DocTx {
       if (status !== null) e.set('status', status);
       if (priceLevel !== null) e.set('priceLevel', priceLevel);
       if (rating !== null) e.set('rating', rating);
+      if (commentLang !== null) e.set('commentLang', commentLang);
+      writeTr(e, tr);
       if (sharing !== 'friends') e.set(SHARING + this.me, sharing);
       if (main !== null) e.set('mainTagId', main);
       for (const id of tags) e.set(TAG + id, true);
@@ -785,6 +851,8 @@ export class DocTx {
       ...(input.status !== undefined && { status: input.status }),
       ...(input.priceLevel !== undefined && { priceLevel: input.priceLevel }),
       ...(input.rating !== undefined && { rating: input.rating }),
+      ...(input.commentLang !== undefined && { commentLang: input.commentLang }),
+      ...(input.commentTr !== undefined && { commentTr: input.commentTr }),
       ...(input.sharing !== undefined && { sharing: input.sharing }),
       ...(input.mainTagId !== undefined && { mainTagId: input.mainTagId }),
     });
@@ -803,6 +871,8 @@ export class DocTx {
       patch.status === undefined ? undefined : patch.status === null ? null : check(patch.status, SAVE_STATUSES, 'status');
     const priceLevel = patch.priceLevel === undefined ? undefined : checkPrice(patch.priceLevel);
     const rating = patch.rating === undefined ? undefined : checkRating(patch.rating);
+    const commentLang = patch.commentLang === undefined ? undefined : checkLang(patch.commentLang);
+    const tr = patch.commentTr === undefined ? null : checkTr(s, patch.commentTr);
     const sharing = patch.sharing === undefined ? undefined : check(patch.sharing, SHARINGS, 'sharing');
     let place: PlaceSnapshot | null = null;
     if (patch.name !== undefined || patch.geometry !== undefined || patch.edge !== undefined || patch.category !== undefined) {
@@ -829,6 +899,12 @@ export class DocTx {
         if (s.has('rating')) s.delete('rating');
       } else s.set('rating', rating);
     }
+    if (commentLang !== undefined) {
+      if (commentLang === null) {
+        if (s.has('commentLang')) s.delete('commentLang');
+      } else if (s.get('commentLang') !== commentLang) s.set('commentLang', commentLang);
+    }
+    if (tr) writeTr(s, tr);
     if (sharing !== undefined) mvSet(new Slots(s, SHARING), this.me, sharing);
     if (patch.mainTagId !== undefined) {
       if (patch.mainTagId !== null && !s.has(TAG + patch.mainTagId)) s.set(TAG + patch.mainTagId, true);
@@ -934,6 +1010,7 @@ export class DocTx {
     const fromStatus = getStrOrNull(from, 'status') as SaveStatus | null;
     const fromPrice = getNum(from, 'priceLevel') as PriceLevel | null;
     const fromRating = readRating(from);
+    const fromLang = readCommentLang(from);
     let dest = saveEntry(this.doc, target.id);
     if (!dest) {
       this.putSave({
@@ -943,6 +1020,7 @@ export class DocTx {
         status: fromStatus,
         priceLevel: fromPrice,
         rating: fromRating,
+        commentLang: fromLang,
         sharing: readSharing(from),
         tagIds: fromTags,
         mainTagId: fromMain,
@@ -960,8 +1038,16 @@ export class DocTx {
       if (getStrOrNull(t, 'status') === null && fromStatus !== null) t.set('status', fromStatus);
       if (getNum(t, 'priceLevel') === null && fromPrice !== null) t.set('priceLevel', fromPrice);
       if (readRating(t) === null && fromRating !== null) t.set('rating', fromRating);
+      if (readCommentLang(t) === null && fromLang !== null) t.set('commentLang', fromLang);
       if (readSharing(from) === 'private') mvSet(new Slots(t, SHARING), this.me, 'private');
       this.touch(t);
+    }
+    // My versions in other languages: the target's own win; the others are added within the limit.
+    let nTr = Object.keys(readCommentTr(dest)).length;
+    for (const [lang, text] of Object.entries(readCommentTr(from))) {
+      if (dest.has(TRANSLATION + lang) || nTr >= MAX_COMMENT_TRANSLATIONS) continue;
+      dest.set(TRANSLATION + lang, text);
+      nTr++;
     }
     for (const [id, m] of saveMedia(from)) if (!dest.has(MEDIA + id)) dest.set(MEDIA + id, m);
     for (const [id, u] of saveMediaUploads(from)) if (!dest.has(UPLOAD + id)) dest.set(UPLOAD + id, u);
@@ -1300,7 +1386,7 @@ function fold(w: YMap, l: YMap, lk: string): void {
   const wc = getText(w, 'comment');
   const lc = getText(l, 'comment');
   if (lc && !wc.includes(lc)) w.set('comment', new Y.Text(wc ? `${wc}\n\n${lc}` : lc));
-  for (const k of ['status', 'priceLevel', 'rating', 'mainTagId', 'commentVisibility'] as const) {
+  for (const k of ['status', 'priceLevel', 'rating', 'mainTagId', 'commentVisibility', 'commentLang'] as const) {
     if (w.get(k) == null && l.get(k) != null) w.set(k, l.get(k));
   }
   const lc0 = getNum(l, 'createdAt');

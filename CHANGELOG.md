@@ -9,6 +9,20 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ### Added
 
+- **Comment languages and versions in other languages.** The language of my comment is detected on the device
+  when I save it (the browser's Language Detector when it has one, else a small local word list; never over the
+  network), and I can correct it in manage mode. Under my comment, **Add a version in another language** (English
+  by default for a French comment): I write it, or tap **Suggest a translation** (the browser's on-device
+  Translator, or my own Ollama server, see below) and review it before saving. Versions follow the comment's
+  visibility, so a public comment's English version reaches the public page and uMap's file too.
+- Reading a friend's comment or a public one: the author's version in my language when there is one ("Version by
+  the author in English", "Show original"); otherwise, in a browser that translates on the device (Chrome, Edge
+  on desktop), **Translate**, made on this device ("Translated on this device"). Comments carry their language
+  (`lang`), so any browser's or phone's own translation can be used too. Nothing is ever sent to a translation
+  service.
+- **Settings › Translation**: my own Ollama server (address, model, **Test**), kept on this device only, used only
+  when I ask for a suggestion. In the web app, Ollama must allow the app's origin (`OLLAMA_ORIGINS`).
+
 - **Public page** of public lists in the web app: `https://<web app>/v#<file>`, a read-only page for anyone, without
   the app or an account. It shows the lists of the public file (switcher), the author's pins on the app's map, a
   compact card per place (tags when published, public comment, address and hours when present, Directions) and

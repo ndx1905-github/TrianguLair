@@ -23,6 +23,8 @@
  * (unknown fields are then ignored).
  */
 import {
+  cleanCommentTr,
+  normalizeLangTag,
   parseOsmPlaceId,
   type CommentVisibility,
   type DataStore,
@@ -46,8 +48,10 @@ export const EXPORT_VERSION = 1;
 /**
  * 1: photos carry their thumbnail, format, date and author, and the archive holds their images.
  * 2: `rating` (my rating, 1 to 5 stars, or null). An earlier version reads such a file without it.
+ * 3: `comment_lang` and `comment_tr` (the comment's language and my versions of it in other
+ *    languages), present only when set. An earlier version reads such a file without them.
  */
-export const EXPORT_MINOR = 2;
+export const EXPORT_MINOR = 3;
 /** Name of the GeoJSON document inside the archive. */
 export const ARCHIVE_DOCUMENT = 'triangulair.geojson';
 /** Largest image read from an archive (the format caps are far below: 1.5 MiB). */
@@ -128,6 +132,10 @@ export interface ExportProperties {
   price_level: PriceLevel | null;
   /** My rating, 1 to 5 stars (minor 2). */
   rating: Rating | null;
+  /** The comment's language, BCP-47 (minor 3, only when known). */
+  comment_lang?: string;
+  /** My versions of the comment in other languages (minor 3, only when there are some). */
+  comment_tr?: Record<string, string>;
   sharing: Sharing;
   created_at: string;
   updated_at: string;
@@ -180,6 +188,8 @@ export function buildExport(source: DataStore | Repository, opts: ExportOptions 
       status: s.status,
       price_level: s.priceLevel,
       rating: s.rating,
+      ...(s.commentLang && { comment_lang: s.commentLang }),
+      ...(s.commentTr && Object.keys(s.commentTr).length > 0 && { comment_tr: { ...s.commentTr } }),
       sharing: s.sharing,
       created_at: iso(s.createdAt),
       updated_at: iso(s.updatedAt),
@@ -421,6 +431,8 @@ export function parseTriangulairExport(json: unknown, opts: { images?: Readonly<
       ...(p.category && { category: p.category }),
       ...(p.price_level && [1, 2, 3, 4].includes(p.price_level) && { priceLevel: p.price_level }),
       ...(p.rating && [1, 2, 3, 4, 5].includes(p.rating) && { rating: p.rating }),
+      ...(normalizeLangTag(p.comment_lang) && { commentLang: normalizeLangTag(p.comment_lang)! }),
+      ...(Object.keys(cleanCommentTr(p.comment_tr)).length > 0 && { commentTr: cleanCommentTr(p.comment_tr) }),
       ...(p.sharing && (p.sharing === 'private' || p.sharing === 'friends') && { sharing: p.sharing }),
       ...(p.comment_visibility && VIS.includes(p.comment_visibility) && { commentVisibility: p.comment_visibility }),
       ...(p.kind && { kind: p.kind }),

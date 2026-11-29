@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import type { CommentVisibility, PriceLevel, Rating, SaveStatus, Sharing } from '@triangulair/data';
+import type { CommentTranslations, CommentVisibility, PriceLevel, Rating, SaveStatus, Sharing } from '@triangulair/data';
 
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
@@ -8,6 +8,7 @@ import { makeMain } from '../places/add';
 import { toggleIn } from '../places/filters';
 import { tagPath } from '../tags/tree';
 import { RatingStars } from './RatingStars';
+import { CommentVersions } from '../translation/CommentVersions';
 import { SectionTitle, Segmented } from './ui';
 
 export interface SaveFields {
@@ -27,6 +28,13 @@ interface Props {
   onChange: (patch: Partial<SaveFields>) => void;
   /** Comment edits are reported here on blur (the card saves then, not per keystroke). */
   onCommentCommit?: (comment: string) => void;
+  /** The comment's language and my versions in other languages (the place card). */
+  languages?: {
+    commentLang: string | null;
+    versions: CommentTranslations;
+    onLangChange: (lang: string | null) => void;
+    onSaveVersion: (lang: string, text: string | null) => void;
+  };
 }
 
 const STATUSES: (SaveStatus | 'none')[] = ['none', 'to_try', 'tried', 'favorite'];
@@ -37,7 +45,7 @@ const VISIBILITIES: CommentVisibility[] = ['private', 'friends', 'public'];
  * My part of a place: tags (first = main tag, long press to make one main),
  * status, my rating (places), price level, comment with its own visibility, sharing.
  */
-export function SaveEditor({ value, tags, onChange, onCommentCommit }: Props) {
+export function SaveEditor({ value, tags, onChange, onCommentCommit, languages }: Props) {
   const c = useUiColors();
   const { t } = useI18n();
   const byId = new Map(tags.map((tag) => [tag.id, tag]));
@@ -132,6 +140,7 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit }: Props) {
         onChange={(commentVisibility) => onChange({ commentVisibility })}
         testID="comment-visibility"
       />
+      {languages ? <CommentVersions comment={value.comment} {...languages} /> : null}
 
       <SectionTitle>{t('save.sharing')}</SectionTitle>
       <Segmented

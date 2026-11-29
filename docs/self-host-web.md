@@ -411,6 +411,21 @@ If uMap still says *Cannot load remote data* while the check is fine: on uMap, *
 data*; in the layer's settings › *Remote data*, turn on *Proxy request* (uMap's server reads it, so
 no CORS rule is needed, and the map follows the file when it changes).
 
+### Optional: my own Ollama server for translation suggestions
+
+Settings › Translation can use an [Ollama](https://ollama.com) server of yours (for example a Mac mini at home with
+a small model such as `llama3.2:3b`) to suggest translations of your comments. Only the comment you ask a suggestion
+for is sent, to that address and nowhere else; the address stays on that device. The browser calls Ollama directly,
+so:
+
+- Ollama must allow the web app's origin. On macOS: `launchctl setenv OLLAMA_ORIGINS "https://app.example.org"`, then
+  restart Ollama (on Linux, `Environment="OLLAMA_ORIGINS=https://app.example.org"` in its systemd unit). To reach it
+  from other devices, also `OLLAMA_HOST=0.0.0.0`.
+- A web app served over https can only call an https address (browsers block "mixed content", except
+  `http://localhost`): put Ollama behind https, for example a reverse proxy with a certificate on your network.
+- Test it with **Test** in Settings › Translation. Browsers with on-device translation (Chrome, Edge on desktop) need
+  none of this: they translate on the device.
+
 ## 5. Install the app on a phone
 
 ### iPhone and iPad (Safari)

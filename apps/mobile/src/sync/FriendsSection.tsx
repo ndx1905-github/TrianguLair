@@ -6,7 +6,7 @@
  */
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import type { SaveRecord } from '@triangulair/data';
+import { commentFor, type SaveRecord } from '@triangulair/data';
 import { isFollowId } from '@triangulair/sync';
 
 import { Pill } from '../components/ui';
@@ -17,6 +17,8 @@ import { UNTAGGED_COLOR } from '../theme/tags';
 import { useFriendColors } from './friendColors';
 import { onlyFriend, setSelection } from './friendsSelection';
 import { Avatar, FriendDot } from './FriendsPicker';
+import { langProps } from '../translation/CommentText';
+import { readerLanguage } from '../translation/languages';
 
 /** "Léa", "Léa and Sam", "Léa, Sam and 2 others". */
 export function namesPreview(names: readonly string[], t: (k: string, p?: Record<string, string | number>) => string): string {
@@ -33,7 +35,8 @@ export function friendSavesOf(saves: readonly SaveRecord[], meId: string): SaveR
 
 export function FriendsSection({ placeId, initiallyOpen = false }: { placeId: string; initiallyOpen?: boolean }) {
   const c = useUiColors();
-  const { t, locale } = useI18n();
+  const { t, locale, chosen } = useI18n();
+  const reader = readerLanguage(locale, chosen);
   const { repo, version } = useData();
   const [open, setOpen] = useState(initiallyOpen);
   const colorOf = useFriendColors();
@@ -113,7 +116,9 @@ export function FriendsSection({ placeId, initiallyOpen = false }: { placeId: st
       {open &&
         saves.map((s) => {
           const theirTags = tags.get(s.ownerId) ?? [];
-          const comment = s.commentVisibility !== 'private' ? s.comment.trim() : '';
+          // In my language when they wrote a version in it (the comments above offer "Translate").
+          const shown = commentFor(s.commentVisibility !== 'private' ? s.comment.trim() : '', s.commentLang ?? null, s.commentTr, reader);
+          const comment = shown.text.trim();
           return (
             <View key={s.id} style={[styles.friend, { borderColor: c.border }]} testID={`card-friend-${nameOf(s.ownerId)}`}>
               <View style={styles.friendHead}>
@@ -135,7 +140,7 @@ export function FriendsSection({ placeId, initiallyOpen = false }: { placeId: st
                 </View>
               </View>
               {comment ? (
-                <Text style={[styles.comment, { color: c.text }]} maxFontSizeMultiplier={2} testID="card-friend-comment">
+                <Text style={[styles.comment, { color: c.text }]} maxFontSizeMultiplier={2} testID="card-friend-comment" {...langProps(shown.lang)}>
                   “{comment}”
                 </Text>
               ) : null}
