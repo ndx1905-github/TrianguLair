@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.14] - 2026-11-29
+
+iPhone Home Screen web app: no white bands in dark mode; removed devices leave no trace; reads cut by the server are retried.
+
 ### Changed
 
 - **Removed devices leave no trace.** Settings › Devices lists only my current devices: a device removed or
