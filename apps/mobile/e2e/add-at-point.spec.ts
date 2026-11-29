@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { CDPSession, Page } from '@playwright/test';
 import { collapseFilters, expect, jump, longPressMap, mapPoint, openMap, test } from './helpers';
 
 const NAME = 'Le Comptoir des Archives';
@@ -77,8 +77,7 @@ test.describe('touch screens', () => {
   test.use({ hasTouch: true });
 
   /** One finger: down at (x, y), then each move, then up, with pauses (ms) between steps. */
-  async function finger(page: Page, steps: ({ x: number; y: number; wait?: number } | 'up')[]) {
-    const cdp = await page.context().newCDPSession(page);
+  async function finger(cdp: CDPSession, page: Page, steps: ({ x: number; y: number; wait?: number } | 'up')[]) {
     let down = false;
     for (const s of steps) {
       if (s === 'up') {
@@ -97,19 +96,23 @@ test.describe('touch screens', () => {
     await collapseFilters(page);
     await jump(page, 48.8594, 2.3624, 16);
     const { x, y } = await mapPoint(page, 48.8597, 2.3618);
+    const cdp = await page.context().newCDPSession(page);
 
     // Tap, then the finger back down, held and slid down: zooms in, adds nothing.
-    await finger(page, [{ x, y, wait: 60 }, 'up']);
+    await finger(cdp, page, [{ x, y, wait: 60 }, 'up']);
     await page.waitForTimeout(120);
     const steps = Array.from({ length: 12 }, (_, i) => ({ x, y: y + 10 * i, wait: i === 0 ? 650 : 30 }));
-    await finger(page, [...steps, 'up']);
+    await finger(cdp, page, [...steps, 'up']);
     await expect.poll(() => zoomOf(page)).toBeGreaterThan(16.3);
     await page.waitForTimeout(600);
     await expect(page.getByTestId('drop-point')).toHaveCount(0);
 
-    // A finger held still: the places around that spot.
+    // A finger held still (once the zoom has settled): the places around that spot.
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __tlMap: { isMoving(): boolean; isZooming(): boolean } }).__tlMap.isMoving()))
+      .toBe(false);
     await page.waitForTimeout(600);
-    await finger(page, [{ x, y, wait: 750 }, 'up']);
+    await finger(cdp, page, [{ x, y, wait: 900 }, 'up']);
     await expect(page.getByTestId('drop-point')).toHaveText('Create a point here');
   });
 });

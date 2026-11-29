@@ -89,6 +89,16 @@ describe('long press on the web map', () => {
     expect(fired).toEqual([[50, 50]]);
   });
 
+  it('Android\'s contextmenu for a finger held still fires at once (before the browser cancels the touch)', () => {
+    const { d, fired, advance } = setup();
+    d.down('touch', 7, 8);
+    advance(450);
+    d.contextMenu(9, 9);
+    d.touchCancel();
+    advance(200);
+    expect(fired).toEqual([[7, 8]]);
+  });
+
   it('a contextmenu right after a touch comes from it; later, a right click counts', () => {
     const { d, fired, advance } = setup();
     d.down('touch', 0, 0);

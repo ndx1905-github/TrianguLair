@@ -169,8 +169,23 @@ export default function Map({
       }
       // Long press (maplibre-gl has none): see longPress.ts. Coordinates are relative to the canvas.
       const canvas = map.getCanvas();
+      // The finger or button is often still down when the add screen opens: its release must not
+      // also tap what is now under it (a row of that screen). Touch: the touchend is cancelled
+      // (no click is made from it); mouse: the next click, anywhere, is swallowed.
+      let firedThisTouch = false;
+      const swallowNextClick = () => {
+        const swallow = (ev: Event) => {
+          ev.stopPropagation();
+          ev.preventDefault();
+          window.removeEventListener('click', swallow, true);
+        };
+        window.addEventListener('click', swallow, true);
+        setTimeout(() => window.removeEventListener('click', swallow, true), 1500);
+      };
       const press = new LongPressDetector(
         (x, y) => {
+          firedThisTouch = true;
+          swallowNextClick();
           const at = map!.unproject([x, y]);
           cb.current.onLongPress?.({ lat: at.lat, lon: at.lng });
         },
@@ -185,6 +200,7 @@ export default function Map({
         (ev) => {
           const t = ev.touches[0];
           if (!t) return;
+          if (ev.touches.length === 1) firedThisTouch = false;
           press.down('touch', ...local(t.clientX, t.clientY), ev.touches.length);
         },
         { passive: true },
@@ -197,7 +213,14 @@ export default function Map({
         },
         { passive: true },
       );
-      canvas.addEventListener('touchend', () => press.up('touch'), { passive: true });
+      canvas.addEventListener(
+        'touchend',
+        (ev) => {
+          press.up('touch');
+          if (firedThisTouch && ev.cancelable) ev.preventDefault();
+        },
+        { passive: false },
+      );
       canvas.addEventListener('touchcancel', () => press.touchCancel(), { passive: true });
       // No browser menu on a long press or right click on the map.
       canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());

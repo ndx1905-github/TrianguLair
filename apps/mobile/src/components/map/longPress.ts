@@ -7,9 +7,9 @@
  *   of a one-finger zoom (tap, then hold and slide): it never becomes a long press.
  * - mouse: the main button held the same way; a right click (`contextmenu`) too.
  *
- * A touch held on Android also fires `contextmenu`: during a touch (and just after it) that event is
- * ignored, the touch's own timer decides, so that holding the second tap of a one-finger zoom before
- * sliding never adds a place. One press is reported once, and the click
+ * A touch held on Android also fires `contextmenu`, at about the same time as the timer: it counts
+ * only for a finger that is still a candidate (so holding the second tap of a one-finger zoom before
+ * sliding never adds a place), and is ignored just after a touch. One press is reported once, and the click
  * that ends it is to be swallowed (`swallowClick`), so that it does not count as a tap as well.
  * Pure logic with an injected clock and timer, unit-tested.
  */
@@ -83,9 +83,20 @@ export class LongPressDetector {
     this.lastTouchUp = t;
   }
 
-  /** A right click, or the browser's own long-press menu (ignored for touches: see above). */
+  /**
+   * A right click, or the browser's own long-press menu. During a touch it only counts for a finger
+   * that is a long-press candidate (held still, not the second tap of a zoom): then it fires now,
+   * before the browser may cancel the touch. Otherwise, during or just after a touch, it is ignored.
+   */
   contextMenu(x: number, y: number): void {
-    if (this.touching || this.clock.now() - this.lastTouchUp < TOUCH_MENU_GRACE_MS) return;
+    if (this.touching) {
+      const at = this.start;
+      if (!at) return;
+      this.cancel();
+      this.fire(at.x, at.y);
+      return;
+    }
+    if (this.clock.now() - this.lastTouchUp < TOUCH_MENU_GRACE_MS) return;
     this.cancel();
     this.fire(x, y);
   }
