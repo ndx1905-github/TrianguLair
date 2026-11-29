@@ -28,7 +28,7 @@ function fakeExport(base: string): string {
   mkdirSync(join(dir, 'icons'), { recursive: true });
   writeFileSync(
     join(dir, 'index.html'),
-    `<!DOCTYPE html><html><head><title>TrianguLair</title></head><body><div id="root"></div><script src="${base}/_expo/static/js/web/entry-0123abcd.js" defer></script></body></html>`,
+    `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" /><title>TrianguLair</title></head><body><div id="root"></div><script src="${base}/_expo/static/js/web/entry-0123abcd.js" defer></script></body></html>`,
   );
   writeFileSync(join(dir, '_expo/static/js/web/entry-0123abcd.js'), 'console.log(1)');
   writeFileSync(join(dir, '_expo/static/js/web/entry-0123abcd.js.map'), '{}');
@@ -84,6 +84,10 @@ describe('scripts/pwa.mjs', () => {
     expect(html).toContain(`<link rel="manifest" href="${base}/manifest.webmanifest">`);
     expect(html).toContain(`<link rel="apple-touch-icon" href="${base}/icons/apple-touch-icon.png">`);
     expect(html).toContain('<meta name="apple-mobile-web-app-capable" content="yes">');
+    // iOS Home Screen app: the page runs under the status bar (white text), the app paints it.
+    expect(html).toContain('<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">');
+    expect(html).toContain('<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover"');
+    expect(manifest.categories).toEqual(['navigation', 'travel', 'lifestyle']);
 
     const sw = swConfig(dir);
     expect(sw.base).toBe(base);
@@ -93,13 +97,15 @@ describe('scripts/pwa.mjs', () => {
     expect(sw.files).toContain('_expo/static/js/web/entry-0123abcd.js');
     // Never source maps, Expo's metadata, the service worker itself, or the route copies.
     expect(sw.files.filter((f) => f.endsWith('.map') || f === 'metadata.json' || f === 'sw.js' || f === 'l/index.html')).toEqual([]);
-    expect(sw.routes).toEqual(expect.arrayContaining(['l', 'i', 'r', 'lists', 'place', 'settings']));
+    expect(sw.routes).toEqual(expect.arrayContaining(['l', 'i', 'r', 'v', 'lists', 'place', 'settings']));
     expect(sw.routes).not.toContain('index');
 
     // Deep links and other routes without a parameter open on a plain static host.
     for (const r of ['l', 'i', 'r', 'settings', 'lists/follow', 'lists/followed', 'invite']) {
       expect(readFileSync(join(dir, r, 'index.html'), 'utf8'), r).toBe(html);
     }
+    // The public page of public lists (/v#…): the app, not for search engines.
+    expect(readFileSync(join(dir, 'v', 'index.html'), 'utf8')).toBe(html.replace('</head>', '<meta name="robots" content="noindex, nofollow">\n</head>'));
     expect(existsSync(join(dir, 'place', '[id]'))).toBe(false);
     // The hosts' "not found" pages are the app too (a first visit to /place/<id>).
     expect(readFileSync(join(dir, '404.html'), 'utf8')).toBe(html);
