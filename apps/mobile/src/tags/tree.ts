@@ -147,3 +147,21 @@ export function placeCounts(tags: readonly AppTag[], placesTagIds: readonly (rea
   }
   return counts;
 }
+
+/**
+ * What deleting a tag will do, for its confirmation: a sub-tag (its parent among my live tags)
+ * gives its places to the parent and moves its sub-tags up to it; a top-level tag is taken off
+ * its places and its sub-tags go to the trash with it. `places`: my places with this very tag.
+ * Mirrors `DocTx.deleteTag` in the data package.
+ */
+export type TagDeletionPreview =
+  | { kind: 'inherited'; parent: AppTag; places: number; subTags: number }
+  | { kind: 'top-level'; places: number; subTags: number };
+
+export function tagDeletionPreview(id: string, tags: readonly AppTag[], placesTagIds: readonly (readonly string[])[]): TagDeletionPreview {
+  const tag = tags.find((t) => t.id === id);
+  const parent = tag?.parentId ? tags.find((t) => t.id === tag.parentId) : undefined;
+  const places = placesTagIds.filter((ids) => ids.includes(id)).length;
+  const subTags = tags.filter((t) => t.parentId === id).length;
+  return parent ? { kind: 'inherited', parent, places, subTags } : { kind: 'top-level', places, subTags };
+}

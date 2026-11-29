@@ -26,7 +26,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { autostart, expect, jump, preparePage, test } from './helpers';
+import { autostart, expect, jump, manageCard, preparePage, test } from './helpers';
 // The QR decoder of expo-camera's web barcode scanner (barcode-detector), here in Node.
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
 
@@ -215,6 +215,7 @@ async function openCard(page: Page, name: string, at = autostart('/list')) {
 
 async function addPhoto(page: Page, file: string): Promise<void> {
   const card = page.getByTestId('place-card').filter({ visible: true });
+  await manageCard(card);
   const chooser = page.waitForEvent('filechooser');
   await card.getByTestId('photo-add').click();
   await (await chooser).setFiles(file);

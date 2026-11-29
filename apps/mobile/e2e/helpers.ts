@@ -4,7 +4,7 @@
  * uncaught error. Each test gets a new browser context, so a new IndexedDB and the demo seed. The
  * base map is the app's own style on OpenFreeMap's tiles, answered here with empty tiles.
  */
-import { expect, test as base, type Page, type Route } from '@playwright/test';
+import { expect, test as base, type Locator, type Page, type Route } from '@playwright/test';
 
 export const NOW = new Date('2026-10-23T16:30:00Z');
 
@@ -189,4 +189,16 @@ export async function openPin(page: Page, id: string, lat: number, lon: number):
   await jump(page, lat + 0.0012, lon, 16);
   await page.locator(`[data-pin-id="${id}"]`).click();
   await expect(page.getByTestId('place-card')).toBeVisible();
+}
+
+/**
+ * The place card opens in read mode (sober: comments, its tags, Directions…); its editing
+ * controls (tag picker, status, rating, comment, sharing, lists, trash, photo add) are in manage
+ * mode, behind "Edit".
+ */
+export async function manageCard(card: Locator): Promise<void> {
+  const edit = card.getByTestId('card-manage');
+  await expect(edit.or(card.getByTestId('card-done'))).toBeVisible();
+  if (await edit.isVisible()) await edit.click();
+  await expect(card.getByTestId('save-editor')).toBeVisible();
 }

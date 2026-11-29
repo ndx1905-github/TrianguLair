@@ -214,3 +214,11 @@ export function cardListAction(kind: ListKind, r: Reason): CardListAction {
 export function filterWithoutException(l: ListRecord, placeId: string): ListFilter {
   return draftToFilter(clearException(draftFromList(l), placeId));
 }
+
+/**
+ * The card's "Lists" section: only manual lists can be ticked (a filter list's members come from
+ * its criteria); the filter lists the place is in are only named, read-only.
+ */
+export function cardLists<L extends { id: string; kind: ListKind }>(lists: readonly L[], isIn: (l: L) => boolean): { manual: L[]; automaticIn: L[] } {
+  return { manual: lists.filter((l) => l.kind === 'manual'), automaticIn: lists.filter((l) => l.kind === 'filter' && isIn(l)) };
+}

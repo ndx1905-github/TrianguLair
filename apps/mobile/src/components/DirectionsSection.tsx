@@ -24,8 +24,11 @@ async function open({ url, fallback, sameTab }: DirectionsLink) {
   }
 }
 
-/** "Go there" on the card (T-116): one "Directions" button, opening the system's default navigation app. */
-export function DirectionsSection({ place }: { place: PlaceRecord }) {
+/**
+ * "Go there" on the card (T-116): one "Directions" button, opening the system's default navigation
+ * app. `compact`: the button alone, without its section title (the card's read mode).
+ */
+export function DirectionsSection({ place, compact = false }: { place: PlaceRecord; compact?: boolean }) {
   const { t } = useI18n();
   const p: LinkPlace = { name: place.name, lat: place.lat, lon: place.lon };
   const onPress = () => {
@@ -34,8 +37,8 @@ export function DirectionsSection({ place }: { place: PlaceRecord }) {
     void open(directionsLink(os(), p, device));
   };
   return (
-    <View testID="directions">
-      <SectionTitle>{t('dir.title')}</SectionTitle>
+    <View testID="directions" style={compact ? { marginTop: 12 } : undefined}>
+      {!compact && <SectionTitle>{t('dir.title')}</SectionTitle>}
       <View style={styles.wrap}>
         <Button
           label={`➜ ${t('dir.directions')}`}

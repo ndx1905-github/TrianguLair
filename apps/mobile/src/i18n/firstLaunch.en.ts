@@ -202,14 +202,10 @@ export const firstLaunchEn: Messages = {
   'identity.failed': 'Your keys could not be read on this device.',
 
   'card.lists': 'Lists',
-  'card.listsNone': 'No list yet.',
+  'card.listsNone': 'No selection list yet.',
+  'card.listsAutomatic': 'Also in automatic lists: {names}',
   'card.listsNew': 'New list',
   'card.listsPrivate': 'This place is private: private places are never in a list.',
-  'card.listManual': 'Selection',
-  'card.listFilter': 'Filter',
   'card.listInA11y': '{name}: in the list',
   'card.listOutA11y': '{name}: not in the list',
-  'card.listAddByHand': 'Add by hand',
-  'card.listRemoveByHand': 'Leave out',
-  'card.listUndoException': 'Follow the filter',
 };

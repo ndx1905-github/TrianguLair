@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { demo, expect, jump, mapPoint, openMap, openPin, tapMap, test } from './helpers';
+import { demo, expect, jump, manageCard, mapPoint, openMap, openPin, tapMap, test } from './helpers';
 
 /** Map features drawn from the zone shapes source at a coordinate. */
 async function shapesAt(page: Page, lat: number, lon: number): Promise<string[]> {
@@ -66,6 +66,7 @@ test('a filter list never includes a private place', async ({ page }) => {
   await openPin(page, demo(12), 48.8628, 2.3618);
   const card = page.getByTestId('place-card');
   await expect(card).toBeVisible();
+  await manageCard(card);
   // A banner appearing meanwhile (monthly closure check) can move the card under the pointer and
   // cancel the press: press again until it holds.
   const priv = card.getByTestId('sharing').getByRole('radio', { name: 'Private' });

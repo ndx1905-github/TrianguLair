@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addByHand,
   cardListAction,
+  cardLists,
   clearException,
   draftDefinition,
   draftFromList,
@@ -170,6 +171,18 @@ describe('place card lists section', () => {
     expect(cardListAction('manual', explain(other, manual, ctx))).toBe('add');
     expect(cardListAction('filter', explain(subject('p3', { sharing: 'private', tagIds: ['food'] }), food, ctx))).toBeNull();
     expect(cardListAction('manual', explain(subject('p3', { deletedAt: 1 }), manual, ctx))).toBeNull();
+  });
+
+  it('offers only manual lists as checkboxes, names the filter lists the place is in', () => {
+    const lists = [
+      { id: 'a', kind: 'manual' as const },
+      { id: 'b', kind: 'filter' as const },
+      { id: 'c', kind: 'filter' as const },
+      { id: 'd', kind: 'manual' as const },
+    ];
+    const r = cardLists(lists, (l) => l.id === 'b' || l.id === 'd');
+    expect(r.manual.map((l) => l.id)).toEqual(['a', 'd']);
+    expect(r.automaticIn.map((l) => l.id)).toEqual(['b']);
   });
 
   it('drops only the exception of that place', () => {

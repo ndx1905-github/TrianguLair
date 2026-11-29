@@ -180,6 +180,7 @@ included, is garbage-collected), the rule is implemented explicitly.
 | Privacy wins over a concurrent "friends" | any concurrent value "private" | same register on `s:<client>`: private if any slot says so, until someone sets it again |
 | Trash 30 days, tombstones 6 months | `purgeTrash` | unchanged (all entries of the place are removed) |
 | Sub-tag cycles | broken by the projection (smallest id loses its parent) | unchanged; a local edit creating a cycle is refused |
+| Deleting a sub-tag | — | in the same transaction, the save entries that have it get its parent (`t:<parent>`; `mainTagId` moves to the parent where it was the sub-tag), the sub-tag is removed from them, its sub-tags and friends' tag mappings move to the parent. The tag keeps an undo record (`inherited`: entries, whether the parent was added, whether it was main; children; mappings), and `restoreTag` reverts what was not changed since. A top-level tag (or one whose parent is in the trash) is deleted as before |
 | Unknown fields (spec "Format versions") | kept by Automerge | kept: edits only touch the keys they know; keys, nested types and whole root types written by a newer version are re-exported as they are, survive compaction, and are copied by folds and relinks (test) |
 
 Every rule above has a two-device (or three-device) test, run with both

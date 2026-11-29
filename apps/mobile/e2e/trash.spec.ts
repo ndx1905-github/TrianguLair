@@ -3,7 +3,7 @@
  * its status, deleted forever after a confirmation, and purged at launch 30 days after its deletion.
  */
 import type { Page } from '@playwright/test';
-import { autostart, expect, NOW, test } from './helpers';
+import { autostart, expect, manageCard, NOW, test } from './helpers';
 
 const NAME = 'Du Pain et des Idées';
 const OTHER = 'Musée d’Orsay';
@@ -18,6 +18,7 @@ async function trashFromList(page: Page, name: string) {
   await row.click();
   const card = page.getByTestId('place-card').filter({ visible: true });
   await expect(card).toHaveCount(1);
+  await manageCard(card);
   await card.getByTestId('delete').click();
   await card.getByTestId('confirm-delete').click();
   await expect(page.getByTestId('place-list')).toBeVisible();
@@ -93,4 +94,23 @@ test('trash: dark mode and French', async ({ page }) => {
   await expect(page.getByTestId('settings-my-content')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('settings-my-content').scrollIntoViewIfNeeded();
   if (SHOTS) await page.getByTestId('settings-my-content').screenshot({ path: 'docs/phone-dark-fr-settings-my-content.png' });
+});
+
+test('deleting a sub-tag: its places get the parent tag; undo puts it back', async ({ page }) => {
+  await page.goto(autostart('/tags'));
+  // Demo data: "Pizza" is a sub-tag of "Restaurant", on one place (the fixture's saved place).
+  await page.getByTestId('tag-row-Pizza').click();
+  await page.getByTestId('tag-delete').click();
+  await expect(page.getByTestId('tag-delete-confirm-text')).toHaveText('Move “Pizza” to the trash? Its place will get the tag “Restaurant”.');
+  await page.getByTestId('tag-confirm-delete').click();
+  await expect(page.getByTestId('tag-row-Pizza')).toHaveCount(0);
+  await expect(page.getByText('“Pizza” moved to the trash; its places now have “Restaurant”.')).toBeVisible();
+  await page.getByTestId('tag-undo').click();
+  await expect(page.getByTestId('tag-row-Pizza')).toBeVisible();
+  await expect(page.getByTestId('tag-row-Pizza')).toContainText('1 place');
+
+  // A top-level tag says its places lose it.
+  await page.getByTestId('tag-row-Museum').click();
+  await page.getByTestId('tag-delete').click();
+  await expect(page.getByTestId('tag-delete-confirm-text')).toContainText('places lose this tag (they keep their other tags).');
 });

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { autostart, diagnose, expect, openMap, preparePage, test } from './helpers';
+import { autostart, diagnose, expect, manageCard, openMap, preparePage, test } from './helpers';
 
 const SMALL = path.join(__dirname, 'fixtures/small.geojson');
 /** The import package's INVENTED Mapstr export (4 places, macOS junk included). */
@@ -208,6 +208,9 @@ test('import a Mapstr ZIP: counts, tags matched, status, comment, date; a second
   await page.waitForTimeout(1500); // the database file is written after a short debounce
   await page.goto(autostart('/list'));
   await page.getByTestId('row-Le Comptoir Inventé').click();
+  // Read mode: my rating on one line; the stars are in manage mode.
+  await expect(page.getByTestId('place-card').filter({ visible: true }).getByTestId('card-my-rating')).toContainText('4');
+  await manageCard(page.getByTestId('place-card').filter({ visible: true }));
   const stars = page.getByTestId('place-card').filter({ visible: true }).getByTestId('rating');
   await expect(stars.getByRole('radio', { name: '4 stars', exact: true })).toBeChecked();
   await expect(stars.getByRole('radio', { name: '5 stars', exact: true })).not.toBeChecked();

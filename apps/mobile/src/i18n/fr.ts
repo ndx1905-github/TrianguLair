@@ -139,6 +139,12 @@ export const fr: Messages = {
   'card.trashed': '« {name} » est dans la corbeille.',
   'card.undo': 'Annuler',
   'card.addToMine': 'Ajouter à mes lieux',
+  'card.manage': 'Modifier',
+  'card.manageA11y': 'Modifier « {name} » : tags, statut, commentaire, listes, partage et tous les détails',
+  'card.done': 'Terminé',
+  'card.doneA11y': 'Fin de la modification, retour à la lecture',
+  'card.tags': 'Tags',
+  'card.tagMainA11y': '{name}, tag principal',
   'card.showOnMap': 'Voir sur la carte',
 
   'opening.open247': 'Ouvert 24 h/24, 7 j/7',

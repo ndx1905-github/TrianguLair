@@ -196,6 +196,14 @@ No tag is ever preselected as "Don't import".
   bigrams, generic words ignored, whole-word containment = 1), +0.15 when the
   candidate's street address appears in the imported address; distance costs
   up to 0.3 at 250 m.
+- **No name of its own.** A place whose source gives no name (Pin Drop, Google
+  Takeout: the address stands in, or a title that is only the address) is
+  flagged `nameFromAddress`: it is compared by address instead (the same
+  street and number, in any order, counts as similarity 0.85; a POI whose
+  only "name" is its address does not count), and searched by its address.
+  **Name kept**: a real source name always wins; a place with no name of its
+  own takes the matched OSM place's name (`importedName`), else keeps its
+  address.
 - **Rules** (`MATCH_RULES`). Automatic: similarity ≥ 0.8 within 80 m, or ≥ 0.6
   within 25 m, and the runner-up at least 0.2 less similar. Otherwise, any
   candidate with similarity ≥ 0.45 within 250 m → "to check" (up to 4 offered;

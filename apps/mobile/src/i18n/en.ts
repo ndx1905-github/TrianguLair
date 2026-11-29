@@ -141,6 +141,12 @@ export const en: Messages = {
   'card.undo': 'Undo',
   'card.addToMine': 'Add to my places',
   'card.showOnMap': 'Show on the map',
+  'card.manage': 'Edit',
+  'card.manageA11y': 'Edit “{name}”: tags, status, comment, lists, sharing and all the details',
+  'card.done': 'Done',
+  'card.doneA11y': 'Done editing, back to reading',
+  'card.tags': 'Tags',
+  'card.tagMainA11y': '{name}, main tag',
 
   'opening.open247': 'Open 24/7',
   'opening.openCloses': 'Open, closes {when}',

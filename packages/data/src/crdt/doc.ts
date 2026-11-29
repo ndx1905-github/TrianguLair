@@ -112,6 +112,8 @@ const DELETED = 'd:';
 const ABSORBED = 'a:';
 /** Where a photo is on my storage and its key (`u:<mediaId>`, written by the device that uploads it). */
 const UPLOAD = 'u:';
+/** On a deleted sub-tag: what its deletion moved to its parent (`TagInheritance`). */
+const INHERITED = 'inherited';
 const SAVE_PREFIXES = [TAG, MEDIA, SHARING, DELETED, ABSORBED, UPLOAD];
 const isKnownSaveKey = (k: string) => SAVE_KEYS.has(k) || SAVE_PREFIXES.some((p) => k.startsWith(p));
 
@@ -575,6 +577,37 @@ export interface TagInput {
   osmCategories?: readonly string[];
 }
 
+/** What `deleteTag` did. */
+export type TagDeletion =
+  /** A sub-tag: its places (this many) now have `parentId`, its sub-tags moved up to it. */
+  | { kind: 'inherited'; parentId: string; places: number }
+  /** A top-level tag: its places (this many) lose it. */
+  | { kind: 'top-level'; places: number };
+
+/**
+ * The undo record of a deleted sub-tag (`inherited` on the tag, one atomic value): the save
+ * entries that had it (whether the parent was added, whether it was the main tag), the sub-tags
+ * and the friends' tag mappings moved to the parent.
+ */
+export interface TagInheritance {
+  parentId: string;
+  saves: { entry: string; added: boolean; main: boolean }[];
+  children: string[];
+  mappings: string[];
+}
+
+function readInheritance(v: unknown): TagInheritance | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Partial<TagInheritance>;
+  if (typeof o.parentId !== 'string' || !Array.isArray(o.saves)) return null;
+  return {
+    parentId: o.parentId,
+    saves: o.saves.filter((x) => x && typeof x.entry === 'string'),
+    children: Array.isArray(o.children) ? o.children.filter((x) => typeof x === 'string') : [],
+    mappings: Array.isArray(o.mappings) ? o.mappings.filter((x) => typeof x === 'string') : [],
+  };
+}
+
 export interface ListInput {
   name: string;
   description?: string;
@@ -999,16 +1032,94 @@ export class DocTx {
     this.touch(t);
   }
 
-  /** To the trash, with its sub-tags (they become inactive until restored). */
-  deleteTag(id: string): void {
+  /**
+   * To the trash.
+   *
+   * - A top-level tag (or one whose parent is itself in the trash): its places lose it and its
+   *   sub-tags become inactive, until it is restored.
+   * - A sub-tag: its places inherit its parent (added when missing; the parent becomes the main
+   *   tag where the deleted one was), the deleted tag is removed from them, and its sub-tags are
+   *   re-parented to its parent. What was changed is kept on the tag (`inherited`, see
+   *   `TagInheritance`), so `restoreTag` puts it back.
+   *
+   * One call, one transaction with the caller's other edits (`DataStore.change`).
+   */
+  deleteTag(id: string): TagDeletion {
     const t = this.tag(id);
+    const parentId = getStrOrNull(t, 'parentId');
+    const parent = parentId ? this.r.tags.get(parentId) : undefined;
+    let result: TagDeletion = { kind: 'top-level', places: 0 };
+    if (parentId && parent && readDeletedAt(parent) === null) {
+      const rec: TagInheritance = { parentId, saves: [], children: [], mappings: [] };
+      for (const [key, e] of this.r.saves.entries()) {
+        if (!e.has(TAG + id)) continue;
+        const added = !e.has(TAG + parentId);
+        const main = getStrOrNull(e, 'mainTagId') === id;
+        if (added) e.set(TAG + parentId, true);
+        e.delete(TAG + id);
+        if (main) e.set('mainTagId', parentId);
+        this.touch(e);
+        rec.saves.push({ entry: key, added, main });
+      }
+      for (const [childId, c] of this.r.tags.entries()) {
+        if (getStrOrNull(c, 'parentId') !== id) continue;
+        c.set('parentId', parentId);
+        this.touch(c);
+        rec.children.push(childId);
+      }
+      for (const [key, v] of this.r.tagMappings.entries()) {
+        if (v !== id) continue;
+        this.r.tagMappings.set(key, parentId);
+        rec.mappings.push(key);
+      }
+      rec.saves.sort((a, b) => (a.entry < b.entry ? -1 : 1));
+      rec.children.sort();
+      rec.mappings.sort();
+      t.set(INHERITED, rec);
+      result = { kind: 'inherited', parentId, places: new Set(rec.saves.map((x) => x.entry.split(SEP)[0])).size };
+    } else {
+      const places = new Set<string>();
+      for (const [key, e] of this.r.saves.entries()) if (e.has(TAG + id)) places.add(key.split(SEP)[0]!);
+      result = { kind: 'top-level', places: places.size };
+    }
     mvSet(new Slots(t, DELETED), this.me, this.ctx.now());
     this.touch(t);
+    return result;
   }
 
+  /**
+   * Out of the trash. A sub-tag whose places inherited its parent gets them back: the tag is set
+   * on them again, the parent removed where the deletion added it, and it is the main tag again
+   * where it was (unless another main tag was chosen since); its sub-tags and friends' tags linked
+   * to it come back to it, unless they were moved elsewhere since.
+   */
   restoreTag(id: string): void {
     const t = this.tag(id);
     mvClear(new Slots(t, DELETED));
+    const rec = readInheritance(t.get(INHERITED));
+    if (rec) {
+      const { parentId } = rec;
+      for (const x of rec.saves) {
+        const e = this.r.saves.get(x.entry);
+        if (!e) continue;
+        e.set(TAG + id, true);
+        if (x.main && getStrOrNull(e, 'mainTagId') === parentId) e.set('mainTagId', id);
+        if (x.added && e.has(TAG + parentId)) {
+          e.delete(TAG + parentId);
+          if (getStrOrNull(e, 'mainTagId') === parentId) e.set('mainTagId', id);
+        }
+        this.touch(e);
+      }
+      for (const childId of rec.children) {
+        const c = this.r.tags.get(childId);
+        if (c && getStrOrNull(c, 'parentId') === parentId) {
+          c.set('parentId', id);
+          this.touch(c);
+        }
+      }
+      for (const key of rec.mappings) if (this.r.tagMappings.get(key) === parentId) this.r.tagMappings.set(key, id);
+      t.delete(INHERITED);
+    }
     this.touch(t);
   }
 

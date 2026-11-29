@@ -18,6 +18,7 @@
 import { haversineM, nameSimilarity, normalizeText, type LatLon, type OsmType } from '@triangulair/data';
 
 import type { ClosureSignalLike, ImportedPlace } from './model.ts';
+import { sameAddressLine } from './util.ts';
 
 export interface OsmCandidate {
   ref: { type: OsmType; id: number };
@@ -138,8 +139,19 @@ function addressBonus(p: ImportedPlace, c: Pick<OsmCandidate, 'address'>): numbe
   return first.length >= 6 && (a.includes(first) || b.includes(normalizeText(p.address.split(',')[0] ?? ''))) ? 0.15 : 0;
 }
 
+/**
+ * How alike a place whose only name is its address is to a candidate: the same address line
+ * (street and number) counts as a confident name match, anything else not at all. Comparing the
+ * address with the POI's name would never match.
+ */
+export const ADDRESS_ONLY_SIMILARITY = 0.85;
+
 export function scoreCandidate(p: ImportedPlace, c: OsmCandidate): ScoredCandidate {
-  const similarity = Math.min(1, nameSimilarity(p.name, c.name) + addressBonus(p, c));
+  const similarity = p.nameFromAddress
+    ? sameAddressLine(p.address ?? p.name, c.address) && !sameAddressLine(c.name, c.address)
+      ? ADDRESS_ONLY_SIMILARITY
+      : 0
+    : Math.min(1, nameSimilarity(p.name, c.name) + addressBonus(p, c));
   const distanceM = p.lat !== undefined && p.lon !== undefined ? haversineM({ lat: p.lat, lon: p.lon }, c) : null;
   // Distance costs up to 0.3 at the edge of the search radius.
   const score = similarity - (distanceM === null ? 0 : (0.3 * Math.min(distanceM, MATCH_RULES.maxDistanceM)) / MATCH_RULES.maxDistanceM);
@@ -411,9 +423,9 @@ export async function matchPlaces(places: readonly ImportedPlace[], lookup: OsmL
         out.set(p.key, { kind: 'unlocated', candidates: [], lookupFailed: !lookup });
       } else {
         try {
-          const q = p.address ? `${p.name}, ${p.address}` : p.name;
+          const q = p.address && !p.nameFromAddress ? `${p.name}, ${p.address}` : (p.address ?? p.name);
           let hits = await lookup.search(q, searchOpts);
-          if (hits.length === 0 && p.address) hits = await lookup.search(p.address, searchOpts);
+          if (hits.length === 0 && p.address && q !== p.address) hits = await lookup.search(p.address, searchOpts);
           out.set(p.key, classifySearch(p, hits));
         } catch {
           aborted(opts.signal);

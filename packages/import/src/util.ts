@@ -184,3 +184,19 @@ export function baseName(name: string): string {
 export function bytesToText(bytes: Uint8Array): string {
   return strFromU8(bytes);
 }
+
+/**
+ * The first line of an address ("Rathausstraße 75" in "Rathausstraße 75, 12345 Town, Germany"),
+ * folded and with its words sorted, so "75 Rathausstraße" (OSM without a country) is the same
+ * line. Empty when there is none.
+ */
+export function addressLineKey(address: string | undefined): string {
+  const first = (address ?? '').split(',')[0] ?? '';
+  return normalizeText(first).split(/\s+/).filter(Boolean).sort().join(' ');
+}
+
+/** Whether two strings start with the same address line (a title that is only the address, a POI at that address). */
+export function sameAddressLine(a: string | undefined, b: string | undefined): boolean {
+  const k = addressLineKey(a);
+  return k.length >= 4 && /\d/.test(k) && k === addressLineKey(b);
+}

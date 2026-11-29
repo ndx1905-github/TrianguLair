@@ -16,7 +16,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { autostart, expect, jump, preparePage, test } from './helpers';
+import { autostart, expect, jump, manageCard, preparePage, test } from './helpers';
 
 const DAV = 'http://127.0.0.1:8081';
 const AUTH = 'Basic ' + Buffer.from('alice:s3cret').toString('base64');
@@ -262,6 +262,7 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   await a.getByTestId('list-search').fill('Comptoir des Archives');
   await a.getByTestId(`row-${SHARED}`).click();
   const aCard = a.getByTestId('place-card').filter({ visible: true });
+  await manageCard(aCard);
   await aCard.getByTestId('comment').fill('Best cider in the Marais, ask for Paul.');
   await aCard.getByTestId('comment').press('Tab');
   await settle(a);
@@ -355,6 +356,7 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   await a.getByTestId('open-list').click();
   await a.getByTestId('list-search').fill('Comptoir des Archives');
   await a.getByTestId(`row-${SHARED}`).click();
+  await manageCard(a.getByTestId('place-card').filter({ visible: true }));
   await a.getByTestId('place-card').filter({ visible: true }).getByTestId('status').getByRole('radio', { name: 'Tried' }).click();
   await a.getByTestId('back').filter({ visible: true }).click();
   await a.getByTestId('back').filter({ visible: true }).click();

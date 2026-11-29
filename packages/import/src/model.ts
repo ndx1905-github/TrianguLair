@@ -56,6 +56,12 @@ export interface ImportedPlace {
   /** Index in the file (stable key for the preview). */
   key: string;
   name: string;
+  /**
+   * The source had no name for this place, so `name` is its address (Pin Drop, Google Takeout).
+   * The matcher then compares addresses instead of names, and the OSM place's name wins when
+   * the place is matched (a real source name always wins).
+   */
+  nameFromAddress?: true;
   /** Representative point. Absent when the source only has an address or a URL without coordinates. */
   lat?: number;
   lon?: number;

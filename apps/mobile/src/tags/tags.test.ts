@@ -5,7 +5,7 @@ import type { AppTag } from '../places/model';
 import { PALETTE } from '../theme/tags';
 import { buildFriendTagIndex, friendTagKey, normalizeTagName, resolveFriendTag } from './friendTags';
 import { suggestTagStyle } from './suggest';
-import { buildTagTree, canReparent, descendantIds, parentOptions, placeCounts, tagPath, validateTagName } from './tree';
+import { buildTagTree, canReparent, descendantIds, parentOptions, placeCounts, tagDeletionPreview, tagPath, validateTagName } from './tree';
 
 const tag = (id: string, name: string, parentId: string | null = null, color: string = PALETTE.red): AppTag => ({ id, name, color, icon: 'restaurant', parentId, osmCategories: [] });
 const TAGS = [tag('r', 'Restaurant'), tag('p', 'Pizza', 'r', PALETTE.orange), tag('n', 'Napolitaine', 'p'), tag('b', 'Bar', null, PALETTE.violet), tag('a', 'Asiatique', 'r')];
@@ -47,6 +47,17 @@ describe('tag tree', () => {
   it('counts places per tag, sub-tags included, each place once', () => {
     const counts = placeCounts(TAGS, [['n'], ['p', 'n'], ['b'], ['a', 'b'], []]);
     expect(Object.fromEntries(counts)).toEqual({ n: 2, p: 2, r: 3, b: 2, a: 1 });
+  });
+
+  it('previews a deletion: a sub-tag gives its places to its parent, a top-level tag is taken off', () => {
+    const places = [['n'], ['p', 'n'], ['p'], ['b'], []];
+    const sub = tagDeletionPreview('p', TAGS, places);
+    expect(sub).toMatchObject({ kind: 'inherited', places: 2, subTags: 1 });
+    expect(sub.kind === 'inherited' && sub.parent.id).toBe('r');
+    expect(tagDeletionPreview('r', TAGS, places)).toEqual({ kind: 'top-level', places: 0, subTags: 2 });
+    expect(tagDeletionPreview('b', TAGS, places)).toEqual({ kind: 'top-level', places: 1, subTags: 0 });
+    // A parent no longer among my tags (in the trash): deleted like a top-level tag.
+    expect(tagDeletionPreview('p', TAGS.filter((t) => t.id !== 'r'), places).kind).toBe('top-level');
   });
 });
 

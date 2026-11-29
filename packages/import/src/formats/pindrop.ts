@@ -231,7 +231,8 @@ export function parsePinDrop(json: unknown): ParseResult {
     const pin = it as Obj;
     const key = `p${places.length}`;
     const address = str(pin.address);
-    const name = str(pin.name) ?? address;
+    const ownName = str(pin.name);
+    const name = ownName ?? address;
     if (!name) {
       warnings.push({ code: 'no-name', at: `i${i}` });
       return;
@@ -262,6 +263,7 @@ export function parsePinDrop(json: unknown): ParseResult {
     places.push({
       key,
       name,
+      ...(!ownName && { nameFromAddress: true as const }),
       ...(pos && pos),
       ...(address && { address }),
       tags,

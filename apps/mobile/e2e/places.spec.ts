@@ -1,4 +1,4 @@
-import { autostart, expect, jump, openMap, test } from './helpers';
+import { autostart, expect, jump, manageCard, openMap, test } from './helpers';
 
 const NAME = 'Le Comptoir des Archives';
 
@@ -45,6 +45,12 @@ test('add a place from the nearby list, find it in the list, edit, trash and und
   const page2 = page.getByTestId('place-card').filter({ visible: true });
   await expect(page2.getByTestId('card-my-comment')).toContainText('Terrace in the courtyard, ask for the cider.');
   await expect(page2).toBeVisible();
+  // Read mode first: only this place's tags, no tag picker; "Edit" opens everything.
+  await expect(page2.getByTestId('card-tags')).toContainText('Bar');
+  await expect(page2.getByTestId('card-tag-Restaurant')).toBeVisible();
+  await expect(page2.getByTestId('save-editor')).toHaveCount(0);
+  await expect(page2.getByTestId('dir-directions')).toBeVisible();
+  await manageCard(page2);
   await page2.getByTestId('status').getByRole('radio', { name: 'Favorite' }).click();
   await expect(page2.getByTestId('status').getByRole('radio', { name: 'Favorite' })).toBeChecked();
   // My rating: five stars next to the status; the same star again removes it.
@@ -67,6 +73,10 @@ test('add a place from the nearby list, find it in the list, edit, trash and und
   await row.click();
   const card2 = page.getByTestId('place-card').filter({ visible: true });
   await expect(card2).toHaveCount(1);
+  // Read mode: my status and rating on one line.
+  await expect(card2.getByTestId('card-summary')).toContainText('Favorite');
+  await expect(card2.getByTestId('card-my-rating')).toContainText('3');
+  await manageCard(card2);
   await card2.getByTestId('delete').click();
   await card2.getByTestId('confirm-delete').click();
   await expect(page.getByTestId('place-list')).toBeVisible();
@@ -81,7 +91,7 @@ test('add a place from the nearby list, find it in the list, edit, trash and und
   await page.goto(autostart('/list'));
   await expect(page.getByTestId(`row-${NAME}`)).toContainText('Favorite');
   await page.getByTestId(`row-${NAME}`).click();
-  await expect(page.getByTestId('place-card').filter({ visible: true }).getByTestId('rating').getByRole('radio', { name: '3 stars', exact: true })).toBeChecked();
+  await expect(page.getByTestId('place-card').filter({ visible: true }).getByTestId('card-my-rating')).toContainText('3');
 });
 
 test('a place of mine that may no longer exist shows up in What\'s new; its card asks', async ({ page }) => {

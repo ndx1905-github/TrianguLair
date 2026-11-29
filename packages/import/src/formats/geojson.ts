@@ -12,7 +12,7 @@ import type { Feature, Geometry } from 'geojson';
 
 import { parseGoogleMapsUrl } from '../google.ts';
 import type { ImportedPlace, ParseResult, ParseWarning, SourceIds, SourceTag, ZoneGeometry } from '../model.ts';
-import { normalizeColor, parseDate, parseNumber, parseStatus, splitTags, str, stripHtml, uniq, validLatLon } from '../util.ts';
+import { normalizeColor, parseDate, parseNumber, parseStatus, sameAddressLine, splitTags, str, stripHtml, uniq, validLatLon } from '../util.ts';
 
 type Props = Record<string, unknown>;
 
@@ -124,8 +124,11 @@ export function parseGoogleSavedPlaces(json: unknown, listName = 'Saved places')
     const loc = asObject(pick(props, 'Location', 'location')) ?? {};
     const url = str(pick(props, 'Google Maps URL', 'google_maps_url'));
     const fromUrl = url ? parseGoogleMapsUrl(url) : { ids: {} };
-    const name =
-      str(pick(loc, 'Business Name', 'name')) ?? str(pick(props, 'Title', 'name')) ?? ('name' in fromUrl ? fromUrl.name : undefined) ?? str(pick(loc, 'Address', 'address'));
+    const address = str(pick(loc, 'Address', 'address'));
+    const ownName = str(pick(loc, 'Business Name', 'name')) ?? str(pick(props, 'Title', 'name')) ?? ('name' in fromUrl ? fromUrl.name : undefined);
+    // Takeout writes the address as the title of a dropped pin: that is no name either.
+    const realName = ownName && address && sameAddressLine(ownName, address) ? undefined : ownName;
+    const name = realName ?? address;
     let { lat, lon } = locate(f.geometry);
     if (lat === undefined) {
       const geo = asObject(pick(loc, 'Geo Coordinates', 'geo_coordinates'));
@@ -152,8 +155,9 @@ export function parseGoogleSavedPlaces(json: unknown, listName = 'Saved places')
     places.push({
       key,
       name,
+      ...(!realName && { nameFromAddress: true as const }),
       ...(lat !== undefined && { lat, lon: lon! }),
-      ...(str(pick(loc, 'Address', 'address')) && { address: str(pick(loc, 'Address', 'address'))! }),
+      ...(address && { address }),
       tags: [listName],
       ...(comment && { comment }),
       ...(url && { url }),
@@ -171,7 +175,8 @@ export function parseGoogleLabeledPlaces(json: unknown, listName = 'Labeled plac
   features(json).forEach((f, i) => {
     const props = asObject(f.properties) ?? {};
     const key = `l${i}`;
-    const name = str(props.name) ?? str(props.address);
+    const ownName = str(props.name);
+    const name = ownName ?? str(props.address);
     const { lat, lon } = locate(f.geometry);
     if (!name) {
       warnings.push({ code: 'no-name', at: key });
@@ -181,6 +186,7 @@ export function parseGoogleLabeledPlaces(json: unknown, listName = 'Labeled plac
     places.push({
       key,
       name,
+      ...(!ownName && { nameFromAddress: true as const }),
       ...(lat !== undefined && { lat, lon: lon! }),
       ...(str(props.address) && { address: str(props.address)! }),
       tags: [listName],

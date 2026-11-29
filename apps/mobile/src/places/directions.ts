@@ -4,8 +4,9 @@
  *
  * - Android: the `geo:` intent, so the user's default app (or the system chooser) applies:
  *   Google Maps, Organic Maps, OsmAnd, Citymapper…
- * - iOS: Apple Maps (`maps://`, with the https address as a fallback).
- * - Web: Apple Maps on iOS and on macOS Safari, the `geo:` intent on Android browsers (with Google
+ * - iOS: Apple Maps, through Apple's unified Maps URL (`https://maps.apple.com/directions?destination=…`,
+ *   a universal link that opens the Maps app), with the legacy `maps://` scheme as a fallback.
+ * - Web: Apple Maps (the same unified URL) on iOS and on macOS Safari, the `geo:` intent on Android browsers (with Google
  *   Maps as Chrome's fallback), OpenStreetMap's directions on desktops.
  */
 export type Os = 'ios' | 'android' | 'web' | 'other';
@@ -22,9 +23,20 @@ const coord = (n: number) => String(Math.round(n * 1e6) / 1e6);
 const ll = (p: LinkPlace) => `${coord(p.lat)},${coord(p.lon)}`;
 const q = (s: string) => encodeURIComponent(s);
 
-/** Apple Maps directions, as an https address (opens the Maps app on Apple devices). */
+/**
+ * Apple Maps directions, as Apple's unified Maps URL (iOS 18.4+, macOS 15.4+): the `/directions`
+ * path with the destination as a coordinate, from the current location, in the user's preferred
+ * mode. The legacy `/?daddr=…&q=…` form no longer fills the destination in when maps.apple.com
+ * hands over to the Maps app. The unified URLs have no destination label (only `destination`,
+ * `destination-place-id`, `source`, `waypoint`, `mode`…), so the coordinate is the destination.
+ */
 export function appleMapsUrl(p: LinkPlace): string {
-  return `https://maps.apple.com/?daddr=${ll(p)}&q=${q(p.name)}`;
+  return `https://maps.apple.com/directions?destination=${ll(p)}`;
+}
+
+/** The legacy Apple Maps scheme (before iOS 18.4), tried only when the https address cannot open. */
+export function legacyAppleMapsUri(p: LinkPlace): string {
+  return `maps://?daddr=${ll(p)}&q=${q(p.name)}`;
 }
 
 /** Android's `geo:` URI with a labelled point: the default navigation app, or the chooser. */
@@ -65,7 +77,7 @@ export interface DirectionsLink {
 /** The one "Directions" link for this platform. */
 export function directionsLink(os: Os, p: LinkPlace, device: WebDevice = 'desktop'): DirectionsLink {
   if (os === 'android') return { url: geoUri(p), fallback: googleDirectionsUrl(p) };
-  if (os === 'ios') return { url: `maps://?daddr=${ll(p)}&q=${q(p.name)}`, fallback: appleMapsUrl(p) };
+  if (os === 'ios') return { url: appleMapsUrl(p), fallback: legacyAppleMapsUri(p) };
   if (os === 'web' && device === 'apple') return { url: appleMapsUrl(p) };
   if (os === 'web' && device === 'android') {
     // Chrome's intent URL: the `geo:` intent, Google Maps on the web when no app takes it.

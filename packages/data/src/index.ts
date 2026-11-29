@@ -53,7 +53,7 @@ export {
   readRating,
   updateText,
 } from './crdt/doc.ts';
-export type { DataDoc, EditContext, SaveInput, SavePatch, TagInput, ListInput, ListPatch, MediaInput, DocMedia, MediaUpload, TrashItemRef } from './crdt/doc.ts';
+export type { DataDoc, EditContext, SaveInput, SavePatch, TagInput, TagDeletion, TagInheritance, ListInput, ListPatch, MediaInput, DocMedia, MediaUpload, TrashItemRef } from './crdt/doc.ts';
 export {
   projectAll,
   projectChanges,

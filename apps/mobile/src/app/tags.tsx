@@ -14,7 +14,7 @@ import { useLayout } from '../hooks/useLayout';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import type { FriendTagEntry } from '../tags/friendTags';
-import { buildTagTree, placeCounts } from '../tags/tree';
+import { buildTagTree, placeCounts, tagDeletionPreview } from '../tags/tree';
 import { isIconName } from '../theme/tags';
 import { UNTAGGED_COLOR } from '../theme/tags';
 
@@ -38,15 +38,16 @@ function TagsScreen() {
   const { tags, byId } = useTags();
   const friend = useFriendTags();
   const [editing, setEditing] = useState<Editing>(() => (params.edit && byId.has(params.edit) ? { kind: 'edit', id: params.edit } : null));
-  const [deleted, setDeleted] = useState<{ id: string; name: string } | null>(null);
+  const [deleted, setDeleted] = useState<{ id: string; name: string; parent: string | null } | null>(null);
   const [linking, setLinking] = useState<string | null>(null);
 
   const tree = useMemo(() => buildTagTree(tags), [tags]);
-  const counts = useMemo(
-    () => placeCounts(tags, repo.queryPlaces({ source: 'mine', limit: 100_000 }).map((h) => h.mine?.tagIds ?? [])),
+  const placeTagIds = useMemo(
+    () => repo.queryPlaces({ source: 'mine', limit: 100_000 }).map((h) => h.mine?.tagIds ?? []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [repo, version, tags],
+    [repo, version],
   );
+  const counts = useMemo(() => placeCounts(tags, placeTagIds), [tags, placeTagIds]);
   const linkedCount = useMemo(() => {
     const m = new Map<string, number>();
     for (const e of friend.entries) if (e.match?.via === 'manual') m.set(e.match.tagId, (m.get(e.match.tagId) ?? 0) + 1);
@@ -70,10 +71,22 @@ function TagsScreen() {
     });
     setEditing(null);
   };
+  const deleteConfirmText = (id: string): string => {
+    const name = byId.get(id)?.name ?? '';
+    const p = tagDeletionPreview(id, tags, placeTagIds);
+    if (p.kind === 'inherited') {
+      const parent = p.parent.name;
+      const main = t('tags.confirmDeleteSub', { name, parent, count: p.places });
+      return p.subTags ? `${main} ${t('tags.confirmDeleteSubSubs', { parent, count: p.subTags })}` : main;
+    }
+    const main = t('tags.confirmDeleteTop', { name, count: p.places });
+    return p.subTags ? `${main} ${t('tags.confirmDeleteTopSubs', { count: p.subTags })}` : main;
+  };
   const remove = (id: string) => {
     const name = byId.get(id)?.name ?? '';
-    mutate((s) => s.deleteTag(id));
-    setDeleted({ id, name });
+    // One transaction: a sub-tag's places inherit its parent, its sub-tags move up (data package).
+    const r = mutate((s) => s.deleteTag(id));
+    setDeleted({ id, name, parent: r.kind === 'inherited' ? (byId.get(r.parentId)?.name ?? null) : null });
     setEditing(null);
   };
   const adopt = (e: FriendTagEntry) => {
@@ -98,7 +111,7 @@ function TagsScreen() {
         tags={tags}
         onSave={save}
         onCancel={() => setEditing(null)}
-        {...(editing.kind === 'edit' ? { onDelete: () => remove(editing.id) } : {})}
+        {...(editing.kind === 'edit' ? { onDelete: () => remove(editing.id), deleteConfirmText: deleteConfirmText(editing.id) } : {})}
       />
     ) : null;
 
@@ -106,7 +119,7 @@ function TagsScreen() {
     <View>
       {deleted && (
         <View style={styles.undo}>
-          <Banner>{t('tags.deleted', { name: deleted.name })}</Banner>
+          <Banner>{deleted.parent ? t('tags.deletedInherited', { name: deleted.name, parent: deleted.parent }) : t('tags.deleted', { name: deleted.name })}</Banner>
           <Button
             kind="secondary"
             label={t('tags.undo')}

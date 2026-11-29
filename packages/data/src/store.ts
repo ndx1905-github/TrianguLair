@@ -21,6 +21,7 @@ import {
   type MediaUpload,
   type SaveInput,
   type SavePatch,
+  type TagDeletion,
   type TagInput,
   type TrashItemRef,
 } from './crdt/doc.ts';
@@ -383,8 +384,8 @@ export class DataStore {
   updateTag(id: string, patch: Partial<TagInput>): void {
     this.change((tx) => tx.updateTag(id, patch));
   }
-  deleteTag(id: string): void {
-    this.change((tx) => tx.deleteTag(id));
+  deleteTag(id: string): TagDeletion {
+    return this.change((tx) => tx.deleteTag(id));
   }
   restoreTag(id: string): void {
     this.change((tx) => tx.restoreTag(id));

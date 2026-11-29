@@ -24,6 +24,8 @@ import { FriendsSection } from '../sync/FriendsSection';
 import { PhotoGallery } from '../photos/PhotoGallery';
 import { CommentsSection } from './CommentsSection';
 import { Banner, Button, Pill, SectionTitle } from './ui';
+import { RatingBadge } from './RatingStars';
+import { tagPath } from '../tags/tree';
 
 /** Refresh the OSM data of a place at most this often when its card opens. */
 const REFRESH_AFTER_MS = 7 * 24 * 3600_000;
@@ -35,10 +37,18 @@ interface Props {
   onDeleted?: () => void;
 }
 
+export type CardMode = 'read' | 'manage';
+
 /**
- * Place card (T-107): name, category, address, opening line, happy hour,
- * practical chips, free photos with their credit lines; then my tags,
- * status, price, comment (editable, saved immediately) and the trash.
+ * Place card (T-107), in two modes.
+ *
+ * - Read (the default when a place opens, and the only mode for a place that is not mine): sober
+ *   and short. Name and kind, my status and rating on one line, my comment and my friends'
+ *   (`CommentsSection`), only the tags this place has, the closure notice, today's opening and
+ *   the address on one line each, Directions, photos, who else has it. Not mine: "Add to my places".
+ * - Manage ("Edit"): everything. The full info (happy hour, practical chips, website, phone, OSM
+ *   details), the tag picker, status, rating, price, comment editing and its visibility, sharing,
+ *   lists, "Report closed" and the trash. "Done" goes back to reading.
  */
 export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
   const c = useUiColors();
@@ -62,6 +72,11 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
   const [comment, setComment] = useState(save?.comment ?? '');
   useEffect(() => setComment(save?.comment ?? ''), [save?.id, save?.comment]);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [mode, setMode] = useState<CardMode>('read');
+  useEffect(() => {
+    setMode('read');
+    setConfirmDelete(false);
+  }, [placeId]);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [offline, setOffline] = useState(false);
 
@@ -151,8 +166,13 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
   const addToMine = () => {
     const facts = lookup(placeId);
     mutate((s) => s.putSave({ place, tagIds: facts?.tagIds ?? [], mainTagId: facts?.tagIds[0] ?? null }));
+    // Just saved: straight to editing (tags, status), as after adding a place.
+    setMode('manage');
   };
+  const manage = !!save && mode === 'manage';
 
+  const tagsById = new Map(tags.map((x) => [x.id, x]));
+  const myTags = (fields?.tagIds ?? []).map((id) => tagsById.get(id)).filter((x): x is (typeof tags)[number] => !!x);
   const toneColor = card.opening?.tone === 'open' ? c.open : card.opening?.tone === 'closed' ? c.closed : c.textMuted;
 
   return (
@@ -167,6 +187,20 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
             {save ? ` · ${t('card.inMyPlaces')}` : ''}
           </Text>
         </View>
+        {save && (
+          <Pressable
+            onPress={() => setMode(manage ? 'read' : 'manage')}
+            accessibilityRole="button"
+            accessibilityLabel={manage ? t('card.doneA11y') : t('card.manageA11y', { name: place.name })}
+            hitSlop={6}
+            style={[styles.modeBtn, { backgroundColor: manage ? c.accent : c.surfaceAlt }]}
+            testID={manage ? 'card-done' : 'card-manage'}
+          >
+            <Text style={{ color: manage ? '#FFFFFF' : c.text, fontSize: 15, fontWeight: '700' }} maxFontSizeMultiplier={1.6}>
+              {manage ? t('card.done') : `✎ ${t('card.manage')}`}
+            </Text>
+          </Pressable>
+        )}
         {onClose && (
           <Pressable
             onPress={onClose}
@@ -183,127 +217,192 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
         )}
       </View>
 
+      {save && (save.status || save.rating !== null) ? (
+        <View style={styles.summary} testID="card-summary">
+          {save.status ? (
+            <Text style={[styles.summaryText, { color: c.text }]} maxFontSizeMultiplier={2}>
+              {t(`status.${save.status}`)}
+            </Text>
+          ) : null}
+          {save.status && save.rating !== null ? (
+            <Text style={{ color: c.textMuted }} maxFontSizeMultiplier={2}>
+              ·
+            </Text>
+          ) : null}
+          {save.rating !== null ? <RatingBadge value={save.rating} testID="card-my-rating" /> : null}
+        </View>
+      ) : null}
+
       <CommentsSection placeId={placeId} myComment={save?.comment ?? ''} />
 
-      <ClosureSection place={place} mine={!!save} />
-      {card.opening && (
-        <Text style={[styles.opening, { color: toneColor }]} maxFontSizeMultiplier={2} testID="opening-line">
-          {card.opening.text}
-        </Text>
-      )}
-      {card.happyHour && (
-        <Text style={[styles.line, { color: c.text }]} maxFontSizeMultiplier={2} testID="happy-hour">
-          🍹 {card.happyHour}
-        </Text>
-      )}
-      {card.address && (
-        <Text style={[styles.line, { color: c.text }]} maxFontSizeMultiplier={2}>
-          {card.address}
-        </Text>
-      )}
-      {card.chips.length > 0 && (
-        <View style={styles.wrap}>
-          {card.chips.map((chip) => (
-            <Pill key={chip.key} label={chip.label} />
-          ))}
-        </View>
-      )}
-      {(card.website || card.phone) && (
-        <View style={[styles.wrap, { marginTop: 10 }]}>
-          {card.website && (
-            <Button kind="secondary" label={t('card.website')} onPress={() => void Linking.openURL(card.website!.startsWith('http') ? card.website! : `https://${card.website}`)} />
+      {manage ? (
+        <>
+          <ClosureSection place={place} mine={!!save} />
+          {card.opening && (
+            <Text style={[styles.opening, { color: toneColor }]} maxFontSizeMultiplier={2} testID="opening-line">
+              {card.opening.text}
+            </Text>
           )}
-          {card.phone && <Button kind="secondary" label={t('card.call')} onPress={() => void Linking.openURL(`tel:${card.phone!.replace(/\s/g, '')}`)} />}
-        </View>
-      )}
+          {card.happyHour && (
+            <Text style={[styles.line, { color: c.text }]} maxFontSizeMultiplier={2} testID="happy-hour">
+              🍹 {card.happyHour}
+            </Text>
+          )}
+          {card.address && (
+            <Text style={[styles.line, { color: c.text }]} maxFontSizeMultiplier={2}>
+              {card.address}
+            </Text>
+          )}
+          {card.chips.length > 0 && (
+            <View style={styles.wrap}>
+              {card.chips.map((chip) => (
+                <Pill key={chip.key} label={chip.label} />
+              ))}
+            </View>
+          )}
+          {(card.website || card.phone) && (
+            <View style={[styles.wrap, { marginTop: 10 }]}>
+              {card.website && (
+                <Button kind="secondary" label={t('card.website')} onPress={() => void Linking.openURL(card.website!.startsWith('http') ? card.website! : `https://${card.website}`)} />
+              )}
+              {card.phone && <Button kind="secondary" label={t('card.call')} onPress={() => void Linking.openURL(`tel:${card.phone!.replace(/\s/g, '')}`)} />}
+            </View>
+          )}
 
-      <DirectionsSection place={place} />
+          <DirectionsSection place={place} />
 
-      <PhotoGallery placeId={placeId} mine={!!save} />
+          <PhotoGallery placeId={placeId} mine={!!save} />
 
-      {photos.length > 0 && (
-        <>
-          <SectionTitle>{t('card.photos')}</SectionTitle>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photos} testID="photos">
-            {photos.map((p) => (
-              <View key={p.id} style={styles.photo}>
-                <Image
-                  source={{ uri: p.thumbnailUrl || p.url }}
-                  style={[styles.photoImg, { backgroundColor: c.surfaceAlt }]}
-                  accessibilityLabel={p.streetLevel ? t('card.streetPhoto') : t('card.photo')}
-                />
-                <Pressable onPress={() => void Linking.openURL(p.pageUrl)} accessibilityRole="link">
-                  <Text style={[styles.credit, { color: c.textMuted }]} maxFontSizeMultiplier={1.8} testID="photo-credit">
-                    {t('card.photoCredit', {
-                      author: p.author ?? t('card.unknownAuthor'),
-                      license: p.license.name,
-                      source: p.source === 'panoramax' ? 'Panoramax' : 'Wikimedia Commons',
-                    })}
-                  </Text>
-                </Pressable>
+          <OsmPhotos photos={photos} />
+          {offline && (
+            <View style={{ marginTop: 10 }}>
+              <Banner>{t('card.offline')}</Banner>
+            </View>
+          )}
+          {info && (
+            <Text style={[styles.attrib, { color: c.textMuted }]} maxFontSizeMultiplier={1.6}>
+              {place.osmType ? t('card.osmAttribution') : t('card.manualInfo')}
+            </Text>
+          )}
+
+          <FriendsSection placeId={placeId} />
+
+          {fields && (
+            <>
+              <SaveEditor value={fields} tags={tags} onChange={apply} onCommentCommit={(text) => {
+                // Typing only updates the field; the comment is saved when the field is left.
+                if (save && text !== save.comment) mutate((st) => st.updateSave(placeId, { comment: text }));
+              }} />
+              <View style={[styles.wrap, { marginTop: 8 }]}>
+                <Button kind="secondary" label={t('fb.manageTags')} onPress={() => router.push('/tags')} testID="card-manage-tags" />
+                {place.status === 'open' && (
+                  <Button kind="secondary" label={t('closure.report')} onPress={() => resolveClosure(place, 'closed', mutate)} testID="closure-report" />
+                )}
               </View>
-            ))}
-          </ScrollView>
-        </>
-      )}
-      {offline && (
-        <View style={{ marginTop: 10 }}>
-          <Banner>{t('card.offline')}</Banner>
-        </View>
-      )}
-      {info && (
-        <Text style={[styles.attrib, { color: c.textMuted }]} maxFontSizeMultiplier={1.6}>
-          {place.osmType ? t('card.osmAttribution') : t('card.manualInfo')}
-        </Text>
-      )}
-
-      <FriendsSection placeId={placeId} />
-
-      {fields ? (
-        <>
-          <SaveEditor value={fields} tags={tags} onChange={apply} onCommentCommit={(text) => {
-            // Typing only updates the field; the comment is saved when the field is left.
-            if (save && text !== save.comment) mutate((st) => st.updateSave(placeId, { comment: text }));
-          }} />
-          <View style={[styles.wrap, { marginTop: 8 }]}>
-            <Button kind="secondary" label={t('fb.manageTags')} onPress={() => router.push('/tags')} testID="card-manage-tags" />
-            {place.status === 'open' && (
-              <Button kind="secondary" label={t('closure.report')} onPress={() => resolveClosure(place, 'closed', mutate)} testID="closure-report" />
-            )}
-          </View>
-          {save && <ListsSection placeId={placeId} save={save} />}
-          <View style={{ marginTop: 20 }}>
-            {confirmDelete ? (
-              <View style={{ gap: 8 }}>
-                <Text style={{ color: c.text }} maxFontSizeMultiplier={2}>
-                  {t('card.confirmDelete')}
-                </Text>
-                <View style={styles.wrap}>
-                  <Button
-                    kind="danger"
-                    label={t('card.delete')}
-                    onPress={() => {
-                      mutate((s) => s.deleteSave(placeId));
-                      setTrashed({ placeId, name: place.name });
-                      setConfirmDelete(false);
-                      onDeleted?.();
-                    }}
-                    testID="confirm-delete"
-                  />
-                  <Button kind="secondary" label={t('common.cancel')} onPress={() => setConfirmDelete(false)} />
-                </View>
+              {save && <ListsSection placeId={placeId} save={save} />}
+              <View style={{ marginTop: 20 }}>
+                {confirmDelete ? (
+                  <View style={{ gap: 8 }}>
+                    <Text style={{ color: c.text }} maxFontSizeMultiplier={2}>
+                      {t('card.confirmDelete')}
+                    </Text>
+                    <View style={styles.wrap}>
+                      <Button
+                        kind="danger"
+                        label={t('card.delete')}
+                        onPress={() => {
+                          mutate((s) => s.deleteSave(placeId));
+                          setTrashed({ placeId, name: place.name });
+                          setConfirmDelete(false);
+                          onDeleted?.();
+                        }}
+                        testID="confirm-delete"
+                      />
+                      <Button kind="secondary" label={t('common.cancel')} onPress={() => setConfirmDelete(false)} />
+                    </View>
+                  </View>
+                ) : (
+                  <Button kind="secondary" label={t('card.delete')} onPress={() => setConfirmDelete(true)} testID="delete" />
+                )}
               </View>
-            ) : (
-              <Button kind="secondary" label={t('card.delete')} onPress={() => setConfirmDelete(true)} testID="delete" />
-            )}
-          </View>
+            </>
+          )}
         </>
       ) : (
-        <View style={{ marginTop: 16 }}>
-          <Button label={t('card.addToMine')} onPress={addToMine} testID="add-to-mine" />
-        </View>
+        <>
+          {myTags.length > 0 && (
+            <View style={styles.wrap} testID="card-tags" accessibilityLabel={t('card.tags')}>
+              {myTags.map((tag, i) => (
+                <Pill
+                  key={tag.id}
+                  label={tagPath(tag.id, tagsById)}
+                  color={tag.color}
+                  accessibilityLabel={i === 0 ? t('card.tagMainA11y', { name: tag.name }) : tag.name}
+                  testID={`card-tag-${tag.name}`}
+                />
+              ))}
+            </View>
+          )}
+          <ClosureSection place={place} mine={!!save} />
+          {card.opening && (
+            <Text style={[styles.opening, { color: toneColor }]} numberOfLines={1} maxFontSizeMultiplier={2} testID="opening-line">
+              {card.opening.text}
+            </Text>
+          )}
+          {card.address && (
+            <Text style={[styles.line, { color: c.text }]} numberOfLines={1} maxFontSizeMultiplier={2} testID="card-address">
+              {card.address}
+            </Text>
+          )}
+          <DirectionsSection place={place} compact />
+          <PhotoGallery placeId={placeId} mine={!!save} readOnly />
+          <OsmPhotos photos={photos} />
+          <FriendsSection placeId={placeId} />
+          {info && (
+            <Text style={[styles.attrib, { color: c.textMuted }]} maxFontSizeMultiplier={1.6}>
+              {place.osmType ? t('card.osmAttribution') : t('card.manualInfo')}
+            </Text>
+          )}
+          {!save && (
+            <View style={{ marginTop: 16 }}>
+              <Button label={t('card.addToMine')} onPress={addToMine} testID="add-to-mine" />
+            </View>
+          )}
+        </>
       )}
     </View>
+  );
+}
+
+/** Free photos of the place (Wikimedia Commons, Panoramax), each with its credit line. */
+function OsmPhotos({ photos }: { photos: readonly Photo[] }) {
+  const c = useUiColors();
+  const { t } = useI18n();
+  if (photos.length === 0) return null;
+  return (
+    <>
+      <SectionTitle>{t('card.photos')}</SectionTitle>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photos} testID="photos">
+        {photos.map((p) => (
+          <View key={p.id} style={styles.photo}>
+            <Image
+              source={{ uri: p.thumbnailUrl || p.url }}
+              style={[styles.photoImg, { backgroundColor: c.surfaceAlt }]}
+              accessibilityLabel={p.streetLevel ? t('card.streetPhoto') : t('card.photo')}
+            />
+            <Pressable onPress={() => void Linking.openURL(p.pageUrl)} accessibilityRole="link">
+              <Text style={[styles.credit, { color: c.textMuted }]} maxFontSizeMultiplier={1.8} testID="photo-credit">
+                {t('card.photoCredit', {
+                  author: p.author ?? t('card.unknownAuthor'),
+                  license: p.license.name,
+                  source: p.source === 'panoramax' ? 'Panoramax' : 'Wikimedia Commons',
+                })}
+              </Text>
+            </Pressable>
+          </View>
+        ))}
+      </ScrollView>
+    </>
   );
 }
 
@@ -312,6 +411,9 @@ const styles = StyleSheet.create({
   name: { fontSize: 22, fontWeight: '700' },
   meta: { fontSize: 14, marginTop: 2 },
   close: { minWidth: 44, minHeight: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  modeBtn: { minHeight: 44, borderRadius: 22, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
+  summary: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 },
+  summaryText: { fontSize: 15, fontWeight: '600' },
   opening: { fontSize: 15, fontWeight: '700', marginTop: 10 },
   line: { fontSize: 15, marginTop: 6 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },

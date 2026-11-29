@@ -15,7 +15,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { autostart, expect, jump, preparePage, test } from './helpers';
+import { autostart, expect, jump, manageCard, preparePage, test } from './helpers';
 
 const DAV = 'http://127.0.0.1:8081';
 const AUTH = 'Basic ' + Buffer.from('alice:s3cret').toString('base64');
@@ -184,6 +184,7 @@ async function openCard(page: Page, name: string) {
 
 async function addPhoto(page: Page, file: string): Promise<void> {
   const card = page.getByTestId('place-card').filter({ visible: true });
+  await manageCard(card);
   const chooser = page.waitForEvent('filechooser');
   await card.getByTestId('photo-add').click();
   await (await chooser).setFiles(file);
@@ -213,6 +214,7 @@ test('photos: add with EXIF removed, friend gets the thumbnail, full photo on op
   // Anna adds a photo: it shows at once, waiting to be uploaded.
   const a = anna.page;
   let card = await openCard(a, SHARED);
+  await manageCard(card);
   await expect(card.getByTestId('personal-photos')).toBeVisible();
   await addPhoto(a, PHOTO);
   const mine = card.getByTestId('photos-mine');
@@ -343,7 +345,9 @@ test('import: Pin Drop photos downloaded on request (shrunk, stored like mine); 
   await expect(anna.page.getByTestId('import-done-remotePhotos')).toHaveText('2 photos downloaded');
   await expect(anna.page.getByTestId('import-photos-blocked')).toHaveCount(0);
   expect(asked).toEqual(['full', 'full']);
-  // On the café's card, like a photo I added.
+  // On the café's card, like a photo I added (the page is reloaded: wait for the database file,
+  // written after a short debounce, so the photos written last are in it).
+  await anna.page.waitForTimeout(1500);
   await anna.page.goto(autostart('/list'));
   await anna.page.getByTestId('list-search').fill('Pendule');
   await anna.page.getByTestId('row-Café Pendule').click();

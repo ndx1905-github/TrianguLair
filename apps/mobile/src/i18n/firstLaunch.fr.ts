@@ -202,14 +202,10 @@ export const firstLaunchFr: Messages = {
   'identity.failed': 'Vos clés n’ont pas pu être lues sur cet appareil.',
 
   'card.lists': 'Listes',
-  'card.listsNone': 'Aucune liste pour l’instant.',
+  'card.listsNone': 'Aucune liste de sélection pour l’instant.',
+  'card.listsAutomatic': 'Aussi dans les listes automatiques : {names}',
   'card.listsNew': 'Nouvelle liste',
   'card.listsPrivate': 'Ce lieu est privé : les lieux privés ne sont jamais dans une liste.',
-  'card.listManual': 'Sélection',
-  'card.listFilter': 'Filtre',
   'card.listInA11y': '{name} : dans la liste',
   'card.listOutA11y': '{name} : pas dans la liste',
-  'card.listAddByHand': 'Ajouter à la main',
-  'card.listRemoveByHand': 'Laisser de côté',
-  'card.listUndoException': 'Suivre le filtre',
 };

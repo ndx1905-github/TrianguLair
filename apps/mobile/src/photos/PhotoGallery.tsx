@@ -22,7 +22,8 @@ import { usePhotoImage, usePhotosService } from './usePhotos';
 
 const THUMB = 96;
 
-export function PhotoGallery({ placeId, mine }: { placeId: string; mine: boolean }) {
+/** `readOnly`: the card's read mode, the photos only (no add, nothing shown when there is none). */
+export function PhotoGallery({ placeId, mine, readOnly = false }: { placeId: string; mine: boolean; readOnly?: boolean }) {
   const c = useUiColors();
   const { t } = useI18n();
   const { repo, mutate, version } = useData();
@@ -41,7 +42,7 @@ export function PhotoGallery({ placeId, mine }: { placeId: string; mine: boolean
     }
     return out;
   }, [items]);
-  if (!svc || (!mine && items.length === 0)) return null;
+  if (!svc || ((!mine || readOnly) && items.length === 0)) return null;
 
   const nameOf = (owner: string) =>
     owner === repo.meId ? t('photos.byMe') : isFollowId(owner) ? t('sharing.asSource', { name: repo.getPerson(owner)?.displayName || t('sharing.unnamed') }) : repo.getPerson(owner)?.displayName || t('card.aFriend');
@@ -101,7 +102,7 @@ export function PhotoGallery({ placeId, mine }: { placeId: string; mine: boolean
           </ScrollView>
         </View>
       ))}
-      {mine && (
+      {mine && !readOnly && (
         <View style={{ gap: 6, marginTop: 8 }}>
           <View style={styles.actions}>
             <Button kind="secondary" label={t('photos.camera')} onPress={() => void add('camera')} disabled={busy} testID="photo-camera" />

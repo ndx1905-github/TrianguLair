@@ -39,6 +39,8 @@ interface Props {
   onSave: (draft: TagDraft) => void;
   onCancel: () => void;
   onDelete?: () => void;
+  /** The confirmation of the deletion (what happens to the places and sub-tags); a generic one when absent. */
+  deleteConfirmText?: string;
 }
 
 /**
@@ -46,7 +48,7 @@ interface Props {
  * color from the spec palette, icon from the curated set (suggested from the
  * name for a new tag until the user picks one), linked OSM categories.
  */
-export function TagEditor({ tag, initialParentId = null, tags, onSave, onCancel, onDelete }: Props) {
+export function TagEditor({ tag, initialParentId = null, tags, onSave, onCancel, onDelete, deleteConfirmText }: Props) {
   const c = useUiColors();
   const tr = useI18n();
   const { t } = tr;
@@ -203,8 +205,8 @@ export function TagEditor({ tag, initialParentId = null, tags, onSave, onCancel,
         <View style={{ marginTop: 16, gap: 8 }}>
           {confirmDelete ? (
             <>
-              <Text style={{ color: c.text }} maxFontSizeMultiplier={2}>
-                {t('tags.confirmDelete', { name: tag.name })}
+              <Text style={{ color: c.text }} maxFontSizeMultiplier={2} testID="tag-delete-confirm-text">
+                {deleteConfirmText ?? t('tags.confirmDeleteTop', { name: tag.name, count: 0 })}
               </Text>
               <View style={styles.wrap}>
                 <Button kind="danger" label={t('tags.delete')} onPress={onDelete} testID="tag-confirm-delete" />

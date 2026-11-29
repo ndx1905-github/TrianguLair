@@ -25,6 +25,7 @@ import {
 } from '@triangulair/data';
 
 import type { ImportedPhoto, ImportedPlace, RemotePhoto, SourceFormat } from './model.ts';
+import { sameAddressLine } from './util.ts';
 import { targetPlaceId, type ImportPlan, type PlanItem } from './plan.ts';
 
 export interface ApplyOptions {
@@ -176,11 +177,23 @@ function mergeImported(primary: ImportedPlace, others: readonly ImportedPlace[])
   };
 }
 
+/**
+ * The name of an imported place matched to an OSM place: the source's own name wins (it is what
+ * the user called it); a source with no name (its address in its place) takes the OSM name,
+ * unless that is only an address too (a POI with no name, as Photon returns it).
+ */
+export function importedName(place: Pick<ImportedPlace, 'name' | 'nameFromAddress' | 'address'>, osm: { name?: string; address?: string } | null): string {
+  if (!place.nameFromAddress) return place.name;
+  const n = osm?.name?.trim();
+  if (n && !sameAddressLine(n, osm?.address ?? place.address ?? place.name)) return n;
+  return place.name;
+}
+
 function snapshotFor(item: PlanItem, place: ImportedPlace, newId?: () => string): PlaceSnapshotInput {
   const r = item.resolution;
   if (r.kind === 'osm') {
     const c = r.candidate;
-    return { osm: c.ref, name: c.name || place.name, category: c.category, geometry: { type: 'Point', coordinates: [c.lon, c.lat] } };
+    return { osm: c.ref, name: importedName(place, c) || c.name, category: c.category, geometry: { type: 'Point', coordinates: [c.lon, c.lat] } };
   }
   const geometry = place.shape?.geometry ?? { type: 'Point' as const, coordinates: [item.position!.lon, item.position!.lat] };
   const kind = place.kind ?? (place.shape ? 'zone' : 'place');

@@ -20,7 +20,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { autostart, expect, jump, openPin, pinColors, preparePage, test } from './helpers';
+import { autostart, expect, jump, manageCard, openPin, pinColors, preparePage, test } from './helpers';
 
 const DAV = 'http://127.0.0.1:8081';
 const AUTH = 'Basic ' + Buffer.from('alice:s3cret').toString('base64');
@@ -307,6 +307,7 @@ test('a second device by link + code, then declared lost: wiped at its next sync
   await a.goto(autostart('/'));
   await expect(a.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
   await openPin(a, SHARED_ID, 48.8596123, 2.3631872);
+  await manageCard(a.getByTestId('place-card'));
   await a.getByTestId('place-card').getByTestId(`tag-option-${NEW_TAG}`).click();
   await expect(a.getByTestId('place-card').getByTestId(`tag-selected-${NEW_TAG}`)).toBeVisible();
   await settle(a);
@@ -326,7 +327,8 @@ test('a second device by link + code, then declared lost: wiped at its next sync
     )
     .toContain(TURQUOISE);
   await openPin(t2, SHARED_ID, 48.8596123, 2.3631872);
-  await expect(t2.getByTestId('place-card').getByTestId(`tag-selected-${NEW_TAG}`)).toBeVisible();
+  // Read mode: the place's tags only.
+  await expect(t2.getByTestId('place-card').getByTestId(`card-tag-${NEW_TAG}`)).toBeVisible();
   await t2.getByTestId('card-close').click();
   // An edit on the new device reaches the first one.
   await addPlace(t2, FROM_TABLET);
