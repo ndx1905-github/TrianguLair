@@ -7,7 +7,7 @@ Wired to the workspace packages `@triangulair/data` (local SQLite + document) an
 
 - **Map** (index): pins from `Repository.mapPins` for the visible area, clustering when zoomed
   out (T-103 basic), filter bar driven by my tags and OSM criteria (open now, terrace, happy
-  hour, vegetarian), filtered display (matching pins in color, the others grey, faded, smaller).
+  hour, vegetarian), filtered display (only the matching places on the map).
 - **Add a place** (`/add`, T-105): nearby OSM places around the map center sorted by distance,
   search as you type (Photon session) plus the local part (my and friends' places), long press
   (touch: held ~500 ms; mouse: held, or right click; `components/map/longPress.ts` on web) on the
@@ -87,7 +87,7 @@ Wired to the workspace packages `@triangulair/data` (local SQLite + document) an
   second-hand, organic, also at my friends'), diets (all chosen ones required), "entry ≤ €X", my
   status, "maybe closed" / "closed" (closed places are hidden unless chosen), visibility of my places
   (private / shared), price level, text. Whose places are shown is the first row (below). Groups ANDed, values ORed; a place lacking source
-  info is "unknown" and drawn faded. Collapses to one line of removable pills; moving the map folds
+  info is "unknown", counted, and treated like the places outside the filter. Collapses to one line of removable pills; moving the map folds
   it without changing the remembered choice. Filter and open state are kept per device (versioned
   JSON, parsed defensively; storage falls back to memory when blocked).
 - **Tags** (`/tags`, T-108): tree of my tags with color (spec palette), icon (curated set, below),
@@ -113,7 +113,7 @@ Wired to the workspace packages `@triangulair/data` (local SQLite + document) an
   Creating a zone from an OSM neighbourhood, from street segments or by finger painting was removed;
   zones made that way before are kept, shown and edited as before. Zones are drawn with a ~20 %
   fill and a 2.5 px outline (painted earlier: three blurred rings; streets: thick translucent line +
-  centre line), a rounded-square badge without tip, greyed outside the filter. The zone card has the
+  centre line), a rounded-square badge without tip, off the map outside the filter. The zone card has the
   same personal fields as a place plus "places inside" (`src/zones/`).
 - **Lists** (`/lists`, `/lists/[id]`, `/lists/edit`, T-112): saved filter (tags with sub-tags,
   categories, statuses, prices, zones from my zones / by name via Nominatim / outlined by points on the map,
@@ -392,7 +392,7 @@ Wired to the workspace packages `@triangulair/data` (local SQLite + document) an
   state (erased by a remote wipe): places added (someone's first places as one item), new comments, switches to
   tried / favorite, key changes and moves; minor touch-ups are left out, and the news of a place that left their shared
   places goes with it. Grouped by day, filtered by type and by friend, a dot on items newer than the last visit, a
-  badge on the map's What's new button; "See on the map" highlights their places (the others faded, a removable pill).
+  badge on the map's What's new button; "See on the map" shows only their places (like a filter, a removable pill).
 - **Invitations and access** (`/invite`, `/invite/answers`, `/invite/received`, `/invite/face`, `/contacts`,
   `/contacts/[owner]`, deep links `/i#…` and `/r#…`; T-208, T-209; logic in `src/contacts/`, tested). Screens talk to
   `ContactsService` (`service.ts`) only, which sits on a `SyncPort` (`port.ts`): the sync package's contact API
@@ -706,10 +706,12 @@ modules/              local Expo modules (autolinked): background-grace (iOS beg
 - **Friends-only places** (`ownerIsMe: false`): the bands are drawn at 50% opacity over white, which
   gives a lighter pin, and the whole pin is slightly translucent.
 - **Selected pin:** drawn 1.3× larger.
-- **Filter active:** matching pins take the color and icon of the filtered tag; the others (and
-  places lacking the information, spec "unknown info") are grey, 40% opacity and 0.72× smaller.
+- **Filter active:** only the matching places are on the map, in the color and icon of the filtered
+  tag; the others (and places lacking the information, spec "unknown info") leave it, except the
+  place whose card is open, drawn grey, 40% opacity and 0.72× smaller (like the places outside a
+  list in its map preview).
 - **Clusters:** computed in JS on the viewport's pins (radius 56 px, none from zoom 15); a bubble in
-  the majority color of its matching members, grey if none matches; tapping zooms in.
+  the majority color of its members (with a filter on, only matching places); tapping zooms in.
 
 Both platforms use the same SVG string (`pinSvg()`):
 
@@ -754,7 +756,7 @@ photos with a placeholder image; pins, clusters, UI, data and credit lines are r
 | File | Shows |
 | --- | --- |
 | `docs/phone-map-clusters.png` | Map zoomed out: clusters in the majority tag color, multi-tag pins, friends' places faded |
-| `docs/phone-map-filters.png` | Filters Bar + Terrace: matching pins in color, the others and their clusters grey |
+| `docs/phone-map-filters.png` | Filters Bar + Terrace: only the matching places on the map |
 | `docs/phone-place-card.png` | Card of an OSM place: opening line, address, chips, Panoramax photos with credits |
 | `docs/phone-add-nearby.png` | Add screen: nearby places by distance, "Already in my places" |
 | `docs/phone-add-search.png`, `docs/phone-add-form.png` | Search as you type, then the save form |
@@ -783,7 +785,7 @@ Filter bar, tags and closed places (`scripts/shots_filters.py`, same setup; `SHO
 | --- | --- |
 | `docs/phone-closure-notice.png` | Monthly check on open: grouped "maybe closed" notice |
 | `docs/phone-filters-expanded.png` | Expanded bar: tag + its sub-tags, friends' tags, Eat & drink with type and cuisine, Terrace |
-| `docs/phone-filters-collapsed.png` | Collapsed summary: one removable pill per filter, matching pins in color, the rest grey |
+| `docs/phone-filters-collapsed.png` | Collapsed summary: one removable pill per filter, only the matching places on the map |
 | `docs/phone-maybe-closed-card.png`, `docs/phone-dark-maybe-closed.png` | Card: "Maybe closed" with reason, date, confirm / still open |
 | `docs/phone-card-directions.png` | Card: the one "Directions" button (system default navigation app) |
 | `docs/phone-tags.png`, `docs/phone-tag-editor.png` | Tag tree; editor of the sub-tag "Restaurant › Pizza" |

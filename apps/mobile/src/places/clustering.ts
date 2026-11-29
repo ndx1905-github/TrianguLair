@@ -11,7 +11,7 @@ export interface ClusterInput {
   id: string;
   lat: number;
   lon: number;
-  /** Color of the place's pin (main or filtered tag); null for greyed pins. */
+  /** Color of the place's pin (main or filtered tag); null for a greyed pin. */
   color: string | null;
 }
 
@@ -145,23 +145,6 @@ export function clusterPins<T extends ClusterInput>(points: readonly T[], opts: 
     });
   }
   return { singles, clusters };
-}
-
-/**
- * Clusters the places matching the filter apart from the greyed ones (color null): a coloured
- * bubble counts only matching places (its number is what matches there), and the greyed ones
- * gather in faded bubbles of their own. Without a filter every pin has a color: one pass.
- */
-export function clusterPinsByMatch<T extends ClusterInput>(points: readonly T[], opts: ClusterOptions): ClusterResult<T> {
-  const matching = points.filter((p) => p.color !== null);
-  const greyed = points.filter((p) => p.color === null);
-  const a = clusterPins(matching, opts);
-  if (greyed.length === 0) return a;
-  const b = clusterPins(greyed, opts);
-  return {
-    singles: [...a.singles, ...b.singles],
-    clusters: [...a.clusters, ...b.clusters.map((c) => ({ ...c, id: c.id.replace(/^cluster:/, 'cluster:grey:') }))],
-  };
 }
 
 /** Zoom that shows a cluster's members apart (fits its bbox, at least +2). */

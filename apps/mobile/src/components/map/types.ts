@@ -37,7 +37,7 @@ export interface MapPin extends LatLon {
 export interface MapCluster extends LatLon {
   id: string;
   count: number;
-  /** Majority tag color; null = no member matches the filter (grey). */
+  /** Majority tag color; null = none (grey). */
   color: string | null;
   label: string;
 }

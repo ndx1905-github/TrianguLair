@@ -30,8 +30,8 @@ import { useIsDark, useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { buildPin, pinClusterColor, pinLabel, toMapCluster } from '../pins/build';
 import { fitCamera } from '../places/camera';
-import { clusterPinsByMatch, expansionZoom } from '../places/clustering';
-import { EMPTY_FILTER, expandTagSelection, isFilterActive, matchPlace, summarize } from '../places/filters';
+import { clusterPins, expansionZoom } from '../places/clustering';
+import { EMPTY_FILTER, expandTagSelection, isFilterActive, matchPlace, shownOnMap, summarize } from '../places/filters';
 import { useClosureCheck } from '../closure/useClosureCheck';
 import { useAppState } from '../state/AppState';
 import { MapShortcuts } from '../zones/MapShortcuts';
@@ -131,7 +131,7 @@ function MapScreen() {
   const bbox = useMemo(() => (region ? padBBox(region.bbox, VIEWPORT_MARGIN) : null), [region]);
   const facts = useViewportFacts(bbox);
   const zones = useZonePlaces(useMemo(() => facts.map((f) => f.id), [facts]));
-  // What's new "See on the map": those places in color, the others faded (like a filter).
+  // What's new "See on the map": only those places (like a filter).
   const highlighted = useMemo(() => (highlight ? new Set(highlight.placeIds) : null), [highlight]);
   const filterActive = isFilterActive(filter) || !!highlighted;
   const now = useMemo(() => new Date(), [facts, filter]); // re-evaluated with the data or the filter
@@ -150,8 +150,9 @@ function MapScreen() {
     const all = facts.flatMap((f) => {
       const m = matchPlace(f, filter, ctx);
       const match = highlighted && m === 'match' && !highlighted.has(f.id) ? 'nomatch' : m;
-      // Closed places stay in my places but leave the map (unless the "Closed" status is chosen).
-      if (match === 'hidden') return [];
+      // With a filter on, only what matches is on the map (the open card's place stays); closed
+      // places stay in my places but leave the map (unless the "Closed" status is chosen).
+      if (!shownOnMap(match, filterActive, f.id === selectedId)) return [];
       return [{
         ...buildPin({ facts: f, match }, filter, tags, byId, filterActive, colorOf),
         label: pinLabel(f, nameOf, onMaps),
@@ -159,15 +160,17 @@ function MapScreen() {
         ...(zones.has(f.id) ? { badge: true } : {}),
       }];
     });
+    const byPin = new globalThis.Map(all.map((p) => [p.id, p]));
     const selected = all.filter((p) => p.id === selectedId);
     const badges = all.filter((p) => p.badge && p.id !== selectedId);
     const rest = all.filter((p) => p.id !== selectedId && !p.badge).map((p) => ({ ...p, color: pinClusterColor(p) }));
-    // Matching places and greyed ones in bubbles of their own: a coloured bubble's number is what matches.
-    const res = clusterPinsByMatch(rest, { zoom: region?.zoom ?? initial.zoom });
+    // Only matching places are left with a filter on: a bubble's number is what matches there.
+    const res = clusterPins(rest, { zoom: region?.zoom ?? initial.zoom });
     return {
       pins: [...badges, ...res.singles, ...selected],
       clusters: res.clusters,
-      shapes: zoneShapes([...zones.values()], new globalThis.Map(all.map((p) => [p.id, p])), selectedId),
+      // A zone's shape goes with its pin: off the map with it (filter, closed place).
+      shapes: zoneShapes([...zones.values()].filter((z) => byPin.has(z.id)), byPin, selectedId),
     };
   }, [facts, zones, filter, tags, byId, filterActive, highlighted, selectedId, region?.zoom, initial.zoom, now, country, colorOf, nameOf, onMaps]);
 

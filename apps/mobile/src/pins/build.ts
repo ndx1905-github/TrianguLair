@@ -5,8 +5,9 @@
  * - No filter: the pin shows my tags as bands (main tag first, icon of the
  *   main tag or of the OSM category).
  * - Filter active: matching pins take the color and icon of the filtered tag;
- *   the others (and places without the information) are grey, translucent
- *   and smaller.
+ *   the main map shows only those (filters.ts `shownOnMap`), but a greyed pin
+ *   (grey, translucent and smaller) is still drawn for a place that does not
+ *   match: the selected one there, the places outside a list in its preview.
  * - Friends' places (not mine) use my tags linked to their OSM category, and
  *   are drawn lighter.
  * - Every pin saved by friends shown carries their coloured dots (`colorOf`),

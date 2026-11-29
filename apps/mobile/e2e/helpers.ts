@@ -167,13 +167,6 @@ export async function pinColors(page: Page): Promise<Record<string, string>> {
   return Object.fromEntries(pairs);
 }
 
-/** Ids of the pins drawn as matching the filter (not greyed). */
-export async function matchingPinIds(page: Page): Promise<string[]> {
-  return page
-    .locator('[data-pin-id]:not([data-greyed])')
-    .evaluateAll((els) => els.map((e) => e.getAttribute('data-pin-id') ?? ''));
-}
-
 export const demo = (n: number): string => `local:demoplace${String(n).padStart(2, '0')}`;
 
 /** Folds the filter bar (expanded by default) so it does not cover the map. */
