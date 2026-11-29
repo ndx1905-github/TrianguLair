@@ -15,12 +15,14 @@
  *   style in another schema (a custom style), from Overpass (amenitiesOverpass.ts) into a GeoJSON
  *   source of the app;
  * - metro and tram lines (off by default): the `transportation` tracks of class rail or transit
- *   whose subclass is subway, light_rail, tram, monorail or funicular, as a thin muted line
- *   (dashed where underground, `brunnel` = tunnel), and the stations of the `poi` layer (class
- *   railway) as a small marker with their name from zoom 14.
+ *   whose subclass is subway, light_rail, tram, monorail or funicular, as a solid semi-transparent
+ *   blue-violet line that reads as a metro (about 3 px at zoom 12 to 5.5 px at 16; trams a little
+ *   thinner; a little lighter where underground, `brunnel` = tunnel, never dashed), and the
+ *   stations of the `poi` layer (class railway) as a small ring with their name from zoom 14.
  *
  * Pure: the layers are plain MapLibre style layers, added by Map.web.tsx (addLayer) and
- * Map.native.tsx (<Layer>) under the app's zones and pins.
+ * Map.native.tsx (<Layer>) under the app's zones and pins (the tracks under the style's names:
+ * overlayBeforeId).
  */
 import { GLYPH_PIXEL_RATIO, glyphImageId, type GlyphName } from './poiGlyphs';
 import { isOwnStyleName } from './triangulairStyle';
@@ -109,8 +111,27 @@ export const TRANSIT_SUBCLASSES = ['subway', 'light_rail', 'tram', 'monorail', '
 
 const WC_COLOR = { light: '#5F80A4', dark: '#557396' };
 const WATER_COLOR = { light: '#3E92CC', dark: '#3A7FB0' };
-const TRANSIT_COLOR = { light: '#9A93B4', dark: '#6C6788' };
-const STATION_COLOR = { light: '#6F7FA6', dark: '#5D6C92' };
+/** A muted blue-violet (between the tag palette's indigo and violet), lighter on the dark map. */
+export const TRANSIT_COLOR = { light: '#5B54B8', dark: '#9C95E6' };
+/** Semi-transparent, so streets and names show through; underground a little lighter. */
+export const TRANSIT_OPACITY = { line: 0.6, tunnel: 0.48 };
+/** Line width (px) by zoom: metro, and the thinner trams (tram, light rail, funicular). */
+export const TRANSIT_WIDTHS: [zoom: number, metro: number, tram: number][] = [
+  [11, 2, 1.4],
+  [12, 3, 2.2],
+  [14, 4, 3],
+  [16, 5.5, 4],
+  [18, 6.5, 4.8],
+];
+const THIN_TRANSIT = ['tram', 'light_rail', 'funicular'];
+
+function transitWidth(): unknown[] {
+  const e: unknown[] = ['interpolate', ['linear'], ['zoom']];
+  for (const [z, metro, tram] of TRANSIT_WIDTHS) e.push(z, ['match', ['get', 'subclass'], THIN_TRANSIT, tram, metro]);
+  return e;
+}
+/** The stations' rings and names: the lines' hue, a little stronger for the text. */
+const STATION_COLOR = { light: '#4F49A3', dark: '#ABA5EE' };
 
 /** What a loaded style offers to draw on. */
 export interface StyleInfo {
@@ -126,6 +147,8 @@ export interface StyleInfo {
   glyphs: boolean;
   /** The app's own style: places coloured by category. */
   own: boolean;
+  /** The style's first symbol layer (its names): the transit lines go under it. */
+  firstSymbolId: string | null;
 }
 
 interface StyleLike {
@@ -144,8 +167,10 @@ export function analyzeStyle(style: StyleLike | null | undefined): StyleInfo {
   let hasPoiLayer = false;
   const poiLayerIds: string[] = [];
   let textFont: string[] | null = null;
+  let firstSymbolId: string | null = null;
   for (const l of layers) {
     if (isOurs(l.id)) continue;
+    if (l.type === 'symbol' && typeof l.id === 'string') firstSymbolId ??= l.id;
     const sl = l['source-layer'];
     if (sl && l.source && sources[l.source]?.type === 'vector' && OMT_LAYERS.has(sl)) omtSource ??= l.source;
     if (sl && POI_LAYERS.has(sl) && l.layout?.visibility !== 'none') {
@@ -162,7 +187,16 @@ export function analyzeStyle(style: StyleLike | null | undefined): StyleInfo {
     textFont,
     glyphs: typeof style?.glyphs === 'string' && style.glyphs.length > 0,
     own: isOwnStyleName(style?.name),
+    firstSymbolId,
   };
+}
+
+/** Transit layers, drawn under the style's names (streets, places) so these stay readable. */
+const UNDER_NAMES: readonly string[] = [TRANSIT_TUNNEL, TRANSIT_LINE];
+
+/** The layer an overlay layer is added under: the style's names for the tracks, else the zones. */
+export function overlayBeforeId(info: StyleInfo, layerId: string): string {
+  return UNDER_NAMES.includes(layerId) && info.firstSymbolId ? info.firstSymbolId : OVERLAY_BEFORE;
 }
 
 /** The settings that apply (BaseMapOverlays). */
@@ -286,11 +320,12 @@ export function overlayLayers(info: StyleInfo, plan: OverlayPlan, dark: boolean,
     const tunnel: unknown[] = ['==', ['get', 'brunnel'], 'tunnel'];
     const paint = (opacity: number) => ({
       'line-color': dark ? TRANSIT_COLOR.dark : TRANSIT_COLOR.light,
-      'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.6, 14, 1.2, 18, 2.2],
+      'line-width': transitWidth(),
       'line-opacity': opacity,
     });
-    out.push({ id: TRANSIT_TUNNEL, type: 'line', ...src, filter: ['all', tracks, tunnel], paint: { ...paint(0.75), 'line-dasharray': [2, 2] } });
-    out.push({ id: TRANSIT_LINE, type: 'line', ...src, filter: ['all', tracks, ['!', tunnel]], layout: { 'line-cap': 'round' }, paint: paint(0.9) });
+    // Solid both: the underground stretches only a little lighter.
+    out.push({ id: TRANSIT_TUNNEL, type: 'line', ...src, filter: ['all', tracks, tunnel], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: paint(TRANSIT_OPACITY.tunnel) });
+    out.push({ id: TRANSIT_LINE, type: 'line', ...src, filter: ['all', tracks, ['!', tunnel]], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: paint(TRANSIT_OPACITY.line) });
   }
   if (plan.pois && omt) {
     const own = info.own;

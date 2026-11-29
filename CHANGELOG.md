@@ -7,6 +7,13 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Metro and tram lines are easier to see.** A solid, semi-transparent blue-violet line that reads as a metro
+  (about 3 px at zoom 12, 5.5 px from zoom 16), no longer dashed underground (just a little lighter there); trams
+  a little thinner; drawn under the street and place names so these stay readable. Light and dark variants; the
+  stations keep their small rings and names, in the lines' colour.
+
 ### Fixed
 
 - **iPhone Home Screen web app in dark mode: no white band at the bottom, no light band at the top.** On some
@@ -17,6 +24,11 @@ All notable changes to TrianguLair are listed here. The format follows
   follows the theme afterwards ("Auto" included). The PWA build checks the status bar and viewport tags and this
   background in both web zips (root and `/triangulair`), and a browser test emulates an iPhone Home Screen app
   (standalone, safe areas) in dark mode and checks the top and bottom strips.
+- **With a filter on, the matching places are drawn above the greyed ones.** A grey bubble no longer covers a
+  coloured pin: from top to bottom, the selected place, then the matching pins and bubbles, then the greyed ones
+  (web and phones).
+- Web: the cursor becomes a hand over a shop or place of the base map that a click would add (and over a zone
+  that can be tapped), and goes back to the map's grab cursor elsewhere.
 
 ## [0.9.0-beta.13] - 2026-11-29
 
