@@ -39,6 +39,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const color = (dark ? DARK : LIGHT).background;
+    // The page behind the app (scripts/pwa.mjs, style#tl-theme): what shows under the iPhone status
+    // bar and in any strip of the screen the app does not cover. Set before React mounts from the
+    // saved choice or the system's; follows the resolved theme from here on ("Auto" included).
+    document.documentElement.setAttribute('data-tl-theme', dark ? 'dark' : 'light');
+    document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')?.setAttribute('content', dark ? 'dark' : 'light');
     const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
     if (metas.length === 0) {
       const m = document.createElement('meta');
