@@ -515,8 +515,12 @@ test build that the end-to-end tests use (`e2e/pwa.spec.ts`).
 
 How it works: `expo export` builds the app (`TL_WEB_BASE` sets expo-router's base path), then
 `scripts/pwa.mjs` writes `manifest.webmanifest`, the icons' and iOS tags into `index.html`, `sw.js`
-(from `web/service-worker.js`, with the list of the build's files and a version derived from their
-contents) and a copy of the app for every screen. The service worker caches only the app's own files,
-one cache per build (the previous one is deleted after an update); it never stores what the app
-fetches from storages, map tiles or OpenStreetMap services, and never answers for addresses outside
-the app's folder.
+(from `web/basemap-cache.js` and `web/service-worker.js`, with the list of the build's files, a
+version derived from their contents and the base map hosts) and a copy of the app for every screen.
+The service worker caches the app's own files, one cache per build (the previous one is deleted after
+an update), and the base map in a cache of its own: the style, sprites, glyphs and tiles of
+OpenFreeMap, Jawg and the hosts of the build's `EXPO_PUBLIC_MAP_*` addresses, stale-while-revalidate
+(refreshed in the background after a day), at most 80 MB (least recently used dropped first), entries
+older than 30 days expire, and a Jawg access token is never part of a cache key. It never stores what
+the app fetches from storages, OpenStreetMap services, photos or a custom map style's host, and never
+answers for addresses outside the app's folder.

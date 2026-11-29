@@ -7,9 +7,10 @@
 // - writes manifest.webmanifest (name, icons from public/icons/, colours, standalone, start_url and
 //   scope = the base path);
 // - adds the manifest, icons and iOS meta tags to index.html;
-// - writes sw.js from web/service-worker.js with the list of exported files (all content-hashed by
-//   Expo, except index.html, the icons and the MapLibre worker) and a version derived from their
-//   contents, so every build that changes a file gets a new cache;
+// - writes sw.js from web/basemap-cache.js and web/service-worker.js with the list of exported
+//   files (all content-hashed by Expo, except index.html, the icons and the MapLibre worker), a
+//   version derived from their contents, so every build that changes a file gets a new cache, and
+//   the base map hosts (mapHosts(): OpenFreeMap, Jawg and the build's EXPO_PUBLIC_MAP_* hosts);
 // - copies index.html to <route>/index.html for every route without a parameter (/l, /i, /r,
 //   /settings, /lists/follow…), so a plain static host (YunoHost "My webapp": try_files $uri $uri/)
 //   opens a deep link without a server-side fallback. Routes with a parameter (/place/<id>) are
@@ -81,6 +82,27 @@ function listFiles(dir) {
   };
   walk(dir);
   return out.sort();
+}
+
+/**
+ * The hosts whose requests are the base map (cached by the service worker): the defaults of
+ * web/basemap-cache.js, plus the hosts of the build's map addresses (src/config.ts).
+ */
+function mapHosts() {
+  const { BASEMAP_DEFAULTS } = require('../web/basemap-cache.js');
+  const hosts = [...BASEMAP_DEFAULTS.hosts];
+  const vars = ['EXPO_PUBLIC_MAP_STYLE_URL', 'EXPO_PUBLIC_MAP_STYLE_URL_DARK', 'EXPO_PUBLIC_MAP_STYLE_FALLBACK_URLS', 'EXPO_PUBLIC_MAP_STYLE_FALLBACK_URLS_DARK', 'EXPO_PUBLIC_MAP_TILES_URL', 'EXPO_PUBLIC_MAP_GLYPHS_URL'];
+  for (const v of vars) {
+    for (const url of (process.env[v] ?? '').split(/[\s,]+/).filter(Boolean)) {
+      try {
+        const u = new URL(url.replace(/\{[^}]*\}/g, 'x'));
+        if (u.protocol === 'https:' && !hosts.some((h) => h.host === u.host)) hosts.push({ host: u.host });
+      } catch {
+        fail(`${v}: "${url}" is not an address.`);
+      }
+    }
+  }
+  return hosts;
 }
 
 const { statics, firsts } = routes();
@@ -157,9 +179,10 @@ for (const f of files) {
   digest.update(`${f}\0${createHash('sha256').update(content).digest('hex')}\n`);
 }
 const version = `${appVersion}-${digest.digest('hex').slice(0, 12)}`;
-const config = { version, base, files, routes: firsts };
+const config = { version, base, files, routes: firsts, mapHosts: mapHosts() };
+const basemapCache = readFileSync(join(appDir, 'web', 'basemap-cache.js'), 'utf8');
 const template = readFileSync(join(appDir, 'web', 'service-worker.js'), 'utf8');
-writeFileSync(join(dist, 'sw.js'), `const TL_PWA = ${JSON.stringify(config)};\n${template}`);
+writeFileSync(join(dist, 'sw.js'), `const TL_PWA = ${JSON.stringify(config)};\n${basemapCache}\n${template}`);
 
 // 4. A copy of index.html per static route, for hosts without a fallback page.
 for (const route of statics) {

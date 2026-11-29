@@ -1,6 +1,6 @@
 /**
  * Settings: profile, recovery kit, storage (summary; Settings › Storage at /storage), app lock,
- * this device (primary device option) and appearance (theme, language).
+ * this device (primary device option), map (base map, shops and toilets) and appearance (theme, language).
  */
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -28,6 +28,7 @@ import { protocolOf } from '../storage/config';
 import { useStorage } from '../storage/StorageProvider';
 import { THEME_MODES, type ThemeMode } from '../theme/themeMode';
 import { PhotoSettings } from '../photos/PhotoSettings';
+import { BaseMapSettings } from '../components/map/BaseMapSettings';
 import { MyContentSection } from '../privacy/SettingsSection';
 import { BrowserStorageSection } from '../pwa/BrowserStorageSection';
 import { LinkOriginSection } from '../links/LinkOriginSection';
@@ -285,6 +286,7 @@ function SettingsScreen() {
             <Button kind="secondary" label={t('settings.devices')} onPress={() => router.push('/devices')} testID="settings-devices" />
           </Section>
 
+          <BaseMapSettings />
           <PhotoSettings />
           <MyContentSection />
 

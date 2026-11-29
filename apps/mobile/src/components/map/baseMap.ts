@@ -18,23 +18,40 @@ import {
   MAP_STYLE_URL_DARK,
 } from '../../config';
 
-/** The minimal subset of a MapLibre style the built-in fallback uses. */
-export interface BlankStyle {
+/** A style given as JSON (the app's own style, the built-in blank one) rather than an address. */
+export interface StyleObject {
   version: 8;
   name: string;
+  sources: Record<string, unknown>;
+  layers: unknown[];
+  [key: string]: unknown;
+}
+
+/** The minimal subset of a MapLibre style the built-in fallback uses. */
+export interface BlankStyle extends StyleObject {
   sources: Record<string, never>;
   layers: { id: string; type: 'background'; paint: { 'background-color': string } }[];
 }
 
-export type BaseMapStyle = string | BlankStyle;
+export type BaseMapStyle = string | StyleObject;
 
 /** What the map shows: the configured address, a fallback address, or no base map at all. */
 export type BaseMapStatus = 'primary' | 'fallback' | 'unavailable';
 
-/** The addresses to try for one theme (the built-in style is added by `styleChain`). */
+/** What the map draws over the base map (Settings › Map), whatever style answers. */
+export interface BaseMapOverlays {
+  /** Shops and places of the tiles (only when the style shows none of its own). */
+  pois: boolean;
+  /** Public toilets (from the tiles, or from Overpass when the tiles have none). */
+  toilets: boolean;
+}
+
+/** The styles to try for one theme (the built-in style is added by `styleChain`). */
 export interface BaseMapSpec {
-  urls: readonly string[];
+  styles: readonly BaseMapStyle[];
   dark: boolean;
+  /** Default: neither shops nor toilets. Not part of `specKey` (no style reload when they change). */
+  overlays?: BaseMapOverlays;
 }
 
 /** Consecutive tile failures (nothing loaded in between) that mean the tile host is down. */
@@ -52,22 +69,42 @@ export function blankStyle(dark: boolean): BlankStyle {
 /** The configured addresses for the light or dark theme: primary first, duplicates removed. */
 export function baseMapFor(
   dark: boolean,
-  config = {
+  config: { primary: BaseMapStyle; fallbacks: readonly BaseMapStyle[] } = {
     primary: dark ? MAP_STYLE_URL_DARK : MAP_STYLE_URL,
     fallbacks: dark ? MAP_STYLE_FALLBACK_URLS_DARK : MAP_STYLE_FALLBACK_URLS,
   },
 ): BaseMapSpec {
-  const urls = [config.primary, ...config.fallbacks].map((u) => u.trim()).filter(Boolean);
-  return { urls: [...new Set(urls)], dark };
+  return { styles: dedupeStyles([config.primary, ...config.fallbacks]), dark };
+}
+
+/** Addresses trimmed, empty ones and duplicates removed (a style object is kept once, by name). */
+export function dedupeStyles(list: readonly (BaseMapStyle | null | undefined)[]): BaseMapStyle[] {
+  const seen = new Set<string>();
+  const out: BaseMapStyle[] = [];
+  for (const s of list) {
+    if (!s) continue;
+    const v = typeof s === 'string' ? s.trim() : s;
+    if (!v) continue;
+    const k = styleId(v);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(v);
+  }
+  return out;
+}
+
+/** A style's identity in keys: its address, or `style:<name>` for a style object. */
+export function styleId(s: BaseMapStyle): string {
+  return typeof s === 'string' ? s : `style:${s.name}`;
 }
 
 export function specKey(spec: BaseMapSpec): string {
-  return `${spec.dark ? 'dark' : 'light'}|${spec.urls.join('|')}`;
+  return `${spec.dark ? 'dark' : 'light'}|${spec.styles.map(styleId).join('|')}`;
 }
 
-/** Every style to try, in order: the addresses, then the built-in blank style. */
+/** Every style to try, in order: the given styles, then the built-in blank style. */
 export function styleChain(spec: BaseMapSpec): BaseMapStyle[] {
-  return [...spec.urls, blankStyle(spec.dark)];
+  return [...spec.styles, blankStyle(spec.dark)];
 }
 
 export function statusAt(index: number, chainLength: number): BaseMapStatus {

@@ -9,6 +9,19 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ### Added
 
+- A base map style of the app's own, "TrianguLair" (light and dark): soft, light and readable, on OpenFreeMap's
+  free tiles (no key). It is the new default.
+- Settings › Map › Base map: TrianguLair, OpenFreeMap Positron, Liberty or Bright, Jawg Streets (Jawg Dark in dark
+  mode) with your own free Jawg access token (kept on this device, checked before use, a clear message when Jawg
+  refuses it), or a custom MapLibre style address (https). A style that cannot be loaded still falls back to
+  OpenFreeMap, then to a plain background. The attribution follows the style shown (Jawg + OpenStreetMap).
+- Shops and places drawn discreetly on the map (small dots from street level, names closer in, under your pins),
+  when the base map shows none of its own. Setting "Show shops and places on the map", on by default.
+- Public toilets (OpenStreetMap amenity=toilets) as a small "WC" badge when zoomed in, from the map tiles (or from
+  Overpass for a style whose tiles have none). Setting "Show public toilets", on by default.
+- Web app: the service worker keeps the base map (style, glyphs, sprites, tiles of OpenFreeMap and Jawg) for 30
+  days, up to 80 MB, refreshed in the background, so it is not downloaded again at every visit and shows offline.
+  Access tokens are never part of what it stores as keys.
 - Share screen of a public list: **Check the file** reads the public lists file like a stranger would (no
   password, no cookie) and says what is wrong: a password or login page (401, 403, an HTML page), no file yet
   (404), an address uMap's server cannot reach (`localhost`, a private IP, a local name), and, in the phone
@@ -20,6 +33,7 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ### Changed
 
+- Phone apps: MapLibre's cache of the areas viewed holds up to 100 MB (50 MB before).
 - Importing a large file is much faster: matching to OpenStreetMap asks only for a small area around each place
   and puts about 40 of them in one Overpass query (500 places spread over 200 towns: about 13 queries instead of
   about 490), runs two queries at a time on two different servers, and skips a busy or failing server at once

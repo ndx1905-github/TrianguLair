@@ -1,7 +1,8 @@
 /*
  * TrianguLair service worker (web build only). Template: scripts/pwa.mjs writes it to <export>/sw.js
  * after `expo export`, with `TL_PWA` (below) filled in: the build's version, the list of exported
- * files and the app's first-level routes. See docs/self-host-web.md.
+ * files, the app's first-level routes and the base map hosts, after web/basemap-cache.js. See
+ * docs/self-host-web.md.
  *
  * What it does, and nothing more:
  * - precaches the exported app shell (index.html, the hashed JavaScript and CSS bundles, the
@@ -11,14 +12,17 @@
  * - navigations to the app's routes: network first (the server's index.html), the cached shell when
  *   the network fails, takes too long, or the server has no file for that route (a reload of
  *   /place/<id> on a static host);
- * - a new build waits until the page asks it to take over ("update available, reload").
+ * - a new build waits until the page asks it to take over ("update available, reload");
+ * - the base map only (style, TileJSON, sprites, glyphs and tiles of the configured map hosts:
+ *   OpenFreeMap, Jawg): a runtime cache of its own, stale-while-revalidate, capped (80 MB, oldest
+ *   use first) and expiring after 30 days, keyed without any access token (web/basemap-cache.js),
+ *   so the map of the areas already seen is not downloaded again at every visit, and shows offline.
  *
- * It never answers or stores anything else: requests to another origin (WebDAV, S3, the map tiles
- * and styles, OpenStreetMap services, photos) and same-origin requests outside the app's files
- * (a Nextcloud on the same domain) go to the network untouched, and are never cached here. The map
- * tiles keep only the browser's own HTTP cache, as without a service worker.
+ * It never answers or stores anything else: requests to another origin (WebDAV, S3, OpenStreetMap
+ * services, photos, a custom map style's host) and same-origin requests outside the app's files
+ * (a Nextcloud on the same domain) go to the network untouched, and are never cached here.
  */
-/* global TL_PWA */
+/* global TL_PWA, createBaseMapCache */
 'use strict';
 
 const CACHE_PREFIX = 'triangulair-shell';
@@ -32,6 +36,13 @@ const PRECACHE = new Set(TL_PWA.files.map((f) => new URL(f, SCOPE).href));
 const ROUTES = new Set(TL_PWA.routes);
 /** A navigation slower than this gets the cached shell (the page then talks to the network itself). */
 const NAVIGATION_TIMEOUT_MS = 6000;
+/** The base map's runtime cache (web/basemap-cache.js, concatenated before this file). */
+const BASEMAP = createBaseMapCache({
+  caches: self.caches,
+  fetch: (r) => fetch(r),
+  scope: SCOPE.pathname,
+  ...(TL_PWA.mapHosts ? { hosts: TL_PWA.mapHosts } : {}),
+});
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -48,7 +59,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       for (const name of await caches.keys()) {
-        if (name.startsWith(CACHE_GROUP) && name !== CACHE) await caches.delete(name);
+        if ((name.startsWith(CACHE_GROUP) && name !== CACHE) || BASEMAP.isOldCache(name)) await caches.delete(name);
       }
       await self.clients.claim();
     })(),
@@ -113,7 +124,11 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return; // storage, map tiles, OSM: never touched
+  if (BASEMAP.matches(url)) {
+    event.respondWith(BASEMAP.handle(request, (p) => event.waitUntil(p)));
+    return;
+  }
+  if (url.origin !== self.location.origin) return; // storage, OSM, photos: never touched
   if (request.mode === 'navigate') {
     if (isAppPage(url)) event.respondWith(navigate(request));
     return;

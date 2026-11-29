@@ -3,7 +3,7 @@ import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import type { FilterZone, PlaceRecord } from '@triangulair/data';
 
 import Map from '../components/map/Map';
-import { baseMapFor } from '../components/map/baseMap';
+import { useBaseMap } from '../components/map/baseMapChoice';
 import type { CameraTarget, LatLon } from '../components/map/types';
 import { MapAttribution } from '../components/MapAttribution';
 import { INITIAL_CENTER, INITIAL_ZOOM } from '../config';
@@ -37,6 +37,7 @@ function zonePoints(z: FilterZone): LatLon[] {
 export function ListMap({ places, inIds, zones, selectedId = null, onSelect, fitKey = 0 }: Props) {
   const c = useUiColors();
   const dark = useIsDark();
+  const baseMap = useBaseMap(dark);
   const lookup = useFactsLookup();
   const { tags, byId } = useTags();
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -85,7 +86,7 @@ export function ListMap({ places, inIds, zones, selectedId = null, onSelect, fit
     <View style={[styles.box, { borderColor: c.border, backgroundColor: c.surfaceAlt }]} onLayout={(e: LayoutChangeEvent) => setSize(e.nativeEvent.layout)} testID="list-map">
       {size.width > 0 && camera && (
         <Map
-          baseMap={baseMapFor(dark)}
+          baseMap={baseMap}
           center={camera.center}
           zoom={camera.zoom}
           camera={camera}

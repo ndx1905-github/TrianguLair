@@ -22,14 +22,14 @@ beforeEach(() => resetBaseMapSession());
 describe('base map fallback (spec "Error cases", map tiles unavailable)', () => {
   it('tries the configured address, each fallback, then a built-in blank style', () => {
     expect(styleChain(spec)).toEqual([PRIMARY, MIRROR, blankStyle(false)]);
-    expect(baseMapFor(true, { primary: PRIMARY, fallbacks: [' ', PRIMARY, MIRROR] }).urls).toEqual([PRIMARY, MIRROR]);
+    expect(baseMapFor(true, { primary: PRIMARY, fallbacks: [' ', PRIMARY, MIRROR] }).styles).toEqual([PRIMARY, MIRROR]);
     expect(blankStyle(true).layers[0]!.paint['background-color']).not.toBe(blankStyle(false).layers[0]!.paint['background-color']);
   });
 
   it('the default list: the configured style, nothing hardcoded beyond the config module', () => {
     const light = baseMapFor(false);
-    expect(light.urls[0]).toBe('https://tiles.openfreemap.org/styles/positron');
-    expect(baseMapFor(true).urls[0]).toBe('https://tiles.openfreemap.org/styles/dark');
+    expect(light.styles[0]).toBe('https://tiles.openfreemap.org/styles/positron');
+    expect(baseMapFor(true).styles[0]).toBe('https://tiles.openfreemap.org/styles/dark');
   });
 
   it('a style that cannot be loaded switches to the next address, down to the blank style', () => {

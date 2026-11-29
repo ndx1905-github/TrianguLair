@@ -107,16 +107,42 @@ test('after one visit, the app opens offline with my places', async ({ page, con
   await page.goto(autostart(`${BASE}/lists/followed/none`));
   await expect(page.locator('#root')).not.toBeEmpty();
 
-  // The service worker cached only the app's own files: no storage, tiles or OSM requests.
+  // The service worker cached the app's own files, and the base map in a cache of its own: no
+  // storage, OSM or photo requests.
   await context.setOffline(false);
   const cached = await page.evaluate(async () => {
-    const urls: string[] = [];
-    for (const name of await caches.keys()) for (const r of await (await caches.open(name)).keys()) urls.push(r.url);
-    return urls;
+    const out: { cache: string; url: string }[] = [];
+    for (const name of await caches.keys()) for (const r of await (await caches.open(name)).keys()) out.push({ cache: name, url: r.url });
+    return out;
   });
   const prefix = `${new URL(page.url()).origin}${BASE}/`;
-  expect(cached.length).toBeGreaterThan(5);
-  expect(cached.filter((u) => !u.startsWith(prefix))).toEqual([]);
+  const shell = cached.filter((c) => c.cache.startsWith('triangulair-shell'));
+  const baseMap = cached.filter((c) => c.cache === `triangulair-basemap ${BASE}/ v1`);
+  expect(shell.length).toBeGreaterThan(5);
+  expect(shell.filter((c) => !c.url.startsWith(prefix))).toEqual([]);
+  expect(baseMap.map((c) => c.url)).toContain('https://tiles.openfreemap.org/planet');
+  expect(baseMap.filter((c) => !c.url.startsWith('https://tiles.openfreemap.org/'))).toEqual([]);
+  expect(cached.filter((c) => c.cache !== `triangulair-basemap ${BASE}/ v1` && !c.cache.startsWith('triangulair-shell'))).toEqual([]);
+});
+
+test('the base map is kept by the service worker: the next visit does not download it again', async ({ page }) => {
+  await openMap(page, `${BASE}/`);
+  await controlled(page);
+  // A visit under the service worker's control fills its base map cache.
+  await openMap(page, `${BASE}/`);
+  await jump(page, 48.8594, 2.3624, 15);
+  await expect
+    .poll(() => page.evaluate(async () => (await (await caches.open('triangulair-basemap /triangulair/ v1')).keys()).length))
+    .toBeGreaterThan(3);
+  // Next visit: the TileJSON and the tiles seen come from the cache (no network request for them).
+  const network: string[] = [];
+  page.context().on('request', (r) => {
+    if (r.url().startsWith('https://tiles.openfreemap.org/') && !r.serviceWorker()) return;
+    if (r.url().startsWith('https://tiles.openfreemap.org/')) network.push(r.url());
+  });
+  await openMap(page, `${BASE}/`);
+  await page.waitForTimeout(1500);
+  expect(network.filter((u) => u.endsWith('/planet'))).toEqual([]);
 });
 
 test('works under a sub-path: routes, deep links, assets and the map worker', async ({ page, request }) => {

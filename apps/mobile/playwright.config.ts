@@ -29,6 +29,9 @@ function freePort(): number {
   return Number(out.toString());
 }
 
+// Chromium: the service worker's own requests (the PWA's base map cache) are routed by the tests'
+// context routes (e2e/helpers.ts) only with this switch; without it they would reach the network.
+process.env['PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS'] ??= '1';
 process.env['E2E_PORT'] ??= String(freePort());
 const PORT = Number(process.env['E2E_PORT']);
 const CI = !!process.env['CI'];

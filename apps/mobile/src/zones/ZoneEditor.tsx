@@ -17,7 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { newLocalPlaceId, type FilterZone, type PlaceGeometry } from '@triangulair/data';
 
 import Map from '../components/map/Map';
-import { baseMapFor } from '../components/map/baseMap';
+import { useBaseMap } from '../components/map/baseMapChoice';
 import type { LatLon, MapRegion } from '../components/map/types';
 import { MapAttribution } from '../components/MapAttribution';
 import type { SaveFields } from '../components/SaveEditor';
@@ -46,6 +46,7 @@ interface Result {
 export function ZoneEditor({ purpose = 'save' }: { purpose?: 'save' | 'list' }) {
   const c = useUiColors();
   const dark = useIsDark();
+  const baseMap = useBaseMap(dark);
   const { t } = useI18n();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -177,7 +178,7 @@ export function ZoneEditor({ purpose = 'save' }: { purpose?: 'save' | 'list' }) 
   return (
     <View style={[styles.root, { backgroundColor: c.background }]} onLayout={(e: LayoutChangeEvent) => setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
       <Map
-        baseMap={baseMapFor(dark)}
+        baseMap={baseMap}
         center={initial.center}
         zoom={initial.zoom}
         pins={[]}
