@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.16] - 2026-11-30
+
+Instant "places around this spot", search on the map (my places and around here), and link a place to OpenStreetMap.
+
 ### Added
 
 - **Search on the map.** A search button (⌕) next to the filters: one field, two groups of results. "My places"
