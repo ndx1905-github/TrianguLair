@@ -20,10 +20,6 @@ if (html) {
   check(html.includes(`<link rel="manifest" href="${base}/manifest.webmanifest">`), 'index.html does not link the manifest');
   check(html.includes(`<link rel="apple-touch-icon" href="${base}/icons/apple-touch-icon.png">`), 'index.html has no apple-touch-icon');
   check(html.includes(`src="${base}/_expo/static/js/web/entry-`), `index.html does not load the app from ${base || '/'}`);
-  // iOS Home Screen app: runs under the status bar, on the theme's background from the first frame.
-  check(html.includes('<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'), 'index.html: status bar style is not black-translucent');
-  check(/<meta name="viewport" content="[^"]*viewport-fit=cover/.test(html), 'index.html: viewport without viewport-fit=cover');
-  check(html.includes('<style id="tl-theme">') && html.includes('html,body,#root{background-color:var(--tl-bg)}'), 'index.html: no early theme background');
 }
 
 const manifestText = read('manifest.webmanifest');

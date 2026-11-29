@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 
-import { autostart, expect, jump, openMap, preparePage, test } from './helpers';
+import { autostart, expect, jump, openMap, test } from './helpers';
 
 const BASE = '/triangulair';
 const NAME = 'Le Comptoir des Archives';
@@ -260,81 +260,4 @@ test('a new version offers "Reload", which switches to it', async ({ page, conte
   // The previous build's cache is gone, the new one is there.
   const names = await page.evaluate(() => caches.keys());
   expect(names.filter((n) => n.startsWith('triangulair-shell'))).toEqual([expect.stringContaining(`${before}-next`)]);
-});
-
-/** Mean luminance (0–255) of a PNG region, decoded in the page. */
-async function luminance(page: Page, png: Buffer): Promise<number> {
-  return page.evaluate(async (b64) => {
-    const blob = await (await fetch(`data:image/png;base64,${b64}`)).blob();
-    const img = await createImageBitmap(blob);
-    const c = new OffscreenCanvas(img.width, img.height);
-    const g = c.getContext('2d')!;
-    g.drawImage(img, 0, 0);
-    const d = g.getImageData(0, 0, img.width, img.height).data;
-    let sum = 0;
-    for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!;
-    return sum / (d.length / 4);
-  }, png.toString('base64'));
-}
-
-const bg = (page: Page) => page.evaluate(() => [getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(document.body).backgroundColor]);
-const DARK_BG = 'rgb(11, 15, 20)';
-const LIGHT_BG = 'rgb(245, 245, 244)';
-
-test('the page is on the theme background before the app starts (saved choice, else the system)', async ({ browser }) => {
-  for (const [scheme, saved, want] of [
-    ['dark', null, DARK_BG],
-    ['light', null, LIGHT_BG],
-    ['dark', 'light', LIGHT_BG],
-    ['light', 'dark', DARK_BG],
-  ] as const) {
-    const ctx = await browser.newContext({ colorScheme: scheme, viewport: { width: 390, height: 844 } });
-    if (saved) await ctx.addInitScript((t) => localStorage.setItem('triangulair:theme', t), saved);
-    const page = await ctx.newPage();
-    // The app's bundle never loads: only index.html's own head is at work.
-    await page.route('**/_expo/static/js/**', (r) => r.abort());
-    await page.goto(`${BASE}/`);
-    expect(await bg(page), `${scheme} system, saved ${saved}`).toEqual([want, want]);
-    await ctx.close();
-  }
-});
-
-test('iPhone Home Screen app, dark (theme Auto): no light strip at the top or at the bottom', async ({ browser }, testInfo) => {
-  const ctx = await browser.newContext({
-    colorScheme: 'dark',
-    viewport: { width: 390, height: 844 },
-    screen: { width: 390, height: 844 },
-    deviceScaleFactor: 3,
-    isMobile: true,
-    hasTouch: true,
-    locale: 'en-US',
-    timezoneId: 'Europe/Paris',
-  });
-  // Standalone (launched from the Home Screen icon), as iOS reports it.
-  await ctx.addInitScript(() => Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true }));
-  const page = await ctx.newPage();
-  const errors = await preparePage(page, true);
-  // Safe areas of an iPhone with a Dynamic Island, where Chromium can emulate them.
-  const cdp = await ctx.newCDPSession(page);
-  const insets = await cdp
-    .send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { top: 59, bottom: 34, left: 0, right: 0 } } as never)
-    .then(() => true)
-    .catch(() => false);
-  await openMap(page, `${BASE}/`);
-  await expect(page.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).toHaveAttribute('content', 'black-translucent');
-  expect(await bg(page)).toEqual([DARK_BG, DARK_BG]);
-  if (insets) await expect(page.getByTestId('status-bar-band')).toBeVisible();
-
-  const top = await page.screenshot({ clip: { x: 0, y: 0, width: 390, height: 59 } });
-  const bottom = await page.screenshot({ clip: { x: 0, y: 844 - 34, width: 390, height: 34 } });
-  // iOS 26 (WebKit bug 301994): the viewport can end above the bottom of the screen, the rest
-  // shows the page's background. Emulated by shortening the app by the status bar's height.
-  await page.addStyleTag({ content: '#root{height:calc(100% - 59px)!important}' });
-  const strip = await page.screenshot({ clip: { x: 0, y: 844 - 59, width: 390, height: 59 } });
-  await testInfo.attach('iphone-standalone-dark', { body: await page.screenshot(), contentType: 'image/png' });
-  for (const [name, png] of [['top', top], ['bottom', bottom], ['below a short viewport', strip]] as const) {
-    expect(await luminance(page, png), `${name} strip`).toBeLessThan(80);
-  }
-  expect(errors).toEqual([]);
-  await ctx.close();
 });

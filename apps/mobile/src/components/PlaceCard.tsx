@@ -3,7 +3,7 @@ import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'r
 import { parseOsmPlaceId, type SavePatch } from '@triangulair/data';
 import type { Photo } from '@triangulair/osm';
 
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 
 import { isDueOnCardOpen } from '../closure/glue';
 import { checkPlaces, resolveClosure } from '../closure/run';
@@ -19,6 +19,9 @@ import { useAppState } from '../state/AppState';
 import { ClosureSection } from './ClosureSection';
 import { DirectionsSection } from './DirectionsSection';
 import { ListsSection } from './ListsSection';
+import { LinkOsmSection } from './LinkOsmSection';
+import type { Candidate } from '../places/add';
+import { setLinked, useLinked } from '../places/linkUndo';
 import { SaveEditor, type SaveFields } from './SaveEditor';
 import { FriendsSection } from '../sync/FriendsSection';
 import { PhotoGallery } from '../photos/PhotoGallery';
@@ -59,7 +62,10 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
   const { tags } = useTags();
   const lookup = useFactsLookup();
   const router = useRouter();
-  const { setTrashed } = useAppState();
+  const pathname = usePathname();
+  const { setTrashed, focusPlace } = useAppState();
+  // "Link to this OpenStreetMap place": what it was, for the undo (offered for a while).
+  const linked = useLinked();
 
   const place = useMemo(() => repo.getPlace(placeId), [repo, placeId, version]);
   const save = useMemo(() => {
@@ -172,6 +178,47 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
   };
   const manage = !!save && mode === 'manage';
 
+  /** Shows the card of the place my save is on now (the map selects it; the card screen follows). */
+  const showPlace = (id: string) => {
+    focusPlace(id);
+    if (pathname.startsWith('/place/')) router.setParams({ id });
+  };
+  // My unlinked place becomes that OpenStreetMap place: my tags, comment, status… stay; its
+  // position and OSM data become the OpenStreetMap ones.
+  const linkToOsm = (target: Candidate) => {
+    if (!target.ref) return;
+    const ref = target.ref;
+    const from = place;
+    const to = mutate((s) => {
+      const id = s.relinkSave(from.id, {
+        osm: ref,
+        name: target.name,
+        category: target.osmCategory ?? from.category,
+        geometry: { type: 'Point', coordinates: [target.lon, target.lat] },
+      });
+      if (target.tags) {
+        s.repo.updatePlaceOsmData(id, {
+          osmTags: target.tags,
+          openingHours: target.tags.opening_hours ?? null,
+          address: target.address,
+          website: target.tags.website ?? target.tags['contact:website'] ?? null,
+          phone: target.tags.phone ?? target.tags['contact:phone'] ?? null,
+          osmSyncedAt: Date.now(),
+        });
+      }
+      return id;
+    });
+    setLinked({ from, to, name: target.name });
+    showPlace(to);
+  };
+  const undoLink = () => {
+    if (!linked) return;
+    const { from, to } = linked;
+    mutate((s) => s.relinkSave(to, from));
+    setLinked(null);
+    showPlace(from.id);
+  };
+
   const tagsById = new Map(tags.map((x) => [x.id, x]));
   const myTags = (fields?.tagIds ?? []).map((id) => tagsById.get(id)).filter((x): x is (typeof tags)[number] => !!x);
   const toneColor = card.opening?.tone === 'open' ? c.open : card.opening?.tone === 'closed' ? c.closed : c.textMuted;
@@ -218,6 +265,15 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
         )}
       </View>
 
+      {linked && linked.to === placeId && (
+        <View style={[styles.wrap, { alignItems: 'center' }]} testID="link-osm-done">
+          <View style={{ flexShrink: 1 }}>
+            <Banner>{t('link.done', { name: linked.name })}</Banner>
+          </View>
+          <Button kind="secondary" label={t('card.undo')} onPress={undoLink} testID="link-osm-undo" />
+        </View>
+      )}
+
       {save && (save.status || save.rating !== null) ? (
         <View style={styles.summary} testID="card-summary">
           {save.status ? (
@@ -238,6 +294,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
 
       {manage ? (
         <>
+          {save && !place.osmType && place.kind !== 'zone' && <LinkOsmSection place={place} onLink={linkToOsm} />}
           <ClosureSection place={place} mine={!!save} />
           {card.opening && (
             <Text style={[styles.opening, { color: toneColor }]} maxFontSizeMultiplier={2} testID="opening-line">

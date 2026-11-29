@@ -7,7 +7,27 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Search on the map.** A search button (⌕) next to the filters: one field, two groups of results. "My places"
+  (names, tags and comments of my places and my friends', instant) and "Around here" (places whose name matches
+  near the visible area: first from the base map already on the device, then Photon and Overpass). A place of mine
+  opens its card there; a place around here opens its add form, as a tap on the base map.
+- **Link to this OpenStreetMap place.** In a place card's Edit mode, a place of mine not linked to OpenStreetMap
+  that has a place of a similar name within 40 m (on the base map, else from Overpass or Photon) offers "Link to
+  … (OpenStreetMap)". After a confirmation my save moves to that OpenStreetMap object (tags, comment, status,
+  rating, photos and lists kept; its position, hours and address from OpenStreetMap), with Undo.
+
 ### Changed
+
+- **"Places around this spot" is instant.** A long press lists at once the places of the base map already loaded
+  on the device, nearest first, with my places and my friends' there. Overpass (a minimal query asked of two
+  servers at once: the first answer wins, the other is cancelled, 9 s at most) and Photon (places around the
+  point) complete the list in parallel as they answer, without duplicates; "Searching more…" meanwhile. "Create a
+  point here" never waits, and errors only show when nothing at all was found. A spot searched earlier in the
+  session (about 100 m) is served from memory.
+- "Search by name or address" on the add screen: my places and the base map's first (instant), then Photon in the
+  neighbourhood of the point (1.5 km), then more broadly, still nearest first.
 
 - **Metro and tram lines are easier to see.** A solid, semi-transparent blue-violet line that reads as a metro
   (about 3 px at zoom 12, 5.5 px from zoom 16), no longer dashed underground (just a little lighter there); trams
@@ -16,14 +36,6 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ### Fixed
 
-- **iPhone Home Screen web app in dark mode: no white band at the bottom, no light band at the top.** On some
-  iOS 26 / 27 releases (WebKit bug 301994) iOS ignores the full-screen status bar request: it draws its own
-  frosted band at the top, tinted from the page, and can end the page's viewport above the bottom of the screen,
-  showing the page's own background there, which was white. The page's background (and colour scheme) is now
-  the theme's from the very first frame, before the app starts: the saved choice, else the system's, and it
-  follows the theme afterwards ("Auto" included). The PWA build checks the status bar and viewport tags and this
-  background in both web zips (root and `/triangulair`), and a browser test emulates an iPhone Home Screen app
-  (standalone, safe areas) in dark mode and checks the top and bottom strips.
 - **With a filter on, the matching places are drawn above the greyed ones.** A grey bubble no longer covers a
   coloured pin: from top to bottom, the selected place, then the matching pins and bubbles, then the greyed ones
   (web and phones).

@@ -35,6 +35,7 @@ import { LongPressDetector } from './longPress';
 import { clusterZIndex, pinZIndex } from './markerOrder';
 import { slideUpZoomsIn } from './oneFingerZoom';
 import { PoiDuplicates } from './poiDuplicates';
+import { registerBaseFeatures } from './baseFeatures';
 import type { MapCluster, MapPin, MapRegion, MapViewProps } from './types';
 
 /**
@@ -256,6 +257,7 @@ export default function Map({
   useEffect(() => {
     let cancelled = false;
     let map: GLMap | null = null;
+    let unregisterFeatures: (() => void) | null = null;
     (async () => {
       const lib: MapLibreModule = await import('maplibre-gl');
       if (cancelled || !containerRef.current) return;
@@ -472,6 +474,11 @@ export default function Map({
       // `resize` (window, fold/unfold) changes the visible area too.
       m.on('resize', () => cb.current.onRegionChange?.(regionOf(m)));
       mapRef.current = map;
+      // Local search (baseFeatures.ts): the places of the base map in the tiles loaded now.
+      unregisterFeatures = registerBaseFeatures(() => {
+        const omt = infoRef.current?.omtSource;
+        return omt && m.getSource(omt) ? m.querySourceFeatures(omt, { sourceLayer: 'poi' }) : [];
+      });
       // For end-to-end tests: the most recently opened map that is still mounted.
       const w = window as unknown as { __tlMap?: GLMap; __tlMaps?: GLMap[] };
       w.__tlMaps = [...(w.__tlMaps ?? []), map];
@@ -481,6 +488,7 @@ export default function Map({
     })();
     return () => {
       cancelled = true;
+      unregisterFeatures?.();
       amenitiesRef.current?.dispose();
       amenitiesRef.current = null;
       markersRef.current.forEach(({ marker }) => marker.remove());

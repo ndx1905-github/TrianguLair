@@ -6,6 +6,7 @@ import type { BBox } from '@triangulair/data';
 
 import { ClosureNotice } from '../components/ClosureNotice';
 import { FilterBar } from '../components/FilterBar';
+import { MapSearch } from '../components/MapSearch';
 import Map from '../components/map/Map';
 import { useBaseMap } from '../components/map/baseMapChoice';
 import { BaseMapNote } from '../components/map/BaseMapNote';
@@ -42,6 +43,7 @@ import { joinNames, usePersonName } from '../sync/FriendsPicker';
 import { LocateButton, useLocate } from '../location/LocateButton';
 import { zoomForFix, type Fix } from '../location';
 import { basePoiParams, type BasePoi } from '../places/basePoi';
+import type { Candidate } from '../places/add';
 
 /** Places are loaded for the visible area plus this margin on each side. */
 const VIEWPORT_MARGIN = 0.25;
@@ -95,6 +97,8 @@ function MapScreen() {
     },
     [setFilterOpen],
   );
+  // The search (my places and the places around here), in place of the filter bar while open.
+  const [searchOpen, setSearchOpen] = useState(false);
   const [sheetCover, setSheetCover] = useState(0);
   // The buttons sit above the attribution, which wraps with large text.
   const [attribHeight, setAttribHeight] = useState(18);
@@ -189,6 +193,20 @@ function MapScreen() {
   // A tap on a shop or restaurant of the base map: its add form at once (basePoi.ts).
   const onBasePoiPress = useCallback((poi: BasePoi) => router.push({ pathname: '/add', params: basePoiParams(poi) }), [router]);
 
+  // Search results: one of my places opens its card there; a place around here, its add form.
+  const onSearchMine = (placeId: string) => {
+    const p = repo.getPlace(placeId);
+    setSearchOpen(false);
+    if (!p) return;
+    setSelectedId(p.id);
+    setCamera({ center: { lat: p.lat, lon: p.lon }, zoom: Math.max(region?.zoom ?? 0, 16), key: Date.now() });
+  };
+  const onSearchAround = (cand: Candidate) => {
+    setSearchOpen(false);
+    setCamera({ center: { lat: cand.lat, lon: cand.lon }, zoom: Math.max(region?.zoom ?? 0, 17), key: Date.now() });
+    onBasePoiPress({ name: cand.name, lat: cand.lat, lon: cand.lon, osmCategory: cand.osmCategory, ref: cand.ref });
+  };
+
   const myPlaces = useMemo(() => repo.queryPlaces({ source: 'mine', limit: 5000 }).length, [repo, version]);
   const protect = protectState({
     kitSaved: !identity.kitPending,
@@ -239,6 +257,9 @@ function MapScreen() {
       />
 
       <View style={[styles.top, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
+        {searchOpen ? (
+          <MapSearch region={region} onClose={() => setSearchOpen(false)} onPickMine={onSearchMine} onPickAround={onSearchAround} />
+        ) : (
         <FilterBar
           summary={summary}
           filter={filter}
@@ -251,7 +272,9 @@ function MapScreen() {
           onSettings={() => router.push('/settings')}
           settingsBadge={protect !== 'none'}
           maxHeight={Math.max(200, Math.round(height * (wide ? 0.6 : 0.5)))}
+          onSearch={() => setSearchOpen(true)}
         />
+        )}
         {closure.notice && (
           <View style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }}>
             <ClosureNotice

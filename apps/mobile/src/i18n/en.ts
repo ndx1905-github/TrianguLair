@@ -13,6 +13,7 @@ import { pwaEn } from './pwa.en';
 import { baseMapEn } from './baseMap.en';
 import { viewerEn } from './viewer.en';
 import { translationEn } from './translation.en';
+import { searchEn } from './search.en';
 
 /** English (reference dictionary: every key exists here). */
 export const en: Messages = {
@@ -38,6 +39,7 @@ export const en: Messages = {
   ...baseMapEn,
   ...viewerEn,
   ...translationEn,
+  ...searchEn,
 
   'common.back': 'Back',
   'common.cancel': 'Cancel',

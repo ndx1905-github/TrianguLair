@@ -20,6 +20,7 @@ import type { HttpClient } from './http/client.ts';
 import { type PlaceInfo, normalizeElement } from './normalize.ts';
 import type { BBox, LatLon, OsmElement, OsmRef, RequestOptions } from './types.ts';
 import { refKey } from './types.ts';
+import { raceFirst } from './http/race.ts';
 
 export interface OverpassResponse {
   version?: number;
@@ -155,6 +156,49 @@ export function buildBBoxesQuery(boxes: BBox[], timeoutSec = 25, limit = MULTI_B
   return [`[out:json][timeout:${timeoutSec}];`, '(', ...parts, ');', `out tags center qt ${n};`].join('\n');
 }
 
+/**
+ * The fast "places around this spot" query: named places within `radius`, one clause per key
+ * (cheaper for the server than a regular expression on keys), at most `limit` answers.
+ */
+export function buildNearbyFastQuery(center: LatLon, radius: number, limit = 50, timeoutSec = 8): string {
+  assertLatLon(center);
+  const r = Math.round(radius);
+  const at = `around:${r},${fmtCoord(center.lat)},${fmtCoord(center.lon)}`;
+  const n = Math.max(1, Math.floor(limit));
+  return [`[out:json][timeout:${timeoutSec}];`, `(${POI_KEYS.map((k) => `nwr(${at})[name][${k}];`).join('')});`, `out tags center ${n};`].join('\n');
+}
+
+/** Letters, digits and spaces of a search text; anything else matches any character (no QL or regex injection). */
+export function nameRegex(text: string): string {
+  return [...text.trim().slice(0, 60)].map((ch) => (/[\p{L}\p{N} ]/u.test(ch) ? ch : '.')).join('');
+}
+
+/** Named places whose name contains `text` (case-insensitive) in a bbox. */
+export function buildNameInBBoxQuery(text: string, b: BBox, limit = 30, timeoutSec = 8): string {
+  assertBBox(b);
+  const re = nameRegex(text);
+  if (!re.trim()) throw new InvalidArgumentError('Empty search text');
+  const bb = [b.south, b.west, b.north, b.east].map((n) => fmtCoord(n)).join(',');
+  const n = Math.max(1, Math.floor(limit));
+  return [`[out:json][timeout:${timeoutSec}];`, `(${POI_KEYS.map((k) => `nwr(${bb})["name"~"${re}",i][${k}];`).join('')});`, `out tags center ${n};`].join('\n');
+}
+
+export interface RacedQueryOptions extends RequestOptions {
+  /** How many endpoints are asked at once. Default 2. */
+  endpoints?: number;
+  /** Overall limit, ms. Default 9 s. */
+  timeoutMs?: number;
+  /** Cache lifetime. Default 1 h. */
+  ttlMs?: number;
+}
+
+export interface NearbyFastOptions extends RacedQueryOptions {
+  /** Meters, default 150, at most 1000. */
+  radius?: number;
+  /** Default 50. */
+  limit?: number;
+}
+
 export function buildElementsQuery(refs: OsmRef[], timeoutSec = 25): string {
   const ids = { node: [] as number[], way: [] as number[], relation: [] as number[] };
   for (const r of refs) {
@@ -260,6 +304,72 @@ export class OverpassClient {
       }
     }
     throw lastError;
+  }
+
+  /**
+   * Runs one small query on several endpoints at once (healthy ones first): the first answer
+   * wins and the other requests are aborted. Each endpoint keeps its own rate limit; an endpoint
+   * that fails is tried last for a while (as with `queryFast`). Throws when every one failed, or
+   * a TimeoutError after `timeoutMs`.
+   */
+  async queryRaced(ql: string, opts: RacedQueryOptions = {}): Promise<OverpassResponse> {
+    const now = this.http.clock.now();
+    const cooling = (url: string) => (this.health.get(url)?.until ?? 0) > now || this.http.limiter('overpass', url).pausedUntilMs > now;
+    const order = [...this.endpoints.filter((u) => !cooling(u)), ...this.endpoints.filter(cooling)];
+    const urls = order.slice(0, Math.max(1, Math.min(opts.endpoints ?? 2, order.length)));
+    const timeoutMs = opts.timeoutMs ?? 9_000;
+    const ttlMs = opts.ttlMs ?? 3600_000;
+    return raceFirst(
+      urls.map((url) => async (signal: AbortSignal) => {
+        try {
+          const r = await this.http.getJson<OverpassResponse>(
+            {
+              service: 'overpass',
+              url,
+              method: 'POST',
+              body: `data=${encodeURIComponent(ql)}`,
+              contentType: 'application/x-www-form-urlencoded; charset=UTF-8',
+              ttlMs,
+              // One key per endpoint: the two requests must not be merged into one.
+              key: `overpass\n${url}\n${ql}`,
+              validate: checkRemark,
+              retries: 0,
+              timeoutMs,
+            },
+            { ...opts, signal },
+          );
+          this.health.delete(url);
+          return r;
+        } catch (e) {
+          if (!isAbortError(e)) {
+            const failures = (this.health.get(url)?.failures ?? 0) + 1;
+            this.health.set(url, { failures, until: this.http.clock.now() + Math.min(COOLDOWN_MS * 2 ** (failures - 1), MAX_COOLDOWN_MS) });
+          }
+          throw e;
+        }
+      }),
+      { ...(opts.signal ? { signal: opts.signal } : {}), timeoutMs, label: 'overpass' },
+    );
+  }
+
+  /** "Places around this spot", fast: a minimal query raced on two endpoints, nearest first. */
+  async nearbyFast(center: LatLon, opts: NearbyFastOptions = {}): Promise<NearbyPlace[]> {
+    const radius = Math.min(Math.max(opts.radius ?? 150, 1), MAX_RADIUS);
+    const limit = opts.limit ?? 50;
+    const timeoutSec = Math.max(3, Math.ceil((opts.timeoutMs ?? 9_000) / 1000));
+    const r = await this.queryRaced(buildNearbyFastQuery(center, radius, limit, timeoutSec), opts);
+    return rankByDistance(r.elements, center, limit, radius);
+  }
+
+  /** Named places whose name contains `text` in a small bbox (the visible area), raced on two endpoints. */
+  async searchNameInBBox(text: string, bbox: BBox, opts: RacedQueryOptions & { center?: LatLon; limit?: number } = {}): Promise<NearbyPlace[]> {
+    assertBBox(bbox);
+    const area = (bbox.north - bbox.south) * Math.abs(bbox.east - bbox.west);
+    if (area > MAX_BBOX_DEG2) throw new InvalidArgumentError('Area too large for an Overpass query; zoom in');
+    const limit = opts.limit ?? 30;
+    const timeoutSec = Math.max(3, Math.ceil((opts.timeoutMs ?? 9_000) / 1000));
+    const r = await this.queryRaced(buildNameInBBoxQuery(text, bbox, limit, timeoutSec), opts);
+    return rankByDistance(r.elements, opts.center ?? bboxCenter(bbox), limit);
   }
 
   /**

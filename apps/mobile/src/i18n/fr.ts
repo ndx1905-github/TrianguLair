@@ -13,6 +13,7 @@ import { pwaFr } from './pwa.fr';
 import { baseMapFr } from './baseMap.fr';
 import { viewerFr } from './viewer.fr';
 import { translationFr } from './translation.fr';
+import { searchFr } from './search.fr';
 
 /** Français. */
 export const fr: Messages = {
@@ -38,6 +39,7 @@ export const fr: Messages = {
   ...baseMapFr,
   ...viewerFr,
   ...translationFr,
+  ...searchFr,
 
   'common.back': 'Retour',
   'common.cancel': 'Annuler',

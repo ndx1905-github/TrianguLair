@@ -17,9 +17,20 @@ import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { osmClient } from '../osm/client';
 import { classifyOsmError, osmFailureKey, type OsmFailure } from '../osm/errors';
+import { loadedBaseFeatures, type TileFeatureLike } from '../components/map/baseFeatures';
+import {
+  bboxAround,
+  candidateOfPhoton,
+  candidateOfPoi,
+  mergeCandidates,
+  nearbyCache,
+  samePlace,
+  searchNearby,
+  tilePoisMatching,
+  type NearbyState,
+} from '../places/localSearch';
 import {
   annotate,
-  byDistance,
   canSave,
   defaultForm,
   fromLocal,
@@ -45,7 +56,14 @@ type Load = { kind: 'idle' } | { kind: 'loading' } | { kind: 'ok'; list: Candida
  * then search as you type (Photon), or a point dropped on the map. Long-pressing
  * the map opens the places around that spot, nearest first and filterable by
  * category, so an existing place is picked instead of a duplicate; "Create a
- * point here" is first. Each candidate says whether it is already in my places or saved by
+ * point here" is first.
+ *
+ * The places around come at once from the base map's tiles already on the device
+ * (places/localSearch.ts), then Overpass (one small query raced on two endpoints) and Photon
+ * complete them in parallel, merged as they answer ("Searching more…" meanwhile); a spot searched
+ * earlier in the session is served from memory. Their errors are only shown when nothing at all was
+ * found. Searching by name: my places and the base map's first (instant), then Photon around the
+ * point, then more broadly. Each candidate says whether it is already in my places or saved by
  * friends. Choosing one opens the form (tags, status, price, comment and its
  * visibility, sharing).
  *
@@ -93,32 +111,46 @@ function AddScreen() {
   const localNearby = () =>
     repo.queryPlaces({ sort: 'distance', from: center, limit: 30 }).map(fromLocal).filter((x) => (x.distance ?? 0) < 5000);
 
-  const [nearby, setNearby] = useState<Load>({ kind: 'loading' });
+  const [nearby, setNearby] = useState<NearbyState | null>(null);
   const [text, setText] = useState('');
   const [search, setSearch] = useState<Load>({ kind: 'idle' });
   const [picked, setPicked] = useState<Candidate | null>(null);
   const [form, setForm] = useState<SaveForm | null>(null);
   const [category, setCategory] = useState<CategoryId | null>(null);
+  // The base map's places already loaded on this device (instant, offline): around the spot and by name.
+  const [tileFeatures, setTileFeatures] = useState<readonly TileFeatureLike[]>([]);
 
-  // Nearby places (Overpass), nearest first; on failure, the places on this device.
+  // The places around: the base map's at once, then Overpass (raced on two endpoints) and Photon,
+  // in parallel, merged as they answer; the list and "Create a point here" never wait for them.
   useEffect(() => {
     // A tapped place of the base map needs no list (back from its form leaves the screen).
     if (basePoi) return;
     const ctrl = new AbortController();
-    setNearby({ kind: 'loading' });
-    osmClient()
-      .overpass.nearby(center, { radius, limit: 40, signal: ctrl.signal })
-      .then((list) => {
-        const cands = annotate(list.map(fromNearby).filter((x): x is Candidate => x !== null), known);
-        // At a point: also my places and my friends' there (points dropped by hand are not in OSM).
-        const seen = new Set(cands.map((x) => x.placeId).filter(Boolean));
-        const local = atPoint ? localNearby().filter((x) => (x.distance ?? Infinity) <= radius && !seen.has(x.placeId)) : [];
-        setNearby({ kind: 'ok', list: [...cands, ...local].sort(byDistance) });
-      })
-      .catch((e: unknown) => {
-        const failure = classifyOsmError(e);
-        if (failure !== 'aborted') setNearby({ kind: 'error', failure });
-      });
+    setNearby(null);
+    const osm = osmClient();
+    const tiles = loadedBaseFeatures().then((f) => {
+      if (!ctrl.signal.aborted) setTileFeatures(f);
+      return f;
+    });
+    void searchNearby(
+      center,
+      radius,
+      {
+        tiles: () => tiles,
+        network: [
+          (signal) =>
+            osm.overpass
+              .nearbyFast(center, { radius, limit: 50, timeoutMs: NETWORK_TIMEOUT_MS, signal })
+              .then((list) => list.map(fromNearby).filter((x): x is Candidate => x !== null)),
+          (signal) =>
+            osm.photon
+              .reverseNearby(center, { radiusM: radius, limit: 20, lang: tr.locale, signal })
+              .then((list) => list.map(candidateOfPhoton).filter((x): x is Candidate => x !== null)),
+        ],
+      },
+      setNearby,
+      { signal: ctrl.signal, cache: nearbyCache },
+    );
     setCategory(null);
     return () => ctrl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -127,7 +159,8 @@ function AddScreen() {
   // Search as you type: Photon through a session (debounce, superseded requests aborted).
   const session = useRef<SearchSession | null>(null);
   useEffect(() => {
-    session.current = osmClient().newSearchSession({ near: center, lang: tr.locale, limit: 15 });
+    // Around the point first (its neighbourhood), then more broadly, still nearest first.
+    session.current = osmClient().newSearchSession({ near: center, lang: tr.locale, limit: 15, localBBox: bboxAround(center, LOCAL_SEARCH_M), minLocal: 5, zoom: 16 });
     return () => session.current?.cancel();
   }, [center, tr.locale]);
   useEffect(() => {
@@ -157,6 +190,14 @@ function AddScreen() {
     () => (text.trim().length >= 2 ? repo.search(text, { from: center, limit: 10 }).map(fromLocal) : []),
     [repo, text, center],
   );
+  // The base map's places by name, near the point: instant too.
+  const tileMatches = useMemo(() => {
+    if (text.trim().length < 2) return [];
+    const mine = new Set(localMatches.map((x) => x.placeId));
+    const list = tilePoisMatching(tileFeatures, text, center, { limit: 10 }).map((p) => candidateOfPoi(p, p.distance));
+    return annotate(list, known).filter((x) => !x.placeId || !mine.has(x.placeId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tileFeatures, text, center, localMatches]);
 
   // A tapped place of the base map: its form now; its details in the background.
   useEffect(() => {
@@ -320,27 +361,38 @@ function AddScreen() {
   const searching = text.trim().length >= 3;
   const sections: { title: string; items: Candidate[] }[] = [];
   if (localMatches.length) sections.push({ title: t('add.onDeviceSection'), items: localMatches });
+  if (tileMatches.length) sections.push({ title: t('add.onMapSection'), items: tileMatches });
   if (searching && search.kind === 'ok') {
-    const localIds = new Set(localMatches.map((x) => x.placeId));
-    sections.push({ title: t('add.results'), items: search.list.filter((x) => !localIds.has(x.placeId)) });
+    const shown = [...localMatches, ...tileMatches];
+    sections.push({ title: t('add.results'), items: search.list.filter((x) => !shown.some((y) => samePlace(x, y))) });
   }
-  const nearbyList = nearby.kind === 'ok' ? nearby.list : nearby.kind === 'error' ? localNearby() : [];
+  // Nothing found and every network source failed: what this device knows around, with the reason.
+  const allFailed = !!nearby && nearby.pending === 0 && nearby.list.length === 0 && nearby.failed > 0;
+  // At a point: also my places and my friends' there (points dropped by hand are not in OSM).
+  const nearbyList: Candidate[] = !nearby
+    ? []
+    : allFailed
+      ? localNearby()
+      : mergeCandidates(atPoint ? localNearby().filter((x) => (x.distance ?? Infinity) <= radius) : [], annotate(nearby.list, known));
   const categories = categoryCounts(nearbyList);
-  if (!searching && nearby.kind !== 'loading') {
+  const nearbyPending = !!nearby && nearby.pending > 0;
+  if (!searching && nearby) {
     const items = category ? nearbyList.filter((x) => x.category === category) : nearbyList;
-    sections.push({ title: atPoint ? t('add.atPoint') : nearby.kind === 'ok' ? t('add.nearby') : t('add.nearbyOnDevice'), items });
+    if (items.length || !nearbyPending) sections.push({ title: atPoint ? t('add.atPoint') : allFailed ? t('add.nearbyOnDevice') : t('add.nearby'), items });
   }
   const status =
-    searching && search.kind === 'loading'
-      ? 'loading'
-      : !searching && nearby.kind === 'loading'
-        ? 'loading'
-        : null;
-  const error = searching ? (search.kind === 'error' ? search.failure : null) : nearby.kind === 'error' ? nearby.failure : null;
+    searching && search.kind === 'loading' ? 'loading' : !searching && (!nearby || (nearbyPending && nearbyList.length === 0)) ? 'loading' : null;
+  const error: OsmFailure | null = searching
+    ? search.kind === 'error' && sections.every((x) => x.items.length === 0)
+      ? search.failure
+      : null
+    : allFailed
+      ? classifyOsmError(nearby.error)
+      : null;
   const emptyText =
-    searching && search.kind === 'ok' && sections.every((s) => s.items.length === 0)
+    searching && search.kind === 'ok' && sections.every((x) => x.items.length === 0)
       ? t('add.noResults')
-      : !searching && nearby.kind === 'ok' && nearby.list.length === 0
+      : !searching && nearby && !nearbyPending && !allFailed && nearbyList.length === 0
         ? t('add.noNearby')
         : null;
 
@@ -428,9 +480,19 @@ function AddScreen() {
           </View>
         )}
         ListFooterComponent={
-          <Text style={[styles.attrib, { color: c.textMuted }]} maxFontSizeMultiplier={1.6}>
-            {searching ? t('add.photonAttribution') : t('card.osmAttribution')}
-          </Text>
+          <>
+            {!searching && nearbyPending && nearbyList.length > 0 && (
+              <View style={styles.loading} testID="nearby-more" accessibilityLiveRegion="polite">
+                <ActivityIndicator size="small" color={c.accent} />
+                <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2}>
+                  {t('add.searchingMore')}
+                </Text>
+              </View>
+            )}
+            <Text style={[styles.attrib, { color: c.textMuted }]} maxFontSizeMultiplier={1.6}>
+              {searching ? t('add.photonAttribution') : t('card.osmAttribution')}
+            </Text>
+          </>
         }
         testID="candidates"
       />
@@ -466,4 +528,8 @@ const styles = StyleSheet.create({
 
 /** Radius around a long-pressed spot: the places a person may have meant. */
 const AT_POINT_RADIUS_M = 150;
+/** The network sources of the places around give up after this (the list never waits for them). */
+const NETWORK_TIMEOUT_MS = 9_000;
+/** "Search by name": this far around the point first, then more broadly. */
+const LOCAL_SEARCH_M = 1500;
 

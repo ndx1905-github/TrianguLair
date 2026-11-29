@@ -16,6 +16,7 @@ export {
   type ServiceId,
 } from './http/client.ts';
 export { RateLimiter, type Clock, type RateLimit } from './http/limiter.ts';
+export { raceFirst, type RaceOptions } from './http/race.ts';
 export * from './categories.ts';
 export * from './normalize.ts';
 export * from './opening-hours.ts';

@@ -11,10 +11,23 @@ import { withZoneFixtures } from './zoneFixtureFetch';
 
 let client: OsmClient | null = null;
 
+/**
+ * Fixture mode on the web, for the end-to-end tests of slow or failing services: with
+ * `triangulair:e2e.osmLive` = 1 in localStorage the OSM requests go to the network (where the
+ * tests answer them), not to the fixtures.
+ */
+function liveInFixtureMode(): boolean {
+  try {
+    return Platform.OS === 'web' && globalThis.localStorage?.getItem('triangulair:e2e.osmLive') === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function osmClient(): OsmClient {
   if (client) return client;
   // Outside fixture mode Metro replaces ./fixtures by an empty module (metro.config.js).
-  const fixtures = OSM_FIXTURES ? (require('./fixtures') as typeof import('./fixtures')) : null;
+  const fixtures = OSM_FIXTURES && !liveInFixtureMode() ? (require('./fixtures') as typeof import('./fixtures')) : null;
   const fetchImpl = fixtures
     ? withZoneFixtures(fixtures.loadZoneFixtures(), createFixtureFetch(fixtures.loadFixtures()))
     : undefined;

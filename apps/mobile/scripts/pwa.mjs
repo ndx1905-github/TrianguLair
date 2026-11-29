@@ -141,26 +141,6 @@ if (!html.includes('rel="manifest"')) {
   html = html.replace('</head>', `${head.join('\n')}\n</head>`);
   writeFileSync(indexPath, html);
 }
-// The page's own background, before React mounts and behind everything it does not paint: the area
-// under the iPhone status bar, the strip below the app when iOS sizes a Home Screen web app's
-// viewport shorter than the screen (iOS 26: a white band at the bottom), the overscroll areas. It is
-// the theme's background: the saved choice (src/hooks/useUiColors.ts, key triangulair:theme), else
-// the system's, live. iOS also tints its frosted status bar band from the page's colour scheme and
-// background (WebKit bug 301994). The app keeps data-tl-theme in step when the theme changes.
-if (!html.includes('id="tl-theme"')) {
-  const early = [
-    `<meta name="color-scheme" content="light dark">`,
-    `<style id="tl-theme">`,
-    `:root{--tl-bg:${LIGHT};color-scheme:light dark}`,
-    `@media (prefers-color-scheme: dark){:root{--tl-bg:${DARK}}}`,
-    `:root[data-tl-theme="light"]{--tl-bg:${LIGHT};color-scheme:light}`,
-    `:root[data-tl-theme="dark"]{--tl-bg:${DARK};color-scheme:dark}`,
-    `html,body,#root{background-color:var(--tl-bg)}`,
-    `</style>`,
-    `<script>try{var t=localStorage.getItem('triangulair:theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-tl-theme',t)}catch(e){}</script>`,
-  ];
-  html = html.replace(/<head>/, `<head>\n${early.join('\n')}`);
-}
 // The page may run under the status bar and the home indicator (safe-area insets, as the phone apps).
 html = html.replace(/<meta name="viewport" content="([^"]*)"/, (m, content) =>
   content.includes('viewport-fit') ? m : `<meta name="viewport" content="${content}, viewport-fit=cover"`,

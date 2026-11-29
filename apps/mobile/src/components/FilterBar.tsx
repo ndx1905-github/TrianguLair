@@ -41,6 +41,8 @@ interface Props {
   settingsBadge?: boolean;
   /** Max height of the expanded panel (it scrolls beyond). */
   maxHeight?: number;
+  /** "Search" button in the header (map screen: my places and the places around here). */
+  onSearch?: () => void;
 }
 
 const SUB_DIMS: SubDimension[] = ['kinds', 'cuisines', 'museums', 'shops'];
@@ -54,7 +56,7 @@ const SUB_DIMS: SubDimension[] = ['kinds', 'cuisines', 'museums', 'shops'];
  * matching places and "Clear filters". Collapses into one summary line: one
  * pill per active filter with a cross, and "Filters (n)" to expand again.
  */
-export function FilterBar({ summary, filter, onChange, open, onOpenChange, showTheme = true, tags, personName, onManageTags, onSettings, settingsBadge, maxHeight }: Props) {
+export function FilterBar({ summary, filter, onChange, open, onOpenChange, showTheme = true, tags, personName, onManageTags, onSettings, settingsBadge, maxHeight, onSearch }: Props) {
   const c = useUiColors();
   const tr = useI18n();
   const { t } = tr;
@@ -121,7 +123,7 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, showT
       <View style={styles.header}>
         <Pressable
           onPress={() => onOpenChange(!open)}
-          style={styles.toggle}
+          style={[styles.toggle, onSearch ? styles.toggleNarrow : null]}
           accessibilityRole="button"
           aria-expanded={open}
           accessibilityLabel={open ? t('filters.collapse') : t('filters.expand')}
@@ -135,6 +137,20 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, showT
           </Text>
           <Text style={[styles.chevron, { color: c.textMuted }]}>{open ? '▴' : '▾'}</Text>
         </Pressable>
+        {onSearch && (
+          <Pressable
+            onPress={onSearch}
+            style={[styles.theme, { borderColor: c.border, backgroundColor: c.surfaceAlt }]}
+            accessibilityRole="button"
+            accessibilityLabel={t('search.openA11y')}
+            hitSlop={6}
+            testID="open-search"
+          >
+            <Text style={[styles.searchIcon, { color: c.text }]} maxFontSizeMultiplier={1.6}>
+              ⌕
+            </Text>
+          </Pressable>
+        )}
         {showTheme && (
           <Pressable
             onPress={() => setMode(nextThemeMode(mode))}
@@ -430,8 +446,11 @@ const styles = StyleSheet.create({
   },
   header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingLeft: 14, paddingRight: 8 },
   toggle: { flexGrow: 1, flexShrink: 1, flexBasis: 140, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, paddingVertical: 6, minHeight: 44 },
+  // With the search button too: the title and count wrap inside (same height) before the buttons do.
+  toggleNarrow: { flexBasis: 90 },
   theme: { justifyContent: 'center', paddingHorizontal: 10, minHeight: 32, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth },
   themeText: { fontSize: 13, fontWeight: '600' },
+  searchIcon: { fontSize: 18, fontWeight: '700', minWidth: 16, textAlign: 'center' },
   badgeDot: { position: 'absolute', top: -3, right: -3, width: 11, height: 11, borderRadius: 6, borderWidth: 2 },
   title: { fontSize: 16, fontWeight: '700' },
   count: { fontSize: 13, flexShrink: 1 },

@@ -41,6 +41,25 @@ export interface SearchOptions extends RequestOptions {
   limit?: number;
   /** BCP-47 language for names, e.g. "fr". */
   lang?: string;
+  /** Photon: map zoom of the location bias (higher: closer results first). */
+  zoom?: number;
+  /** Photon: 0–1, how much importance counts against the distance to `near` (lower: nearer first). */
+  locationBiasScale?: number;
+}
+
+export interface ReverseNearbyOptions extends RequestOptions {
+  /** Meters around the point (sent to Photon in kilometres). Default 150. */
+  radiusM?: number;
+  /** Default 20, at most 50. */
+  limit?: number;
+  lang?: string;
+}
+
+export interface LocalFirstOptions extends SearchOptions {
+  /** The search is first restricted to this area (around the point or the visible map). */
+  localBBox?: BBox;
+  /** Fewer local results than this: a broader search (biased to `near`) completes them. Default 5. */
+  minLocal?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -158,6 +177,8 @@ export class PhotonClient {
       params.set('lat', fmtCoord(opts.near.lat, 5));
       params.set('lon', fmtCoord(opts.near.lon, 5));
     }
+    if (opts.near && opts.zoom !== undefined) params.set('zoom', String(Math.round(Math.min(18, Math.max(1, opts.zoom)))));
+    if (opts.near && opts.locationBiasScale !== undefined) params.set('location_bias_scale', String(Math.min(1, Math.max(0, opts.locationBiasScale))));
     if (opts.bbox) {
       const b = opts.bbox;
       params.set('bbox', [b.west, b.south, b.east, b.north].map((n) => fmtCoord(n, 5)).join(','));
@@ -180,6 +201,36 @@ export class PhotonClient {
     );
     return parsePhoton(r, p)[0] ?? null;
   }
+
+  /**
+   * The places around a point (not only the nearest address): Photon's reverse geocoding with a
+   * radius (`radius`, kilometres) and a limit, nearest first, within `radiusM`.
+   */
+  async reverseNearby(p: LatLon, opts: ReverseNearbyOptions = {}): Promise<SearchResult[]> {
+    assertLatLon(p);
+    const radiusM = Math.min(Math.max(opts.radiusM ?? 150, 10), 5000);
+    const params = new URLSearchParams({
+      lat: fmtCoord(p.lat, 6),
+      lon: fmtCoord(p.lon, 6),
+      radius: String(Math.round(radiusM) / 1000),
+      limit: String(Math.min(Math.max(1, opts.limit ?? 20), 50)),
+    });
+    const lang = this.lang(opts.lang);
+    if (lang) params.set('lang', lang);
+    const r = await this.o.http.getJson<PhotonResponse>(
+      { service: 'photon', url: `${this.o.baseUrl}/reverse?${params}`, ttlMs: 24 * 3600_000 },
+      opts,
+    );
+    return parsePhoton(r, p)
+      .filter((x) => (x.distance ?? 0) <= radiusM * 1.5)
+      .sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0));
+  }
+}
+
+/** Same result: same OSM object, or same name within 50 m. */
+function sameResult(a: SearchResult, b: SearchResult): boolean {
+  if (a.ref && b.ref) return a.ref.type === b.ref.type && a.ref.id === b.ref.id;
+  return a.name.toLowerCase() === b.name.toLowerCase() && distanceMeters(a.location, b.location) < 50;
 }
 
 // ---------------------------------------------------------------------------
@@ -352,6 +403,31 @@ export class PlaceSearch {
     return this.nominatim.search(q, { ...opts, mode: 'submit' });
   }
 
+  /**
+   * Search as you type around a point: first in `localBBox` (Photon, biased to `near`), then, when
+   * that finds fewer than `minLocal`, more broadly (still biased to `near`), appended without
+   * duplicates. A failure of the broader search keeps the local results.
+   */
+  async searchLocalFirst(q: string, opts: LocalFirstOptions = {}): Promise<SearchResult[]> {
+    const { localBBox, minLocal = 5, ...rest } = opts;
+    if (!q.trim()) return [];
+    if (!localBBox) return this.photon.search(q, rest);
+    let local: SearchResult[] = [];
+    try {
+      local = await this.photon.search(q, { ...rest, bbox: localBBox, zoom: rest.zoom ?? 16 });
+    } catch (e) {
+      if (isAbortError(e)) throw e;
+    }
+    if (local.length >= minLocal) return local;
+    try {
+      const broad = await this.photon.search(q, { ...rest, bbox: undefined } as SearchOptions);
+      return [...local, ...broad.filter((b) => !local.some((l) => sameResult(l, b)))];
+    } catch (e) {
+      if (isAbortError(e) || local.length === 0) throw e;
+      return local;
+    }
+  }
+
   /** Reverse geocoding (long press on the map): Photon, then Nominatim if Photon is down. */
   async reverse(p: LatLon, opts: RequestOptions & { lang?: string } = {}): Promise<SearchResult | null> {
     try {
@@ -363,7 +439,7 @@ export class PlaceSearch {
   }
 }
 
-export interface SearchSessionOptions extends Omit<SearchOptions, 'signal' | 'mode'> {
+export interface SearchSessionOptions extends Omit<LocalFirstOptions, 'signal' | 'mode'> {
   /** Wait after the last keystroke, ms. Default 300. */
   debounceMs?: number;
   /** Minimum trimmed length before searching. Default 3. */
@@ -414,8 +490,13 @@ export class SearchSession {
       this.pending = resolve;
       const run = () => {
         this.timer = null;
-        const { debounceMs: _d, minLength: _m, ...searchOpts } = this.options;
-        this.search.search(text, { ...searchOpts, mode, signal: controller.signal }).then(
+        const { debounceMs: _d, minLength: _m, localBBox, minLocal, ...searchOpts } = this.options;
+        // As you type, near a point: that area first (searchLocalFirst); an explicit search as before.
+        const request =
+          mode === 'autocomplete' && localBBox
+            ? this.search.searchLocalFirst(text, { ...searchOpts, localBBox, ...(minLocal !== undefined ? { minLocal } : {}), signal: controller.signal })
+            : this.search.search(text, { ...searchOpts, mode, signal: controller.signal });
+        request.then(
           (r) => {
             if (this.pending === resolve) this.pending = null;
             resolve(controller.signal.aborted ? null : r);

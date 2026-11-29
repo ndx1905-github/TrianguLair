@@ -23,6 +23,7 @@ import {
 } from './mapOverlays';
 import { AmenitiesLoader, type AmenityFeatures } from './amenitiesOverpass';
 import { PoiDuplicates } from './poiDuplicates';
+import { registerBaseFeatures } from './baseFeatures';
 import { basePoiFromFeature, type BasePoi } from '../../places/basePoi';
 import { haversineM } from '@triangulair/data';
 import { osmClient } from '../../osm/client';
@@ -276,6 +277,20 @@ export default function Map({
       else onMapPress?.({ lat, lon });
     })().catch(() => onMapPress?.({ lat, lon }));
   };
+
+  // Local search (baseFeatures.ts): the places of the base map drawn now (MapLibre React Native
+  // exposes no query on the style's own sources, so the places layers drawn, ours or the style's).
+  const poiLayersRef = useRef<string[]>([]);
+  poiLayersRef.current = [...POI_TAP_LAYERS.filter((id) => overlayList.some((l) => l.id === id)), ...(info?.poiLayerIds ?? [])];
+  useEffect(
+    () =>
+      registerBaseFeatures(async () => {
+        const layers = poiLayersRef.current;
+        const map = mapRef.current;
+        return map && layers.length ? ((await map.queryRenderedFeatures({ layers })) as QueryFeature[]) : [];
+      }),
+    [],
+  );
 
   const handlePinPress = useCallback(
     (id: string) => {
