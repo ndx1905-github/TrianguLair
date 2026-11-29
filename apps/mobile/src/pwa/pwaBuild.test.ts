@@ -88,6 +88,13 @@ describe('scripts/pwa.mjs', () => {
     expect(html).toContain('<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">');
     expect(html).toContain('<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover"');
     expect(manifest.categories).toEqual(['navigation', 'travel', 'lifestyle']);
+    // The page's background is the theme's from the first frame (before React): what iOS shows
+    // under its status bar and below a viewport shorter than the screen (iOS 26: no white band).
+    expect(html).toContain('<meta name="color-scheme" content="light dark">');
+    expect(html).toContain('@media (prefers-color-scheme: dark){:root{--tl-bg:#0B0F14}}');
+    expect(html).toContain('html,body,#root{background-color:var(--tl-bg)}');
+    expect(html).toContain("localStorage.getItem('triangulair:theme')");
+    expect(html.indexOf('id="tl-theme"')).toBeLessThan(html.indexOf('/_expo/static/js/web/entry-'));
 
     const sw = swConfig(dir);
     expect(sw.base).toBe(base);
