@@ -36,7 +36,7 @@ function tamperDevices(r: VaultRecords, edit: (devices: Record<string, Record<st
 }
 
 describe('review F-02: the device list in the vault is writable by a stolen device', () => {
-  it('a stolen device cannot mark itself removed, so it stays selectable in "Declare a device lost"', async () => {
+  it('a stolen device cannot remove itself from the list, so it stays selectable in "Declare a device lost"', async () => {
     const w = new World();
     const user = makeUser(w, 'alice');
     const a = addDevice(w, user);
@@ -45,15 +45,13 @@ describe('review F-02: the device list in the vault is writable by a stolen devi
     a.engine.putDevice(thief.signer.cert, { name: 'Tablet' });
     await a.engine.sync();
     await thief.engine.sync();
-    // Stolen, not declared yet: it marks its own entry removed (sticky: the earliest removal wins).
-    thief.engine.book.markDevicesRemoved([thief.signer.keys.id], 1);
+    // Stolen, not declared yet: it deletes its own entry from the vault.
+    expect(thief.engine.book.forgetDevices([thief.signer.keys.id])).toBe(true);
     thief.engine.updateDevice(thief.signer.keys.id, { name: 'Tablet' }); // any change: the vault is pushed
     await thief.engine.sync();
     await a.engine.sync();
-    // app/devices/lost.tsx offers only `removed === undefined` devices: the thief would not be listed.
-    // Desired: "removed" follows the master-signed revocation only (sharing certificate), never a vault mark.
-    const entry = a.engine.devices().find((d) => d.cert.device === thief.signer.keys.id)!;
-    expect(entry.removed).toBeUndefined();
+    // Certificates merge as a union: only the master-signed revocation (sharing certificate) removes a device.
+    expect(a.engine.devices().map((d) => d.cert.device)).toContain(thief.signer.keys.id);
   });
 
   it('a stolen device cannot hide another device of mine from the next key delivery', async () => {

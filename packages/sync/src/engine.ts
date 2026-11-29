@@ -417,7 +417,7 @@ export class SyncEngine {
     const me = own.device.keys.id;
     const targets = this.book
       .devices({ revoked, now: this.nowMs() })
-      .filter((d) => d.cert.device !== me && d.removed === undefined)
+      .filter((d) => d.cert.device !== me)
       .map((d) => d.cert);
     await own.rotate(k, targets);
     for (const c of targets) this.o.state.set(deliveredKey(c.device), deliveredMark(k));
@@ -431,7 +431,7 @@ export class SyncEngine {
       }
     }
     if (lost.length) {
-      this.book.markDevicesRemoved(lost, this.nowMs());
+      this.book.forgetDevices(revoked);
       this.book.dropSigners(lost);
       const s = this.signer();
       if (s) this.book.resetValues(opts.values ?? {}, s, this.nowMs());
@@ -453,7 +453,7 @@ export class SyncEngine {
     const done: string[] = [];
     for (const d of this.book.devices({ revoked: k.cert.revoked_devices, now: this.nowMs() })) {
       const id = d.cert.device;
-      if (id === own.device.keys.id || d.removed !== undefined || this.o.state.get<string>(deliveredKey(id)) === mark) continue;
+      if (id === own.device.keys.id || this.o.state.get<string>(deliveredKey(id)) === mark) continue;
       await own.rotate(k, [d.cert]); // same key: only writes keys/<device>.bin
       this.o.state.set(deliveredKey(id), mark);
       done.push(id);
@@ -603,6 +603,8 @@ export class SyncEngine {
           report.invitationsDropped = swept;
           this.saveBook();
         }
+        // Removed devices leave no trace in the vault (an older copy merged in may have them).
+        if (this.book.forgetDevices(this.own.sharing.cert.revoked_devices)) this.saveBook();
         await this.deliverKeys();
         report.own = await this.own.publish();
         // Quota full: the text went out, the photos wait (spec "Error cases").

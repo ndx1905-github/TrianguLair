@@ -31,6 +31,8 @@ import {
   xmlText,
   checkMaxBytes,
   readBody,
+  readOnceMore,
+  readText,
 } from './util.ts';
 
 export type WebDavAuth = { username: string; password: string } | { bearer: string };
@@ -140,6 +142,10 @@ export class WebDavAdapter implements StorageAdapter {
   async get(path: string, opts: GetOptions = {}): Promise<GetResult | null> {
     const max = checkMaxBytes(opts.maxBytes);
     checkPath(path);
+    return readOnceMore(() => this.getOnce(path, max));
+  }
+
+  private async getOnce(path: string, max: number | undefined): Promise<GetResult | null> {
     const res = await this.req(path, 'GET', { cache: 'no-store' });
     if (res.status === 404) return null;
     if (!res.ok) throw httpError(res, `GET ${path}`, path);
@@ -153,6 +159,10 @@ export class WebDavAdapter implements StorageAdapter {
 
   async head(path: string): Promise<HeadResult | null> {
     checkPath(path);
+    return readOnceMore(() => this.headOnce(path));
+  }
+
+  private async headOnce(path: string): Promise<HeadResult | null> {
     const res = await this.req(path, 'HEAD', { cache: 'no-store' });
     if (res.status === 404) return null;
     if (!res.ok) throw httpError(res, `HEAD ${path}`, path);
@@ -308,8 +318,12 @@ export class WebDavAdapter implements StorageAdapter {
     return sortEntries(out);
   }
 
-  /** PROPFIND on a collection or file. Returns null on 404. */
-  private async propfind(
+  /** PROPFIND on a collection or file (a read: once more if the connection is cut). Returns null on 404. */
+  private propfind(dir: string, depth: '0' | '1'): Promise<{ rel: string; dir: boolean; etag: string; size: number }[] | null> {
+    return readOnceMore(() => this.propfindOnce(dir, depth));
+  }
+
+  private async propfindOnce(
     dir: string,
     depth: '0' | '1',
   ): Promise<{ rel: string; dir: boolean; etag: string; size: number }[] | null> {
@@ -326,7 +340,7 @@ export class WebDavAdapter implements StorageAdapter {
     );
     if (res.status === 404) return null;
     if (res.status !== 207 && !res.ok) throw httpError(res, `PROPFIND ${dir || '/'}`, dir);
-    const xml = await res.text();
+    const xml = await readText(res, dir);
     const out = [];
     for (const r of xmlElements(xml, 'response')) {
       const href = xmlText(r, 'href');

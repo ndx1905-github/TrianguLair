@@ -218,7 +218,8 @@ describe('adding a device and declaring it lost', () => {
     const idx = verifyIndex((await anna.storage.get('index.json'))!.data, { expectedOwner: a1.record.owner });
     expect(idx.revoked_devices).toEqual([j.record.deviceId]);
     expect(idx.sharing_cert.rotation).toBe(2);
-    expect(a1.ctl.devices().find((x) => x.cert.device === j.record.deviceId)!.removed).toBeDefined();
+    // The lost device is no longer listed (no trace of it in my list).
+    expect(a1.ctl.devices().map((x) => x.cert.device)).not.toContain(j.record.deviceId);
     // The phrase copy follows the new key.
     expect(fromB64Url(toB64Url((await anna.storage.get(keyPath(a1.record.owner)))!.data))).toEqual(rot.vaultCopy);
 

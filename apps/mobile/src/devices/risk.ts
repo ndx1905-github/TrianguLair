@@ -18,6 +18,6 @@ export function primaryRisk(target: string, devices: readonly DeviceEntry[], me:
   const t = devices.find((d) => d.cert.device === target);
   if (t?.primary) return 'primary';
   if (me.primary && target !== me.id) return 'not-primary';
-  const other = devices.some((d) => d.cert.device !== target && d.removed === undefined && d.primary);
+  const other = devices.some((d) => d.cert.device !== target && d.primary);
   return other ? 'not-primary' : 'unknown';
 }
