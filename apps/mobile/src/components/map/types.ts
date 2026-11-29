@@ -1,6 +1,7 @@
 import type { StyleProp, ViewStyle } from 'react-native';
 
 import type { PinDots } from '../../pins/dots';
+import type { BasePoi } from '../../places/basePoi';
 import type { MapShape } from '../../zones/shapes';
 import type { BaseMapSpec } from './baseMap';
 
@@ -73,8 +74,10 @@ export interface MapViewProps {
   onPinPress?: (id: string) => void;
   onClusterPress?: (id: string) => void;
   onLongPress?: (at: LatLon) => void;
-  /** Tap on the map background (not on a pin). */
+  /** Tap on the map background (not on a pin, nor on a place of the base map when onBasePoiPress is set). */
   onMapPress?: (at: LatLon) => void;
+  /** Tap on a place of the base map (a shop, a restaurant… of the tiles): offers to add it. */
+  onBasePoiPress?: (poi: BasePoi) => void;
   /** Zones, street segments, drafts and candidate shapes drawn under the pins. */
   shapes?: MapShape[];
   /** Tap on a pressable shape (zone area, candidate neighbourhood or street). */

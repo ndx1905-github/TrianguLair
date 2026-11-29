@@ -35,6 +35,29 @@ test('filter by tag', async ({ page }) => {
   await expect(page.locator(`[data-pin-id="${demo(1)}"]`)).not.toHaveAttribute('data-greyed', '1');
 });
 
+test('with a filter, coloured cluster bubbles count only the matching places', async ({ page }) => {
+  await openMap(page);
+  await page.getByTestId('filter-tag-Bar').click();
+  await expect(page.getByTestId('filter-count')).toHaveText(/^\d+ of \d+ places$/);
+  // Zoomed out over Paris: every demo place in view, grouped.
+  await jump(page, 48.865, 2.358, 11);
+  const [matching, total] = ((await page.getByTestId('filter-count').textContent()) ?? '').match(/\d+/g)!.map(Number);
+  expect(matching).toBeLessThan(total!);
+  await expect(page.locator('[data-cluster-id]').first()).toBeAttached();
+  const counts = await page.evaluate(() => {
+    const n = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)].reduce((s, e) => s + Number(e.textContent), 0);
+    return {
+      coloured: n('[data-cluster-id][data-match="1"]'),
+      faded: n('[data-cluster-id][data-match="0"]'),
+      pins: document.querySelectorAll('[data-pin-id]:not([data-greyed])').length,
+      greyedPins: document.querySelectorAll('[data-pin-id][data-greyed]').length,
+    };
+  });
+  // What the coloured bubbles and pins say is what matches; the greyed places are counted apart.
+  expect(counts.coloured + counts.pins).toBe(matching);
+  expect(counts.coloured + counts.pins + counts.faded + counts.greyedPins).toBe(total);
+});
+
 test('filter by "open now"', async ({ page }) => {
   await openMap(page);
   await page.getByTestId('filter-criterion-openNow').click();

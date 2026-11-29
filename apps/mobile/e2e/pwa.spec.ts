@@ -164,7 +164,9 @@ test('the base map is kept by the service worker: the next visit does not downlo
   await controlled(page);
   // A visit under the service worker's control fills its base map cache.
   await openMap(page, `${BASE}/`);
+  // Two areas, so that more than a couple of tiles are asked whatever the timing.
   await jump(page, 48.8594, 2.3624, 15);
+  await jump(page, 48.8800, 2.3300, 14);
   await expect
     .poll(() => page.evaluate(async () => (await (await caches.open('triangulair-basemap /triangulair/ v1')).keys()).length))
     .toBeGreaterThan(3);

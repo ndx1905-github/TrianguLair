@@ -30,18 +30,6 @@ export const OWN_STYLE_GLYPHS_URL: string =
 export const OFM_LIBERTY_URL = 'https://tiles.openfreemap.org/styles/liberty';
 export const OFM_BRIGHT_URL = 'https://tiles.openfreemap.org/styles/bright';
 
-/**
- * Jawg Maps (Settings › Map, off by default): needs the user's own access token, typed on the
- * device and kept there; never in the repository or a build. MapLibre style address:
- * https://api.jawg.io/styles/<style id>.json?access-token=<token> (jawg.io docs, MapLibre GL JS).
- */
-export const JAWG_STYLES_URL = 'https://api.jawg.io/styles';
-export const JAWG_STYLE_LIGHT = 'jawg-streets';
-export const JAWG_STYLE_DARK = 'jawg-dark';
-/** Where to get a free token (a Jawg account). */
-export const JAWG_SIGNUP_URL = 'https://www.jawg.io/';
-export const JAWG_ATTRIBUTION_URL = 'https://www.jawg.io/';
-
 function urlList(value: string | undefined): string[] {
   return (value ?? '').split(/[\s,]+/).filter(Boolean);
 }

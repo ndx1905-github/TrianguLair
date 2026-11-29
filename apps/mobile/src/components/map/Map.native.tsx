@@ -1,14 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Camera, GeoJSONSource, Layer, Map as MLMap, Marker, OfflineManager, type CameraRef, type LayerProps } from '@maplibre/maplibre-react-native';
+import { Camera, GeoJSONSource, Images, Layer, Map as MLMap, Marker, OfflineManager, type CameraRef, type LayerProps, type MapRef } from '@maplibre/maplibre-react-native';
 import { SvgXml } from 'react-native-svg';
 
 import { PIN_VIEWBOX, pinLayout, pinScale, pinSvg } from '../../pins/pinSvg';
 import { BADGE_VIEWBOX, badgeSvg } from '../../zones/badgeSvg';
 import { SHAPE_LAYERS, SHAPES_SOURCE, shapesToGeoJSON } from '../../zones/shapes';
 import { BaseMapFallback, specKey, type BaseMapStyle } from './baseMap';
-import { OVERLAY_BEFORE, TOILETS_SOURCE, analyzeStyle, overlayLayers, overlayPlan, type StyleInfo } from './mapOverlays';
-import { ToiletsLoader, type ToiletFeatures } from './toiletsOverpass';
+import {
+  AMENITIES_SOURCE,
+  OVERLAY_BEFORE,
+  POI_DOT,
+  POI_MIN_ZOOM,
+  POI_TAP_LAYERS,
+  analyzeStyle,
+  needsOverpassAmenities,
+  overlayLayers,
+  overlayPlan,
+  poiShownAt,
+  type StyleInfo,
+} from './mapOverlays';
+import { AmenitiesLoader, type AmenityFeatures } from './amenitiesOverpass';
+import { PoiDuplicates } from './poiDuplicates';
+import { basePoiFromFeature, type BasePoi } from '../../places/basePoi';
+import { haversineM } from '@triangulair/data';
 import { osmClient } from '../../osm/client';
 import { clusterBubbleSize, clusterColors } from './cluster';
 import type { MapCluster, MapPin, MapViewProps } from './types';
@@ -30,8 +45,10 @@ import type { MapCluster, MapPin, MapViewProps } from './types';
  * on by default in MapLibre Native; its cap is raised to AMBIENT_CACHE_BYTES once per launch.
  *
  * Overlays (mapOverlays.ts): the loaded style is read once per address (a fetch of its JSON, as
- * MapLibre React Native does not expose the style), then the shops and toilets layers are drawn
- * under the zones; toilets from Overpass when the style's tiles have none.
+ * MapLibre React Native does not expose the style), then the shops and places, toilets, drinking
+ * water and transit layers are drawn under the zones, with their glyph images (assets/map-glyphs,
+ * written by scripts/map-glyphs.mjs); toilets and water from Overpass when the style's tiles have
+ * none. A tap on a place of the base map (ours, or the style's own) reports it (onBasePoiPress).
  */
 /** MapLibre Native's ambient cache cap (its default is 50 MB). */
 const AMBIENT_CACHE_BYTES = 100 * 1024 * 1024;
@@ -58,6 +75,42 @@ function styleInfoOf(style: BaseMapStyle): Promise<StyleInfo> {
     styleInfos.set(style, p);
   }
   return p;
+}
+
+/** The overlays' glyph images (poiGlyphs.ts), at pixel ratio 2. */
+const GLYPH_IMAGES = {
+  'tl-glyph-food': require('../../../assets/map-glyphs/tl-glyph-food.png'),
+  'tl-glyph-cafe': require('../../../assets/map-glyphs/tl-glyph-cafe.png'),
+  'tl-glyph-bar': require('../../../assets/map-glyphs/tl-glyph-bar.png'),
+  'tl-glyph-shop': require('../../../assets/map-glyphs/tl-glyph-shop.png'),
+  'tl-glyph-culture': require('../../../assets/map-glyphs/tl-glyph-culture.png'),
+  'tl-glyph-health': require('../../../assets/map-glyphs/tl-glyph-health.png'),
+  'tl-glyph-nature': require('../../../assets/map-glyphs/tl-glyph-nature.png'),
+  'tl-glyph-rail': require('../../../assets/map-glyphs/tl-glyph-rail.png'),
+  'tl-glyph-drop': require('../../../assets/map-glyphs/tl-glyph-drop.png'),
+} as const;
+
+/** Pixels around a tap within which a place of the base map is taken. */
+const POI_TAP_RADIUS = 10;
+
+type QueryFeature = { id?: unknown; properties?: Record<string, unknown> | null; geometry?: { type?: string; coordinates?: unknown } | null };
+
+/** The tapped place nearest to the tap, if any. */
+function nearestPoi(features: QueryFeature[], at: { lat: number; lon: number }, zoom: number | null, ours: boolean): BasePoi | null {
+  let best: BasePoi | null = null;
+  let bestD = Infinity;
+  for (const f of features) {
+    // Ours are hidden by opacity below their zoom: not tappable then.
+    if (ours && zoom !== null && !poiShownAt(f.properties?.rank, zoom) && f.properties?.class !== 'railway') continue;
+    const poi = basePoiFromFeature(f);
+    if (!poi) continue;
+    const d = haversineM(at, poi);
+    if (d < bestD) {
+      best = poi;
+      bestD = d;
+    }
+  }
+  return best;
 }
 
 /** Ignore a map press right after a pin press (both can fire on some platforms). */
@@ -125,6 +178,7 @@ export default function Map({
   onClusterPress,
   onLongPress,
   onMapPress,
+  onBasePoiPress,
   onRegionChange,
   onUserMoveStart,
   shapes = [],
@@ -133,6 +187,7 @@ export default function Map({
 }: MapViewProps) {
   const lastPinPress = useRef(0);
   const cameraRef = useRef<CameraRef>(null);
+  const mapRef = useRef<MapRef>(null);
 
   // Base map addresses to try; a new list when the theme changes.
   const baseKey = specKey(baseMap);
@@ -154,23 +209,67 @@ export default function Map({
       live = false;
     };
   }, [loaded, fallback, styleIndex]);
-  const overlays = baseMap.overlays ?? { pois: false, toilets: false };
-  const plan = useMemo(() => (info ? overlayPlan(info, overlays) : null), [info, overlays.pois, overlays.toilets]); // eslint-disable-line react-hooks/exhaustive-deps
-  const overlayList = useMemo(() => (info && plan ? overlayLayers(info, plan, baseMap.dark) : []), [info, plan, baseMap.dark]);
-  const [toilets, setToilets] = useState<ToiletFeatures | null>(null);
-  const toiletsRef = useRef<ToiletsLoader | null>(null);
+  const overlays = baseMap.overlays ?? { pois: false, toilets: false, water: false, transit: false };
+  const plan = useMemo(
+    () => (info ? overlayPlan(info, overlays) : null),
+    [info, overlays.pois, overlays.toilets, overlays.water, overlays.transit], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  // Places of the base map that are pins too (poiDuplicates.ts): left out of our places layers.
+  const dupRef = useRef(new PoiDuplicates());
+  const [hidden, setHidden] = useState<number[]>([]);
+  const overlayList = useMemo(() => (info && plan ? overlayLayers(info, plan, baseMap.dark, hidden) : []), [info, plan, baseMap.dark, hidden]);
+  const hasPoiDots = overlayList.some((l) => l.id === POI_DOT);
+  const refreshDuplicates = useCallback(() => {
+    const dup = dupRef.current;
+    dup.setPins(pins.filter((p) => !p.badge));
+    const done = () => {
+      const ids = dup.hidden();
+      setHidden((prev) => (prev.join() === ids.join() ? prev : ids));
+    };
+    const map = mapRef.current;
+    if (!map || !hasPoiDots || (lastRegion.current?.zoom ?? 0) < POI_MIN_ZOOM) return done();
+    map
+      .queryRenderedFeatures({ layers: [POI_DOT] })
+      .then((features) => dup.look(features as QueryFeature[]))
+      .catch(() => {})
+      .finally(done);
+  }, [pins, hasPoiDots]);
+  useEffect(refreshDuplicates, [refreshDuplicates]);
+  const [amenities, setAmenities] = useState<AmenityFeatures | null>(null);
+  const amenitiesRef = useRef<AmenitiesLoader | null>(null);
   const lastRegion = useRef<{ bbox: [number, number, number, number]; zoom: number } | null>(null);
-  const overpassToilets = plan?.toilets === 'overpass';
+  const overpassAmenities = needsOverpassAmenities(plan);
   useEffect(() => {
-    if (!overpassToilets) return;
-    const loader = new ToiletsLoader({ query: (ql, signal) => osmClient().overpass.query(ql, { signal }), onData: setToilets });
-    toiletsRef.current = loader;
+    if (!overpassAmenities) return;
+    const loader = new AmenitiesLoader({ query: (ql, signal) => osmClient().overpass.query(ql, { signal }), onData: setAmenities });
+    amenitiesRef.current = loader;
     if (lastRegion.current) loader.update(lastRegion.current);
     return () => {
       loader.dispose();
-      toiletsRef.current = null;
+      amenitiesRef.current = null;
     };
-  }, [overpassToilets]);
+  }, [overpassAmenities]);
+
+  /** A tap: a place of the base map under it (ours first, then the style's own), else the map. */
+  const handleMapPress = (lat: number, lon: number, x: number, y: number) => {
+    const ours = POI_TAP_LAYERS.filter((id) => overlayList.some((l) => l.id === id));
+    const theirs = info?.poiLayerIds ?? [];
+    const map = mapRef.current;
+    if (!onBasePoiPress || !map || (ours.length === 0 && theirs.length === 0)) return onMapPress?.({ lat, lon });
+    const r = POI_TAP_RADIUS;
+    const box: [[number, number], [number, number]] = [
+      [x - r, y - r],
+      [x + r, y + r],
+    ];
+    const zoom = lastRegion.current?.zoom ?? null;
+    void (async () => {
+      let poi: BasePoi | null = null;
+      if (ours.length) poi = nearestPoi((await map.queryRenderedFeatures(box, { layers: ours })) as QueryFeature[], { lat, lon }, zoom, true);
+      if (!poi && theirs.length) poi = nearestPoi((await map.queryRenderedFeatures(box, { layers: theirs })) as QueryFeature[], { lat, lon }, zoom, false);
+      if (poi) onBasePoiPress(poi);
+      else onMapPress?.({ lat, lon });
+    })().catch(() => onMapPress?.({ lat, lon }));
+  };
 
   const handlePinPress = useCallback(
     (id: string) => {
@@ -199,6 +298,7 @@ export default function Map({
   return (
     <View style={[styles.fill, style]}>
       <MLMap
+        ref={mapRef}
         style={styles.fill}
         mapStyle={mapStyle}
         onDidFinishLoadingStyle={() => {
@@ -215,13 +315,16 @@ export default function Map({
         // Double-tap zoom and one-finger "quick zoom" (double-tap, hold, slide), as in Apple Maps:
         // MapLibre Native's defaults, set here so they stay on. A single tap never adds a place
         // (index.tsx): adding is a long press, so the first tap of these gestures does nothing.
+        // The quick zoom's direction is MapLibre Native's own, and neither MapLibre React Native 11
+        // nor MapLibre Native exposes a setting for it (the web map's is set: oneFingerZoom.ts).
         touchZoom
         doubleTapZoom
         doubleTapHoldZoom
         onPress={(e) => {
           if (Date.now() - lastPinPress.current < PIN_PRESS_GUARD_MS) return;
           const [lon, lat] = e.nativeEvent.lngLat;
-          onMapPress?.({ lat, lon });
+          const [x, y] = e.nativeEvent.point;
+          handleMapPress(lat, lon, x, y);
         }}
         onLongPress={(e) => {
           const [lon, lat] = e.nativeEvent.lngLat;
@@ -233,7 +336,8 @@ export default function Map({
         onRegionDidChange={(e) => {
           const { bounds, center: c, zoom: z } = e.nativeEvent;
           lastRegion.current = { bbox: [bounds[0], bounds[1], bounds[2], bounds[3]], zoom: z };
-          toiletsRef.current?.update(lastRegion.current);
+          amenitiesRef.current?.update(lastRegion.current);
+          refreshDuplicates();
           onRegionChange?.({ bbox: [bounds[0], bounds[1], bounds[2], bounds[3]], center: { lon: c[0], lat: c[1] }, zoom: z });
         }}
       >
@@ -254,7 +358,8 @@ export default function Map({
             <Layer key={layer.id} {...(layer as LayerProps)} />
           ))}
         </GeoJSONSource>
-        {overpassToilets && <GeoJSONSource id={TOILETS_SOURCE} data={toilets ?? { type: 'FeatureCollection', features: [] }} />}
+        <Images images={GLYPH_IMAGES} />
+        {overpassAmenities && <GeoJSONSource id={AMENITIES_SOURCE} data={amenities ?? { type: 'FeatureCollection', features: [] }} />}
         {overlayList.map((layer) => (
           <Layer key={`${fallback.key}#${fallback.index}#${layer.id}`} {...(layer as unknown as LayerProps)} beforeId={OVERLAY_BEFORE} />
         ))}

@@ -32,6 +32,7 @@ import {
   type Candidate,
   type SaveForm,
 } from '../places/add';
+import { basePoiCandidate, basePoiFromParams, matchPlace, sameplace, withDetails } from '../places/basePoi';
 import { categoryLabel, formatDistance } from '../places/card';
 import { categoryCounts } from '../places/nearbyCategories';
 import { useAppState } from '../state/AppState';
@@ -47,6 +48,10 @@ type Load = { kind: 'idle' } | { kind: 'loading' } | { kind: 'ok'; list: Candida
  * point here" is first. Each candidate says whether it is already in my places or saved by
  * friends. Choosing one opens the form (tags, status, price, comment and its
  * visibility, sharing).
+ *
+ * A place of the base map tapped on the map (`poi=1`, basePoi.ts) opens its form at once, from what
+ * the map tile says (name, category, position, OSM reference); its details (hours, address,
+ * website) are fetched in the background, without blocking the form.
  */
 function AddScreen() {
   const c = useUiColors();
@@ -58,7 +63,13 @@ function AddScreen() {
   const { repo, mutate } = useData();
   const { tags } = useTags();
   const { region, focusPlace } = useAppState();
-  const params = useLocalSearchParams<{ lat?: string; lon?: string; manual?: string }>();
+  const params = useLocalSearchParams<{ lat?: string; lon?: string; manual?: string; poi?: string; name?: string; cat?: string; osm?: string }>();
+  // A place of the base map tapped on the map: its form, at once.
+  const basePoi = useMemo(
+    () => basePoiFromParams(params),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [params.poi, params.name, params.lat, params.lon, params.cat, params.osm],
+  );
 
   const center = useMemo(() => {
     const lat = Number(params.lat);
@@ -91,6 +102,8 @@ function AddScreen() {
 
   // Nearby places (Overpass), nearest first; on failure, the places on this device.
   useEffect(() => {
+    // A tapped place of the base map needs no list (back from its form leaves the screen).
+    if (basePoi) return;
     const ctrl = new AbortController();
     setNearby({ kind: 'loading' });
     osmClient()
@@ -144,6 +157,37 @@ function AddScreen() {
     () => (text.trim().length >= 2 ? repo.search(text, { from: center, limit: 10 }).map(fromLocal) : []),
     [repo, text, center],
   );
+
+  // A tapped place of the base map: its form now; its details in the background.
+  useEffect(() => {
+    if (!basePoi) return;
+    const cand = basePoiCandidate(basePoi, known);
+    if (cand.alreadyMine && cand.placeId) {
+      router.replace({ pathname: '/place/[id]', params: { id: cand.placeId } });
+      return;
+    }
+    setPicked(cand);
+    setForm(defaultForm(cand, suggestTags(cand, tags)));
+    const ctrl = new AbortController();
+    const signal = ctrl.signal;
+    void (async () => {
+      const osm = osmClient().overpass;
+      // The reference decoded from the tile, if it is this place; else by name, close by.
+      let place = cand.ref ? await osm.getPlace(cand.ref, { signal }).catch(() => null) : null;
+      if (place && !sameplace(basePoi, place)) place = null;
+      if (!place && !signal.aborted) {
+        const around = await osm.nearby({ lat: basePoi.lat, lon: basePoi.lon }, { radius: 80, limit: 30, signal }).catch(() => []);
+        place = matchPlace(basePoi, around);
+      }
+      if (!place || signal.aborted) return;
+      const found = place;
+      setPicked((p) => (p && p.source === 'basemap' && p.lat === cand.lat && p.lon === cand.lon ? annotate([withDetails(p, found)], known)[0]! : p));
+    })();
+    return () => ctrl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [basePoi]);
+
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   const pick = (cand: Candidate) => {
     if (cand.alreadyMine && cand.placeId) {
@@ -222,10 +266,11 @@ function AddScreen() {
 
   // ---- Form for the chosen candidate.
   if (picked && form) {
-    const manual = picked.source === 'manual' || !picked.ref;
+    // A tapped place of the base map keeps its name while its OSM reference is being matched.
+    const manual = picked.source === 'manual' || (!picked.ref && picked.source !== 'basemap');
     return (
       <View style={[styles.root, { backgroundColor: c.background }]}>
-        <ScreenHeader title={manual ? t('add.manualTitle') : t('add.formTitle')} onBack={() => setPicked(null)} />
+        <ScreenHeader title={manual ? t('add.manualTitle') : t('add.formTitle')} onBack={() => (basePoi ? leave() : setPicked(null))} />
         <ScrollView
           contentContainerStyle={{ padding: gutter + 4, paddingBottom: insets.bottom + 40, maxWidth: wide ? 640 : undefined, width: '100%', alignSelf: 'center' }}
           keyboardShouldPersistTaps="handled"
@@ -301,7 +346,7 @@ function AddScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: c.background }]}>
-      <ScreenHeader title={atPoint ? t('add.atPointTitle') : t('add.title')} onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+      <ScreenHeader title={atPoint ? t('add.atPointTitle') : t('add.title')} onBack={leave} />
       <View style={{ paddingHorizontal: gutter, paddingTop: 10, gap: 8, maxWidth: wide ? 720 : undefined, width: '100%', alignSelf: 'center' }}>
         <TextInput
           value={text}

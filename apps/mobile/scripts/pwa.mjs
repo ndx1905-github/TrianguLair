@@ -10,7 +10,7 @@
 // - writes sw.js from web/basemap-cache.js and web/service-worker.js with the list of exported
 //   files (all content-hashed by Expo, except index.html, the icons and the MapLibre worker), a
 //   version derived from their contents, so every build that changes a file gets a new cache, and
-//   the base map hosts (mapHosts(): OpenFreeMap, Jawg and the build's EXPO_PUBLIC_MAP_* hosts);
+//   the base map hosts (mapHosts(): OpenFreeMap and the build's EXPO_PUBLIC_MAP_* hosts);
 // - copies index.html to <route>/index.html for every route without a parameter (/l, /i, /r,
 //   /settings, /lists/follow, the public page /v…), so a plain static host (YunoHost "My webapp": try_files $uri $uri/)
 //   opens a deep link without a server-side fallback. Routes with a parameter (/place/<id>) are

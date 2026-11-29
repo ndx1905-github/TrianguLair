@@ -18,6 +18,14 @@ All notable changes to TrianguLair are listed here. The format follows
   shown, the page is `noindex` and measures nothing. Clear messages when the file is missing, asks for a password,
   answers with a login page, or the storage does not allow the page (CORS), with the guide.
 - Share screen of a public list: **Public page** first, with its QR code, share, copy and "Open the page".
+- Tap a shop, restaurant or other place of the base map to add it: its form opens at once, filled from the map
+  itself (name, category, position and OpenStreetMap reference), instead of the slower "places around this spot"
+  search; its opening hours, address and website are fetched in the background. A long press elsewhere still
+  lists the places around.
+- Public drinking water (OpenStreetMap amenity=drinking_water) as a small water drop when zoomed in. Setting
+  "Show drinking water", on by default.
+- Metro and tram lines: thin muted tracks (dashed underground) and stations with their names, from zoom 14.
+  Setting "Show metro and tram lines", off by default. Line colours, numbers and bus routes are not shown yet.
 
 ### Changed
 
@@ -46,12 +54,26 @@ All notable changes to TrianguLair are listed here. The format follows
   its own (Pin Drop, Google Takeout: its address in place of a name, or a title that is only its address) is matched
   by its address (street and number) to the place there, and takes that place's OpenStreetMap name, instead of
   showing its address as its title.
+- Shops and places of the base map are easier to see: a small coloured circle with a tiny white symbol from zoom 15
+  (was a tiny dot from 16), names from zoom 16 in a small grey font (was 17), and most names now show on a
+  commercial street.
+- The public toilets badge is a little larger.
+- A place of the base map that is already one of your places (or your friends') is not drawn a second time a few
+  metres from your pin.
+- Web app: the one-finger zoom (tap, then tap again, hold and slide) zooms in when sliding up and out when sliding
+  down.
 
 ### Fixed
-
 - Directions on a Mac (Safari) and on iPhone and iPad: Apple Maps opened without the destination filled in. The
   button now uses Apple's unified Maps URL (`https://maps.apple.com/directions?destination=<lat,lon>`), also in the
   iOS app (a universal link to Maps, the old `maps://` address as a fallback).
+- With a filter on, a coloured cluster bubble counted every place under it (e.g. "133" when 13 matched): it now
+  counts only the matching places, and the greyed ones are grouped in faded bubbles of their own.
+
+### Removed
+
+- Jawg base maps (Jawg Streets and Jawg Dark), their access token field and their cache rules. A device that used
+  Jawg is back on the TrianguLair map, and the access token it kept is deleted.
 
 ## [0.9.0-beta.11] - 2026-11-29
 

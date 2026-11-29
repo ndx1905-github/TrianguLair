@@ -1,22 +1,21 @@
 /**
  * Settings › Map: which base map this device shows, and what is drawn over it. Per-device values
- * (data/deviceSettings): never synced, never exported; the Jawg token stays on this device.
+ * (data/deviceSettings): never synced, never exported.
  *
  * - "TrianguLair" (default): the app's own style (triangulairStyle.ts) on OpenFreeMap's tiles;
  * - OpenFreeMap Positron (the configured MAP_STYLE_URL, its dark variant in dark mode), Liberty,
  *   Bright: keyless OpenFreeMap styles;
- * - Jawg Streets (Jawg Dark in dark mode): needs the user's own Jawg access token;
  * - a custom style address (https only).
  *
  * Whatever the choice, the configured addresses (Positron, the fallback list) follow it, then the
- * built-in blank style (baseMap.ts): a style that fails (a refused token, a host down) falls back.
+ * built-in blank style (baseMap.ts): a style that fails (a refused key, a host down) falls back.
+ *
+ * Jawg (0.9.0-beta.11 only) is gone: a device that chose it is back on the default, and the access
+ * token it kept is deleted at the first read.
  */
 import { useMemo, useSyncExternalStore } from 'react';
 
 import {
-  JAWG_STYLES_URL,
-  JAWG_STYLE_DARK,
-  JAWG_STYLE_LIGHT,
   MAP_STYLE_FALLBACK_URLS,
   MAP_STYLE_FALLBACK_URLS_DARK,
   MAP_STYLE_URL,
@@ -24,33 +23,39 @@ import {
   OFM_BRIGHT_URL,
   OFM_LIBERTY_URL,
 } from '../../config';
-import { getSetting, setSetting } from '../../data/deviceSettings';
+import { getSetting, removeSetting, setSetting } from '../../data/deviceSettings';
 import { dedupeStyles, type BaseMapSpec, type BaseMapStyle } from './baseMap';
 import { triangulairStyle } from './triangulairStyle';
 
-export const BASE_MAP_PRESETS = ['triangulair', 'positron', 'liberty', 'bright', 'jawg', 'custom'] as const;
+export const BASE_MAP_PRESETS = ['triangulair', 'positron', 'liberty', 'bright', 'custom'] as const;
 export type BaseMapPreset = (typeof BASE_MAP_PRESETS)[number];
 export const DEFAULT_PRESET: BaseMapPreset = 'triangulair';
 
 export interface BaseMapChoice {
   preset: BaseMapPreset;
-  /** The user's Jawg access token ('' = none). */
-  jawgToken: string;
   /** A custom style address, https only ('' = none). */
   customUrl: string;
-  /** Show shops and places on the map (only drawn when the style has none of its own). */
+  /** Show shops and places on the map (only drawn when the style has none of its own). On by default. */
   pois: boolean;
-  /** Show public toilets. */
+  /** Show public toilets. On by default. */
   toilets: boolean;
+  /** Show public drinking water. On by default. */
+  water: boolean;
+  /** Show metro and tram lines and their stations. Off by default. */
+  transit: boolean;
 }
 
 const KEYS = {
   preset: 'map.basePreset',
-  jawgToken: 'map.jawgToken',
   customUrl: 'map.customStyleUrl',
   pois: 'map.showPois',
   toilets: 'map.showToilets',
+  water: 'map.showWater',
+  transit: 'map.showTransit',
 } as const;
+
+/** The Jawg access token of 0.9.0-beta.11, deleted at the first read. */
+export const LEGACY_JAWG_TOKEN_KEY = 'map.jawgToken';
 
 type Get = (key: string) => string | null;
 
@@ -58,13 +63,23 @@ function isPreset(v: string | null): v is BaseMapPreset {
   return !!v && (BASE_MAP_PRESETS as readonly string[]).includes(v);
 }
 
-/** The choice saved on this device; a preset whose token or address is missing is the default. */
-export function readChoice(get: Get = getSetting): BaseMapChoice {
-  const jawgToken = (get(KEYS.jawgToken) ?? '').trim();
+/**
+ * The choice saved on this device; a preset that is gone (Jawg) or whose address is missing is the
+ * default. A Jawg access token left by an earlier version is deleted.
+ */
+export function readChoice(get: Get = getSetting, remove: (key: string) => void = removeSetting): BaseMapChoice {
+  if (get(LEGACY_JAWG_TOKEN_KEY) !== null) remove(LEGACY_JAWG_TOKEN_KEY);
   const customUrl = (get(KEYS.customUrl) ?? '').trim();
   let preset: BaseMapPreset = isPreset(get(KEYS.preset)) ? (get(KEYS.preset) as BaseMapPreset) : DEFAULT_PRESET;
-  if ((preset === 'jawg' && !isJawgToken(jawgToken)) || (preset === 'custom' && !isHttpsUrl(customUrl))) preset = DEFAULT_PRESET;
-  return { preset, jawgToken, customUrl, pois: get(KEYS.pois) !== '0', toilets: get(KEYS.toilets) !== '0' };
+  if (preset === 'custom' && !isHttpsUrl(customUrl)) preset = DEFAULT_PRESET;
+  return {
+    preset,
+    customUrl,
+    pois: get(KEYS.pois) !== '0',
+    toilets: get(KEYS.toilets) !== '0',
+    water: get(KEYS.water) !== '0',
+    transit: get(KEYS.transit) === '1',
+  };
 }
 
 // ---- Store (the maps and the attribution follow a change at once) ----
@@ -86,10 +101,11 @@ export function subscribeBaseMapChoice(fn: () => void): () => void {
 export function updateBaseMapChoice(patch: Partial<BaseMapChoice>, set: (k: string, v: string) => void = setSetting): BaseMapChoice {
   const next = { ...baseMapChoice(), ...patch };
   if (patch.preset !== undefined) set(KEYS.preset, next.preset);
-  if (patch.jawgToken !== undefined) set(KEYS.jawgToken, next.jawgToken.trim());
   if (patch.customUrl !== undefined) set(KEYS.customUrl, next.customUrl.trim());
   if (patch.pois !== undefined) set(KEYS.pois, next.pois ? '1' : '0');
   if (patch.toilets !== undefined) set(KEYS.toilets, next.toilets ? '1' : '0');
+  if (patch.water !== undefined) set(KEYS.water, next.water ? '1' : '0');
+  if (patch.transit !== undefined) set(KEYS.transit, next.transit ? '1' : '0');
   current = next;
   for (const fn of listeners) fn();
   return next;
@@ -106,11 +122,6 @@ export function useBaseMapChoice(): BaseMapChoice {
 
 // ---- Addresses ----
 
-/** A Jawg access token as Jawg issues them (letters and digits); no request is made here. */
-export function isJawgToken(token: string): boolean {
-  return /^[A-Za-z0-9_-]{16,128}$/.test(token.trim());
-}
-
 export function isHttpsUrl(url: string): boolean {
   try {
     const u = new URL(url.trim());
@@ -120,12 +131,7 @@ export function isHttpsUrl(url: string): boolean {
   }
 }
 
-/** Jawg's MapLibre style address: https://api.jawg.io/styles/<id>.json?access-token=<token>. */
-export function jawgStyleUrl(dark: boolean, token: string): string {
-  return `${JAWG_STYLES_URL}/${dark ? JAWG_STYLE_DARK : JAWG_STYLE_LIGHT}.json?access-token=${encodeURIComponent(token.trim())}`;
-}
-
-/** An address with its access token hidden (logs, error messages). */
+/** An address with its access key hidden (logs, error messages; a custom style may carry one). */
 export function redactToken(url: string): string {
   return url.replace(/([?&](?:access[-_]token|key|token|api_key)=)[^&#]*/gi, '$1***');
 }
@@ -141,8 +147,6 @@ export function presetStyle(choice: BaseMapChoice, dark: boolean): BaseMapStyle 
       return OFM_LIBERTY_URL;
     case 'bright':
       return OFM_BRIGHT_URL;
-    case 'jawg':
-      return isJawgToken(choice.jawgToken) ? jawgStyleUrl(dark, choice.jawgToken) : null;
     case 'custom':
       return isHttpsUrl(choice.customUrl) ? choice.customUrl.trim() : null;
   }
@@ -160,7 +164,7 @@ export function baseMapSpecFor(
   return {
     styles: dedupeStyles([presetStyle(choice, dark), config.primary, ...config.fallbacks]),
     dark,
-    overlays: { pois: choice.pois, toilets: choice.toilets },
+    overlays: { pois: choice.pois, toilets: choice.toilets, water: choice.water, transit: choice.transit },
   };
 }
 
@@ -171,16 +175,15 @@ export function useBaseMap(dark: boolean): BaseMapSpec {
 }
 
 /** Which attribution the map shows (MapAttribution). */
-export type AttributionKind = 'openfreemap' | 'jawg' | 'custom';
+export type AttributionKind = 'openfreemap' | 'custom';
 
 export function attributionKind(choice: BaseMapChoice, onPrimary: boolean): AttributionKind {
   if (!onPrimary) return 'openfreemap';
-  if (choice.preset === 'jawg') return 'jawg';
   if (choice.preset === 'custom') return 'custom';
   return 'openfreemap';
 }
 
-/** Checks a style address answers with a MapLibre style (Settings: before using a token or address). */
+/** Checks a style address answers with a MapLibre style (Settings: before using an address). */
 export type StyleCheck = 'ok' | 'refused' | 'notStyle' | 'unreachable';
 
 export async function checkStyle(url: string, fetchImpl: typeof fetch = fetch): Promise<StyleCheck> {

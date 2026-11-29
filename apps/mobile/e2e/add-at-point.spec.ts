@@ -91,19 +91,29 @@ test.describe('touch screens', () => {
     }
   }
 
-  test('a finger held still adds a place; tap then hold and slide zooms (one-finger zoom)', async ({ page }) => {
+  test('a finger held still adds a place; tap then hold and slide zooms (one-finger zoom: up zooms in, down zooms out)', async ({ page }) => {
     await openMap(page);
     await collapseFilters(page);
     await jump(page, 48.8594, 2.3624, 16);
     const { x, y } = await mapPoint(page, 48.8597, 2.3618);
     const cdp = await page.context().newCDPSession(page);
 
-    // Tap, then the finger back down, held and slid down: zooms in, adds nothing.
-    await finger(cdp, page, [{ x, y, wait: 60 }, 'up']);
-    await page.waitForTimeout(120);
-    const steps = Array.from({ length: 12 }, (_, i) => ({ x, y: y + 10 * i, wait: i === 0 ? 650 : 30 }));
-    await finger(cdp, page, [...steps, 'up']);
+    // Tap, then the finger back down, held and slid UP: zooms in, adds nothing.
+    const slide = async (dy: number) => {
+      await finger(cdp, page, [{ x, y, wait: 60 }, 'up']);
+      await page.waitForTimeout(120);
+      const steps = Array.from({ length: 12 }, (_, i) => ({ x, y: y + dy * i, wait: i === 0 ? 650 : 30 }));
+      await finger(cdp, page, [...steps, 'up']);
+    };
+    await slide(-10);
     await expect.poll(() => zoomOf(page)).toBeGreaterThan(16.3);
+    await page.waitForTimeout(600);
+    await expect(page.getByTestId('drop-point')).toHaveCount(0);
+    // Slid DOWN: zooms out.
+    const before = await zoomOf(page);
+    await page.waitForTimeout(400);
+    await slide(10);
+    await expect.poll(() => zoomOf(page)).toBeLessThan(before - 0.3);
     await page.waitForTimeout(600);
     await expect(page.getByTestId('drop-point')).toHaveCount(0);
 

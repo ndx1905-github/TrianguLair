@@ -8,11 +8,31 @@ import { BADGE_VIEWBOX, badgeSvg } from '../../zones/badgeSvg';
 import { PRESSABLE_LAYERS, SHAPE_LAYERS, SHAPES_SOURCE, shapesToGeoJSON } from '../../zones/shapes';
 import { BaseMapFallback, specKey, type BaseMapStatus, type BaseMapStyle } from './baseMap';
 import { redactToken } from './baseMapChoice';
-import { OVERLAY_BEFORE, OVERLAY_LAYER_IDS, TOILETS_SOURCE, analyzeStyle, overlayLayers, overlayPlan } from './mapOverlays';
-import { ToiletsLoader } from './toiletsOverpass';
+import {
+  AMENITIES_SOURCE,
+  DEDUPED_LAYERS,
+  POI_MIN_ZOOM,
+  hideTileIds,
+  OVERLAY_BEFORE,
+  OVERLAY_LAYER_IDS,
+  POI_DOT,
+  POI_LABEL,
+  POI_TAP_LAYERS,
+  analyzeStyle,
+  needsOverpassAmenities,
+  overlayLayers,
+  overlayPlan,
+  poiShownAt,
+  type StyleInfo,
+} from './mapOverlays';
+import { AmenitiesLoader } from './amenitiesOverpass';
+import { GLYPH_NAMES, GLYPH_PIXEL_RATIO, GLYPH_SIZE, glyphImageId, rasterizeGlyph } from './poiGlyphs';
+import { basePoiFromFeature } from '../../places/basePoi';
 import { osmClient } from '../../osm/client';
 import { clusterBubbleSize, clusterColors } from './cluster';
 import { LongPressDetector } from './longPress';
+import { slideUpZoomsIn } from './oneFingerZoom';
+import { PoiDuplicates } from './poiDuplicates';
 import type { MapCluster, MapPin, MapRegion, MapViewProps } from './types';
 
 /**
@@ -27,9 +47,11 @@ import type { MapCluster, MapPin, MapRegion, MapViewProps } from './types';
  * Base map fallback (baseMap.ts): an error loading the style, its TileJSON or a run of its tiles
  * switches to the next configured address, then to a built-in blank style.
  *
- * Over the base map, after every style load: the shops and places and the public toilets of
- * Settings › Map (mapOverlays.ts), under the zones; the toilets come from Overpass when the
- * style's tiles have none (toiletsOverpass.ts).
+ * Over the base map, after every style load: the shops and places, public toilets, drinking water
+ * and metro and tram lines of Settings › Map (mapOverlays.ts), under the zones, with their glyph
+ * images (poiGlyphs.ts, drawn here); the toilets and water come from Overpass when the style's
+ * tiles have none (amenitiesOverpass.ts). A tap on a place of the base map (ours, or the style's
+ * own) reports it (onBasePoiPress) instead of a tap on the map.
  */
 type MapLibreModule = typeof import('maplibre-gl');
 
@@ -91,6 +113,8 @@ function makeClusterElement(c: MapCluster, onPress: (id: string) => void): HTMLE
   el.setAttribute('aria-label', c.label);
   el.title = c.label;
   el.dataset.clusterId = c.id;
+  // For the end-to-end tests: a coloured bubble (matching places) or a faded one (greyed).
+  el.dataset.match = c.color ? '1' : '0';
   el.style.cssText =
     `width:${size}px;height:${size}px;border-radius:50%;border:2.5px solid #fff;` +
     `box-shadow:0 0 0 1px rgba(15,23,42,0.35),0 2px 6px rgba(0,0,0,0.25);background:${fill};` +
@@ -102,6 +126,17 @@ function makeClusterElement(c: MapCluster, onPress: (id: string) => void): HTMLE
     onPress(c.id);
   });
   return el;
+}
+
+/** Pixels around a tap within which a place of the base map is taken. */
+const POI_TAP_RADIUS = 10;
+
+/** The glyph images of the overlays (after every style load: a new style has none). */
+function addGlyphImages(m: GLMap): void {
+  for (const g of GLYPH_NAMES) {
+    const id = glyphImageId(g);
+    if (!m.hasImage(id)) m.addImage(id, { width: GLYPH_SIZE, height: GLYPH_SIZE, data: rasterizeGlyph(g) }, { pixelRatio: GLYPH_PIXEL_RATIO });
+  }
 }
 
 function regionOf(map: GLMap): MapRegion {
@@ -126,6 +161,7 @@ export default function Map({
   onClusterPress,
   onLongPress,
   onMapPress,
+  onBasePoiPress,
   onRegionChange,
   onUserMoveStart,
   shapes = [],
@@ -144,16 +180,23 @@ export default function Map({
   const [baseStatus, setBaseStatus] = useState<BaseMapStatus>(fallbackRef.current.status());
 
   // Latest callbacks, so map listeners registered once always call the current props.
-  const cb = useRef({ onPinPress, onLongPress, onMapPress, onRegionChange, onClusterPress, onUserMoveStart, onShapePress });
-  cb.current = { onPinPress, onLongPress, onMapPress, onRegionChange, onClusterPress, onUserMoveStart, onShapePress };
+  const cb = useRef({ onPinPress, onLongPress, onMapPress, onBasePoiPress, onRegionChange, onClusterPress, onUserMoveStart, onShapePress });
+  cb.current = { onPinPress, onLongPress, onMapPress, onBasePoiPress, onRegionChange, onClusterPress, onUserMoveStart, onShapePress };
   const shapesRef = useRef(shapes);
   shapesRef.current = shapes;
-  const overlays = baseMap.overlays ?? { pois: false, toilets: false };
+  const overlays = baseMap.overlays ?? { pois: false, toilets: false, water: false, transit: false };
   const overlaysRef = useRef(overlays);
   overlaysRef.current = overlays;
   const darkRef = useRef(baseMap.dark);
   darkRef.current = baseMap.dark;
-  const toiletsRef = useRef<ToiletsLoader | null>(null);
+  const amenitiesRef = useRef<AmenitiesLoader | null>(null);
+  const infoRef = useRef<StyleInfo | null>(null);
+  // Places of the base map that are pins too (poiDuplicates.ts): left out of our places layers.
+  const dupRef = useRef(new PoiDuplicates());
+  const hiddenRef = useRef<number[]>([]);
+  const baseFiltersRef = useRef(new globalThis.Map<string, unknown>());
+  const pinsRef = useRef(pins);
+  pinsRef.current = pins;
   const [overlayIds, setOverlayIds] = useState('');
 
   /** (Re)draws the overlays for the loaded style and the current settings. */
@@ -162,21 +205,24 @@ export default function Map({
     if (!style) return;
     const dark = darkRef.current;
     const info = analyzeStyle(style as Parameters<typeof analyzeStyle>[0]);
+    infoRef.current = info;
     const plan = overlayPlan(info, overlaysRef.current);
     for (const id of OVERLAY_LAYER_IDS) if (m.getLayer(id)) m.removeLayer(id);
-    if (plan.toilets === 'overpass') {
-      toiletsRef.current ??= new ToiletsLoader({
+    addGlyphImages(m);
+    if (needsOverpassAmenities(plan)) {
+      amenitiesRef.current ??= new AmenitiesLoader({
         query: (ql, signal) => osmClient().overpass.query(ql, { signal }),
-        onData: (data) => (mapRef.current?.getSource(TOILETS_SOURCE) as { setData?: (d: unknown) => void } | undefined)?.setData?.(data),
+        onData: (data) => (mapRef.current?.getSource(AMENITIES_SOURCE) as { setData?: (d: unknown) => void } | undefined)?.setData?.(data),
       });
-      if (!m.getSource(TOILETS_SOURCE)) m.addSource(TOILETS_SOURCE, { type: 'geojson', data: toiletsRef.current.data() });
-      toiletsRef.current.update(regionOf(m));
+      if (!m.getSource(AMENITIES_SOURCE)) m.addSource(AMENITIES_SOURCE, { type: 'geojson', data: amenitiesRef.current.data() });
+      amenitiesRef.current.update(regionOf(m));
     } else {
-      toiletsRef.current?.dispose();
-      toiletsRef.current = null;
-      if (m.getSource(TOILETS_SOURCE)) m.removeSource(TOILETS_SOURCE);
+      amenitiesRef.current?.dispose();
+      amenitiesRef.current = null;
+      if (m.getSource(AMENITIES_SOURCE)) m.removeSource(AMENITIES_SOURCE);
     }
-    const layers = overlayLayers(info, plan, dark);
+    baseFiltersRef.current = new globalThis.Map(overlayLayers(info, plan, dark).map((l) => [l.id, l.filter]));
+    const layers = overlayLayers(info, plan, dark, hiddenRef.current);
     for (const layer of layers) {
       m.addLayer(layer as Parameters<GLMap['addLayer']>[0], m.getLayer(OVERLAY_BEFORE) ? OVERLAY_BEFORE : undefined);
     }
@@ -184,6 +230,21 @@ export default function Map({
   };
   const applyRef = useRef(applyOverlays);
   applyRef.current = applyOverlays;
+
+  /** Leaves out of our places layers the ones that are pins too (after a move, new pins, new tiles). */
+  const refreshDuplicates = (m: GLMap) => {
+    const dup = dupRef.current;
+    dup.setPins(pinsRef.current.filter((p) => !p.badge));
+    if (m.getLayer(POI_DOT) && m.getZoom() >= POI_MIN_ZOOM) dup.look(m.queryRenderedFeatures({ layers: [POI_DOT] }));
+    const ids = dup.hidden();
+    if (ids.join() === hiddenRef.current.join()) return;
+    hiddenRef.current = ids;
+    for (const id of DEDUPED_LAYERS) {
+      if (m.getLayer(id) && baseFiltersRef.current.has(id)) m.setFilter(id, hideTileIds(baseFiltersRef.current.get(id), ids) as Parameters<GLMap['setFilter']>[1]);
+    }
+  };
+  const dupRefresh = useRef(refreshDuplicates);
+  dupRefresh.current = refreshDuplicates;
 
   // Create the map once.
   useEffect(() => {
@@ -201,11 +262,13 @@ export default function Map({
         zoom,
         // Attribution is drawn by our own always-visible overlay (MapAttribution).
         attributionControl: false,
-        // Double-click / double-tap zoom, and one-finger zoom (tap, then hold and slide: down zooms
-        // in, up zooms out), part of touchZoomRotate. Both are maplibre-gl's defaults: kept on.
+        // Double-click / double-tap zoom, and one-finger zoom (tap, then hold and slide), part of
+        // touchZoomRotate. Both are maplibre-gl's defaults: kept on; the slide's direction is set
+        // below (up zooms in, down zooms out: oneFingerZoom.ts).
         doubleClickZoom: true,
         touchZoomRotate: true,
       });
+      if (!slideUpZoomsIn(map)) console.warn('[map] one-finger zoom: direction not set (maplibre-gl changed)');
       // Zoom buttons for mouse users on wide windows. Bottom-left: the filter
       // panel is top-left, the place side panel top-right, the attribution bottom-right.
       if (containerRef.current.clientWidth >= 600) {
@@ -291,6 +354,35 @@ export default function Map({
           cb.current.onShapePress(String(hit.properties!.id));
           return;
         }
+        // A place of the base map (ours, or the style's own) offers to add it.
+        if (cb.current.onBasePoiPress) {
+          const poiLayers = [...POI_TAP_LAYERS, ...(infoRef.current?.poiLayerIds ?? [])].filter((id) => m.getLayer(id));
+          const r = POI_TAP_RADIUS;
+          const zoom = m.getZoom();
+          const found = poiLayers.length
+            ? m
+                .queryRenderedFeatures(
+                  [
+                    [e.point.x - r, e.point.y - r],
+                    [e.point.x + r, e.point.y + r],
+                  ],
+                  { layers: poiLayers },
+                )
+                // Ours are hidden by opacity below their zoom: not tappable then.
+                .filter((f) => !(f.layer.id === POI_DOT || f.layer.id === POI_LABEL) || poiShownAt(f.properties?.rank, zoom))
+                .map((f) => {
+                  const poi = basePoiFromFeature({ id: f.id, properties: f.properties, geometry: f.geometry as { type: string; coordinates: unknown } });
+                  const at = poi ? m.project([poi.lon, poi.lat]) : null;
+                  return poi && at ? { poi, d: Math.hypot(at.x - e.point.x, at.y - e.point.y) } : null;
+                })
+                .filter((x): x is NonNullable<typeof x> => x !== null)
+                .sort((a, b) => a.d - b.d)[0]
+            : undefined;
+          if (found) {
+            cb.current.onBasePoiPress(found.poi);
+            return;
+          }
+        }
         cb.current.onMapPress?.({ lat: e.lngLat.lat, lon: e.lngLat.lng });
       });
       // Zones and drafts: one GeoJSON source, added again after every style change (dark mode).
@@ -310,20 +402,21 @@ export default function Map({
       map.on('error', (e) => {
         // Say what failed (URL, status), so a self-hoster can tell a blocked worker or style apart.
         const err = (e as { error?: { message?: string; url?: string; status?: number } }).error;
-        // Never log an access token (Jawg).
+        // Never log an access key (a custom style may carry one).
         console.warn('[map] base map error', err?.status ?? '', redactToken(err?.url ?? ''), redactToken(err?.message ?? String(e)));
         const fb = fallbackRef.current;
-        if (!fb?.error(e as { sourceId?: string; tile?: unknown }, [SHAPES_SOURCE, TOILETS_SOURCE])) return;
+        if (!fb?.error(e as { sourceId?: string; tile?: unknown }, [SHAPES_SOURCE, AMENITIES_SOURCE])) return;
         setBaseStatus(fb.status());
         map!.setStyle(glStyle(fb.current()), { diff: false });
       });
       map.on('sourcedata', (e) => {
-        if (e.tile && e.sourceId !== SHAPES_SOURCE && e.sourceId !== TOILETS_SOURCE) fallbackRef.current?.tileLoad();
+        if (e.tile && e.sourceId !== SHAPES_SOURCE && e.sourceId !== AMENITIES_SOURCE) fallbackRef.current?.tileLoad();
       });
       if (map.isStyleLoaded()) addShapes();
       const m = map;
+      m.on('idle', () => dupRefresh.current(m));
       m.on('moveend', () => {
-        toiletsRef.current?.update(regionOf(m));
+        amenitiesRef.current?.update(regionOf(m));
         cb.current.onRegionChange?.(regionOf(m));
       });
       // Only gestures carry an originalEvent (jumpTo / flyTo do not).
@@ -342,8 +435,8 @@ export default function Map({
     })();
     return () => {
       cancelled = true;
-      toiletsRef.current?.dispose();
-      toiletsRef.current = null;
+      amenitiesRef.current?.dispose();
+      amenitiesRef.current = null;
       markersRef.current.forEach(({ marker }) => marker.remove());
       markersRef.current.clear();
       clusterMarkersRef.current.forEach(({ marker }) => marker.remove());
@@ -370,11 +463,11 @@ export default function Map({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, baseKey]);
 
-  // Settings › Map: shops and toilets on or off (no style reload).
+  // Settings › Map: what is drawn over the base map, on or off (no style reload).
   useEffect(() => {
     const m = mapRef.current;
     if (ready && m?.isStyleLoaded()) applyRef.current(m);
-  }, [ready, overlays.pois, overlays.toilets]);
+  }, [ready, overlays.pois, overlays.toilets, overlays.water, overlays.transit]);
 
   // Camera requests (cluster taps, "show on map").
   const camKey = useRef<number | null>(null);
@@ -414,6 +507,7 @@ export default function Map({
         markers.delete(id);
       }
     }
+    if (map.isStyleLoaded()) dupRefresh.current(map);
   }, [ready, pins, selectedPinId]);
 
   // Sync zone shapes.

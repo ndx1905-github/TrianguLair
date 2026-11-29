@@ -18,7 +18,8 @@ import type { CategoryId, NearbyPlace, OsmRef, OsmTags, SearchResult } from '@tr
 
 import type { AppTag } from './model';
 
-export type CandidateSource = 'nearby' | 'search' | 'local' | 'manual';
+/** `basemap`: a place of the base map tapped on the map (basePoi.ts). */
+export type CandidateSource = 'nearby' | 'search' | 'local' | 'manual' | 'basemap';
 
 export interface Candidate {
   /** Stable React key. */

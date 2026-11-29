@@ -542,8 +542,9 @@ How it works: `expo export` builds the app (`TL_WEB_BASE` sets expo-router's bas
 version derived from their contents and the base map hosts) and a copy of the app for every screen.
 The service worker caches the app's own files, one cache per build (the previous one is deleted after
 an update), and the base map in a cache of its own: the style, sprites, glyphs and tiles of
-OpenFreeMap, Jawg and the hosts of the build's `EXPO_PUBLIC_MAP_*` addresses, stale-while-revalidate
+OpenFreeMap and the hosts of the build's `EXPO_PUBLIC_MAP_*` addresses, stale-while-revalidate
 (refreshed in the background after a day), at most 80 MB (least recently used dropped first), entries
-older than 30 days expire, and a Jawg access token is never part of a cache key. It never stores what
+older than 30 days expire, and an access token in an address (`access-token`, `access_token`) is never
+part of a cache key. It never stores what
 the app fetches from storages, OpenStreetMap services, photos or a custom map style's host, and never
 answers for addresses outside the app's folder.
