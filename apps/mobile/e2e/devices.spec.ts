@@ -359,10 +359,17 @@ test('a second device by link + code, then declared lost: wiped at its next sync
   await shot(a, 'phone-lost-done.png');
   await a.getByTestId('lost-changes').click();
   await expect(a.getByTestId('changes-screen')).toBeVisible();
+  // The lost device is no longer listed, but the screen still names it (from the declaration).
+  await expect(a.getByTestId('changes-only-lost')).toContainText('Anna’s tablet');
   // The place added on the tablet came through this device's sync: listed, revertible.
   await expect(a.getByTestId('change-row').first()).toContainText(FROM_TABLET, { timeout: 30_000 });
   await shot(a, 'phone-changes.png');
   await settle(a);
+  // No trace of the removed device in my list: only this device remains.
+  await a.goto(autostart('/devices'));
+  await expect(a.getByTestId('device-me')).toBeVisible({ timeout: 30_000 });
+  await expect(a.getByTestId('device-other')).toHaveCount(0);
+  await expect(a.getByTestId('devices-screen')).not.toContainText('Anna’s tablet');
 
   // The lost device erases itself at its next sync.
   // (Its launch pass may already have wiped it: then there is no "Sync now" button to press.)

@@ -9,6 +9,11 @@
  * apps). This band paints that area: the app's background in the dark theme, and a dark scrim in
  * the light theme so that the white clock stays readable. Only in a standalone iOS web app (Safari
  * tabs and other browsers draw their own bar; there the top inset is 0 anyway).
+ *
+ * Some iOS 26 / 27 releases ignore this (WebKit bug 301994): the top inset reads 0, iOS draws its
+ * own frosted band over the top of the page, and the viewport can end above the bottom of the
+ * screen. Then this band is not drawn; what iOS shows in those areas is the page's background,
+ * which the PWA build sets to the theme's from the first frame (scripts/pwa.mjs, style#tl-theme).
  */
 import { Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

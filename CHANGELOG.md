@@ -9,6 +9,12 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ### Changed
 
+- **Removed devices leave no trace.** Settings › Devices lists only my current devices: a device removed or
+  declared lost is no longer shown (crossed out, with its removal date), and its entry (certificate, name, date
+  added) is deleted from my recovery vault, also when an older copy from another device brings it back. What
+  keeps it out is unchanged: the revocation in my master-signed sharing certificate, carried over by every later
+  certificate (its device certificate never expires, so the revocation is permanent). The "Changes" screen opened
+  right after a declaration still names the lost device.
 - **Metro and tram lines are easier to see.** A solid, semi-transparent blue-violet line that reads as a metro
   (about 3 px at zoom 12, 5.5 px from zoom 16), no longer dashed underground (just a little lighter there); trams
   a little thinner; drawn under the street and place names so these stay readable. Light and dark variants; the
@@ -21,6 +27,18 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ### Fixed
 
+- **iPhone Home Screen web app in dark mode: no white band at the bottom, no light band at the top.** On some
+  iOS 26 / 27 releases (WebKit bug 301994) iOS ignores the full-screen status bar request: it draws its own
+  frosted band at the top, tinted from the page, and can end the page's viewport above the bottom of the screen,
+  showing the page's own background there, which was white. The page's background (and colour scheme) is now
+  the theme's from the very first frame, before the app starts: the saved choice, else the system's, and it
+  follows the theme afterwards ("Auto" included). The PWA build checks the status bar and viewport tags and this
+  background in both web zips (root and `/triangulair`), and a browser test emulates an iPhone Home Screen app
+  (standalone, safe areas) in dark mode and checks the top and bottom strips.
+- **Reading my storage no longer fails when the server cuts a read.** A read (download, HEAD, listing) whose
+  connection is cut before or during the answer is sent once more at once. WsgiDAV and some NAS write an upload
+  in place and cut a download of the same file that races it (my other device publishing at the same moment), as
+  do proxies; this showed as "Reading index.json failed: terminated" and made the real-server CI job flaky.
 - Web: the cursor becomes a hand over a shop or place of the base map that a click would add (and over a zone
   that can be tapped), and goes back to the map's grab cursor elsewhere.
 

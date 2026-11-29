@@ -102,6 +102,11 @@ export function checkMaxBytes(maxBytes: number | undefined): number | undefined 
   return maxBytes;
 }
 
+/** A text body (XML listings); a connection cut while reading it is a NetworkError. */
+export async function readText(res: Response, path: string): Promise<string> {
+  return new TextDecoder().decode(await wholeBody(res, path));
+}
+
 /** The whole body; a connection cut while reading it is a NetworkError. */
 async function wholeBody(res: Response, path: string): Promise<Uint8Array<ArrayBuffer>> {
   try {
@@ -204,6 +209,31 @@ export async function doFetch(fetchFn: FetchLike, url: string, init: RequestInit
       throw new TimeoutError(`${init.method ?? 'GET'} ${path ?? url}: no response after ${e.timeoutMs} ms`, e.timeoutMs, { path, cause: e });
     }
     throw new NetworkError(`Request failed: ${(e as Error)?.message ?? e}`, { path, cause: e });
+  }
+}
+
+/**
+ * A connection closed before or during a response, without an HTTP status and not on a timeout:
+ * undici's "terminated" or "other side closed", ECONNRESET, a body shorter than its Content-Length.
+ */
+export function isCutConnection(e: unknown): boolean {
+  return e instanceof NetworkError && !(e instanceof TimeoutError) && e.status === undefined;
+}
+
+/**
+ * Runs a read (GET, HEAD, PROPFIND, a listing: idempotent, nothing written) once more when its
+ * connection was cut. Servers that write a PUT in place (WsgiDAV, some NAS) answer a GET racing
+ * that write, from another device or a cut upload the server is still finishing, with fewer bytes
+ * than announced and close the connection; a proxy or a keep-alive connection closed by the server
+ * at the wrong moment does the same. The second read sees the file as it is now. Not on a timeout
+ * (the wait would double) nor on an HTTP error (the server answered).
+ */
+export async function readOnceMore<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (e) {
+    if (!isCutConnection(e)) throw e;
+    return read();
   }
 }
 

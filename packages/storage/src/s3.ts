@@ -27,6 +27,8 @@ import {
   xmlText,
   checkMaxBytes,
   readBody,
+  readOnceMore,
+  readText,
 } from './util.ts';
 
 export interface S3Options {
@@ -152,6 +154,10 @@ export class S3Adapter implements StorageAdapter {
   async get(path: string, opts: GetOptions = {}): Promise<GetResult | null> {
     const max = checkMaxBytes(opts.maxBytes);
     checkPath(path);
+    return readOnceMore(() => this.getOnce(path, max));
+  }
+
+  private async getOnce(path: string, max: number | undefined): Promise<GetResult | null> {
     const res = await this.send(this.objectUrl(path), 'GET', path);
     if (res.status === 404) return null;
     if (!res.ok) throw await s3Error(res, `GET ${path}`, path);
@@ -163,6 +169,10 @@ export class S3Adapter implements StorageAdapter {
 
   async head(path: string): Promise<HeadResult | null> {
     checkPath(path);
+    return readOnceMore(() => this.headOnce(path));
+  }
+
+  private async headOnce(path: string): Promise<HeadResult | null> {
     const res = await this.send(this.objectUrl(path), 'HEAD', path);
     if (res.status === 404) return null;
     if (!res.ok) throw await s3Error(res, `HEAD ${path}`, path);
@@ -222,9 +232,11 @@ export class S3Adapter implements StorageAdapter {
       const q = new URLSearchParams({ 'list-type': '2', prefix: this.keyPrefix + prefix });
       if (token) q.set('continuation-token', token);
       const url = `${this.bucketUrl}?${q.toString().replace(/\+/g, '%20')}`;
-      const res = await this.send(url, 'GET', prefix);
-      if (!res.ok) throw await s3Error(res, `LIST ${prefix}`, prefix);
-      const xml = await res.text();
+      const xml = await readOnceMore(async () => {
+        const res = await this.send(url, 'GET', prefix);
+        if (!res.ok) throw await s3Error(res, `LIST ${prefix}`, prefix);
+        return readText(res, prefix);
+      });
       for (const c of xmlElements(xml, 'Contents')) {
         const key = xmlText(c, 'Key');
         if (!key || !key.startsWith(this.keyPrefix) || key.endsWith('/')) continue;

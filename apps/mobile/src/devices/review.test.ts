@@ -233,7 +233,7 @@ describe('review F-04: QR "cancel" after approval', () => {
     // publication seals the sharing key to it at keys/<device>.bin.
     await anna.d.ctl.refresh();
     const id = receiver.deviceKeys.id;
-    expect(anna.d.ctl.devices().filter((x) => x.removed === undefined).map((x) => x.cert.device)).not.toContain(id);
+    expect(anna.d.ctl.devices().map((x) => x.cert.device)).not.toContain(id);
     expect(await anna.storage.get(keyPath(id))).toBeNull();
   });
 });

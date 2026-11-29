@@ -35,7 +35,7 @@ import {
   MAX_SKEW_MS,
   devicesOf,
   dropSigners,
-  markDevicesRemoved,
+  forgetDevices,
   mergeDeviceParts,
   putDeviceCert,
   putDeviceInfo,
@@ -508,7 +508,7 @@ export class ContactBook {
 
   // ------------------------------------------------------------------ my devices (devices.ts)
 
-  /** My devices whose certificate verifies; `removed` for those `ctx.revoked` lists (devices.ts). */
+  /** My devices whose certificate verifies, but those `ctx.revoked` lists (devices.ts). */
   devices(ctx: TrustContext = {}): DeviceEntry[] {
     return devicesOf(this.r, ctx);
   }
@@ -523,9 +523,12 @@ export class ContactBook {
     this.r = putDeviceInfo(this.r, id, patch, signer, now, ctx);
   }
 
-  /** Display only: when these (revoked) devices were removed. */
-  markDevicesRemoved(ids: readonly string[], now = Date.now()): void {
-    this.r = markDevicesRemoved(this.r, ids, now);
+  /** Deletes the entries of these removed (revoked) devices; true when something changed. */
+  forgetDevices(ids: Iterable<string>): boolean {
+    const next = forgetDevices(this.r, ids);
+    if (next === this.r) return false;
+    this.r = next;
+    return true;
   }
 
   value<T>(key: string, ctx: TrustContext = {}): { value: T; at: number; by: string } | undefined {

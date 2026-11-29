@@ -8,7 +8,7 @@ import type {
   ListEntry,
   StorageAdapter,
 } from './types.ts';
-import { checkMaxBytes, checkPath, checkTimeout, doFetch, encodePath, httpError, normEtag, readBody, resolveFetch, timedFetch, withSlash } from './util.ts';
+import { checkMaxBytes, checkPath, checkTimeout, doFetch, encodePath, httpError, normEtag, readBody, readOnceMore, resolveFetch, timedFetch, withSlash } from './util.ts';
 
 export interface HttpsReadOnlyOptions {
   /** Base URL of the published folder; files are fetched at `baseUrl + path`. */
@@ -64,6 +64,10 @@ export class HttpsReadOnlyAdapter implements StorageAdapter {
   async get(path: string, opts: GetOptions = {}): Promise<GetResult | null> {
     const max = checkMaxBytes(opts.maxBytes);
     const url = this.url(path);
+    return readOnceMore(() => this.getOnce(url, path, max));
+  }
+
+  private async getOnce(url: string, path: string, max: number | undefined): Promise<GetResult | null> {
     const res = await doFetch(this.fetch, url, { method: 'GET', headers: this.headers, cache: 'no-store' }, path);
     if (res.status === 404 || res.status === 410) return null;
     if (!res.ok) throw httpError(res, `GET ${path}`, path);
@@ -73,6 +77,10 @@ export class HttpsReadOnlyAdapter implements StorageAdapter {
 
   async head(path: string): Promise<HeadResult | null> {
     const url = this.url(path);
+    return readOnceMore(() => this.headOnce(url, path));
+  }
+
+  private async headOnce(url: string, path: string): Promise<HeadResult | null> {
     const res = await doFetch(this.fetch, url, { method: 'HEAD', headers: this.headers, cache: 'no-store' }, path);
     if (res.status === 404 || res.status === 410) return null;
     if (!res.ok) throw httpError(res, `HEAD ${path}`, path);
