@@ -28,6 +28,13 @@ All notable changes to TrianguLair are listed here. The format follows
   session (about 100 m) is served from memory.
 - "Search by name or address" on the add screen: my places and the base map's first (instant), then Photon in the
   neighbourhood of the point (1.5 km), then more broadly, still nearest first.
+
+## [0.9.0-beta.15] - 2026-11-29
+
+With a filter on, the map shows only the matching places.
+
+### Changed
+
 - **With a filter on, the map shows only the matching places (no more greyed places).** The places outside the
   filter (or without the information it needs) leave the map, zones with their shape, and the bubbles count only
   the matching ones; the filter bar still says how many match ("13 of 1130 places"), and the place whose card is
