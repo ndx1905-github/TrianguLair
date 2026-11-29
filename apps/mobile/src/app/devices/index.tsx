@@ -78,9 +78,8 @@ function DevicesScreen() {
   const date = (ms: number) => new Date(ms).toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric' });
   void sync.snapshot; // redraw after each pass
   const me = identity.record.deviceId;
+  // Removed devices are not listed (sync's devicesOf): no trace of them is kept.
   const devices = sync.devices();
-  const live = devices.filter((d) => d.removed === undefined);
-  const removed = devices.filter((d) => d.removed !== undefined);
   const hasStorage = !!storage.state.current && storage.state.current.kind !== 'https';
 
   const save = async (id: string) => {
@@ -99,7 +98,7 @@ function DevicesScreen() {
       ) : (
         <>
           {devices.length === 0 && <Muted testID="devices-none">{t('devices.none')}</Muted>}
-          {live.map((d) => {
+          {devices.map((d) => {
             const id = d.cert.device;
             const mine = id === me;
             const shown = d.name || t('devices.unnamed');
@@ -143,14 +142,6 @@ function DevicesScreen() {
               </Card>
             );
           })}
-          {removed.map((d) => (
-            <View key={d.cert.device} style={{ gap: 2 }} testID="device-removed-row">
-              <Text style={{ color: c.textMuted, fontSize: 15, textDecorationLine: 'line-through' }} maxFontSizeMultiplier={2}>
-                {d.name || t('devices.unnamed')}
-              </Text>
-              <Muted>{d.removed ? t('devices.removed', { date: date(d.removed) }) : t('devices.removedUndated')}</Muted>
-            </View>
-          ))}
           {sync.snapshot?.recoveryCopyMissing && <RecoveryCopyCard onDone={() => void sync.refresh()} />}
           <View style={styles.row}>
             <Button label={t('devices.add')} onPress={() => router.push('/devices/add')} testID="devices-add" />

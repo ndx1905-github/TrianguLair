@@ -9,15 +9,19 @@
  * carried over when the vault is saved with the new key. So:
  *
  * - `triangulair_devices` (version 2): per device id, its **master-signed device certificate**
- *   (`cert`), a removal date (`removed`, display only) and display entries (`info`: name, date
- *   added, primary mark), one slot per signer.
+ *   (`cert`) and display entries (`info`: name, date added, primary mark), one slot per signer.
+ *   (Older copies may carry a removal date, `removed`: read and dropped.)
  *   - Which devices exist comes from the certificates only: an entry counts only if its
  *     certificate verifies for my owner id and names that device; certificates are merged as a
  *     union, and a certificate that does not verify never replaces one that does (a thief cannot
  *     add a device, nor hide one).
  *   - Which devices are removed comes from the current master-signed sharing certificate
- *     (`revoked_devices`) only: `removed` is set for a revoked device, never because of a mark in
- *     the vault (a thief cannot drop itself from "Declare a device lost").
+ *     (`revoked_devices`) only, never from a mark in the vault (a thief cannot drop itself from
+ *     "Declare a device lost"). A removed device leaves no trace here: it is not listed, and its
+ *     entry is deleted from the vault (`forgetDevices`, and at every merge, so an older copy that
+ *     still has it cannot bring it back). What keeps it out is the revocation itself, which every
+ *     later certificate carries over: its device certificate, signed by my master key, never
+ *     expires, so `revoked_devices` is the only thing that makes its signature and key refused.
  *   - Keys are delivered to every certified device the sharing certificate does not revoke.
  *   - Display entries are signed by the device that wrote them (its own slot: a thief cannot
  *     overwrite another device's slot), and only a certified device that the current certificate
@@ -60,8 +64,6 @@ export interface DeviceEntry {
   added: number;
   /** It keeps the master key, as said by the device itself. Display only. */
   primary?: boolean;
-  /** Revoked by the current sharing certificate: when (ms, 0 when unknown). */
-  removed?: number;
   /** Time of the visible display entry (ms). */
   at: number;
 }
@@ -82,7 +84,6 @@ interface InfoSlot {
 interface DeviceRecord {
   cert: DeviceCert;
   info: Record<string, InfoSlot>;
-  removed?: number;
 }
 interface ValueSlot {
   value: unknown;
@@ -122,7 +123,7 @@ function devicesPart(r: VaultRecords): DevicesPart {
         if (slot) info[by] = slot;
       }
     }
-    out[id] = { cert: e['cert'] as unknown as DeviceCert, info, ...(p['version'] === 2 && isTime(e['removed']) && { removed: e['removed'] }) };
+    out[id] = { cert: e['cert'] as unknown as DeviceCert, info };
   }
   return out;
 }
@@ -232,26 +233,25 @@ function stamp(now: number, seen: number[]): number {
 // ------------------------------------------------------------------ reading
 
 /**
- * My devices: every device whose certificate verifies for my owner id (sorted by date added), with
- * `removed` when the current sharing certificate revokes it (`ctx.revoked`).
+ * My devices: every device whose certificate verifies for my owner id and that the current sharing
+ * certificate does not revoke (`ctx.revoked`), sorted by date added.
  */
 export function devicesOf(r: VaultRecords, ctx: TrustContext = {}): DeviceEntry[] {
   const d = devicesPart(r);
   const t = trustOf(r, d, ctx);
   const out: DeviceEntry[] = [];
   for (const [id, e] of Object.entries(d)) {
+    if (t.revoked.has(id)) continue;
     const cert = checkedCert(r, id, e.cert);
     if (!cert) continue;
     let shown: InfoSlot | undefined;
     for (const [by, s] of Object.entries(e.info)) if (infoOk(t, id, by, s)) shown = newer(shown, s);
     const self = e.info[id];
-    const revoked = t.revoked.has(id);
     out.push({
       cert,
       name: shown?.name ?? '',
       added: shown?.added ?? 0,
-      ...(!revoked && self?.primary && infoOk(t, id, id, self) && { primary: true }),
-      ...(revoked && { removed: e.removed ?? 0 }),
+      ...(self?.primary && infoOk(t, id, id, self) && { primary: true }),
       at: shown?.at ?? 0,
     });
   }
@@ -272,8 +272,9 @@ export function valueOf<T>(r: VaultRecords, key: string, ctx: TrustContext = {})
 
 /**
  * Merges the devices and values parts of two copies (called by `mergeBooks` on top of
- * `mergeVaults`). Certificates: union of those that verify. Slots: per signer, the newer of the
- * valid ones (a slot that does not verify, or from the future, is dropped).
+ * `mergeVaults`). Certificates: union of those that verify, minus the devices the current
+ * certificate revokes (removed devices leave no trace). Slots: per signer, the newer of the valid
+ * ones (a slot that does not verify, or from the future, is dropped).
  */
 export function mergeDeviceParts(into: VaultRecords, a: VaultRecords, b: VaultRecords, ctx: TrustContext = {}): VaultRecords {
   let out = into;
@@ -283,12 +284,12 @@ export function mergeDeviceParts(into: VaultRecords, a: VaultRecords, b: VaultRe
   const db = devicesPart(b);
   const devices: DevicesPart = {};
   for (const id of new Set([...Object.keys(da), ...Object.keys(db)])) {
+    if (ctx.revoked && new Set(ctx.revoked).has(id)) continue;
     const ca = da[id] && checkedCert(into, id, da[id].cert);
     const cb = db[id] && checkedCert(into, id, db[id].cert);
     if (!ca && !cb) continue;
     const cert = ca && cb ? (canonicalize(ca as never) <= canonicalize(cb as never) ? ca : cb) : (ca ?? cb)!;
-    const marks = [da[id]?.removed, db[id]?.removed].filter((x): x is number => x !== undefined);
-    devices[id] = { cert, info: {}, ...(marks.length && { removed: Math.min(...marks) }) };
+    devices[id] = { cert, info: {} };
   }
   const t = trustOf(into, devices, ctx);
   for (const [id, rec] of Object.entries(devices)) {
@@ -300,7 +301,7 @@ export function mergeDeviceParts(into: VaultRecords, a: VaultRecords, b: VaultRe
     }
     rec.info = trimSlots(info);
   }
-  if (hasD) out = writeDevices(out, trimDevices(devices, t.revoked));
+  if (hasD) out = writeDevices(out, trimDevices(devices));
   if (hasV) {
     const va = valuesPart(a);
     const vb = valuesPart(b);
@@ -319,11 +320,11 @@ export function mergeDeviceParts(into: VaultRecords, a: VaultRecords, b: VaultRe
   return out;
 }
 
-/** Keeps at most MAX_DEVICES certificates: devices not revoked first. */
-function trimDevices(devices: DevicesPart, revoked: Set<string>): DevicesPart {
+/** Keeps at most MAX_DEVICES certificates (revoked ones are already gone). */
+function trimDevices(devices: DevicesPart): DevicesPart {
   const ids = Object.keys(devices);
   if (ids.length <= MAX_DEVICES) return devices;
-  const keep = ids.sort((x, y) => Number(revoked.has(x)) - Number(revoked.has(y)) || (x < y ? -1 : 1)).slice(0, MAX_DEVICES);
+  const keep = ids.sort().slice(0, MAX_DEVICES);
   return Object.fromEntries(keep.map((id) => [id, devices[id]!]));
 }
 
@@ -367,17 +368,21 @@ export function putDeviceInfo(
   return writeDevices(r, { ...d, [id]: { ...rec, info: trimSlots({ ...rec.info, [signer.id]: slot }) } });
 }
 
-/** Records when devices were removed (display only: shown only for devices the certificate revokes). */
-export function markDevicesRemoved(r: VaultRecords, ids: readonly string[], now: number): VaultRecords {
+/**
+ * Deletes the entries of removed (revoked) devices: certificate, names, dates, and the removal date
+ * older versions kept. Only `revoked_devices` of the sharing certificate keeps them out. Returns
+ * `r` itself when none of them is listed (and no old removal date is left).
+ */
+export function forgetDevices(r: VaultRecords, ids: Iterable<string>): VaultRecords {
+  const gone = new Set(ids);
+  const p = r.app?.[DEVICES_KEY] as unknown;
+  if (!isObj(p) || !isObj(p['devices'])) return r;
+  const raw = p['devices'];
+  const stale = Object.entries(raw).some(([id, e]) => gone.has(id) || (isObj(e) && 'removed' in e));
+  if (!stale) return r;
   const d = devicesPart(r);
-  let changed = false;
-  for (const id of ids) {
-    const rec = d[id];
-    if (!rec || rec.removed !== undefined) continue;
-    d[id] = { ...rec, removed: now };
-    changed = true;
-  }
-  return changed ? writeDevices(r, d) : r;
+  for (const id of gone) delete d[id];
+  return writeDevices(r, d);
 }
 
 /**

@@ -386,7 +386,7 @@ export class SyncController implements StorageMoveHooks {
       if (!cur || !written) {
         engine.putDevice(own.device.cert, { name: cur?.name || me.name, added: me.added, primary: me.primary });
         this.d.state.set(SELF_KEY, true);
-      } else if (!!cur.primary !== me.primary && cur.removed === undefined) engine.updateDevice(cur.cert.device, { primary: me.primary });
+      } else if (!!cur.primary !== me.primary) engine.updateDevice(cur.cert.device, { primary: me.primary });
     }
     const written = this.d.state.get<Record<string, string>>(WRITTEN_KEY) ?? {};
     const put = (key: string, value: unknown) => {

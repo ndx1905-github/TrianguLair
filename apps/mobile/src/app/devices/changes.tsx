@@ -24,11 +24,13 @@ const DAY = 86_400_000;
 function ChangesScreen() {
   const { t, locale } = useI18n();
   const c = useUiColors();
-  const params = useLocalSearchParams<{ device?: string }>();
+  const params = useLocalSearchParams<{ device?: string; name?: string }>();
   const sync = useSync();
   const lost = typeof params.device === 'string' ? params.device : null;
   const devices = sync.devices();
-  const lostName = lost ? (devices.find((d) => d.cert.device === lost)?.name ?? '') : '';
+  // A device declared lost is no longer listed (removed devices leave no trace): its name comes
+  // with the link from the declaration's last step.
+  const lostName = lost ? devices.find((d) => d.cert.device === lost)?.name || (typeof params.name === 'string' ? params.name : '') : '';
   const [days, setDays] = useState<number>(7);
   // All changes by default (devices review F-09: another device may have merged the lost one's edits first).
   const [onlyLost, setOnlyLost] = useState(false);

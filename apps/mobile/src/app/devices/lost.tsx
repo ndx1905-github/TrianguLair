@@ -85,7 +85,7 @@ function LostScreen() {
   const me = record.deviceId;
   const storage = useStorage();
   const sync = useSync();
-  const others = sync.devices().filter((d) => d.removed === undefined && d.cert.device !== me);
+  const others = sync.devices().filter((d) => d.cert.device !== me);
   const [chosen, setChosen] = useState<string | null>(typeof params.device === 'string' ? params.device : null);
   const [step, setStep] = useState<Step>({ kind: 'choose' });
   const [wrong, setWrong] = useState(false);
@@ -168,7 +168,7 @@ function LostScreen() {
             ))}
           </Section>
         )}
-        {!remove && !rogue && <Button label={t('lost.changes')} onPress={() => router.push(`/devices/changes?device=${encodeURIComponent(step.device)}` as Href)} testID="lost-changes" />}
+        {!remove && !rogue && <Button label={t('lost.changes')} onPress={() => router.push(`/devices/changes?device=${encodeURIComponent(step.device)}&name=${encodeURIComponent(step.name)}` as Href)} testID="lost-changes" />}
         <Button kind="secondary" label={t('add.back')} onPress={() => router.replace('/devices')} testID="lost-back" />
       </StorageScreen>
     );

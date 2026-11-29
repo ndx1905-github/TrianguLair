@@ -7,6 +7,22 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Removed devices leave no trace.** Settings › Devices lists only my current devices: a device removed or
+  declared lost is no longer shown (crossed out, with its removal date), and its entry (certificate, name, date
+  added) is deleted from my recovery vault, also when an older copy from another device brings it back. What
+  keeps it out is unchanged: the revocation in my master-signed sharing certificate, carried over by every later
+  certificate (its device certificate never expires, so the revocation is permanent). The "Changes" screen opened
+  right after a declaration still names the lost device.
+
+### Fixed
+
+- **Reading my storage no longer fails when the server cuts a read.** A read (download, HEAD, listing) whose
+  connection is cut before or during the answer is sent once more at once. WsgiDAV and some NAS write an upload
+  in place and cut a download of the same file that races it (my other device publishing at the same moment), as
+  do proxies; this showed as "Reading index.json failed: terminated" and made the real-server CI job flaky.
+
 ## [0.9.0-beta.13] - 2026-11-29
 
 Comments know their language: versions in other languages, and on-device translation.

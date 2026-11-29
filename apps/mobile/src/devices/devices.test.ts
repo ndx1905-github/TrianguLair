@@ -411,15 +411,15 @@ describe('identity move (theft of the primary device)', () => {
 
 describe('declaring a device that may keep the master key (review F-06)', () => {
   it('its own primary mark, or nothing that tells, keeps the plain declaration away', () => {
-    const entry = (id: string, extra: { primary?: boolean; removed?: number } = {}) => ({ cert: { device: id } as never, name: id, added: 1, at: 1, ...extra });
-    const devices = [entry('me'), entry('tablet'), entry('phone', { primary: true }), entry('old', { primary: true, removed: 5 })];
+    const entry = (id: string, extra: { primary?: boolean } = {}) => ({ cert: { device: id } as never, name: id, added: 1, at: 1, ...extra });
+    const devices = [entry('me'), entry('tablet'), entry('phone', { primary: true })];
     expect(primaryRisk('phone', devices, { id: 'me', primary: false })).toBe('primary');
     // Another device says it keeps the master key: the tablet does not (single primary device).
     expect(primaryRisk('tablet', devices, { id: 'me', primary: false })).toBe('not-primary');
     // This device keeps it.
     expect(primaryRisk('tablet', [entry('me'), entry('tablet')], { id: 'me', primary: true })).toBe('not-primary');
-    // Nothing tells (a stolen device can hide its own mark; a removed one does not count): ask.
-    expect(primaryRisk('tablet', [entry('me'), entry('tablet'), entry('old', { primary: true, removed: 5 })], { id: 'me', primary: false })).toBe('unknown');
+    // Nothing tells (a stolen device can hide its own mark; removed devices are not listed at all): ask.
+    expect(primaryRisk('tablet', [entry('me'), entry('tablet')], { id: 'me', primary: false })).toBe('unknown');
   });
 });
 

@@ -55,17 +55,22 @@ describe('device list in the vault', () => {
     a.putDeviceInfo(c1.device, { name: 'Anna’s phone' }, s1, 2000);
     b.putDeviceCert(c2);
     b.putDeviceInfo(c2.device, { name: 'Tablet', added: 1500 }, s1, 1500);
-    b.markDevicesRemoved([c2.device], 3000);
-    const m = new ContactBook(mergeBooks(a.records, b.records));
-    // The removal mark alone removes nothing: only the sharing certificate's revocation does.
-    expect(m.devices().map((d) => [d.name, d.removed ?? null, d.primary ?? false])).toEqual([
-      ['Anna’s phone', null, true],
-      ['Tablet', null, false],
+    // Deleting an entry in one copy removes nothing: certificates merge as a union.
+    const gone = new ContactBook(b.records);
+    expect(gone.forgetDevices([c2.device])).toBe(true);
+    expect(gone.forgetDevices([c2.device])).toBe(false);
+    const m = new ContactBook(mergeBooks(mergeBooks(a.records, b.records), gone.records));
+    expect(m.devices().map((d) => [d.name, d.primary ?? false])).toEqual([
+      ['Anna’s phone', true],
+      ['Tablet', false],
     ]);
-    expect(m.devices({ revoked: [c2.device] }).map((d) => [d.name, d.removed ?? null])).toEqual([
-      ['Anna’s phone', null],
-      ['Tablet', 3000],
-    ]);
+    // Only the sharing certificate's revocation removes a device, and then it leaves no trace:
+    // not listed, and a merge under that certificate drops its entry (certificate, name, date).
+    expect(m.devices({ revoked: [c2.device] }).map((d) => d.name)).toEqual(['Anna’s phone']);
+    const pruned = mergeBooks(m.records, b.records, { revoked: [c2.device] });
+    expect(JSON.stringify(pruned.app)).not.toContain(c2.device);
+    expect(JSON.stringify(pruned.app)).not.toContain('Tablet');
+    expect(new ContactBook(pruned).devices().map((d) => d.name)).toEqual(['Anna’s phone']);
     // Another device may rename it (its own slot), never give it the primary mark.
     m.putDeviceInfo(c2.device, { name: 'Tablet (kitchen)', primary: true }, s1, 4000);
     m.putDeviceInfo(c1.device, { name: 'Old name', primary: false }, s2, 4000);
@@ -73,8 +78,8 @@ describe('device list in the vault', () => {
       ['Old name', true],
       ['Tablet (kitchen)', false],
     ]);
-    // Once c2 is revoked, what it signed is not shown any more.
-    expect(m.devices({ revoked: [c2.device] }).map((d) => d.name)).toEqual(['Anna’s phone', 'Tablet (kitchen)']);
+    // Once c2 is revoked, what it signed is not shown any more (nor c2 itself).
+    expect(m.devices({ revoked: [c2.device] }).map((d) => d.name)).toEqual(['Anna’s phone']);
     // An entry planted with a foreign (or forged) certificate is ignored, and dropped by a merge.
     const part = m.records.app!['triangulair_devices'] as { version: number; devices: Record<string, unknown> };
     const planted = { ...m.records, app: { ...m.records.app, triangulair_devices: { ...part, devices: { ...part.devices, [foreign.device]: { cert: foreign, info: {} } } } } };
@@ -166,7 +171,9 @@ describe('declare a device lost (rotateKey)', () => {
     expect(res.delivered).toEqual([b.signer.keys.id]);
     expect(a.engine.book.invitations()).toEqual([]);
     expect(await user.storage.get(keyPath(lost.signer.keys.id))).toBeNull();
-    expect(a.engine.devices().find((d) => d.cert.device === lost.signer.keys.id)!.removed).toBeDefined();
+    // The lost device leaves no trace in my list nor in the vault; its revocation stays in the certificate.
+    expect(a.engine.devices().map((d) => d.cert.device)).not.toContain(lost.signer.keys.id);
+    expect(JSON.stringify(a.engine.book.records.app)).not.toContain(lost.signer.keys.id);
     const r = await a.engine.sync();
     expect(r.ok).toBe(true);
     expect(r.own!.published).toBe(true);

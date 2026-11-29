@@ -177,14 +177,33 @@ for (const t of targets) {
       expect(p === null || p.data.byteLength < 50_000).toBe(true);
     });
 
-    it('connection lost in the middle of a download → NetworkError (also with maxBytes)', async () => {
+    it('connection lost in the middle of a download, twice in a row → NetworkError (also with maxBytes)', async () => {
       const { proxy, adapter } = await begin(t);
       const a = adapter();
       await a.put('packs/big.bin', new Uint8Array(200_000).fill(3));
-      proxy.inject({ method: 'GET', times: 2, action: { kind: 'drop-download', afterBytes: 10_000 } });
+      proxy.inject({ method: 'GET', times: 4, action: { kind: 'drop-download', afterBytes: 10_000 } });
       await expect(a.get('packs/big.bin')).rejects.toBeInstanceOf(NetworkError);
       await expect(a.get('packs/big.bin', { maxBytes: 1_000_000 })).rejects.toBeInstanceOf(NetworkError);
       expect((await a.get('packs/big.bin'))!.data.byteLength).toBe(200_000);
+    });
+
+    it('one cut read (download, HEAD, listing) is read once more; a timeout or an HTTP error is not', async () => {
+      const { proxy, adapter } = await begin(t);
+      const a = adapter();
+      await a.put('packs/big.bin', new Uint8Array(200_000).fill(3));
+      proxy.inject({ method: 'GET', times: 1, action: { kind: 'drop-download', afterBytes: 10_000 } });
+      expect((await a.get('packs/big.bin', { maxBytes: 1_000_000 }))!.data).toEqual(new Uint8Array(200_000).fill(3));
+      proxy.inject({ method: 'GET', times: 1, action: { kind: 'drop-download', afterBytes: 10_000 } });
+      expect((await a.get('packs/big.bin'))!.data.byteLength).toBe(200_000);
+      // A connection closed before any answer (as a server closing a kept-alive connection).
+      proxy.inject({ method: 'HEAD', times: 1, action: { kind: 'drop-download', afterBytes: 0 } });
+      expect(await a.head('packs/big.bin')).toMatchObject({ size: 200_000 });
+      proxy.inject({ times: 1, action: { kind: 'drop-download', afterBytes: 50 } });
+      expect((await a.list('packs/')).map((e) => e.path)).toEqual(['packs/big.bin']);
+      const before = proxy.log.length;
+      proxy.inject({ method: 'GET', times: 1, action: { kind: 'status', status: 503 } });
+      await expect(a.get('packs/big.bin')).rejects.toBeInstanceOf(NetworkError);
+      expect(proxy.log.length - before).toBe(1);
     });
   });
 }
@@ -225,8 +244,11 @@ describe('faults: HTTPS read-only (friends)', () => {
     const r = new HttpsReadOnlyAdapter({ baseUrl: proxy.url, timeoutMs: 300 });
     proxy.inject({ times: 1, action: { kind: 'hang' } });
     await expect(r.head('index.json')).rejects.toBeInstanceOf(TimeoutError);
-    proxy.inject({ times: 1, action: { kind: 'drop-download', afterBytes: 100 } });
+    proxy.inject({ times: 2, action: { kind: 'drop-download', afterBytes: 100 } });
     await expect(r.get('index.json')).rejects.toBeInstanceOf(NetworkError);
+    // One cut is read once more.
+    proxy.inject({ times: 1, action: { kind: 'drop-download', afterBytes: 100 } });
+    expect((await r.get('index.json'))!.data.byteLength).toBe(50_000);
     expect((await r.get('index.json'))!.data.byteLength).toBe(50_000);
   });
 
