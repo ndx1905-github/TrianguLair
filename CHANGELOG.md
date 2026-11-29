@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.13] - 2026-11-29
+
+Comments know their language: versions in other languages, and on-device translation.
+
 ## [0.9.0-beta.12] - 2026-11-29
 
 A public page for public lists, a sober place card with an Edit mode, tap a shop on the map to add it, drinking water and metro/tram layers, and filter-aware clusters.
