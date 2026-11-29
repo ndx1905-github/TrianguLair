@@ -312,6 +312,89 @@ Until they do, their places do not load in the web app: Settings › Sync status
 could not be reached yet" for them, with a hint about this, while the same friend's places load fine
 in the phone apps.
 
+### Public lists (uMap and other websites)
+
+A **public** list is published as one plain GeoJSON file, `public/lists.geojson`, in the folder of
+your read address. With a Nextcloud share link as read address, the app reads it at
+`https://cloud.example.org/public.php/dav/files/<token>/public/lists.geojson` (Nextcloud 29 and
+later serve this address **without a password** when the share link has none). Two kinds of
+readers:
+
+- **"View on uMap"** opens `https://umap.openstreetmap.fr/<lang>/map/new/?dataUrl=<file>&dataFormat=geojson`.
+  uMap does **not** read `dataUrl` from the browser: it hands it to its own server (its
+  *ajax proxy*, `/ajax-proxy/<ttl>/?url=<file>`), which downloads the file and keeps it for about
+  5 minutes. So **no CORS rule is needed for this link**. What it needs: the file answers `200` to
+  anyone (no password on the share link, no YunoHost login page), at an address on the Internet
+  (uMap's server refuses `localhost`, private IP addresses and names it cannot resolve), within
+  10 seconds and under 25 MB.
+- **Pages that read the file from the browser**: uMap's own *Import data › Copy into the layer*,
+  other map websites (geojson.io…), and friends who use the web version of TrianguLair at another
+  address. Those need `Access-Control-Allow-Origin: *` on the file.
+
+On the share screen of a public list, **Check the file** reads it like a stranger would (no
+password) and says which of these work. In the phone apps it also says whether other websites may
+read it (CORS); a browser hides that answer from web pages, so the web version cannot tell.
+
+**If you used the file of [section 3](#3-server-a-let-the-web-app-talk-to-nextcloud-cors)**, you
+already have this: its "public" part sends `*` for `/public.php/dav/`. **If you wrote your own
+rule** that allows only your web app's address on `/public.php/dav/`, other websites are refused.
+Allowing every website there is safe: it is read-only (`GET`, `HEAD`, `OPTIONS`), it carries no
+password and no cookie, and what it serves is public anyway. Create
+`/etc/nginx/conf.d/cloud.example.org.d/triangulair-public-cors.conf`:
+
+```nginx
+# Public share links of this Nextcloud (public.php/dav): readable from any web page, read-only.
+# For TrianguLair's public lists in uMap and other websites. See docs/self-host-web.md in TrianguLair.
+set $tl_pub "";
+if ($uri ~ "^/public\.php/dav/") {
+    set $tl_pub "yes";
+}
+set $tl_pub_origin "";
+set $tl_pub_methods "";
+set $tl_pub_expose "";
+set $tl_pub_max_age "";
+if ($tl_pub = "yes") {
+    set $tl_pub_origin "*";
+    set $tl_pub_methods "GET, HEAD, OPTIONS";
+    set $tl_pub_expose "ETag, Content-Length, Last-Modified";
+    set $tl_pub_max_age "3600";
+}
+# Preflight (OPTIONS): answered here, before Nextcloud.
+set $tl_pub_preflight "${tl_pub}:${request_method}";
+if ($tl_pub_preflight = "yes:OPTIONS") {
+    return 204;
+}
+# Empty values add nothing: every other address is left as it was.
+more_set_headers "Access-Control-Allow-Origin: $tl_pub_origin";
+more_set_headers "Access-Control-Allow-Methods: $tl_pub_methods";
+more_set_headers "Access-Control-Expose-Headers: $tl_pub_expose";
+more_set_headers "Access-Control-Max-Age: $tl_pub_max_age";
+```
+
+and take `/public.php/dav/` out of your own rule (two rules setting the same header: the one
+nginx reads last wins). Then `nginx -t && systemctl reload nginx`. Nextcloud under a sub-path: put
+it in the `$uri` line, e.g. `"^/nextcloud/public\.php/dav/"`.
+
+Check it from any computer, without a password (replace `AbCdEf` with your share's token):
+
+```sh
+curl -s -o /dev/null -D - -H 'Origin: https://example.net' \
+  'https://cloud.example.org/public.php/dav/files/AbCdEf/public/lists.geojson'
+```
+
+Expected: `HTTP/2 200` and `access-control-allow-origin: *`. Instead:
+
+- `401`: the share link has a password; make a link without one for the read address.
+- `302` to a YunoHost login page (`…/yunohost/sso/`), or an HTML page: YunoHost asks visitors to
+  log in before Nextcloud. Share links then work only for YunoHost users. In the webadmin › Users ›
+  Manage groups and permissions, give **Visitors** Nextcloud's main permission (Nextcloud still
+  shows its own login page everywhere except share links).
+- `404`: no public list was published yet, or the read address is not the TrianguLair folder.
+
+If uMap still says *Cannot load remote data* while the check is fine: in uMap, *Import data*,
+paste the file's address, format *GeoJSON*, and choose *Link to the layer as remote data* (uMap's
+server reads it, and the map follows the file when it changes).
+
 ## 5. Install the app on a phone
 
 ### iPhone and iPad (Safari)
@@ -412,6 +495,7 @@ guide, keeps them apart; that is why it is the recommended setup.
 | No "Add to Home Screen" as an app / no install offer, the app does not open offline | The address must be `https://` with a valid certificate. The app files must be public ("Visitors" in My webapp's permissions). |
 | The storage test says CORS | [Section 3.2](#32-check-it): run the `curl` checks; check `$tl_app_origin`; `nginx -t && systemctl reload nginx`. |
 | A friend's places never load in the web app, but do on phones | Their storage needs the rule of [section 4](#4-friends-storages). |
+| A public list does not show in uMap | Share screen › *Check the file*, and [Public lists](#public-lists-umap-and-other-websites): the file must answer `200` without a password or login page. |
 | "Reload" never appears after an update | Close every tab or window of the app and open it again. Check that `sw.js` on the server is the new one (`curl -s https://triangulair.example.org/sw.js \| head -c 120` shows the version). |
 | Settings › Storage in this browser says "Not guaranteed" | Install the app on the Home Screen (iPhone) or with *Install app* (Android, computer), open it from there, and tap *Ask the browser to keep my data*. |
 

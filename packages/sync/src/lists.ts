@@ -390,14 +390,59 @@ export const UMAP_INSTANCE = 'https://umap.openstreetmap.fr';
 
 /**
  * "View on uMap": a new uMap map that imports the file (uMap's `dataUrl` and `dataFormat` query
- * parameters, read by `loadDataFromQueryString`; the instance fetches it through its proxy, so the
- * storage needs no CORS rule for uMap).
+ * parameters, read by `App.loadDataFromQueryString`). uMap does not read `dataUrl` from the
+ * browser: it wraps it in its own proxy (`App.proxyUrl`, `/ajax-proxy/{ttl}/?url=…`), so uMap's
+ * server downloads the file. The storage needs no CORS rule for this link, but the file must be
+ * readable by anyone on the Internet (no password, no login page, a public host: the proxy refuses
+ * private addresses).
+ *
+ * uMap decodes the value once more (`decodeURIComponent` after `URLSearchParams.get`): a file
+ * address with `%` escapes is encoded one more time so that uMap gets it back unchanged.
  */
 export function umapUrl(fileUrl: string, opts: { lang?: string; instance?: string } = {}): string {
   const u = new URL(fileUrl);
   if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new ListLinkError('uMap: the file must be on http(s)');
   const lang = opts.lang && /^[a-z]{2}(-[A-Za-z]{2})?$/.test(opts.lang) ? opts.lang : 'en';
   const base = (opts.instance ?? UMAP_INSTANCE).replace(/\/+$/, '');
-  const q = new URLSearchParams({ dataUrl: u.href, dataFormat: 'geojson' });
+  const dataUrl = u.href.includes('%') ? encodeURIComponent(u.href) : u.href;
+  const q = new URLSearchParams({ dataUrl, dataFormat: 'geojson' });
   return `${base}/${lang}/map/new/?${q.toString()}`;
+}
+
+/**
+ * Whether uMap's server can download a file at this address: false for hosts it cannot reach or
+ * refuses (its proxy rejects `localhost` and private, loopback and link-local addresses): an IP
+ * of a private range, a name without a dot, or a name under a local or reserved domain
+ * (`.local`, `.lan`, `.home.arpa`, `.internal`, `.test`, …). A public name is assumed to resolve
+ * to a public address (only DNS knows).
+ */
+export function umapCanReach(fileUrl: string): boolean {
+  let host: string;
+  try {
+    host = new URL(fileUrl).hostname.toLowerCase().replace(/\.$/, '');
+  } catch {
+    return false;
+  }
+  if (host.startsWith('[')) return !privateIpv6(host.slice(1, -1));
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (v4) return !privateIpv4(v4.slice(1).map(Number));
+  if (!host.includes('.')) return false;
+  return !/\.(local|localhost|localdomain|lan|home|corp|internal|intranet|private|home\.arpa|test|invalid|example)$/.test(host);
+}
+
+function privateIpv4([a = 0, b = 0]: number[]): boolean {
+  return (
+    a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224
+  );
+}
+
+function privateIpv6(ip: string): boolean {
+  // IPv4-mapped (`::ffff:192.168.0.1`, which the URL parser writes `::ffff:c0a8:1`).
+  const v4 = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(ip);
+  if (v4) {
+    const [hi, lo] = [parseInt(v4[1]!, 16), parseInt(v4[2]!, 16)];
+    return privateIpv4([hi >> 8, hi & 255, lo >> 8, lo & 255]);
+  }
+  return ip === '::' || ip === '::1' || /^f[cd]/.test(ip) || /^fe[89ab]/.test(ip) || /^ff/.test(ip);
 }

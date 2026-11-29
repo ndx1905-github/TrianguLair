@@ -285,8 +285,20 @@ test('link-only list: followed without being a contact, cut by a new link; publi
   const umap = new URL((await a.getByTestId('share-umap-url').textContent())!);
   expect(umap.origin).toBe('https://umap.openstreetmap.fr');
   expect(umap.pathname).toBe('/en/map/new/');
-  expect(umap.searchParams.get('dataUrl')).toBe(file);
+  // uMap reads `decodeURIComponent(searchParams.get('dataUrl'))` and downloads it through its own
+  // server (its proxy): the file's address, unchanged.
+  expect(decodeURIComponent(umap.searchParams.get('dataUrl')!)).toBe(file);
+  expect(umap.searchParams.get('dataUrl')).toBe(file); // no `%` in it: as is
   expect(umap.searchParams.get('dataFormat')).toBe('geojson');
+  await expect(a.getByTestId('share-public-ready')).toContainText('uMap’s server downloads the file');
+  // "Check the file": read like a stranger (no password). The file is there with both places; the
+  // test's read address is under `.test`, which uMap's server could not reach; a browser cannot
+  // see whether every other website may read it (CORS).
+  await a.getByTestId('share-public-check').click();
+  await expect(a.getByTestId('share-public-check-ok')).toContainText('Anyone can read the file, without a password (2 places of this list).', { timeout: 20_000 });
+  await expect(a.getByTestId('share-public-check-umap-no')).toBeVisible();
+  await expect(a.getByTestId('share-public-check-cors-unknown')).toBeVisible();
+  await expect(a.getByTestId('share-public-check-guide')).toBeVisible();
   const popup = anna.ctx.waitForEvent('page', { timeout: 10_000 }).catch(() => null);
   await a.getByTestId('share-umap').click();
   const opened = await popup;
