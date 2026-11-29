@@ -15,6 +15,7 @@ import {
   POI_TAP_LAYERS,
   analyzeStyle,
   needsOverpassAmenities,
+  overlayBeforeId,
   overlayLayers,
   overlayPlan,
   poiShownAt,
@@ -26,6 +27,7 @@ import { basePoiFromFeature, type BasePoi } from '../../places/basePoi';
 import { haversineM } from '@triangulair/data';
 import { osmClient } from '../../osm/client';
 import { clusterBubbleSize, clusterColors } from './cluster';
+import { orderedMarkers } from './markerOrder';
 import type { MapCluster, MapPin, MapViewProps } from './types';
 
 /**
@@ -49,6 +51,9 @@ import type { MapCluster, MapPin, MapViewProps } from './types';
  * water and transit layers are drawn under the zones, with their glyph images (assets/map-glyphs,
  * written by scripts/map-glyphs.mjs); toilets and water from Overpass when the style's tiles have
  * none. A tap on a place of the base map (ours, or the style's own) reports it (onBasePoiPress).
+ *
+ * Markers stack by markerOrder.ts (their zIndex, and drawn bottom first): the selected place, then
+ * the places matching the filter, then the greyed ones.
  */
 /** MapLibre Native's ambient cache cap (its default is 50 MB). */
 const AMBIENT_CACHE_BYTES = 100 * 1024 * 1024;
@@ -116,7 +121,7 @@ function nearestPoi(features: QueryFeature[], at: { lat: number; lon: number }, 
 /** Ignore a map press right after a pin press (both can fire on some platforms). */
 const PIN_PRESS_GUARD_MS = 350;
 
-function PinMarker({ pin, selected, onPress }: { pin: MapPin; selected: boolean; onPress: (id: string) => void }) {
+function PinMarker({ pin, selected, z, onPress }: { pin: MapPin; selected: boolean; z: number; onPress: (id: string) => void }) {
   const scale = pinScale(pin, selected);
   const dotsKey = pin.dots ? `${pin.dots.colors.join(',')}+${pin.dots.more}` : '';
   const { xml, width, height, offset } = useMemo(() => {
@@ -138,6 +143,7 @@ function PinMarker({ pin, selected, onPress }: { pin: MapPin; selected: boolean;
       lngLat={[pin.lon, pin.lat]}
       anchor={pin.badge ? 'center' : 'bottom'}
       offset={offset}
+      style={{ zIndex: z }}
       onPress={() => onPress(pin.id)}
     >
       <View style={{ width, height }} accessible accessibilityRole="button" accessibilityLabel={pin.label}>
@@ -147,11 +153,11 @@ function PinMarker({ pin, selected, onPress }: { pin: MapPin; selected: boolean;
   );
 }
 
-function ClusterMarker({ cluster, onPress }: { cluster: MapCluster; onPress: (id: string) => void }) {
+function ClusterMarker({ cluster, z, onPress }: { cluster: MapCluster; z: number; onPress: (id: string) => void }) {
   const size = clusterBubbleSize(cluster.count);
   const { fill, text } = clusterColors(cluster.color);
   return (
-    <Marker id={cluster.id} lngLat={[cluster.lon, cluster.lat]} anchor="center" onPress={() => onPress(cluster.id)}>
+    <Marker id={cluster.id} lngLat={[cluster.lon, cluster.lat]} anchor="center" style={{ zIndex: z }} onPress={() => onPress(cluster.id)}>
       <View
         style={[styles.cluster, { width: size, height: size, borderRadius: size / 2, backgroundColor: fill, opacity: cluster.color ? 1 : 0.75 }]}
         accessible
@@ -287,6 +293,8 @@ export default function Map({
   );
 
   const shapeData = useMemo(() => shapesToGeoJSON(shapes), [shapes]);
+  // Bottom first, and each with its zIndex (markerOrder.ts): greyed, then matching, then selected.
+  const markers = useMemo(() => orderedMarkers(pins, clusters, selectedPinId), [pins, clusters, selectedPinId]);
 
   const camKey = useRef<number | null>(null);
   useEffect(() => {
@@ -361,14 +369,15 @@ export default function Map({
         <Images images={GLYPH_IMAGES} />
         {overpassAmenities && <GeoJSONSource id={AMENITIES_SOURCE} data={amenities ?? { type: 'FeatureCollection', features: [] }} />}
         {overlayList.map((layer) => (
-          <Layer key={`${fallback.key}#${fallback.index}#${layer.id}`} {...(layer as unknown as LayerProps)} beforeId={OVERLAY_BEFORE} />
+          <Layer key={`${fallback.key}#${fallback.index}#${layer.id}`} {...(layer as unknown as LayerProps)} beforeId={info ? overlayBeforeId(info, layer.id) : OVERLAY_BEFORE} />
         ))}
-        {clusters.map((c) => (
-          <ClusterMarker key={c.id} cluster={c} onPress={handleClusterPress} />
-        ))}
-        {pins.map((pin) => (
-          <PinMarker key={pin.id} pin={pin} selected={pin.id === selectedPinId} onPress={handlePinPress} />
-        ))}
+        {markers.map((m) =>
+          m.kind === 'cluster' ? (
+            <ClusterMarker key={`c:${m.cluster.id}`} cluster={m.cluster} z={m.z} onPress={handleClusterPress} />
+          ) : (
+            <PinMarker key={`p:${m.pin.id}`} pin={m.pin} selected={m.selected} z={m.z} onPress={handlePinPress} />
+          ),
+        )}
       </MLMap>
     </View>
   );

@@ -15,8 +15,13 @@ import {
   WATER_ICON,
   WC_BADGE,
   WC_LABEL,
+  OVERLAY_BEFORE,
+  TRANSIT_COLOR,
+  TRANSIT_OPACITY,
+  TRANSIT_WIDTHS,
   analyzeStyle,
   hideTileIds,
+  overlayBeforeId,
   needsOverpassAmenities,
   overlayLayers,
   overlayPlan,
@@ -73,7 +78,7 @@ function imageIds(expr: unknown): string[] {
 
 describe('overlays: shops and places, toilets, drinking water, metro and tram over the base map', () => {
   it('reads what a style offers', () => {
-    expect(analyzeStyle(positron)).toEqual({ omtSource: 'openmaptiles', hasPoiLayer: false, poiLayerIds: [], textFont: ['Noto Sans Regular'], glyphs: true, own: false });
+    expect(analyzeStyle(positron)).toEqual({ omtSource: 'openmaptiles', hasPoiLayer: false, poiLayerIds: [], textFont: ['Noto Sans Regular'], glyphs: true, own: false, firstSymbolId: 'label' });
     expect(analyzeStyle(liberty)).toMatchObject({ hasPoiLayer: true, poiLayerIds: ['poi_r1'] });
     expect(analyzeStyle(other)).toMatchObject({ omtSource: null, hasPoiLayer: true, textFont: ['Roboto Regular'] });
     expect(analyzeStyle(triangulairStyle(false))).toMatchObject({ omtSource: 'openmaptiles', hasPoiLayer: false, own: true });
@@ -158,19 +163,56 @@ describe('overlays: shops and places, toilets, drinking water, metro and tram ov
     ]);
   });
 
-  it('metro and tram: thin muted tracks (dashed underground) and stations with names from 14', () => {
+  it('metro and tram: solid semi-transparent blue-violet tracks that read as a metro, stations with names from 14', () => {
     const info = analyzeStyle(triangulairStyle(false));
     const layers = overlayLayers(info, overlayPlan(info, all), false);
     expect(layers.map((l) => l.id)).toEqual([TRANSIT_TUNNEL, TRANSIT_LINE, POI_DOT, POI_LABEL, WATER_BADGE, WATER_ICON, WC_BADGE, WC_LABEL, STATION_DOT, STATION_LABEL]);
     const byId = Object.fromEntries(layers.map((l) => [l.id, l]));
+    const paint = (id: string) => byId[id]!.paint as Record<string, unknown>;
     expect(byId[TRANSIT_TUNNEL]).toMatchObject({ 'source-layer': 'transportation', type: 'line' });
-    expect((byId[TRANSIT_TUNNEL]!.paint as Record<string, unknown>)['line-dasharray']).toEqual([2, 2]);
-    expect((byId[TRANSIT_LINE]!.paint as Record<string, unknown>)['line-dasharray']).toBeUndefined();
+    // Never dashed, underground included; underground a little lighter.
+    expect(paint(TRANSIT_TUNNEL)['line-dasharray']).toBeUndefined();
+    expect(paint(TRANSIT_LINE)['line-dasharray']).toBeUndefined();
+    expect(paint(TRANSIT_LINE)['line-opacity']).toBe(TRANSIT_OPACITY.line);
+    expect(TRANSIT_OPACITY.line).toBeGreaterThanOrEqual(0.5);
+    expect(TRANSIT_OPACITY.line).toBeLessThanOrEqual(0.6);
+    expect(paint(TRANSIT_TUNNEL)['line-opacity']).toBeLessThan(TRANSIT_OPACITY.line);
+    expect(paint(TRANSIT_TUNNEL)['line-opacity']).toBeGreaterThan(0.4);
+    // About 3 px at zoom 12, 5 to 6 px from 16; trams a little thinner.
+    const width = (z: number) => TRANSIT_WIDTHS.find(([wz]) => wz === z)!;
+    expect(width(12)[1]).toBe(3);
+    expect(width(16)[1]).toBeGreaterThanOrEqual(5);
+    expect(width(16)[1]).toBeLessThanOrEqual(6);
+    for (const [, metro, tram] of TRANSIT_WIDTHS) expect(tram).toBeLessThan(metro);
+    const w = JSON.stringify(paint(TRANSIT_LINE)['line-width']);
+    expect(w).toContain('"tram"');
+    expect(paint(TRANSIT_TUNNEL)['line-width']).toEqual(paint(TRANSIT_LINE)['line-width']);
+    // A blue-violet, light and dark.
+    expect(paint(TRANSIT_LINE)['line-color']).toBe(TRANSIT_COLOR.light);
+    const dark = Object.fromEntries(overlayLayers(info, overlayPlan(info, all), true).map((l) => [l.id, l]));
+    expect((dark[TRANSIT_LINE]!.paint as Record<string, unknown>)['line-color']).toBe(TRANSIT_COLOR.dark);
+    for (const c of [TRANSIT_COLOR.light, TRANSIT_COLOR.dark]) {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+      expect(b).toBeGreaterThan(r!);
+      expect(r).toBeGreaterThan(g!);
+    }
     expect(JSON.stringify(byId[TRANSIT_LINE]!.filter)).toContain('"subway"');
     expect(JSON.stringify(byId[TRANSIT_LINE]!.filter)).toContain('"tram"');
     expect(byId[STATION_DOT]).toMatchObject({ 'source-layer': 'poi', minzoom: 14 });
     expect(JSON.stringify(byId[STATION_DOT]!.filter)).toContain('"tram_stop"');
     expect(byId[STATION_LABEL]).toMatchObject({ minzoom: 14 });
+    expect(valid(triangulairStyle(true), [...Object.values(dark)])).toEqual([]);
+  });
+
+  it('the tracks go under the style’s names, the rest under the zones', () => {
+    const info = analyzeStyle(positron);
+    expect(overlayBeforeId(info, TRANSIT_LINE)).toBe('label');
+    expect(overlayBeforeId(info, TRANSIT_TUNNEL)).toBe('label');
+    expect(overlayBeforeId(info, POI_DOT)).toBe(OVERLAY_BEFORE);
+    expect(overlayBeforeId(analyzeStyle(blankStyle(false)), TRANSIT_LINE)).toBe(OVERLAY_BEFORE);
+    const own = analyzeStyle(triangulairStyle(false));
+    const ownLayers = triangulairStyle(false).layers as { id: string; type: string }[];
+    expect(ownLayers.find((l) => l.id === own.firstSymbolId)?.type).toBe('symbol');
   });
 
   it('leaves out the places that are pins too (by tile feature id), with valid filters', () => {

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { demo, expect, jump, openMap, test } from './helpers';
+import { demo, expect, jump, openMap, openPin, test } from './helpers';
 
 /** The pin of a demo place, after centering the map on it (zoom 16: no clusters). */
 async function pinAt(page: Page, n: number, lat: number, lon: number) {
@@ -56,6 +56,45 @@ test('with a filter, coloured cluster bubbles count only the matching places', a
   // What the coloured bubbles and pins say is what matches; the greyed places are counted apart.
   expect(counts.coloured + counts.pins).toBe(matching);
   expect(counts.coloured + counts.pins + counts.faded + counts.greyedPins).toBe(total);
+});
+
+test('with a filter, matching pins and bubbles are drawn above the greyed ones', async ({ page }) => {
+  await openMap(page);
+  await page.getByTestId('filter-tag-Bar').click();
+  await expect(page.getByTestId('filter-count')).toHaveText(/^\d+ of \d+ places$/);
+  /** The stacking (computed z-index) of the matching and greyed markers drawn. */
+  const stacking = () =>
+    page.evaluate(() => {
+      const z = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)].map((e) => Number(getComputedStyle(e).zIndex));
+      return {
+        matching: [...z('[data-cluster-id][data-match="1"]'), ...z('[data-pin-id]:not([data-greyed])')],
+        greyed: [...z('[data-cluster-id][data-match="0"]'), ...z('[data-pin-id][data-greyed]')],
+      };
+    });
+  for (const zoom of [11, 13, 14.5]) {
+    await jump(page, 48.865, 2.358, zoom);
+    await expect(page.locator('[data-pin-id], [data-cluster-id]').first()).toBeAttached();
+    const { matching, greyed } = await stacking();
+    expect(matching.length).toBeGreaterThan(0);
+    expect(greyed.length).toBeGreaterThan(0);
+    expect(matching.every(Number.isFinite) && greyed.every(Number.isFinite)).toBe(true);
+    expect(Math.min(...matching)).toBeGreaterThan(Math.max(...greyed));
+  }
+  // The selected place above all: a greyed one, opened from its pin.
+  await openPin(page, demo(1), 48.8713, 2.3633);
+  // Zoomed out, the card still open: the others around (the selected one is never in a bubble).
+  await jump(page, 48.865, 2.358, 13);
+  await expect(page.getByTestId('place-card')).toBeVisible();
+  const selected = page.locator(`[data-pin-id="${demo(1)}"]`);
+  await expect(selected).toBeAttached();
+  const top = Number(await selected.evaluate((e) => getComputedStyle(e).zIndex));
+  const others = await page.evaluate(
+    (id) => [...document.querySelectorAll<HTMLElement>('[data-pin-id], [data-cluster-id]')].filter((e) => e.dataset.pinId !== id).map((e) => Number(getComputedStyle(e).zIndex)),
+    demo(1),
+  );
+  await expect(selected).toHaveAttribute('data-greyed', '1');
+  expect(others.length).toBeGreaterThan(0);
+  expect(top).toBeGreaterThan(Math.max(...others));
 });
 
 test('filter by "open now"', async ({ page }) => {
