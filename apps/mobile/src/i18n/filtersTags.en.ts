@@ -22,7 +22,7 @@ export const enFiltersTags: Messages = {
   'fb.text': 'Search in name, tags, comments',
   'fb.textPill': '“{text}”',
   'fb.manageTags': 'Manage tags',
-  'fb.unknown': { one: '{count} without the info (faded)', other: '{count} without the info (faded)' },
+  'fb.unknown': { one: '{count} without the info', other: '{count} without the info' },
   'fb.friendTag': '{name} · {person}',
   'fb.friendTagA11y': { one: '{name}, tag of {person}, {count} place', other: '{name}, tag of {person}, {count} places' },
   'fb.charge': 'Entry ≤ €{max}',

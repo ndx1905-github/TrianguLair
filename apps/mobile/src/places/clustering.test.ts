@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { clusterPins, clusterPinsByMatch, expansionZoom, majorityColor } from './clustering';
+import { clusterPins, expansionZoom, majorityColor } from './clustering';
 import { clusterBubbleSize, clusterColors } from '../components/map/cluster';
 
 const pt = (id: string, lat: number, lon: number, color: string | null = '#EF4444') => ({ id, lat, lon, color });
@@ -48,26 +48,6 @@ describe('clusterPins', () => {
     const z = expansionZoom(c, 12, { width: 390, height: 844 });
     expect(z).toBeGreaterThanOrEqual(14);
     expect(z).toBeLessThanOrEqual(18);
-  });
-});
-
-describe('clusterPinsByMatch (a filter is on)', () => {
-  it('a coloured bubble counts only the places that match; the greyed ones gather apart', () => {
-    // 13 matching places among 133 at the same spot.
-    const matching = Array.from({ length: 13 }, (_, i) => pt(`m${i}`, 48.86 + i * 1e-5, 2.35, '#EF4444'));
-    const greyed = Array.from({ length: 120 }, (_, i) => pt(`g${i}`, 48.86 + i * 1e-5, 2.3501, null));
-    const r = clusterPinsByMatch([...greyed, ...matching], { zoom: 12 });
-    const coloured = r.clusters.filter((c) => c.color !== null);
-    const grey = r.clusters.filter((c) => c.color === null);
-    expect(coloured.map((c) => c.count)).toEqual([13]);
-    expect(coloured[0]!.memberIds.every((id) => id.startsWith('m'))).toBe(true);
-    expect(grey.map((c) => c.count)).toEqual([120]);
-    expect(grey[0]!.id).toMatch(/^cluster:grey:/);
-    expect(new Set(r.clusters.map((c) => c.id)).size).toBe(r.clusters.length);
-    // Every place once.
-    expect(r.clusters.reduce((n, c) => n + c.count, 0) + r.singles.length).toBe(133);
-    // No filter (no greyed pin): the same as one pass.
-    expect(clusterPinsByMatch(PARIS, { zoom: 12 })).toEqual(clusterPins(PARIS, { zoom: 12 }));
   });
 });
 

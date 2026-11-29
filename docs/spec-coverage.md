@@ -121,7 +121,7 @@ the web test build) from meeting a v1 promise.
 | MVP | Sub-tags ("Restaurant › Neapolitan pizza") | done | `parent_id` (`data/sqlite/schema.ts`), `app/tags/tree.ts`; card paths, sub-tag narrowing in the filter; shot `phone-tag-editor.png` | — |
 | MVP | Filter bar: categories, sub-filters, OSM criteria, status, visibility, price level, text | done | `app/components/FilterBar.tsx`, `app/places/filters.ts`; `filters.test.ts`, `filters/pills.test.ts`; e2e `map-filters.spec.ts` | — |
 | MVP | Filter bar collapsible into one line, state remembered | done | `app/filters/storage.ts`, `pills.ts`; `storage.test.ts`; shot `phone-filters-collapsed.png` | — |
-| MVP | Filtered display: matching pins in color, others grey, faded, smaller | done | `app/pins/build.ts`, `pinSvg.ts` (grey, 40 %, 0.72×); shot `phone-map-filters.png` | — |
+| MVP | Filtered display: only the matching places on the map (the selected one stays) | done | `places/filters.ts` (`shownOnMap`), `app/index.tsx`; unit `filters.test.ts`; e2e `map-filters.spec.ts`; shot `phone-map-filters.png` | — |
 | MVP | Comment with its own visibility (private / friends / public; friends by default) | done | `app/components/SaveEditor.tsx`; schema default `friends`; friends see non-private comments (`repository.ts` ~514), public lists carry public comments only (`sync/public-lists.ts`); sync `scenarios.test.ts` "comments by visibility" | — |
 | MVP | Status "to try / tried / favorite" | done | `SaveEditor.tsx`; status filter; list rows show it | — |
 | MVP | Price level € to €€€€ | partial | Entered in `SaveEditor.tsx`, filterable. Not shown in list rows (`app/app/list.tsx`) or the card's friends section; the friends' average is not computed | Price everywhere |
@@ -266,7 +266,7 @@ the web test build) from meeting a v1 promise.
 | Filters | Second-hand, organic | done | CRITERIA | — |
 | Filters | Price level entered by the user, with the friends' average | partial | Entry and filter done; no friends' average (`app/places/model.ts` sets only mine despite its comment) | Price everywhere |
 | Filters | A filter appears only if displayed places have the info, with its count | done | `filters.ts` (offered when some place has it; counts); `filters.test.ts` | — |
-| Filters | Places without the info shown faded in an "unknown" group | done | `pins/build.ts` (unknown drawn faded) | — |
+| Filters | Places without the info in an "unknown" group: counted, faded in the list, off the map | done | `places/filters.ts` (`unknown`), `app/list.tsx`, `FilterBar.tsx` | — |
 | Filters | Card offers to fill in missing info and contribute to OSM | missing | Nothing | Place card, second pass |
 
 ### Zones

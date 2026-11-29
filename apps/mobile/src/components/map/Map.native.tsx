@@ -53,7 +53,7 @@ import type { MapCluster, MapPin, MapViewProps } from './types';
  * none. A tap on a place of the base map (ours, or the style's own) reports it (onBasePoiPress).
  *
  * Markers stack by markerOrder.ts (their zIndex, and drawn bottom first): the selected place, then
- * the places matching the filter, then the greyed ones.
+ * the bubbles, then the pins (greyed ones, outside a list in its preview, last).
  */
 /** MapLibre Native's ambient cache cap (its default is 50 MB). */
 const AMBIENT_CACHE_BYTES = 100 * 1024 * 1024;
@@ -159,7 +159,7 @@ function ClusterMarker({ cluster, z, onPress }: { cluster: MapCluster; z: number
   return (
     <Marker id={cluster.id} lngLat={[cluster.lon, cluster.lat]} anchor="center" style={{ zIndex: z }} onPress={() => onPress(cluster.id)}>
       <View
-        style={[styles.cluster, { width: size, height: size, borderRadius: size / 2, backgroundColor: fill, opacity: cluster.color ? 1 : 0.75 }]}
+        style={[styles.cluster, { width: size, height: size, borderRadius: size / 2, backgroundColor: fill }]}
         accessible
         accessibilityRole="button"
         accessibilityLabel={cluster.label}
@@ -293,7 +293,7 @@ export default function Map({
   );
 
   const shapeData = useMemo(() => shapesToGeoJSON(shapes), [shapes]);
-  // Bottom first, and each with its zIndex (markerOrder.ts): greyed, then matching, then selected.
+  // Bottom first, and each with its zIndex (markerOrder.ts): pins, then bubbles, then the selected place.
   const markers = useMemo(() => orderedMarkers(pins, clusters, selectedPinId), [pins, clusters, selectedPinId]);
 
   const camKey = useRef<number | null>(null);

@@ -297,13 +297,14 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   await expect(item).toContainText('Best cider in the Marais');
   await expect(item.getByTestId('whatsnew-unseen')).toBeVisible();
   await shot(b, 'phone-whatsnew.png');
-  // Comments only, then "See on the map": her place in color, the others faded.
+  // Comments only, then "See on the map": only her place on the map (like a filter).
   await b.getByTestId('whatsnew-type-comments').click();
   await expect(b.getByTestId('whatsnew-item-followed')).toHaveCount(0);
   await b.getByTestId('whatsnew-map').click();
   await expect(b.getByTestId('whatsnew-highlight')).toBeVisible();
-  await expect(b.locator('[data-pin-id][data-greyed]').first()).toBeAttached({ timeout: 15_000 });
-  expect(await b.locator('[data-pin-id]:not([data-greyed])').count()).toBeLessThanOrEqual(2);
+  await expect(b.locator('[data-pin-id]')).toHaveCount(1, { timeout: 15_000 });
+  await expect(b.locator('[data-pin-id][data-greyed]')).toHaveCount(0);
+  await expect(b.locator('[data-cluster-id]')).toHaveCount(0);
   // A single place: "See on the map" also opens its card, which covers the bar once it has slid
   // in (clicking the bar before that was a race the test only won while the sheet was moving).
   await b.getByTestId('card-close').click();

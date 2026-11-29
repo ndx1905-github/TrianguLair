@@ -51,7 +51,7 @@ export interface AppUiState {
    */
   trashed: (Trashed & { key: number }) | null;
   setTrashed: (t: Trashed | null) => void;
-  /** What's new "See on the map": these places stay in color, the others are faded. */
+  /** What's new "See on the map": only these places on the map (like a filter). */
   highlight: { placeIds: string[]; key: number } | null;
   setHighlight: (placeIds: string[] | null) => void;
 }

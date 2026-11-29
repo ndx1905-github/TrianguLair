@@ -13,8 +13,9 @@
  *   sub-filters: kind (restaurant, bar…), cuisine, museum type, shop type.
  * - Practical criteria from OSM (open now, happy hour, terrace, reservation,
  *   free entry, second-hand, organic), diets and "entry under €X": a place
- *   without the information is not silently excluded, it is "unknown", drawn
- *   faded like the places outside the filter.
+ *   without the information is not silently excluded, it is "unknown": faded
+ *   in the list like the places outside the filter (counted in the filter
+ *   bar), and off the map like them.
  * - My data: status, visibility (only me / shared / friends' places), price
  *   level, text. "Also at my friends'" is a criterion that is never unknown.
  * - Places confirmed closed are hidden unless the "Closed" status is chosen
@@ -88,7 +89,7 @@ export const EMPTY_FILTER: FilterState = { tagIds: [], criteria: [] };
 
 /**
  * - match / nomatch;
- * - unknown: the place lacks the source information (drawn like nomatch);
+ * - unknown: the place lacks the source information (treated like nomatch);
  * - hidden: not displayed at all (closed place, closed status not chosen).
  */
 export type Match = 'match' | 'nomatch' | 'unknown' | 'hidden';
@@ -118,6 +119,15 @@ export function activeFilterCount(f: FilterState): number {
 
 export function isFilterActive(f: FilterState): boolean {
   return activeFilterCount(f) > 0;
+}
+
+/**
+ * Whether a place is drawn on the main map: with a filter on, only the places that match (spec
+ * "Filtered display"), plus the one whose card is open; closed places never (unless chosen).
+ */
+export function shownOnMap(match: Match, filterActive: boolean, selected: boolean): boolean {
+  if (match === 'hidden') return false;
+  return !filterActive || match === 'match' || selected;
 }
 
 export function toggleIn<T>(list: readonly T[], value: T): T[] {

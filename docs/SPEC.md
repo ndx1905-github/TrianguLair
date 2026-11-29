@@ -200,7 +200,7 @@ The MVP covers solo use and sharing between friends via WebDAV storage and per-p
 - [ ] Place card automatically enriched: practical info, free photos and opening hours when they exist (details below)
 - [ ] Personal tags with color and icon, sub-tags possible ("Restaurant › Neapolitan pizza")
 - [ ] **Filter bar** on the map and the list: categories, sub-filters of the category (types of cuisine, museum, shop), practical criteria from OSM (open now, happy hour, terrace, diet, reservation, free entry, entry price), status, visibility, price level, text search; collapsible into a one-line summary, state remembered
-- [ ] Filtered display: matching pins stay in color, the others are grayed out, faded and smaller, and drawn under the matching ones (pins and bubbles; the selected place above all)
+- [ ] Filtered display: with a filter on, the map shows only the matching places (the place whose card is open stays, above all); the filter bar still counts them ("13 of 1130 places"); in the list, the others are faded
 - [ ] Comment with its own visibility: private, friends or public (friends by default; "public" makes it visible in public lists); status "to try / tried / favorite", my rating (1 to 5 stars, seen by my friends but not in public or link-only lists), price level (€ to €€€€), personal photos
 - [ ] **Comment languages**: the language of my comment is detected on the device when I save it (the browser's on-device Language Detector when it has one, else a small local word list for the main European languages; never over the network) and I can correct it in manage mode. I can add **versions of my comment in other languages** ("Add a version in another language", English by default for a French comment; at most 6 languages of 5,000 characters each), written by me or suggested by "Suggest a translation" (the browser's on-device Translator first, else my own Ollama server if I set one in Settings › Translation; hidden otherwise), always reviewed and saved by me, never translated in the background. Versions follow the comment's visibility (private, friends, public: also in public and link-only lists). Readers (friends, the public page) see the version in their language when there is one ("Version by the author in …", "Show original"), else the original, marked with its language (`lang`) so their browser or system can translate it; when their browser translates on the device (Translator API) a "Translate" action translates it there ("Translated on this device", "Show original")
 - [ ] **Sharing a place**: shared with friends by default; the Sharing section of the card lets you make it private, or add it to one or more sharing lists; a private place never appears for others, nor in the "friends" counters, nor in any list
@@ -376,7 +376,7 @@ Price level for restaurants and bars: absent from OSM (a tag proposal was abando
 Common rules:
 
 - A filter only appears if enough displayed places have the information, with their count.
-- A place without the information is not silently excluded: it appears in an "unknown info" group, faded like places outside the filter.
+- A place without the information is not silently excluded: it is counted in an "unknown info" group, and treated like places outside the filter (faded in the list, not on the map).
 - The place card offers to fill in missing information, and to contribute it to OpenStreetMap if the user wishes.
 
 ### Zones
@@ -461,7 +461,7 @@ Pins on the map:
 - **Size**: about 34 px by default, 40 px for the selected place, 24 px when zoomed out; icon at about 60% of the diameter (21 px at normal size), with a thickened stroke for legibility; touch target of at least 44 px in all cases.
 - **Friends' places, whose map**: each friend has a colour, taken from the tag palette and chosen from their identifier (the same on every device), which I can change on their page. A pin saved by friends shown carries a small dot in each one's colour (about 8 to 10 px, white outline) at the top right of its head, my places included when friends have them too: up to 3 dots, then "+n". The dots keep their size in pixels on smaller pins (outside the filter) and do not change the clusters; the pin's spoken label says whose maps it is on. The count of friends is not written on the pin: the details (who, when, comments) are in the place card. An "Also at my friends'" filter highlights places my friends have too.
 - **Statuses**: "maybe closed" is signaled by a small gray cross; other statuses go through filters, not through the pin's appearance.
-- **Clustering**: when zoomed out, a bubble with the number of places, in the color of the majority tag. With a filter on, the places that match and the greyed ones are grouped apart: a coloured bubble counts only matching places, the greyed ones gather in faded grey bubbles.
+- **Clustering**: when zoomed out, a bubble with the number of places, in the color of the majority tag. With a filter on, only the matching places are on the map, so a bubble counts only matching places.
 
 Colors and categories:
 
@@ -487,7 +487,7 @@ Main screens:
 - **Place card** as a panel sliding up from the bottom, in two modes. **Read** (when a place opens, and the only mode for a friend's place, with "Add to my places"): name and kind, my status and rating on one line, my comment and my friends' first, only the tags this place has, the closure notice if any, today's opening and the address on one line each, Directions, photos, then "On the maps of: Ben, Léa" with their dots (a name shows only that person's places). **Edit** (manage mode) shows everything: the tag picker, status, rating, price, comment and its visibility, sharing, lists, "Report closed", the trash and all the OpenStreetMap details. In "Lists", only manual lists can be ticked; the automatic (filter) lists the place is in are named on one read-only line.
 - **A friend's page**: their colour, and "See their places on the map" (shows only theirs).
 - **List**: same colored pills at the start of the line, distance on the right.
-- **What's new**: friends' activity since the last visit (places added, comments, lists shared with me, closures reported), grouped by day, filterable by type and by friend; unseen items are marked with a dot. A "See on the map" button activates the "what's new" filter (other places are faded). Badge on the tab; no notifications, the news appears when the app is opened.
+- **What's new**: friends' activity since the last visit (places added, comments, lists shared with me, closures reported), grouped by day, filterable by type and by friend; unseen items are marked with a dot. A "See on the map" button activates the "what's new" filter (only those places on the map). Badge on the tab; no notifications, the news appears when the app is opened.
 
 To produce in phase 0: mockups of these four screens and a board of icons and colors, to be validated before development.
 

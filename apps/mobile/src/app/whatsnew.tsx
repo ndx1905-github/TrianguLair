@@ -1,7 +1,7 @@
 /**
  * What's new (spec "Interface", T-210): friends' activity since my last visit, grouped by day,
- * filterable by type and by friend; unseen items have a dot. "See on the map" highlights their places
- * (the others are faded). Pull to refresh runs a sync pass. Leaving the screen counts as the visit.
+ * filterable by type and by friend; unseen items have a dot. "See on the map" shows only their
+ * places on the map (like a filter). Pull to refresh runs a sync pass. Leaving the screen counts as the visit.
  * My own places that may no longer exist according to OpenStreetMap (closed-place check, import) are
  * listed too, with their own icon and type: tapping one opens its card, where I can answer.
  */

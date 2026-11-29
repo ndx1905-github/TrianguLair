@@ -11,6 +11,7 @@ import {
   filteredTagOf,
   matchPlace,
   pruneSubFilters,
+  shownOnMap,
   subDimensionsFor,
   summarize,
   type FilterablePlace,
@@ -267,5 +268,18 @@ describe('summary of the full bar', () => {
     for (const p of many) if (matchPlace(p, f, ctx) !== 'nomatch') n++;
     expect(n).toBeGreaterThan(0);
     expect(performance.now() - t0).toBeLessThan(300);
+  });
+});
+
+describe('the main map with a filter on', () => {
+  it('shows only the matching places, plus the selected one; closed places never', () => {
+    expect(shownOnMap('match', true, false)).toBe(true);
+    expect(shownOnMap('nomatch', true, false)).toBe(false);
+    expect(shownOnMap('unknown', true, false)).toBe(false);
+    expect(shownOnMap('nomatch', true, true)).toBe(true);
+    expect(shownOnMap('hidden', true, true)).toBe(false);
+    // No filter: everything but the closed places.
+    expect(shownOnMap('nomatch', false, false)).toBe(true);
+    expect(shownOnMap('hidden', false, false)).toBe(false);
   });
 });

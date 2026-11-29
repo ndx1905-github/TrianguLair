@@ -55,8 +55,8 @@ import type { MapCluster, MapPin, MapRegion, MapViewProps } from './types';
  * tiles have none (amenitiesOverpass.ts). A tap on a place of the base map (ours, or the style's
  * own) reports it (onBasePoiPress) instead of a tap on the map; the cursor is a pointer over one.
  *
- * Markers stack by markerOrder.ts (CSS z-index): the selected place, then the places matching the
- * filter, then the greyed ones.
+ * Markers stack by markerOrder.ts (CSS z-index): the selected place, then the bubbles, then the
+ * pins (greyed ones, outside a list in its preview, last).
  */
 type MapLibreModule = typeof import('maplibre-gl');
 
@@ -118,13 +118,11 @@ function makeClusterElement(c: MapCluster, onPress: (id: string) => void): HTMLE
   el.setAttribute('aria-label', c.label);
   el.title = c.label;
   el.dataset.clusterId = c.id;
-  // For the end-to-end tests: a coloured bubble (matching places) or a faded one (greyed).
-  el.dataset.match = c.color ? '1' : '0';
   el.style.cssText =
     `width:${size}px;height:${size}px;border-radius:50%;border:2.5px solid #fff;` +
     `box-shadow:0 0 0 1px rgba(15,23,42,0.35),0 2px 6px rgba(0,0,0,0.25);background:${fill};` +
-    `color:${text};font:700 ${size > 40 ? 15 : 13}px system-ui,sans-serif;cursor:pointer;padding:0;z-index:${clusterZIndex(c)};` +
-    `display:flex;align-items:center;justify-content:center;opacity:${c.color ? 1 : 0.75}`;
+    `color:${text};font:700 ${size > 40 ? 15 : 13}px system-ui,sans-serif;cursor:pointer;padding:0;z-index:${clusterZIndex()};` +
+    `display:flex;align-items:center;justify-content:center`;
   el.textContent = String(c.count);
   el.addEventListener('click', (ev) => {
     ev.stopPropagation();
