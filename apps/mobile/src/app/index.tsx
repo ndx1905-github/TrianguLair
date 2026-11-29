@@ -29,7 +29,7 @@ import { useIsDark, useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { buildPin, pinClusterColor, pinLabel, toMapCluster } from '../pins/build';
 import { fitCamera } from '../places/camera';
-import { clusterPins, expansionZoom } from '../places/clustering';
+import { clusterPinsByMatch, expansionZoom } from '../places/clustering';
 import { EMPTY_FILTER, expandTagSelection, isFilterActive, matchPlace, summarize } from '../places/filters';
 import { useClosureCheck } from '../closure/useClosureCheck';
 import { useAppState } from '../state/AppState';
@@ -41,6 +41,7 @@ import { useFriendColors } from '../sync/friendColors';
 import { joinNames, usePersonName } from '../sync/FriendsPicker';
 import { LocateButton, useLocate } from '../location/LocateButton';
 import { zoomForFix, type Fix } from '../location';
+import { basePoiParams, type BasePoi } from '../places/basePoi';
 
 /** Places are loaded for the visible area plus this margin on each side. */
 const VIEWPORT_MARGIN = 0.25;
@@ -157,7 +158,8 @@ function MapScreen() {
     const selected = all.filter((p) => p.id === selectedId);
     const badges = all.filter((p) => p.badge && p.id !== selectedId);
     const rest = all.filter((p) => p.id !== selectedId && !p.badge).map((p) => ({ ...p, color: pinClusterColor(p) }));
-    const res = clusterPins(rest, { zoom: region?.zoom ?? initial.zoom });
+    // Matching places and greyed ones in bubbles of their own: a coloured bubble's number is what matches.
+    const res = clusterPinsByMatch(rest, { zoom: region?.zoom ?? initial.zoom });
     return {
       pins: [...badges, ...res.singles, ...selected],
       clusters: res.clusters,
@@ -184,6 +186,8 @@ function MapScreen() {
     (at: LatLon) => router.push({ pathname: '/add', params: { lat: String(at.lat), lon: String(at.lon), manual: '1' } }),
     [router],
   );
+  // A tap on a shop or restaurant of the base map: its add form at once (basePoi.ts).
+  const onBasePoiPress = useCallback((poi: BasePoi) => router.push({ pathname: '/add', params: basePoiParams(poi) }), [router]);
 
   const myPlaces = useMemo(() => repo.queryPlaces({ source: 'mine', limit: 5000 }).length, [repo, version]);
   const protect = protectState({
@@ -227,6 +231,7 @@ function MapScreen() {
           else if (barOpen) setAutoCollapsed(true);
         }}
         onLongPress={onLongPress}
+        onBasePoiPress={onBasePoiPress}
         onRegionChange={setRegion}
         onUserMoveStart={() => filterOpen && setAutoCollapsed(true)}
         shapes={shapes}

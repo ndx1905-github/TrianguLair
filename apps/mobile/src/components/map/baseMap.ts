@@ -44,13 +44,17 @@ export interface BaseMapOverlays {
   pois: boolean;
   /** Public toilets (from the tiles, or from Overpass when the tiles have none). */
   toilets: boolean;
+  /** Public drinking water (likewise). */
+  water: boolean;
+  /** Metro and tram lines and their stations (from the tiles only). */
+  transit: boolean;
 }
 
 /** The styles to try for one theme (the built-in style is added by `styleChain`). */
 export interface BaseMapSpec {
   styles: readonly BaseMapStyle[];
   dark: boolean;
-  /** Default: neither shops nor toilets. Not part of `specKey` (no style reload when they change). */
+  /** Default: nothing drawn over the base map. Not part of `specKey` (no style reload when they change). */
   overlays?: BaseMapOverlays;
 }
 

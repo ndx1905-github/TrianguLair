@@ -3,16 +3,17 @@
  * this file in <export>/sw.js before service-worker.js; the unit tests load it with require().
  *
  * Only the base map: the style, TileJSON, sprites, glyphs and tiles of the configured map hosts
- * (OpenFreeMap, Jawg, and the hosts of the build's EXPO_PUBLIC_MAP_* addresses). Nothing else is
- * ever stored here.
+ * (OpenFreeMap, and the hosts of the build's EXPO_PUBLIC_MAP_* addresses). Nothing else is ever
+ * stored here.
  *
  * - stale-while-revalidate: a copy younger than FRESH is answered from the cache; an older one is
  *   answered too and refreshed in the background; one older than MAX_AGE (30 days) is not
  *   answered while the network works (it is when offline), and is deleted by the next trim;
  * - capped: MAX_ENTRIES entries and MAX_BYTES (80 MB); the least recently used go first (the use
  *   order is kept in memory, and starts from the write order when the worker starts);
- * - keyed without the access token: a Jawg address's `access-token` is removed from the key, so the
- *   token is never written to the cache's index (the network request keeps it);
+ * - keyed without any access token: an address's `access-token` / `access_token` (a self-hoster's
+ *   own map host may need one) is removed from the key, so a token is never written to the cache's
+ *   index (the network request keeps it);
  * - a versioned cache of its own per app (scope), so a future format just changes the version.
  */
 'use strict';
@@ -25,11 +26,7 @@ const BASEMAP_DEFAULTS = {
   freshMs: 24 * 3600 * 1000,
   /** A single response larger than this is never stored. */
   maxEntryBytes: 4 * 1024 * 1024,
-  hosts: [
-    { host: 'tiles.openfreemap.org' },
-    { host: 'api.jawg.io', paths: ['/styles/', '/glyphs/', '/fonts/', '/sprites/', '/tiles/'] },
-    { host: 'tile.jawg.io' },
-  ],
+  hosts: [{ host: 'tiles.openfreemap.org' }],
 };
 
 /** Query parameters that carry a secret: never part of a cache key. */

@@ -27,6 +27,16 @@ export function setSetting(key: string, value: string): void {
   }
 }
 
+/** Deletes one value (a setting that is gone). */
+export function removeSetting(key: string): void {
+  memory.delete(key);
+  try {
+    globalThis.localStorage?.removeItem(`triangulair:${key}`);
+  } catch {
+    // blocked storage: nothing was kept there
+  }
+}
+
 /** Remote wipe: every per-device value (profile, filters, choices). */
 export function clearSettings(): void {
   memory.clear();

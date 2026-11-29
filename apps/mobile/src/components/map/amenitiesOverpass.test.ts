@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { ToiletsLoader, buildToiletsQuery, tileBBox, tilesFor, toFeatures } from './toiletsOverpass';
+import { AmenitiesLoader, amenityKind, buildAmenitiesQuery, tileBBox, tilesFor, toFeatures } from './amenitiesOverpass';
 
-describe('public toilets from Overpass (styles whose tiles have none)', () => {
+describe('public toilets and drinking water from Overpass (styles whose tiles have none)', () => {
   it('splits the visible area into zoom-15 tiles, centre first', () => {
     // About 1 km around the Marais.
     const tiles = tilesFor([2.35, 48.855, 2.365, 48.862]);
@@ -13,22 +13,38 @@ describe('public toilets from Overpass (styles whose tiles have none)', () => {
     expect(b.east).toBeGreaterThan(b.west);
   });
 
-  it('asks for amenity=toilets only, with centres for ways', () => {
-    const q = buildToiletsQuery({ south: 48.85, west: 2.35, north: 48.86, east: 2.36 });
+  it('asks for toilets and drinking water in one query, with tags and centres for ways', () => {
+    const q = buildAmenitiesQuery({ south: 48.85, west: 2.35, north: 48.86, east: 2.36 });
     expect(q).toContain('nwr["amenity"="toilets"](48.850000,2.350000,48.860000,2.360000);');
-    expect(q).toContain('out center qt');
-    expect(toFeatures([{ type: 'node', id: 1, lat: 48.85, lon: 2.35 }, { type: 'way', id: 2, center: { lat: 48.86, lon: 2.36 } }, { type: 'relation', id: 3 }])).toHaveLength(2);
+    expect(q).toContain('nwr["amenity"="drinking_water"](48.850000,2.350000,48.860000,2.360000);');
+    expect(q).toContain('nwr["man_made"="water_tap"]["drinking_water"="yes"]');
+    expect(q).toContain('nwr["amenity"="fountain"]["drinking_water"="yes"]');
+    expect(q).toContain('out tags center qt');
+    const wc = { amenity: 'toilets' };
+    const f = toFeatures([
+      { type: 'node', id: 1, lat: 48.85, lon: 2.35, tags: wc },
+      { type: 'way', id: 2, center: { lat: 48.86, lon: 2.36 }, tags: { man_made: 'water_tap', drinking_water: 'yes' } },
+      { type: 'relation', id: 3, tags: wc },
+      { type: 'node', id: 4, lat: 48.85, lon: 2.35, tags: { amenity: 'fountain' } },
+    ]);
+    expect(f.map((x) => x.properties)).toEqual([
+      { id: 'node/1', kind: 'toilets' },
+      { id: 'way/2', kind: 'drinking_water' },
+    ]);
+    expect(amenityKind({ amenity: 'drinking_water' })).toBe('drinking_water');
+    expect(amenityKind({ amenity: 'drinking_water', drinking_water: 'no' })).toBeNull();
+    expect(amenityKind({ amenity: 'fountain', drinking_water: 'yes' })).toBe('drinking_water');
   });
 
   it('nothing below zoom 15; a tile is asked once; debounced; a failure stops the round', async () => {
     const asked: string[] = [];
     let fail = false;
     let pending: (() => void) | null = null;
-    const loader = new ToiletsLoader({
+    const loader = new AmenitiesLoader({
       query: async (ql) => {
         asked.push(ql);
         if (fail) throw new Error('busy');
-        return { elements: [{ type: 'node', id: asked.length, lat: 48.856, lon: 2.355 }] };
+        return { elements: [{ type: 'node', id: asked.length, lat: 48.856, lon: 2.355, tags: { amenity: 'toilets' } }] };
       },
       onData: () => {},
       setTimer: (fn) => {

@@ -1,8 +1,7 @@
 import type { Messages } from './core';
 
-/** Settings › Map: base map choice, shops and toilets on the map, attributions (English). */
+/** Settings › Map: base map choice, what is drawn over it, attributions (English). */
 export const baseMapEn: Messages = {
-  'map.attribution.jawg': '© Jawg Maps',
   'map.attribution.osm': '© OpenStreetMap contributors',
 
   'settings.map': 'Map',
@@ -11,33 +10,26 @@ export const baseMapEn: Messages = {
   'settings.map.preset.positron': 'Positron',
   'settings.map.preset.liberty': 'Liberty',
   'settings.map.preset.bright': 'Bright',
-  'settings.map.preset.jawg': 'Jawg Streets',
   'settings.map.preset.custom': 'Custom style',
   'settings.map.help.triangulair': 'Our own soft, light map (dark at night), on OpenFreeMap’s free OpenStreetMap data. No account needed.',
   'settings.map.help.positron': 'OpenFreeMap Positron: very plain and light (dark variant in dark mode). No account needed.',
   'settings.map.help.liberty': 'OpenFreeMap Liberty: colourful and detailed, with shops and places. No account needed. No dark version.',
   'settings.map.help.bright': 'OpenFreeMap Bright: classic and readable, with shops and places. No account needed. No dark version.',
-  'settings.map.help.jawg': 'Jawg Streets (Jawg Dark in dark mode) needs a free Jawg account: create one at jawg.io and paste your own access token here. It is kept on this device only.',
   'settings.map.help.custom': 'The address (https) of a MapLibre style. It is checked before it is used.',
-  'settings.map.jawgSignup': 'Get a free token at jawg.io',
-  'settings.map.jawgToken': 'Your Jawg access token',
-  'settings.map.jawgUse': 'Use this token',
-  'settings.map.jawgSaved': 'A token is saved on this device (…{end}).',
-  'settings.map.jawgForget': 'Forget the token',
   'settings.map.customUrl': 'Style address',
   'settings.map.customUse': 'Use this style',
   'settings.map.checking': 'Checking…',
   'settings.map.current': 'In use: {name}. If it cannot be loaded, the map falls back to OpenFreeMap.',
-  'settings.map.problem.jawg.format': 'This does not look like a Jawg access token (letters and digits, copied from your Jawg account).',
-  'settings.map.problem.jawg.refused': 'Jawg refused this token. Check it in your Jawg account (and that it allows this app’s address).',
-  'settings.map.problem.jawg.notStyle': 'Jawg did not send a map style. Try again later.',
-  'settings.map.problem.jawg.unreachable': 'Can’t reach Jawg right now. Check your connection and try again.',
   'settings.map.problem.custom.format': 'Enter an address starting with https://',
   'settings.map.problem.custom.refused': 'This server refused access to the style (a key may be missing or wrong).',
   'settings.map.problem.custom.notStyle': 'This address does not give a MapLibre style.',
   'settings.map.problem.custom.unreachable': 'Can’t reach this address right now.',
   'settings.map.pois': 'Show shops and places on the map',
-  'settings.map.poisHelp': 'Small discreet dots from street level, names when zoomed in closer. Styles that already show them keep their own.',
+  'settings.map.poisHelp': 'Small discreet symbols from street level, their names when zoomed in a little closer. Tap one to add it to your places. Styles that already show them keep their own.',
   'settings.map.toilets': 'Show public toilets',
   'settings.map.toiletsHelp': 'A small WC symbol when zoomed in (OpenStreetMap data).',
+  'settings.map.water': 'Show drinking water',
+  'settings.map.waterHelp': 'Public drinking water fountains and taps, as a small water drop when zoomed in (OpenStreetMap data).',
+  'settings.map.transit': 'Show metro and tram lines',
+  'settings.map.transitHelp': 'The tracks as thin lines (dashed underground) and the stations with their names (OpenStreetMap data). Line colours and numbers are not shown yet.',
 };

@@ -1,8 +1,7 @@
 import type { Messages } from './core';
 
-/** Réglages › Carte : fond de carte, commerces et toilettes sur la carte, attributions (français). */
+/** Réglages › Carte : fond de carte, ce qui est dessiné dessus, attributions (français). */
 export const baseMapFr: Messages = {
-  'map.attribution.jawg': '© Jawg Maps',
   'map.attribution.osm': '© les contributeurs d’OpenStreetMap',
 
   'settings.map': 'Carte',
@@ -11,33 +10,26 @@ export const baseMapFr: Messages = {
   'settings.map.preset.positron': 'Positron',
   'settings.map.preset.liberty': 'Liberty',
   'settings.map.preset.bright': 'Bright',
-  'settings.map.preset.jawg': 'Jawg Streets',
   'settings.map.preset.custom': 'Style personnalisé',
   'settings.map.help.triangulair': 'Notre propre carte, douce et claire (sombre la nuit), sur les données OpenStreetMap gratuites d’OpenFreeMap. Aucun compte nécessaire.',
   'settings.map.help.positron': 'OpenFreeMap Positron : très sobre et claire (variante sombre en mode sombre). Aucun compte nécessaire.',
   'settings.map.help.liberty': 'OpenFreeMap Liberty : colorée et détaillée, avec commerces et lieux. Aucun compte nécessaire. Pas de version sombre.',
   'settings.map.help.bright': 'OpenFreeMap Bright : classique et lisible, avec commerces et lieux. Aucun compte nécessaire. Pas de version sombre.',
-  'settings.map.help.jawg': 'Jawg Streets (Jawg Dark en mode sombre) demande un compte Jawg gratuit : créez-le sur jawg.io et collez ici votre propre jeton d’accès. Il reste sur cet appareil.',
   'settings.map.help.custom': 'L’adresse (https) d’un style MapLibre. Elle est vérifiée avant d’être utilisée.',
-  'settings.map.jawgSignup': 'Obtenir un jeton gratuit sur jawg.io',
-  'settings.map.jawgToken': 'Votre jeton d’accès Jawg',
-  'settings.map.jawgUse': 'Utiliser ce jeton',
-  'settings.map.jawgSaved': 'Un jeton est enregistré sur cet appareil (…{end}).',
-  'settings.map.jawgForget': 'Oublier le jeton',
   'settings.map.customUrl': 'Adresse du style',
   'settings.map.customUse': 'Utiliser ce style',
   'settings.map.checking': 'Vérification…',
   'settings.map.current': 'Utilisé : {name}. S’il ne peut pas être chargé, la carte revient à OpenFreeMap.',
-  'settings.map.problem.jawg.format': 'Ceci ne ressemble pas à un jeton d’accès Jawg (lettres et chiffres, copiés depuis votre compte Jawg).',
-  'settings.map.problem.jawg.refused': 'Jawg a refusé ce jeton. Vérifiez-le dans votre compte Jawg (et qu’il autorise l’adresse de cette application).',
-  'settings.map.problem.jawg.notStyle': 'Jawg n’a pas envoyé de style de carte. Réessayez plus tard.',
-  'settings.map.problem.jawg.unreachable': 'Impossible de joindre Jawg pour le moment. Vérifiez votre connexion et réessayez.',
   'settings.map.problem.custom.format': 'Saisissez une adresse commençant par https://',
   'settings.map.problem.custom.refused': 'Ce serveur a refusé l’accès au style (une clé manque ou est fausse).',
   'settings.map.problem.custom.notStyle': 'Cette adresse ne donne pas de style MapLibre.',
   'settings.map.problem.custom.unreachable': 'Impossible de joindre cette adresse pour le moment.',
   'settings.map.pois': 'Afficher les commerces et lieux sur la carte',
-  'settings.map.poisHelp': 'De petits points discrets à l’échelle de la rue, les noms en zoomant davantage. Les styles qui les affichent déjà gardent les leurs.',
+  'settings.map.poisHelp': 'De petits symboles discrets à l’échelle de la rue, leurs noms en zoomant un peu plus. Touchez-en un pour l’ajouter à vos lieux. Les styles qui les affichent déjà gardent les leurs.',
   'settings.map.toilets': 'Afficher les toilettes publiques',
   'settings.map.toiletsHelp': 'Un petit symbole WC en zoomant (données OpenStreetMap).',
+  'settings.map.water': 'Afficher l’eau potable',
+  'settings.map.waterHelp': 'Fontaines et robinets d’eau potable publics, en petite goutte d’eau en zoomant (données OpenStreetMap).',
+  'settings.map.transit': 'Afficher les lignes de métro et de tram',
+  'settings.map.transitHelp': 'Les voies en traits fins (en pointillés sous terre) et les stations avec leur nom (données OpenStreetMap). Les couleurs et numéros de ligne ne sont pas encore affichés.',
 };

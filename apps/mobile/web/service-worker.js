@@ -14,7 +14,7 @@
  *   /place/<id> on a static host);
  * - a new build waits until the page asks it to take over ("update available, reload");
  * - the base map only (style, TileJSON, sprites, glyphs and tiles of the configured map hosts:
- *   OpenFreeMap, Jawg): a runtime cache of its own, stale-while-revalidate, capped (80 MB, oldest
+ *   OpenFreeMap and the build's own): a runtime cache of its own, stale-while-revalidate, capped (80 MB, oldest
  *   use first) and expiring after 30 days, keyed without any access token (web/basemap-cache.js),
  *   so the map of the areas already seen is not downloaded again at every visit, and shows offline.
  *

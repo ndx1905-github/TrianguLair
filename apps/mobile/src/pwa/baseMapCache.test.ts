@@ -61,13 +61,13 @@ const DAY = 24 * 3600 * 1000;
 const TOKEN = 'abcdefABCDEF0123456789abcdefABCDEF0123456789';
 
 describe('service worker: base map cache', () => {
-  it('only the base map hosts: OpenFreeMap, Jawg map paths; never storage, OSM services, photos', () => {
+  it('only the base map hosts (OpenFreeMap, and the build’s own); never storage, OSM services, photos, Jawg', () => {
     const { bm } = setup();
     expect(bm.matches('https://tiles.openfreemap.org/planet/20260101/14/8300/5638.pbf')).toBe(true);
     expect(bm.matches('https://tiles.openfreemap.org/fonts/Noto%20Sans%20Regular/0-255.pbf')).toBe(true);
-    expect(bm.matches(`https://api.jawg.io/styles/jawg-streets.json?access-token=${TOKEN}`)).toBe(true);
-    expect(bm.matches(`https://tile.jawg.io/streets-v2/14/8300/5638.pbf?access-token=${TOKEN}`)).toBe(true);
-    expect(bm.matches('https://api.jawg.io/places/v1/search?text=x')).toBe(false);
+    // Jawg is gone.
+    expect(bm.matches(`https://api.jawg.io/styles/jawg-streets.json?access-token=${TOKEN}`)).toBe(false);
+    expect(bm.matches(`https://tile.jawg.io/streets-v2/14/8300/5638.pbf?access-token=${TOKEN}`)).toBe(false);
     expect(bm.matches('http://tiles.openfreemap.org/styles/positron')).toBe(false);
     for (const u of ['https://overpass-api.de/api/interpreter', 'https://dav.example.org/triangulair/doc', 'https://upload.wikimedia.org/x.jpg', 'https://nominatim.openstreetmap.org/search']) {
       expect(bm.matches(u)).toBe(false);
@@ -78,12 +78,12 @@ describe('service worker: base map cache', () => {
     expect(bm.isOldCache('triangulair-shell /triangulair/ 1.0')).toBe(false);
   });
 
-  it('keys without the access token', async () => {
-    const { bm, cache, get } = setup();
-    expect(bm.cacheKey(`https://api.jawg.io/styles/jawg-streets.json?access-token=${TOKEN}&lang=fr`)).toBe('https://api.jawg.io/styles/jawg-streets.json?lang=fr');
-    await get(`https://tile.jawg.io/streets-v2/1/0/0.pbf?access-token=${TOKEN}`);
+  it('keys without the access token (a self-hoster’s map host that needs one)', async () => {
+    const { bm, cache, get } = setup({ hosts: [{ host: 'tiles.example.org' }] });
+    expect(bm.cacheKey(`https://tiles.example.org/styles/streets.json?access-token=${TOKEN}&lang=fr`)).toBe('https://tiles.example.org/styles/streets.json?lang=fr');
+    await get(`https://tiles.example.org/streets/1/0/0.pbf?access_token=${TOKEN}`);
     const keys = [...cache().entries.keys()];
-    expect(keys).toEqual(['https://tile.jawg.io/streets-v2/1/0/0.pbf']);
+    expect(keys).toEqual(['https://tiles.example.org/streets/1/0/0.pbf']);
     expect(keys.join()).not.toContain(TOKEN);
   });
 
