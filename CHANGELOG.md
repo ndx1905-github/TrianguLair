@@ -7,6 +7,14 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.17] - 2026-11-30
+
+### Fixed
+
+- Safari and the iPhone Home Screen app: the page background is the theme's again from the first frame (beta.16
+  lost this fix by mistake), so iOS no longer shows white bands at the top and bottom; the Home Screen app fills
+  the whole screen.
+
 ## [0.9.0-beta.16] - 2026-11-30
 
 Instant "places around this spot", search on the map (my places and around here), and link a place to OpenStreetMap.

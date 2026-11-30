@@ -514,6 +514,11 @@ guide, keeps them apart; that is why it is the recommended setup.
   (white clock and battery, the page under them, `viewport-fit=cover`); the app paints that strip
   with its own background in the dark theme and a dark band in the light theme. A Home Screen
   icon added before this version keeps the old light bar until it is removed and added again.
+  Some iOS 26 / 27 releases ignore the request ([WebKit bug 301994](https://bugs.webkit.org/show_bug.cgi?id=301994)):
+  iOS draws its own frosted band over the top of the page and may end the page above the bottom
+  of the screen. The page's background is the theme's from the first frame, so both areas take the
+  theme's colour, not white; the frosted look itself is up to iOS (Settings › Accessibility ›
+  Display & Text Size › Reduce Transparency makes it plain).
 - **App Library.** iOS files Home Screen web apps under no App Store category; the manifest's
   `categories` (navigation, travel, lifestyle) is for stores and other platforms that read it.
 - **No install button.** Safari never offers the installation itself: the user goes through Share ›
