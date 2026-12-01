@@ -24,14 +24,14 @@
     "@nephele/adapter-file-system": "^1.0.0-alpha.68",
     "@nephele/authenticator-none": "^1.0.0-alpha.68",
     "@types/express": "^5.0.6",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/ssh2": "^1.15.6",
     "aws4fetch": "^1.0.20",
     "express": "^5.3.0",
     "nephele": "^1.0.0-alpha.68",
     "ssh2": "^1.17.0",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0",
+    "vitest": "^5.1.2",
     "webdav-server": "^2.6.3"
   },
   "peerDependencies": {
