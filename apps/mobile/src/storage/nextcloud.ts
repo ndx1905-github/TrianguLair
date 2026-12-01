@@ -17,7 +17,7 @@
  * manual form (app password, pasted link) stays as the fallback, e.g. when the web build cannot
  * reach these endpoints (Nextcloud sends no CORS headers on them).
  */
-import type { FetchLike } from '@triangulair/storage';
+import { insecureCredentialsError, type FetchLike } from '@triangulair/storage';
 
 import { NEXTCLOUD_FOLDER, nextcloudBase } from './config';
 
@@ -35,6 +35,7 @@ export type NextcloudProblem =
   | 'auth' // credentials refused
   | 'sharingDisabled' // public links forbidden by the admin
   | 'passwordRequired' // the admin enforces a password on public links
+  | 'insecure' // http outside the local network: the app password would travel in clear
   | 'failed';
 
 export class NextcloudError extends Error {
@@ -92,6 +93,8 @@ function basic(c: Creds): string {
 }
 
 async function call(f: FetchLike, url: string, init: RequestInit): Promise<Response> {
+  // Login tokens and app passwords never travel in clear outside the local network.
+  if (insecureCredentialsError(url)) throw new NextcloudError('insecure', `${url}: http outside the local network, use https`);
   try {
     return await f(url, init);
   } catch (e) {
@@ -156,6 +159,7 @@ export async function pollLoginFlow(flow: LoginFlow, o: Opts = {}): Promise<Next
     throw new NextcloudError('notNextcloud', 'login/v2/poll: unexpected answer');
   }
   const announced = httpUrl(body['server']);
+  if (announced && insecureCredentialsError(announced)) throw new NextcloudError('insecure', 'login/v2/poll: server announced in clear (http)');
   const server = (announced && nextcloudBase(announced.href)) || flow.server;
   return { server, loginName, appPassword };
 }

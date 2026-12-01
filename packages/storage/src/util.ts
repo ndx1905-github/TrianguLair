@@ -7,7 +7,7 @@ import {
   QuotaExceeded,
   TimeoutError,
   TooLarge,
-  type StorageError,
+  StorageError,
 } from './errors.ts';
 import type { FetchLike } from './types.ts';
 
@@ -208,6 +208,8 @@ export async function doFetch(fetchFn: FetchLike, url: string, init: RequestInit
     if (e instanceof TimeoutError) {
       throw new TimeoutError(`${init.method ?? 'GET'} ${path ?? url}: no response after ${e.timeoutMs} ms`, e.timeoutMs, { path, cause: e });
     }
+    // A refusal before sending (credentials in clear) keeps its own kind.
+    if (e instanceof StorageError) throw e;
     throw new NetworkError(`Request failed: ${(e as Error)?.message ?? e}`, { path, cause: e });
   }
 }

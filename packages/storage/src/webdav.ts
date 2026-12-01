@@ -10,6 +10,7 @@ import type {
   PutOptions,
   StorageAdapter,
 } from './types.ts';
+import { credentialsFetch } from './transport.ts';
 import {
   base64,
   checkPath,
@@ -104,8 +105,10 @@ export class WebDavAdapter implements StorageAdapter {
   constructor(opts: WebDavOptions) {
     this.base = withSlash(opts.baseUrl);
     this.basePath = decodeURIComponent(new URL(this.base).pathname);
-    this.fetch = timedFetch(resolveFetch(opts.fetch), checkTimeout(opts.timeoutMs));
     const a = opts.auth;
+    const fetchFn = resolveFetch(opts.fetch);
+    // With credentials, never in clear outside the local network.
+    this.fetch = timedFetch(a ? credentialsFetch(fetchFn) : fetchFn, checkTimeout(opts.timeoutMs));
     this.authHeader = !a
       ? undefined
       : 'bearer' in a

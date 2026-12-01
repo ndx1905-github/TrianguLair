@@ -7,5 +7,6 @@ export { HttpsReadOnlyAdapter, type HttpsReadOnlyOptions } from './https.ts';
 export * from './layout.ts';
 export * from './snapshot.ts';
 export { probeConditionalWrites } from './probe.ts';
+export { isLocalNetworkHost, insecureCredentialsError, credentialsFetch } from './transport.ts';
 // SFTP is Node-only: import from '@triangulair/storage/sftp'.
 // Conformance suite (depends on vitest): '@triangulair/storage/testing'.
