@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.18] - 2026-12-01
+
+Security hardening adopted from a contribution by Phyks (Lucas Verney): import limits, visible web storage failures, no storage passwords in clear outside the local network.
+
 Security hardening adopted from the contribution of Phyks (Lucas Verney) in #56: thank you!
 
 ### Changed
