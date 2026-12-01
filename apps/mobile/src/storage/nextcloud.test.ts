@@ -2,7 +2,7 @@
  * Nextcloud Login Flow v2 and the OCS Share API (T-202), against a mock of the endpoints that
  * follows the Nextcloud developer documentation (no real server here: see the storage README).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { buildConfig, draftFromConfig, EMPTY_DRAFT, parseConfig } from './config';
 import { NextcloudError, ensurePublicShare, nextcloudUserId, pollLoginFlow, startLoginFlow, waitForLogin } from './nextcloud';
@@ -116,6 +116,15 @@ describe('Nextcloud Login Flow v2', () => {
     const answer = (v: unknown) => async () => new Response(JSON.stringify(v), { status: 200 });
     await expect(startLoginFlow(SERVER, { fetch: answer({ poll: { token: 't', endpoint: 'https://evil.example/poll' }, login: `${SERVER}/login/v2/flow/x` }) })).rejects.toBeInstanceOf(NextcloudError);
     await expect(startLoginFlow(SERVER, { fetch: answer({ poll: { token: 't', endpoint: `${SERVER}/login/v2/poll` }, login: 'javascript:alert(1)' }) })).rejects.toMatchObject({ problem: 'notNextcloud' });
+    const calls = vi.fn(async () => new Response('{}'));
+    await expect(startLoginFlow('http://cloud.example', { fetch: calls })).rejects.toMatchObject({ problem: 'notNextcloud' });
+    expect(calls).not.toHaveBeenCalled();
+    const flow = await startLoginFlow(SERVER, { fetch: answer({ poll: { token: 't', endpoint: `${SERVER}/poll` }, login: `${SERVER}/login` }) });
+    await expect(pollLoginFlow(flow, { fetch: async () => new Response(JSON.stringify({ server: 'https://other.example', loginName: 'a', appPassword: 'secret' })) })).rejects.toMatchObject({ problem: 'notNextcloud' });
+    await expect(startLoginFlow(SERVER, { fetch: async (_u, init) => {
+      expect(init?.redirect).toBe('manual');
+      return new Response(null, { status: 307, headers: { Location: 'http://evil.example/' } });
+    } })).rejects.toMatchObject({ problem: 'notNextcloud' });
   });
 
   it('user id differs from the login name (email login): the WebDAV folder uses the id', async () => {

@@ -11,6 +11,8 @@ export interface LinkedPlace {
   /** The OpenStreetMap place my save is on now. */
   to: string;
   name: string;
+  /** Document snapshot immediately after relinking; any intervening edit disables Undo. */
+  after: Uint8Array;
 }
 
 let current: LinkedPlace | null = null;

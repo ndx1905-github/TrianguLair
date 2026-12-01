@@ -35,8 +35,8 @@ async function pair(): Promise<{
   const proxy = await startFaultProxy(`${srv.url}/dav/`);
   closers.push(async () => (await proxy.close(), await srv.close()));
   const auth = { username: 'alice', password: 's3cret' };
-  const storage = new WebDavAdapter({ baseUrl: proxy.url, auth, timeoutMs: 500 });
-  const raw = new WebDavAdapter({ baseUrl: `${srv.url}/dav/`, auth });
+  const storage = new WebDavAdapter({ baseUrl: proxy.url, auth, timeoutMs: 500, allowInsecureLocalhostForTests: true });
+  const raw = new WebDavAdapter({ baseUrl: `${srv.url}/dav/`, auth, allowInsecureLocalhostForTests: true });
   const w = new World();
   const user = makeUser(w, 'alice', { storage });
   const alice = addDevice(w, user, { concurrency: 4 });

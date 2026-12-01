@@ -84,6 +84,8 @@ export class SyncScheduler {
   private online = true;
   private pending = 0;
   private inFlight: Promise<void> | null = null;
+  private stopped = false;
+  private suspended = false;
   private again: SyncReason | null = null;
   private timer: unknown = null;
   private debounce: unknown = null;
@@ -103,8 +105,25 @@ export class SyncScheduler {
 
   /** The app was launched or came back to the foreground: sync now, then every `intervalMs` while in use. */
   appForeground(reason: 'launch' | 'foreground' = 'foreground'): Promise<void> {
+    if (this.stopped) return Promise.resolve();
     this.foreground = true;
     return this.trigger(reason);
+  }
+
+  /** Temporarily fence network work while a durable update boundary is prepared. */
+  async suspend(): Promise<void> {
+    if (this.stopped) return;
+    this.suspended = true;
+    this.clearTimers();
+    this.again = null;
+    await (this.inFlight ?? Promise.resolve());
+  }
+
+  /** Resume after an update attempt was abandoned before the page reload. */
+  resumeAfterSuspend(): Promise<void> {
+    if (this.stopped || !this.suspended) return Promise.resolve();
+    this.suspended = false;
+    return this.foreground ? this.trigger('foreground') : Promise.resolve();
   }
 
   /** The app goes to the background or is closed: finish and send pending changes once, then stop every timer. */
@@ -122,7 +141,7 @@ export class SyncScheduler {
   localChange(): void {
     this.pending++;
     this.update({});
-    if (!this.foreground || !this.online || this.status.state === 'blocked') return;
+    if (!this.foreground || !this.online || this.suspended || this.status.state === 'blocked') return;
     if (this.debounce !== null) this.t.clearTimeout(this.debounce);
     this.debounce = this.t.setTimeout(() => {
       this.debounce = null;
@@ -149,9 +168,14 @@ export class SyncScheduler {
     return this.trigger('retry', true);
   }
 
-  stop(): void {
+  stop(): Promise<void> {
+    this.stopped = true;
     this.foreground = false;
     this.clearTimers();
+    // Fence any follow-up pass queued while the current network pass was
+    // running, then let its caller drain before releasing the browser writer.
+    this.again = null;
+    return this.inFlight ?? Promise.resolve();
   }
 
   private clearTimers(): void {
@@ -173,7 +197,7 @@ export class SyncScheduler {
   }
 
   private schedule(ms: number, reason: SyncReason): void {
-    if (!this.foreground) return; // nothing after closing
+    if (!this.foreground || this.suspended || this.stopped) return; // nothing while fenced or closed
     if (this.timer !== null) this.t.clearTimeout(this.timer);
     this.timer = this.t.setTimeout(() => {
       this.timer = null;
@@ -182,6 +206,7 @@ export class SyncScheduler {
   }
 
   private trigger(reason: SyncReason, manual = false): Promise<void> {
+    if (this.stopped || this.suspended) return Promise.resolve();
     if (this.status.state === 'wiped') return Promise.resolve();
     if (!this.online) {
       this.update({});

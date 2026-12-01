@@ -1,6 +1,6 @@
 /**
- * Storage settings against a real WebDAV server (T-203): Apache mod_dav on 127.0.0.1:8081, started
- * by packages/storage/scripts/real-servers.sh (as root). Skipped when it is not running.
+ * Storage settings against a disposable real Apache mod_dav server. Set STORAGE_E2E_DAV_URL to its
+ * origin (for example http://127.0.0.1:49153); defaults to the legacy local fixture.
  *
  * - The browser reaches the write side through a small CORS proxy started here (the reverse-proxy
  *   rule the connection test suggests); pointing at Apache directly shows the CORS diagnosis.
@@ -12,9 +12,10 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Page } from '@playwright/test';
 
-import { autostart, expect, test } from './helpers';
+import { acceptFirstSharingDisclosure, autostart, expect, test } from './helpers';
 
-const DAV = 'http://127.0.0.1:8081';
+const DAV = (process.env['STORAGE_E2E_DAV_URL'] ?? 'http://127.0.0.1:8081').replace(/\/+$/, '');
+ const davEndpoint = new URL(DAV);
 const AUTH = 'Basic ' + Buffer.from('alice:s3cret').toString('base64');
 const FRIENDS = 'https://friends.triangulair.test';
 
@@ -45,7 +46,7 @@ test.beforeAll(async () => {
       res.end();
       return;
     }
-    const up = http.request({ host: '127.0.0.1', port: 8081, path: req.url, method: req.method, headers: { ...req.headers, host: '127.0.0.1:8081' } }, (r) => {
+    const up = http.request({ hostname: davEndpoint.hostname, port: davEndpoint.port, path: req.url, method: req.method, headers: { ...req.headers, host: davEndpoint.host } }, (r) => {
       // Apache's redirects (a folder without its trailing slash) name itself: keep them on the proxy,
       // or the browser leaves it and fails on CORS.
       const location = typeof r.headers.location === 'string' ? r.headers.location.replace(DAV, proxyUrl) : undefined;
@@ -67,7 +68,7 @@ test.afterAll(async () => {
 });
 
 test.beforeEach(async ({ page }) => {
-  test.skip(!proxy, 'Apache WebDAV on 127.0.0.1:8081 is not running (packages/storage/scripts/real-servers.sh)');
+  test.skip(!proxy, `Apache WebDAV at ${DAV} is not running`);
   // Friends' read address: anonymous GET on Apache's /pub alias, made readable by any origin.
   await page.route(`${FRIENDS}/**`, async (route) => {
     const url = route.request().url().replace(FRIENDS, DAV);
@@ -78,9 +79,20 @@ test.beforeEach(async ({ page }) => {
 
 const folder = () => `e2e-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
+async function davMkdir(dir: string): Promise<void> {
+  const parts = dir.split('/').filter(Boolean);
+  for (let i = 1; i <= parts.length; i++) {
+    const r = await fetch(`${DAV}/dav/${parts.slice(0, i).join('/')}/`, { method: 'MKCOL', headers: { authorization: AUTH } });
+    expect([201, 405].includes(r.status), `MKCOL ${parts.slice(0, i).join('/')}: ${r.status}`).toBe(true);
+  }
+}
+
 async function davPut(path: string, body: Uint8Array | string): Promise<void> {
   const parts = path.split('/').slice(0, -1);
-  for (let i = 1; i <= parts.length; i++) await fetch(`${DAV}/dav/${parts.slice(0, i).join('/')}/`, { method: 'MKCOL', headers: { authorization: AUTH } });
+  for (let i = 1; i <= parts.length; i++) {
+    const r = await fetch(`${DAV}/dav/${parts.slice(0, i).join('/')}/`, { method: 'MKCOL', headers: { authorization: AUTH } });
+    expect([201, 405].includes(r.status), `MKCOL ${parts.slice(0, i).join('/')}: ${r.status}`).toBe(true);
+  }
   const r = await fetch(`${DAV}/dav/${path}`, { method: 'PUT', headers: { authorization: AUTH }, body: typeof body === 'string' ? body : Buffer.from(body) });
   expect(r.status).toBeLessThan(300);
 }
@@ -103,6 +115,14 @@ async function davList(dir: string): Promise<string[]> {
   return out.sort();
 }
 
+/** Find the active owner namespace by the signed index published inside it. */
+async function certifiedScope(dir: string): Promise<string> {
+  const paths = await davList(dir);
+  const index = paths.find((path) => /^owners\/[^/]+\/index\.json$/.test(path));
+  expect(index, `no certified owner index under ${dir}`).toBeTruthy();
+  return `${dir}/${index!.slice(0, -'index.json'.length)}`;
+}
+
 async function davGet(path: string): Promise<Buffer | null> {
   const r = await fetch(`${DAV}/dav/${path}`, { headers: { authorization: AUTH } });
   return r.status === 200 ? Buffer.from(await r.arrayBuffer()) : null;
@@ -120,16 +140,21 @@ async function fillWebDav(page: Page, base: string, dir: string, password = 's3c
 }
 
 async function connect(page: Page, dir: string): Promise<void> {
+  await davMkdir(dir);
   await page.goto(autostart('/storage'));
   await page.getByTestId('storage-connect').click();
   await fillWebDav(page, proxyUrl, dir);
   await expect(page.getByTestId('test-summary')).toContainText('Everything works');
+  await expect(page.getByTestId('first-sharing-disclosure')).toContainText('Existing places already visible to friends will remain visible.');
+  await expect(page.getByTestId('master-go')).toHaveCount(0);
+  await acceptFirstSharingDisclosure(page);
   await page.getByTestId('master-go').click();
   await expect(page.getByTestId('storage-connected-banner')).toBeVisible();
 }
 
 test('connection test: wrong password, CORS, then a working storage is connected', async ({ page }) => {
   const dir = folder();
+  await davMkdir(dir);
   await page.goto(autostart('/storage'));
   await expect(page.getByTestId('storage-local')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('storage-connect').click();
@@ -156,45 +181,65 @@ test('connection test: wrong password, CORS, then a working storage is connected
   await page.getByTestId('field-readUrl').fill(`${FRIENDS}/pub/${dir}/`);
   await page.getByTestId('setup-test').click();
   await expect(page.getByTestId('test-summary')).toContainText('Everything works', { timeout: 30_000 });
+  await expect(page.getByTestId('first-sharing-disclosure')).toBeVisible();
   for (const s of ['reach', 'write', 'publicRead', 'etag', 'certifiable', 'existing']) await expect(page.getByTestId(`step-${s}-ok`)).toBeVisible();
   // No test file left behind.
   const listing = await fetch(`${DAV}/dav/${dir}/`, { method: 'PROPFIND', headers: { authorization: AUTH, depth: '1' } });
   expect(await listing.text()).not.toContain('.triangulair-test-');
   await page.screenshot({ path: 'test-results/storage-test-ok.png', fullPage: true });
 
+  await acceptFirstSharingDisclosure(page);
   await page.getByTestId('master-go').click(); // primary device: no phrase needed
   await expect(page.getByTestId('storage-connected-banner')).toBeVisible();
   await page.getByTestId('storage-done').click();
-  await expect(page.getByTestId('storage-read-address')).toHaveText(`${FRIENDS}/pub/${dir}/`);
+  await expect(page.getByTestId('storage-read-address')).toContainText(`${FRIENDS}/pub/${dir}/owners/`);
   await expect(page.getByTestId('storage-protocol')).toHaveText('WebDAV');
 
   // Kept across reloads (secret store).
   await page.reload();
-  await expect(page.getByTestId('storage-read-address')).toHaveText(`${FRIENDS}/pub/${dir}/`, { timeout: 30_000 });
+  await expect(page.getByTestId('storage-read-address')).toContainText(`${FRIENDS}/pub/${dir}/owners/`, { timeout: 30_000 });
 });
 
 test('move to another storage: lossless copy, verified, certified, old storage kept as redirect', async ({ page }) => {
   const a = folder();
   const b = folder();
   await connect(page, a);
+  await davMkdir(b);
 
   // The sync engine publishes the (demo) places on A once connected: packs, my document, vault, index.
-  await expect.poll(async () => !!(await davGet(`${a}/index.json`)), { timeout: 30_000 }).toBe(true);
+  await expect.poll(async () => (await davList(a)).some((path) => /^owners\/[^/]+\/index\.json$/.test(path)), { timeout: 30_000 }).toBe(true);
+  const aScope = await certifiedScope(a);
   // Wait until the first publication is over (the listing stops changing): the move plan counts
   // the files at that moment, and an old document file is kept one publication longer.
   let last = '';
   await expect
     .poll(async () => {
-      const now = (await davList(a)).sort().join('|');
+      const now = (await davList(aScope)).sort().join('|');
       const stable = now === last;
       last = now;
       return stable;
     }, { timeout: 30_000, intervals: [1500] })
     .toBe(true);
-  // A photo another device uploaded (not listed yet): copied too.
-  await davPut(`${a}/media/photo-1.bin`, new Uint8Array(200_000).map((_, j) => (j * 7) % 251));
   const files: Record<string, Uint8Array> = {};
-  for (const p of await davList(a)) files[p] = new Uint8Array((await davGet(`${a}/${p}`))!);
+  for (const p of await davList(aScope)) files[p] = new Uint8Array((await davGet(`${aScope}/${p}`))!);
+  const index = JSON.parse((await davGet(`${aScope}/index.json`))!.toString()) as {
+    owner: string;
+    packs: { file: string }[];
+    public?: { file: string };
+  };
+  // The deterministic demo sync has real, cryptographically indexed media objects.
+  // These are the positive counterpart to the raw-public-file rejection case below.
+  const signedPhotoPaths = index.packs.map(({ file }) => file).filter((file) => file.startsWith('media/'));
+  expect(signedPhotoPaths.length, 'the fixture has independently signed photo objects').toBeGreaterThan(0);
+  const verifiedPaths = new Set([
+    ...index.packs.map(({ file }) => file),
+    ...(index.public ? [index.public.file] : []),
+    `keys/${index.owner.replace(/^ed25519:/, '')}.bin`,
+    'index.json',
+    'vault.bin',
+  ]);
+  const scopedPaths = Object.keys(files).filter((path) => verifiedPaths.has(path));
+  expect(scopedPaths.length).toBeGreaterThan(0);
   expect(Object.keys(files).filter((p) => p.startsWith('packs/')).length).toBeGreaterThan(0);
 
   await page.getByTestId('storage-done').click();
@@ -202,12 +247,19 @@ test('move to another storage: lossless copy, verified, certified, old storage k
   await fillWebDav(page, proxyUrl, b);
   await expect(page.getByTestId('test-summary')).toContainText('Everything works');
   await page.getByTestId('setup-use').click();
+  const bScope = `${b}/${aScope.slice(a.length + 1)}`;
 
-  await expect(page.getByTestId('move-plan')).toContainText(`${Object.keys(files).length} files`, { timeout: 30_000 });
+  await expect(page.getByTestId('move-plan')).toContainText(`${scopedPaths.length} files`, { timeout: 30_000 });
   await expect(page.getByTestId('move-invitations')).toBeVisible();
   await page.screenshot({ path: 'test-results/storage-move-plan.png', fullPage: true });
   await page.getByTestId('move-start').click();
-  await expect(page.getByTestId('move-verified')).toContainText(`All ${Object.keys(files).length} files verified`, { timeout: 60_000 });
+  await expect(page.getByTestId('move-verified')).toContainText(`All ${scopedPaths.length} files verified`, { timeout: 60_000 });
+  // Verify valid signed media at the migration boundary, before post-switch sync can
+  // legitimately republish/remove superseded objects.
+  for (const file of signedPhotoPaths) {
+    expect(await davGet(`${bScope}/${file}`), `verified signed photo ${file}`).not.toBeNull();
+    expect(Buffer.compare((await davGet(`${bScope}/${file}`))!, Buffer.from(files[file]!)), file).toBe(0);
+  }
   await page.getByTestId('master-go').click();
   await expect(page.getByTestId('move-done')).toBeVisible({ timeout: 30_000 });
   // The sync engine published right away (no "at the next synchronization").
@@ -221,41 +273,62 @@ test('move to another storage: lossless copy, verified, certified, old storage k
     // My vault is rewritten whenever its records change (T-206: it also keeps my storage settings,
     // which the connection test updates): present on both, not byte-for-byte frozen.
     if (p === 'vault.bin') {
-      expect(await davGet(`${a}/${p}`)).not.toBeNull();
-      expect(await davGet(`${b}/${p}`)).not.toBeNull();
+      expect(await davGet(`${aScope}/${p}`)).not.toBeNull();
+      expect(await davGet(`${bScope}/${p}`)).not.toBeNull();
       continue;
     }
-    expect(Buffer.compare((await davGet(`${a}/${p}`))!, Buffer.from(d)), p).toBe(0);
+    expect(Buffer.compare((await davGet(`${aScope}/${p}`))!, Buffer.from(d)), p).toBe(0);
   }
-  const newIndex = (await davGet(`${b}/index.json`))!;
-  const idx = JSON.parse(newIndex.toString()) as { sharing_cert: { location: string }; packs: { file: string }[] };
-  expect(idx.sharing_cert.location).toBe(`${FRIENDS}/pub/${b}/`);
-  expect(Buffer.compare((await davGet(`${a}/index.json`))!, newIndex)).toBe(0);
+  const newIndex = (await davGet(`${bScope}/index.json`))!;
+  const idx = JSON.parse(newIndex.toString()) as { owner: string; sharing_cert: { location: string }; packs: { file: string }[] };
+  expect(idx.sharing_cert.location).toBe(`${FRIENDS}/pub/${b}/owners/${idx.owner.replace(/^ed25519:/, '')}/`);
+  expect(Buffer.compare((await davGet(`${aScope}/index.json`))!, newIndex)).toBe(0);
   for (const { file } of idx.packs) {
-    const onB = await davGet(`${b}/${file}`);
+    const onB = await davGet(`${bScope}/${file}`);
     expect(onB, file).not.toBeNull();
     if (files[file]) expect(Buffer.compare(onB!, Buffer.from(files[file]!)), file).toBe(0);
   }
-  expect(Buffer.compare((await davGet(`${b}/media/photo-1.bin`))!, Buffer.from(files['media/photo-1.bin']!))).toBe(0);
-
   await page.getByTestId('move-finish').click();
-  await expect(page.getByTestId('storage-read-address')).toHaveText(`${FRIENDS}/pub/${b}/`);
-  await expect(page.getByTestId('storage-previous')).toContainText(`${FRIENDS}/pub/${a}/`);
+  await expect(page.getByTestId('storage-read-address')).toHaveText(idx.sharing_cert.location);
+  await expect(page.getByTestId('storage-previous')).toContainText(`${FRIENDS}/pub/${a}/owners/`);
   await expect(page.getByTestId('storage-previous')).toContainText('Redirect kept until');
+});
+
+test('a public raw file outside the signed index keeps the move pending and is never transferred', async ({ page }) => {
+  const a = folder();
+  const b = folder();
+  await connect(page, a);
+  await davMkdir(b);
+  await expect.poll(async () => (await davList(a)).some((path) => /^owners\/[^/]+\/index\.json$/.test(path)), { timeout: 30_000 }).toBe(true);
+  const aScope = await certifiedScope(a);
+  const rawPath = 'public/raw-unindexed-e2e.bin';
+  const rawBytes = Buffer.from('synthetic public raw bytes, not signed');
+  await davPut(`${aScope}/${rawPath}`, rawBytes);
+
+  await page.getByTestId('storage-done').click();
+  await page.getByTestId('storage-change').click();
+  await fillWebDav(page, proxyUrl, b);
+  await page.getByTestId('setup-use').click();
+
+  await expect(page.getByTestId('move-error-ownership')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('move-start')).toHaveCount(0);
+  expect(await davGet(`${aScope}/${rawPath}`)).toEqual(rawBytes);
+  expect(await davGet(`${b}/${aScope.slice(a.length + 1)}/${rawPath}`)).toBeNull();
 });
 
 test('a move onto a folder holding other content overwrites nothing', async ({ page }) => {
   const a = folder();
   const b = folder();
   await connect(page, a);
-  await davPut(`${a}/packs/b2b256-x.bin`, 'mine');
-  await davPut(`${a}/index.json`, '{"seq":1}');
-  await davPut(`${b}/index.json`, '{"someone":"else","seq":42}');
+  await davMkdir(b);
+  const aScope = await certifiedScope(a);
+  const bScope = `${b}/${aScope.slice(a.length + 1)}`;
+  await davPut(`${bScope}/index.json`, '{"someone":"else","seq":42}');
   await page.getByTestId('storage-done').click();
   await page.getByTestId('storage-change').click();
   await fillWebDav(page, proxyUrl, b);
   await page.getByTestId('setup-use').click();
-  await expect(page.getByTestId('move-conflict')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('move-error-destination')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('move-start')).toHaveCount(0);
-  expect((await davGet(`${b}/index.json`))!.toString()).toBe('{"someone":"else","seq":42}');
+  expect((await davGet(`${bScope}/index.json`))!.toString()).toBe('{"someone":"else","seq":42}');
 });

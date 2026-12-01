@@ -14,6 +14,7 @@ import { baseMapEn } from './baseMap.en';
 import { viewerEn } from './viewer.en';
 import { translationEn } from './translation.en';
 import { searchEn } from './search.en';
+import { mapBenchmarkEn } from './mapBenchmark.en';
 
 /** English (reference dictionary: every key exists here). */
 export const en: Messages = {
@@ -40,6 +41,7 @@ export const en: Messages = {
   ...viewerEn,
   ...translationEn,
   ...searchEn,
+  ...mapBenchmarkEn,
 
   'common.back': 'Back',
   'common.cancel': 'Cancel',
@@ -64,8 +66,9 @@ export const en: Messages = {
   'theme.dark': 'Dark',
 
   'data.loading': 'Opening your places…',
-  'data.failed': 'Your places could not be opened on this device.',
+  'data.failed': 'Your saved places could not be opened. Existing browser data has not been replaced. Do not clear this browser’s data; retry opening it or get help.',
   'data.memoryOnly': 'This browser does not allow storage: changes last until the page is closed.',
+  'data.retry': 'Retry opening saved data',
 
   'filters.title': 'Filters',
   'filters.titleCount': 'Filters ({count})',
@@ -108,6 +111,15 @@ export const en: Messages = {
   'sharing.private': 'Private',
   'sharing.friendsHint': 'Your friends see this place. It can be added to sharing lists.',
   'sharing.privateHint': 'Never shared: not with friends, not in any list.',
+  'sharing.scopeFriends': 'This place or zone will be visible to your friends when you save it.',
+  'sharing.scopePrivate': 'This place or zone will be visible only to you when you save it.',
+  'settings.sharingDefault': 'Default for new places and zones',
+  'settings.sharingDefaultHint': 'This default does not change existing places. You can choose a different audience before each save.',
+  'settings.sharingDisclosureTitle': 'Enable sharing by default?',
+  'settings.sharingDisclosureBody': 'Existing places already visible to friends will remain visible. Change them individually if you want to make them private.',
+  'settings.sharingDisclosureContinue': 'I understand — continue',
+  'import.preview.audience': 'New or updated saves: {friends} visible to friends, {private} private. Existing saves keep their current audience.',
+  'import.preview.audienceDefault': '{count} item(s) have no visibility metadata; this import will use your “{audience}” default.',
 
   'save.tags': 'My tags',
   'save.tagA11y': 'Tag {name}',
@@ -125,6 +137,8 @@ export const en: Messages = {
   'save.sharing': 'Sharing',
 
   'card.title': 'Place',
+  'card.linkUnavailableMessage': 'This place or destination has changed or is already saved. Refresh and try again.',
+  'card.undoUnavailableMessage': 'The place changed after linking, so Undo was cancelled to protect your updates.',
   'card.notFound': 'This place is no longer on this device.',
   'card.myComment': 'My comment',
   'card.inMyPlaces': 'In my places',
@@ -345,6 +359,8 @@ export const en: Messages = {
   'import.undo': 'Undo this import',
   'import.undone': 'Import undone: the new places are in the trash.',
   'import.error.unreadable': 'This file could not be read.',
+  'import.error.limit': 'This file exceeds the supported safety limit. Nothing was imported.',
+  'import.error.unsupported': 'This runtime cannot safely read this file. Nothing was imported.',
   'import.error.unknown-format': 'This file is not in a format TrianguLair knows.',
   'import.error.empty': 'This file holds no places.',
   'import.error.too-new': 'This export comes from a newer version of TrianguLair. Update the app to import it.',

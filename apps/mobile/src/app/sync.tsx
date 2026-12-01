@@ -12,6 +12,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DataGate } from '../components/DataGate';
+import { saveExportFile } from '../importExport/files';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Banner, Button, SectionTitle } from '../components/ui';
 import { useLayout } from '../hooks/useLayout';
@@ -36,6 +37,11 @@ function SyncScreen() {
   const pull = usePullToRefresh();
   const [showLog, setShowLog] = useState(false);
   const [space, setSpace] = useState<SpaceUsed | null>(null);
+  const [publicVerifyBusy, setPublicVerifyBusy] = useState(false);
+  const [publicVerifyError, setPublicVerifyError] = useState<string | null>(null);
+  const [publicExportBusy, setPublicExportBusy] = useState(false);
+  const [originCheckBusy, setOriginCheckBusy] = useState<string | null>(null);
+  const [, setOriginRevision] = useState(0);
   // "Sync now" waits for its pass (and the one queued after it, if any) before it can be pressed again.
   const [running, setRunning] = useState(false);
   const syncNow = () => {
@@ -50,6 +56,9 @@ function SyncScreen() {
   const cfg = storage.state.current;
   const lastOk = Math.max(status?.lastSuccess ?? 0, snap?.lastOwnSuccess ?? 0) || null;
   const ctl = sync.controller();
+  const publicAction = ctl?.pendingPublicPublication() ?? null;
+  const publicOrigins = ctl?.pendingPublicOrigins() ?? [];
+  const publicWriterRisk = ctl?.publicWriterRisk() ?? null;
   // Space used: listed once the engine is ready, again after each successful pass of my storage.
   const spaceKey = `${snap?.publishes ? 1 : 0}:${lastOk ?? 0}:${note?.id ?? ''}`;
   useEffect(() => {
@@ -93,6 +102,79 @@ function SyncScreen() {
                 <Text style={[styles.muted, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="sync-pending">
                   {t('sync.pending', { count: status.pending })}
                 </Text>
+              )}
+              {publicAction && (
+                <View style={{ gap: 8 }} testID="sync-public-action">
+                  <Banner tone="warning">{t(publicAction.action === 'withdraw' ? 'sync.public.withdraw' : 'sync.public.publish')}</Banner>
+                    <Text style={[styles.muted, { color: c.text }]} selectable maxFontSizeMultiplier={2} testID="sync-public-instructions">
+                    {t('sync.public.instructions', { path: publicAction.path, url: publicAction.url ?? t('sync.public.noUrl') })}
+                  </Text>
+                  {!publicAction.url && <Banner tone="warning">{t('sync.public.noCertifiedUrl')}</Banner>}
+                  {publicAction.state === 'origin-confirmed' && (
+                    <Banner tone="warning">{t('sync.public.originConfirmed')}</Banner>
+                  )}
+                  {publicAction.url && publicAction.state !== 'uncertain' && publicAction.state !== 'origin-confirmed' && (
+                    <Button
+                      kind="primary"
+                      label={publicVerifyBusy ? t('sync.public.verifying') : t('sync.public.verify')}
+                      disabled={publicVerifyBusy}
+                      testID="sync-public-verify"
+                      onPress={() => {
+                        if (!ctl) return;
+                        setPublicVerifyBusy(true);
+                        setPublicVerifyError(null);
+                        void ctl.verifyPublicAction()
+                          .catch((e: unknown) => setPublicVerifyError(e instanceof Error ? e.message : t('sync.public.verifyFailed')))
+                          .finally(() => setPublicVerifyBusy(false));
+                      }}
+                    />
+                  )}
+                  {publicVerifyError && <Text style={{ color: c.danger }} testID="sync-public-verify-error">{publicVerifyError}</Text>}
+                  {publicAction.action === 'publish' && publicAction.bytes.length > 0 && (
+                    <Button
+                      kind="secondary"
+                      label={publicExportBusy ? t('sync.public.exporting') : t('sync.public.export')}
+                      disabled={publicExportBusy}
+                      testID="sync-public-export"
+                      onPress={() => {
+                        if (!ctl) return;
+                        setPublicExportBusy(true);
+                        void ctl.exportPendingPublicFile(publicAction.id)
+                          .then((bytes) => saveExportFile('public-lists.geojson', bytes, 'application/geo+json', t('sync.public.exportTitle')))
+                          .catch((e: unknown) => setPublicVerifyError(e instanceof Error ? e.message : t('sync.public.verifyFailed')))
+                          .finally(() => setPublicExportBusy(false));
+                      }}
+                    />
+                  )}
+                  {publicAction.action === 'withdraw' && (
+                    <Text style={[styles.muted, { color: c.text }]} selectable maxFontSizeMultiplier={2}>{t('sync.public.withdrawSteps')}</Text>
+                  )}
+                </View>
+              )}
+              {publicOrigins.map((origin) => (
+                <View key={origin.id} style={{ gap: 6 }} testID={`sync-public-old-origin-${origin.id}`}>
+                  <Banner tone="warning">{t(origin.state === 'origin-confirmed' ? 'sync.public.oldOriginConfirmed' : 'sync.public.oldOrigin', { url: origin.url ?? t('sync.public.noUrl') })}</Banner>
+                  {origin.state !== 'origin-confirmed' && origin.url && (
+                    <Button
+                      kind="secondary"
+                      label={originCheckBusy === origin.id ? t('sync.public.verifying') : t('sync.public.verify')}
+                      disabled={originCheckBusy !== null}
+                      testID={`sync-public-old-origin-verify-${origin.id}`}
+                      onPress={() => {
+                        if (!ctl) return;
+                        setOriginCheckBusy(origin.id);
+                        void ctl.verifyOldPublicOrigin(origin.id)
+                          .catch((e: unknown) => setPublicVerifyError(e instanceof Error ? e.message : t('sync.public.verifyFailed')))
+                          .finally(() => { setOriginCheckBusy(null); setOriginRevision((n) => n + 1); });
+                      }}
+                    />
+                  )}
+                </View>
+              ))}
+              {publicWriterRisk && (
+                <Banner tone="warning" testID="sync-public-stale-writer">
+                  {t('sync.public.staleWriter', { url: publicWriterRisk.url ?? t('sync.public.noUrl') })}
+                </Banner>
               )}
               {note && status && (
                 <View style={{ gap: 8 }} testID={`sync-problem-${note.id}`}>

@@ -42,6 +42,15 @@ module.exports = ({ config }) => {
   config = withLinkHost(config);
   const base = webBase();
   if (base) config = { ...config, experiments: { ...(config.experiments ?? {}), baseUrl: base } };
+  if (process.env.EXPO_PUBLIC_TL_MAP_BENCHMARK === '1') {
+    const iosBase = process.env.TL_FREE_SIGNING === '1'
+      ? process.env.TL_IOS_BUNDLE_ID || `${config.ios?.bundleIdentifier ?? 'org.triangulair.app'}.dev`
+      : config.ios?.bundleIdentifier ?? 'org.triangulair.app';
+    const ios = { ...(config.ios ?? {}), bundleIdentifier: `${iosBase}.mapbenchmark` };
+    delete ios.associatedDomains;
+    const android = { ...(config.android ?? {}), package: `${config.android?.package ?? 'org.triangulair.app'}.mapbenchmark`, intentFilters: [] };
+    return { ...config, name: 'TrianguLair Map Benchmark', scheme: 'triangulair-map-benchmark', ios, android };
+  }
   if (process.env.TL_FREE_SIGNING !== '1') return config;
   const ios = { ...(config.ios ?? {}) };
   delete ios.associatedDomains;

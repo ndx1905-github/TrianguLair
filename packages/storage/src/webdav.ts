@@ -10,6 +10,7 @@ import type {
   PutOptions,
   StorageAdapter,
 } from './types.ts';
+import { assertAllowedFetchOverride, assertExplicitNativeFetch, assertSecureTransportUrl, secureTransportFetch } from './transport.ts';
 import {
   base64,
   checkPath,
@@ -77,6 +78,8 @@ export interface WebDavOptions {
    * the ETag changes. Costs one HEAD per unconditional write. Default true.
    */
   guardCoarseEtags?: boolean;
+  /** Test fixture exception: permits HTTP only to loopback in NODE_ENV=test. */
+  allowInsecureLocalhostForTests?: boolean;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -102,9 +105,14 @@ export class WebDavAdapter implements StorageAdapter {
   private readonly guard: boolean;
 
   constructor(opts: WebDavOptions) {
+    assertAllowedFetchOverride(opts.fetch);
+    assertExplicitNativeFetch(opts.fetch);
+    const fixtureHttp = opts.allowInsecureLocalhostForTests ?? false;
+    assertSecureTransportUrl(opts.baseUrl, fixtureHttp);
+    if (opts.publicBaseUrl) assertSecureTransportUrl(opts.publicBaseUrl, fixtureHttp);
     this.base = withSlash(opts.baseUrl);
     this.basePath = decodeURIComponent(new URL(this.base).pathname);
-    this.fetch = timedFetch(resolveFetch(opts.fetch), checkTimeout(opts.timeoutMs));
+    this.fetch = timedFetch(secureTransportFetch(resolveFetch(opts.fetch), fixtureHttp), checkTimeout(opts.timeoutMs));
     const a = opts.auth;
     this.authHeader = !a
       ? undefined

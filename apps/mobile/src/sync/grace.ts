@@ -26,32 +26,59 @@ export type GraceOutcome = 'done' | 'expired' | 'no-grace';
  */
 export async function withGrace(native: GraceNative | null, name: string, work: () => Promise<unknown>): Promise<GraceOutcome> {
   if (!native) {
-    await work().catch(() => {});
+    await Promise.resolve().then(work).catch(() => {});
     return 'no-grace';
   }
+  const earlyExpiries = new Set<number>();
   let id = 0;
+  let resolveExpired!: (outcome: GraceOutcome) => void;
+  const expired = new Promise<GraceOutcome>((resolve) => {
+    resolveExpired = resolve;
+  });
+  let sub: { remove(): void } | null = null;
+  try {
+    // Subscribe before begin: the native task may expire before its promise resolves.
+    sub = native.addListener('onExpire', (event) => {
+      if (id && event.id === id) resolveExpired('expired');
+      else if (!id) earlyExpiries.add(event.id);
+    });
+  } catch {
+    await Promise.resolve().then(work).catch(() => {});
+    return 'no-grace';
+  }
+  const removeListener = () => {
+    try {
+      sub?.remove();
+    } catch {
+      // Listener cleanup must not prevent releasing a granted native task.
+    }
+    sub = null;
+  };
   try {
     id = await native.begin(name);
   } catch {
-    id = 0;
-  }
-  if (!id) {
-    await work().catch(() => {});
+    removeListener();
+    await Promise.resolve().then(work).catch(() => {});
     return 'no-grace';
   }
-  let sub: { remove(): void } | null = null;
-  const expired = new Promise<GraceOutcome>((resolve) => {
-    sub = native.addListener('onExpire', (e) => {
-      if (e.id === id) resolve('expired');
-    });
-  });
+  if (!id) {
+    removeListener();
+    await Promise.resolve().then(work).catch(() => {});
+    return 'no-grace';
+  }
+  if (earlyExpiries.has(id)) resolveExpired('expired');
+  earlyExpiries.clear();
   try {
-    return await Promise.race([work().then(
+    return await Promise.race([Promise.resolve().then(work).then(
       () => 'done' as const,
       () => 'done' as const,
     ), expired]);
   } finally {
-    (sub as { remove(): void } | null)?.remove();
-    await native.end(id).catch(() => {});
+    removeListener();
+    try {
+      await native.end(id);
+    } catch {
+      // Releasing native grace is best-effort; do not mask the sync outcome.
+    }
   }
 }

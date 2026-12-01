@@ -1,0 +1,7 @@
+{
+  "name": "background-grace",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MPL-2.0",
+  "description": "Short iOS background execution grace period for pending sync"
+}

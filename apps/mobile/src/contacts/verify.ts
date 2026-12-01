@@ -5,13 +5,14 @@
  * works; the answer is made once my keys exist (ContactsService.openInvitation runs the same checks
  * again, then answerInvitation).
  */
-import { HttpsReadOnlyAdapter, type StorageAdapter } from '@triangulair/storage';
+import type { StorageAdapter } from '@triangulair/storage';
 import { checkInvitationIndex, parseInvitationLink } from '@triangulair/crypto';
+import { readAdapter } from '../storage/adapters';
 
 import { findLink, LinkKindError } from './links';
 import { fetchVerifiedIndex } from './port';
 
-export const defaultReadAdapter = (location: string): StorageAdapter => new HttpsReadOnlyAdapter({ baseUrl: location });
+export const defaultReadAdapter = (location: string): StorageAdapter => readAdapter({ kind: 'https', readUrl: location });
 
 export interface CheckedLink {
   link: string;

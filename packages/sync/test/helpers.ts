@@ -65,12 +65,33 @@ export interface Device {
   driver: NodeSqliteDriver;
 }
 
+/** Synthetic manual host workflow: export, upload, anonymous read-back, then sign the exact hash. */
+export async function completeManualPublicAction(d: Device): Promise<void> {
+  const own = d.engine.own;
+  const action = own?.pendingPublicPublication();
+  if (!own || !action) return;
+  if (action.action === 'publish') {
+    const bytes = own.exportPendingPublicFile(action.id);
+    await d.user.storage.put(action.path, bytes, { contentType: 'application/geo+json' });
+  } else if (action.action === 'withdraw') {
+    await d.user.storage.delete(action.path);
+  } else {
+    throw new Error('test host cannot confirm an uncertain origin');
+  }
+  const fetcher: typeof fetch = async () => {
+    const body = await d.user.storage.get(action.path);
+    return body ? new Response(Buffer.from(body.data), { status: 200 }) : new Response(null, { status: 404 });
+  };
+  await own.verifyPendingPublicAction(action.id, fetcher);
+  if (action.action === 'publish') await d.engine.sync({ publish: true, readFriends: false });
+}
+
 export function makeUser(world: World, name: string, opts: { storage?: StorageAdapter; location?: string } = {}): User {
   const identity = identityFromPhrase(generateRecoveryPhrase());
   const location = opts.location ?? `https://${name}.example/tl/`;
   const kp = generateX25519KeyPair();
   const sharing: SharingKey = { keyPair: kp, cert: issueSharingCert(identity, kp.publicKey, { rotation: 0, location }), vaultDataKey: generateVaultDataKey() };
-  const storage = opts.storage ?? new MemoryAdapter();
+  const storage = opts.storage ?? new MemoryAdapter({ publicBaseUrl: location });
   world.storages.set(location, storage);
   return { name, identity, owner: identity.owner, location, storage, sharing, devices: [] };
 }

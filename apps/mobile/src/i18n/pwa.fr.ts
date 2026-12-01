@@ -3,6 +3,15 @@ import type { Messages } from './core';
 /** L’application web installable (PWA) : mise à jour, stockage du navigateur, aide CORS. */
 export const pwaFr: Messages = {
   'pwa.update': 'Une nouvelle version de TrianguLair est prête.',
+  'data.writerUnsupported': 'Ce navigateur ne peut pas ouvrir l’application en écriture de façon sûre. Utilisez un navigateur compatible avec Web Locks.',
+  'data.writerWaiting': 'Une autre fenêtre TrianguLair utilise ce profil. En attente de la fermeture de sa session d’écriture…',
+  'pwa.durability.pending': 'Enregistrement des dernières modifications dans ce navigateur…',
+  'pwa.durability.failed': 'L’enregistrement des dernières modifications n’a pas pu être confirmé. Gardez cette fenêtre ouverte ; la dernière copie validée peut être plus ancienne.',
+  'pwa.durability.retryFailed': 'L’enregistrement n’a pas abouti. Réessayez ou téléchargez une copie de récupération avant de choisir de recharger quand même.',
+  'pwa.durability.retry': 'Réessayer',
+  'pwa.durability.export': 'Télécharger une copie de la base actuelle',
+  'pwa.durability.exportHint': 'Ce fichier contient uniquement la base actuelle des lieux ; il ne contient pas les clés d’identité et ne constitue pas une sauvegarde complète de l’appareil.',
+  'pwa.durability.confirmReloadAnyway': 'J’ai téléchargé la copie ; recharger quand même',
   'pwa.reload': 'Recharger',
   'pwa.later': 'Plus tard',
   'pwa.storage': 'Stockage dans ce navigateur',

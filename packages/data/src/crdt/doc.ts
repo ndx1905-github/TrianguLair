@@ -996,14 +996,20 @@ export class DocTx {
   }
 
   /**
-   * Merges my save on a manual place into another place (after the user
-   * confirmed a duplicate suggestion, or an OSM match). Tags and photos are
-   * united, the comment kept (both, if they differ), lists re-pointed.
+   * Moves my save onto a previously unused place, or merges into an occupied
+   * destination only when explicitly requested. Tags and photos are united,
+   * lists re-pointed, and comment visibility stays at the most restrictive scope.
    */
-  relinkSave(fromPlaceId: string, to: PlaceSnapshotInput | PlaceSnapshot): string {
+  relinkSave(fromPlaceId: string, to: PlaceSnapshotInput | PlaceSnapshot, options: { allowMerge?: boolean } = {}): string {
     const from = this.save(fromPlaceId);
+    if (readDeletedAt(from) !== null) throw new Error('cannot relink a trashed save');
     const target = normalizeSnapshot(to);
     if (target.id === fromPlaceId) return fromPlaceId;
+    // A relink is only safe onto a genuinely new destination. In particular do
+    // not silently revive a trashed save or combine two independently edited saves.
+    const existingTarget = saveEntry(this.doc, target.id);
+    if (existingTarget && readDeletedAt(existingTarget) !== null) throw new Error('destination save is in the trash');
+    if (existingTarget && !options.allowMerge) throw new Error('destination save already exists');
     const fromComment = getText(from, 'comment');
     const fromTags = saveTagIds(from);
     const fromMain = getStrOrNull(from, 'mainTagId');
@@ -1030,7 +1036,6 @@ export class DocTx {
       this.touch(dest);
     } else {
       const t = dest;
-      if (readDeletedAt(t) !== null) mvClear(new Slots(t, DELETED));
       for (const tag of fromTags) if (!t.has(TAG + tag)) t.set(TAG + tag, true);
       if (getStrOrNull(t, 'mainTagId') === null && fromMain) t.set('mainTagId', fromMain);
       const cur = getText(t, 'comment');
@@ -1040,6 +1045,10 @@ export class DocTx {
       if (readRating(t) === null && fromRating !== null) t.set('rating', fromRating);
       if (readCommentLang(t) === null && fromLang !== null) t.set('commentLang', fromLang);
       if (readSharing(from) === 'private') mvSet(new Slots(t, SHARING), this.me, 'private');
+      const visibility = (v: string | null) => v === 'private' ? 0 : v === 'public' ? 2 : 1;
+      const fromVisibility = getStrOrNull(from, 'commentVisibility');
+      const targetVisibility = getStrOrNull(t, 'commentVisibility');
+      if (visibility(fromVisibility) < visibility(targetVisibility)) t.set('commentVisibility', fromVisibility ?? 'friends');
       this.touch(t);
     }
     // My versions in other languages: the target's own win; the others are added within the limit.

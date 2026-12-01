@@ -30,6 +30,7 @@ import { Banner, Button, Pill, SectionTitle } from './ui';
 import { RatingBadge } from './RatingStars';
 import { tagPath } from '../tags/tree';
 import { detectLanguage } from '../translation/detect';
+import { sharingDefault } from '../privacy/sharingPreference';
 
 /** Refresh the OSM data of a place at most this often when its card opens. */
 const REFRESH_AFTER_MS = 7 * 24 * 3600_000;
@@ -58,7 +59,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
   const c = useUiColors();
   const tr = useI18n();
   const { t } = tr;
-  const { repo, mutate, version } = useData();
+  const { repo, store, mutate, version } = useData();
   const { tags } = useTags();
   const lookup = useFactsLookup();
   const router = useRouter();
@@ -80,12 +81,14 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
   useEffect(() => setComment(save?.comment ?? ''), [save?.id, save?.comment]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [mode, setMode] = useState<CardMode>('read');
+  const [confirmAddAudience, setConfirmAddAudience] = useState<'friends' | 'private' | null>(null);
   useEffect(() => {
     setMode('read');
     setConfirmDelete(false);
   }, [placeId]);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [offline, setOffline] = useState(false);
+  const [linkError, setLinkError] = useState<'link' | 'undo' | null>(null);
 
   // Enrich from OSM: refresh the cached tags (monthly in the spec; here when stale), then photos.
   const osmRef = place ? parseOsmPlaceId(place.id) : null;
@@ -171,8 +174,12 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
   };
 
   const addToMine = () => {
+    if (confirmAddAudience === null) {
+      setConfirmAddAudience(sharingDefault());
+      return;
+    }
     const facts = lookup(placeId);
-    mutate((s) => s.putSave({ place, tagIds: facts?.tagIds ?? [], mainTagId: facts?.tagIds[0] ?? null }));
+    mutate((s) => s.putSave({ place, tagIds: facts?.tagIds ?? [], mainTagId: facts?.tagIds[0] ?? null, sharing: confirmAddAudience }));
     // Just saved: straight to editing (tags, status), as after adding a place.
     setMode('manage');
   };
@@ -187,34 +194,46 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
   // position and OSM data become the OpenStreetMap ones.
   const linkToOsm = (target: Candidate) => {
     if (!target.ref) return;
+    setLinkError(null);
     const ref = target.ref;
     const from = place;
-    const to = mutate((s) => {
-      const id = s.relinkSave(from.id, {
-        osm: ref,
-        name: target.name,
-        category: target.osmCategory ?? from.category,
-        geometry: { type: 'Point', coordinates: [target.lon, target.lat] },
-      });
-      if (target.tags) {
-        s.repo.updatePlaceOsmData(id, {
-          osmTags: target.tags,
-          openingHours: target.tags.opening_hours ?? null,
-          address: target.address,
-          website: target.tags.website ?? target.tags['contact:website'] ?? null,
-          phone: target.tags.phone ?? target.tags['contact:phone'] ?? null,
-          osmSyncedAt: Date.now(),
+    try {
+      const to = mutate((s) => {
+        const id = s.relinkSave(from.id, {
+          osm: ref,
+          name: target.name,
+          category: target.osmCategory ?? from.category,
+          geometry: { type: 'Point', coordinates: [target.lon, target.lat] },
         });
-      }
-      return id;
-    });
-    setLinked({ from, to, name: target.name });
-    showPlace(to);
+        if (target.tags) {
+          s.repo.updatePlaceOsmData(id, {
+            osmTags: target.tags,
+            openingHours: target.tags.opening_hours ?? null,
+            address: target.address,
+            website: target.tags.website ?? target.tags['contact:website'] ?? null,
+            phone: target.tags.phone ?? target.tags['contact:phone'] ?? null,
+            osmSyncedAt: Date.now(),
+          });
+        }
+        return id;
+      });
+      const after = store.snapshot();
+      setLinked({ from, to, name: target.name, after });
+      showPlace(to);
+    } catch {
+      setLinkError('link');
+    }
   };
   const undoLink = () => {
     if (!linked) return;
     const { from, to } = linked;
-    mutate((s) => s.relinkSave(to, from));
+    try {
+      mutate((s) => s.relinkSaveIfAt(linked.after, to, from));
+    } catch {
+      setLinked(null);
+      setLinkError('undo');
+      return;
+    }
     setLinked(null);
     showPlace(from.id);
   };
@@ -225,6 +244,11 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
 
   return (
     <View testID="place-card">
+      {linkError && (
+        <View accessibilityRole="alert" style={[styles.linkError, { backgroundColor: c.warningBg, borderColor: c.warning }]}>
+          <Text style={{ color: c.text }}>{t(linkError === 'link' ? 'card.linkUnavailableMessage' : 'card.undoUnavailableMessage')}</Text>
+        </View>
+      )}
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
           <Text style={[styles.name, { color: c.text }]} accessibilityRole="header" maxFontSizeMultiplier={2}>
@@ -442,7 +466,19 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
           )}
           {!save && (
             <View style={{ marginTop: 16 }}>
-              <Button label={t('card.addToMine')} onPress={addToMine} testID="add-to-mine" />
+              {confirmAddAudience ? (
+                <View style={{ gap: 8 }} testID="add-to-mine-audience" accessibilityRole="alert">
+                  <Text style={{ color: c.text }} maxFontSizeMultiplier={2}>
+                    {t(confirmAddAudience === 'private' ? 'sharing.scopePrivate' : 'sharing.scopeFriends')}
+                  </Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    <Button label={t('card.addToMine')} onPress={addToMine} testID="add-to-mine-confirm" />
+                    <Button kind="secondary" label={t('common.cancel')} onPress={() => setConfirmAddAudience(null)} testID="add-to-mine-cancel" />
+                  </View>
+                </View>
+              ) : (
+                <Button label={t('card.addToMine')} onPress={addToMine} testID="add-to-mine" />
+              )}
             </View>
           )}
         </>
@@ -484,6 +520,7 @@ function OsmPhotos({ photos }: { photos: readonly Photo[] }) {
 }
 
 const styles = StyleSheet.create({
+  linkError: { borderWidth: 1, borderRadius: 10, padding: 10, marginBottom: 8 },
   headerRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginTop: 4 },
   name: { fontSize: 22, fontWeight: '700' },
   meta: { fontSize: 14, marginTop: 2 },

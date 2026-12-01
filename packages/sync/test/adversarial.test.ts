@@ -15,7 +15,7 @@ import { MemoryAdapter, PreconditionFailed, type StorageAdapter } from '@triangu
 import { describe, expect, it } from 'vitest';
 import { FriendReader } from '../src/reader.ts';
 import { MemoryStateStore } from '../src/state.ts';
-import { addDevice, befriend, counting, friendSaves, makeUser, point, World } from './helpers.ts';
+import { addDevice, befriend, completeManualPublicAction, counting, friendSaves, makeUser, point, World } from './helpers.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -395,6 +395,7 @@ describe('public lists', () => {
     for (const id of ['osm:node/1', 'osm:node/2', 'osm:node/3']) s.addSaveTag(id, tag);
     s.createList({ name: 'Brunch spots', kind: 'filter', visibility: 'public', filter: { tags: [tag] } });
     await alice.engine.sync();
+    await completeManualPublicAction(alice);
     const bytes = (await w.readAdapter(alice.user.location).get('public/lists.geojson'))!.data;
     verifyPublicFile(bytes, alice.engine.own!.index!);
     const geo = JSON.parse(new TextDecoder().decode(bytes));
@@ -411,6 +412,7 @@ describe('public lists', () => {
     expect((await alice.engine.sync()).own!.published).toBe(false);
     s.deleteList(s.repo.lists()[0]!.id);
     await alice.engine.sync();
+    await completeManualPublicAction(alice);
     expect(alice.engine.own!.index!.public).toBeUndefined();
     expect(await alice.user.storage.head('public/lists.geojson')).toBeNull();
   });

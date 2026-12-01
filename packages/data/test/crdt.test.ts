@@ -319,13 +319,93 @@ describe('Yjs document', () => {
     const list = s.createList({ name: 'Pick', kind: 'manual', items: ['local:manual01'] });
     const dup = s.repo.findDuplicateSuggestions({ id: 'local:manual01', name: 'Boulangerie Paul', lat: 48.85, lon: 2.35 });
     expect(dup.map((d) => d.id)).toEqual(['osm:node/9']);
-    s.relinkSave('local:manual01', osmPoint(9, 'Paul', 48.85005, 2.35));
+    s.relinkSave('local:manual01', osmPoint(9, 'Paul', 48.85005, 2.35), { allowMerge: true });
     const save = s.repo.getSave(s.saveId('osm:node/9'))!;
     expect(save.tagIds).toEqual([t]);
     expect(save.comment).toBe('Croissants');
     expect(save.status).toBe('tried');
     expect(s.repo.getSave(s.saveId('local:manual01'))).toBeNull();
     expect(s.repo.listItems(list)).toEqual([s.saveId('osm:node/9')]);
+  });
+
+  it('rejects occupied and trashed relink targets and trashed sources at mutation', () => {
+    const s = openStore();
+    s.putSave({ place: localPoint('manual01', 'Source', 48.85, 2.35) });
+    const suggestedSnapshot = osmPoint(9, 'Occupied', 48.85, 2.35);
+    s.putSave({ place: osmPoint(9, 'Occupied', 48.85, 2.35) });
+    // The target became occupied after the UI had obtained its candidate snapshot.
+    expect(() => s.relinkSave('local:manual01', suggestedSnapshot)).toThrow(/already exists/);
+    s.deleteSave('osm:node/9');
+    expect(() => s.relinkSave('local:manual01', osmPoint(9, 'Occupied', 48.85, 2.35), { allowMerge: true })).toThrow(/trash/);
+    expect(s.repo.getSave(s.saveId('local:manual01'))).not.toBeNull();
+    s.deleteSave('local:manual01');
+    expect(() => s.relinkSave('local:manual01', osmPoint(10, 'Fresh', 48.85, 2.35))).toThrow(/trashed save/);
+  });
+
+  it('clean relink keeps save metadata and memberships, and guarded reverse relink restores it', () => {
+    const s = openStore();
+    const tag = s.createTag({ name: 'Keep' });
+    s.putSave({
+      place: localPoint('manual01', 'Source', 48.85, 2.35), tagIds: [tag],
+      comment: 'Visible to friends', commentLang: 'fr', commentTr: { en: 'Friends text' },
+      commentVisibility: 'friends',
+    });
+    const original = s.repo.getSave(s.saveId('local:manual01'))!;
+    const media = s.addMedia('local:manual01', { file: 'fixture/photo.webp', width: 20, height: 10 });
+    const list = s.createList({ name: 'Keep list', kind: 'manual', items: ['local:manual01'] });
+    const target = osmPoint(10, 'Fresh', 48.85, 2.35);
+    s.relinkSave('local:manual01', target);
+    const linked = s.repo.getSave(s.saveId('osm:node/10'))!;
+    expect(linked).toMatchObject({
+      tagIds: [tag], comment: 'Visible to friends', commentLang: 'fr',
+      commentTr: { en: 'Friends text' }, createdAt: original.createdAt,
+    });
+    expect(s.repo.getMedia(s.saveId('osm:node/10'))).toMatchObject([{ id: media, file: 'fixture/photo.webp' }]);
+    expect(s.repo.listItems(list)).toEqual([s.saveId('osm:node/10')]);
+
+    const afterLink = s.snapshot();
+    s.relinkSaveIfAt(afterLink, 'osm:node/10', s.repo.getPlace('local:manual01')!);
+    const restored = s.repo.getSave(s.saveId('local:manual01'))!;
+    expect(restored).toMatchObject({
+      tagIds: [tag], comment: 'Visible to friends', commentLang: 'fr',
+      commentTr: { en: 'Friends text' }, createdAt: original.createdAt,
+    });
+    expect(s.repo.getMedia(s.saveId('local:manual01'))).toMatchObject([{ id: media }]);
+    expect(s.repo.listItems(list)).toEqual([s.saveId('local:manual01')]);
+  });
+
+  it('guarded undo refuses after local or other-device CRDT changes', () => {
+    const { a, b } = twoDevices();
+    a.putSave({ place: localPoint('manual01', 'Source', 48.85, 2.35) });
+    b.importChanges(a.exportDoc());
+    const original = a.repo.getPlace('local:manual01')!;
+    a.relinkSave('local:manual01', osmPoint(10, 'Fresh', 48.85, 2.35));
+    const expected = a.snapshot();
+
+    a.updateSave('osm:node/10', { comment: 'local intervening edit' });
+    expect(() => a.relinkSaveIfAt(expected, 'osm:node/10', original)).toThrow(/changed/);
+
+    // A second replica's update is imported after the snapshot, which must also invalidate Undo.
+    b.importChanges(a.exportDoc());
+    b.updateSave('osm:node/10', { comment: 'other-device edit' });
+    a.importChanges(b.exportDoc());
+    expect(() => a.relinkSaveIfAt(expected, 'osm:node/10', original)).toThrow(/changed/);
+    expect(a.repo.getSave(a.saveId('osm:node/10'))?.comment).toBe('other-device edit');
+  });
+
+  it('deliberate merge keeps private source text and translations private', () => {
+    const s = openStore();
+    s.putSave({
+      place: localPoint('manual01', 'Secret source', 48.85, 2.35),
+      comment: 'private source words', commentLang: 'fr', commentTr: { en: 'private translation' },
+      commentVisibility: 'private',
+    });
+    s.putSave({ place: osmPoint(10, 'Friends destination', 48.85, 2.35), comment: 'friend text', commentVisibility: 'friends' });
+    s.relinkSave('local:manual01', osmPoint(10, 'Friends destination', 48.85, 2.35), { allowMerge: true });
+    const merged = s.repo.getSave(s.saveId('osm:node/10'))!;
+    expect(merged.commentVisibility).toBe('private');
+    expect(merged.comment).toContain('private source words');
+    expect(merged.commentTr).toEqual({ en: 'private translation' });
   });
 
   it('media metadata and tag mappings are projected', () => {
@@ -609,7 +689,7 @@ describe('persistence', () => {
     a.addSaveTag(P1, tag);
     a.updateTag(tag, { name: 'Pizzas', color: '#f00' });
     a.setListFilter(list, { statuses: ['tried'] });
-    a.relinkSave('local:manual01', osmPoint(2, 'Spot', 48.85, 2.35));
+    a.relinkSave('local:manual01', osmPoint(2, 'Spot', 48.85, 2.35), { allowMerge: true });
     // …another device saved the same place offline (folded on merge)…
     const c = openStore({ actor: hexActor(3), newId: seqIds('c-') });
     c.putSave({ place: osmPoint(1, 'Napoli', 48.85, 2.35), comment: 'from c' });

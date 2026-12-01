@@ -10,13 +10,12 @@
  * - Points become places; lines and polygons become zones.
  * - `ExtendedData` fields named like tags/status/address/url/date are read.
  */
-import { unzipSync } from 'fflate';
-
 import type { ImportedPlace, ParseResult, ParseWarning, SourceTag, ZoneGeometry } from '../model.ts';
 import { parseGoogleMapsUrl } from '../google.ts';
 import { bytesToText, kmlColor, normalizeColor, parseDate, parseStatus, splitTags, str, stripHtml, uniq, validLatLon } from '../util.ts';
 import { allText, child, childText, children, descendants, parseXml, type XmlElement } from '../xml.ts';
 import { locate, pick } from './geojson.ts';
+import { BoundedZip, enforceImportLimit, IMPORT_LIMITS, MAX_XML_NODES, utf8ByteLength, type ImportLimits } from '../budgets.ts';
 
 const ORGANIC_COLORS: Record<string, string> = {
   red: '#E51B23',
@@ -147,8 +146,9 @@ export interface KmlOptions {
   format?: 'kml' | 'kmz';
 }
 
-export function parseKml(text: string, opts: KmlOptions = {}): ParseResult {
-  const root = parseXml(text);
+export function parseKml(text: string, opts: KmlOptions = {}, limits: ImportLimits = IMPORT_LIMITS): ParseResult {
+  enforceImportLimit('inputBytes', utf8ByteLength(text, limits.inputBytes), limits);
+  const root = parseXml(text, limits.depth, MAX_XML_NODES);
   const warnings: ParseWarning[] = [];
   const places: ImportedPlace[] = [];
   const tagDefs = new Map<string, SourceTag>();
@@ -166,6 +166,7 @@ export function parseKml(text: string, opts: KmlOptions = {}): ParseResult {
 
   const handle = (pm: XmlElement, folder: string | undefined) => {
     const key = `k${n++}`;
+    enforceImportLimit('records', n + tagDefs.size, limits);
     const data = extendedData(pm);
     const name = childText(pm, 'name') ?? str(pick(data, 'name', 'title', 'nom'));
     const g = geometryOf(pm);
@@ -187,7 +188,10 @@ export function parseKml(text: string, opts: KmlOptions = {}): ParseResult {
     const tags = uniq([...(listTag ? [listTag] : []), ...splitTags(pick(data, 'tags', 'tag', 'category', 'categories', 'labels', 'list'))]);
     for (const t of tags) {
       const prev = tagDefs.get(t);
-      if (!prev) tagDefs.set(t, { key: t, name: t, ...(color && t === tags[0] && { color }) });
+      if (!prev) {
+        enforceImportLimit('records', n + tagDefs.size + 1, limits);
+        tagDefs.set(t, { key: t, name: t, ...(color && t === tags[0] && { color }) });
+      }
       else if (!prev.color && color && t === tags[0]) prev.color = color;
     }
     const descRaw = childText(pm, 'description') ?? str(pick(data, 'description', 'comment', 'note', 'notes'));
@@ -215,21 +219,23 @@ export function parseKml(text: string, opts: KmlOptions = {}): ParseResult {
   };
 
   visit(doc, undefined);
+  enforceImportLimit('records', n);
   if (places.length === 0) warnings.push({ code: 'empty' });
   return { format: opts.format ?? 'kml', places, tags: [...tagDefs.values()], warnings };
 }
 
 /** The main KML of a KMZ: `doc.kml` at the root, else the first `.kml` entry. */
-export function kmlFromKmz(bytes: Uint8Array): string {
-  const files = unzipSync(bytes, { filter: (f) => /\.kml$/i.test(f.name) });
-  const names = Object.keys(files);
+export function kmlFromKmz(bytes: Uint8Array, limits: ImportLimits = IMPORT_LIMITS): string {
+  const archive = new BoundedZip(bytes, limits);
+  const names = archive.entries.map((e) => e.name).filter((n) => /\.kml$/i.test(n));
   const main = names.find((n) => n.toLowerCase() === 'doc.kml') ?? names.sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))[0];
   if (!main) throw new Error('This KMZ file holds no KML document.');
+  const files = archive.extract(new Set([main]));
   return bytesToText(files[main]!);
 }
 
-export function parseKmz(bytes: Uint8Array): ParseResult {
-  return parseKml(kmlFromKmz(bytes), { format: 'kmz' });
+export function parseKmz(bytes: Uint8Array, limits: ImportLimits = IMPORT_LIMITS): ParseResult {
+  return parseKml(kmlFromKmz(bytes, limits), { format: 'kmz' }, limits);
 }
 
 /** A zip starts with "PK\x03\x04". */

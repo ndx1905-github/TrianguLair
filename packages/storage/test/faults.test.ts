@@ -21,6 +21,7 @@ import {
 import { startFaultProxy, type FaultProxy } from '../src/testing/faults.ts';
 import { startDav } from './support/dav-server.ts';
 import { startS3Mock } from './support/s3-mock.ts';
+import { localHttpFixture } from './support/local-http.ts';
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const dec = (b: Uint8Array) => new TextDecoder().decode(b);
@@ -40,7 +41,7 @@ const targets: Target[] = [
       const proxy = await startFaultProxy(`${srv.url}/dav/`);
       return {
         proxy,
-        adapter: (timeoutMs) => new WebDavAdapter({ baseUrl: proxy.url, auth: { username: 'alice', password: 's3cret' }, ...(timeoutMs !== undefined && { timeoutMs }) }),
+        adapter: (timeoutMs) => new WebDavAdapter({ baseUrl: proxy.url, auth: { username: 'alice', password: 's3cret' }, ...localHttpFixture, ...(timeoutMs !== undefined && { timeoutMs }) }),
         close: async () => {
           await proxy.close();
           await srv.close();
@@ -55,7 +56,7 @@ const targets: Target[] = [
       const proxy = await startFaultProxy(srv.url);
       return {
         proxy,
-        adapter: (timeoutMs) => new S3Adapter({ endpoint: proxy.url, ...creds, prefix: 'tl/', ...(timeoutMs !== undefined && { timeoutMs }) }),
+        adapter: (timeoutMs) => new S3Adapter({ endpoint: proxy.url, ...creds, prefix: 'tl/', ...localHttpFixture, ...(timeoutMs !== undefined && { timeoutMs }) }),
         close: async () => {
           await proxy.close();
           await srv.close();
@@ -239,9 +240,9 @@ describe('faults: HTTPS read-only (friends)', () => {
     const srv = await startDav();
     const proxy = await startFaultProxy(`${srv.url}/pub/`);
     open.push({ close: async () => (await proxy.close(), await srv.close()) });
-    const w = new WebDavAdapter({ baseUrl: `${srv.url}/dav/`, auth: { username: 'alice', password: 's3cret' } });
+    const w = new WebDavAdapter({ baseUrl: `${srv.url}/dav/`, auth: { username: 'alice', password: 's3cret' }, ...localHttpFixture });
     await w.put('index.json', new Uint8Array(50_000).fill(5));
-    const r = new HttpsReadOnlyAdapter({ baseUrl: proxy.url, timeoutMs: 300 });
+    const r = new HttpsReadOnlyAdapter({ baseUrl: proxy.url, timeoutMs: 300, ...localHttpFixture });
     proxy.inject({ times: 1, action: { kind: 'hang' } });
     await expect(r.head('index.json')).rejects.toBeInstanceOf(TimeoutError);
     proxy.inject({ times: 2, action: { kind: 'drop-download', afterBytes: 100 } });

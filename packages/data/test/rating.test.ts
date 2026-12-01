@@ -110,7 +110,7 @@ describe('rating of a save', () => {
     s.relinkSave('local:m0000001', osmPoint(5, 'Spot', 1, 1));
     expect(s.repo.getSave(s.saveId('osm:node/5'))!.rating).toBe(3);
     s.putSave({ place: { id: 'local:m0000002', name: 'Spot 2', geometry: { type: 'Point', coordinates: [2, 2] } }, rating: 1 });
-    s.relinkSave('local:m0000002', osmPoint(5, 'Spot', 1, 1));
+    s.relinkSave('local:m0000002', osmPoint(5, 'Spot', 1, 1), { allowMerge: true });
     expect(s.repo.getSave(s.saveId('osm:node/5'))!.rating).toBe(3);
   });
 

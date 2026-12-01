@@ -75,7 +75,7 @@ export function TranslationSettings() {
           setUrl(s);
           setStatus(null);
         }}
-        placeholder="http://mac-mini.local:11434"
+          placeholder="https://ollama.example.org:11434"
         placeholderTextColor={c.textMuted}
         autoCapitalize="none"
         autoCorrect={false}

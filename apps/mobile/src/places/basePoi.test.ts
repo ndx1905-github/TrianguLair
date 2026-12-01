@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseUrl } from 'query-string';
 
 import { toSaveInput, defaultForm } from './add';
 import {
@@ -72,6 +73,17 @@ describe('a place of the base map, tapped: straight to the add form', () => {
     expect(basePoiFromParams({ ...params, poi: undefined })).toBeNull();
     expect(basePoiFromParams({ ...params, lat: 'x' })).toBeNull();
     expect(basePoiFromParams({ ...params, osm: 'node/abc', cat: 'nope' })).toMatchObject({ ref: null, osmCategory: null });
+  });
+
+  it('routes an encoded benign add deep link through query-string decoding into add parameters', () => {
+    const parsed = parseUrl('/add?poi=1&name=Caf%C3%A9%20des%20Arts&lat=48.8601&lon=2.3631&cat=amenity%3Dcafe&osm=node%2F12345678');
+    expect(basePoiFromParams(parsed.query as Parameters<typeof basePoiFromParams>[0])).toMatchObject({
+      name: 'Café des Arts',
+      lat: 48.8601,
+      lon: 2.3631,
+      osmCategory: 'amenity=cafe',
+      ref: { type: 'node', id: 12345678 },
+    });
   });
 
   it('the candidate and its save: an OSM place when the reference decoded, a local point otherwise', () => {

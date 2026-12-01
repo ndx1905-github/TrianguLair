@@ -6,6 +6,7 @@ import { Button, SectionTitle } from '../components/ui';
 import { useTags } from '../data/usePlaces';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
+import { sharingDefault } from '../privacy/sharingPreference';
 
 interface Props {
   initialName: string;
@@ -27,7 +28,7 @@ export function ZoneForm({ initialName, summary, onBack, onSave }: Props) {
     priceLevel: null,
     comment: '',
     commentVisibility: 'friends',
-    sharing: 'friends',
+    sharing: sharingDefault(),
   });
   return (
     <View testID="zone-form">

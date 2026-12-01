@@ -263,11 +263,11 @@ export function projectChanges(doc: DataDoc, repo: Repository, t: Touched): void
   if (t.all) return projectAll(doc, repo);
   repo.transaction(() => {
     if (t.tags) repo.writeOwnTags(readTags(doc, repo.meId));
-    for (const placeId of [...t.saves].sort()) {
-      const p = readSave(doc, placeId, repo.meId);
-      if (p) repo.writeOwnSave(p.save, p.place, p.media);
-      else repo.removeOwnSave(saveIdFor(repo.meId, placeId));
-    }
+    const saves = [...t.saves].sort().map((placeId) => [placeId, readSave(doc, placeId, repo.meId)] as const);
+    // Relinking can preserve media IDs across save IDs. Remove the old owner row
+    // before projecting the new owner, regardless of lexical place-id order.
+    for (const [placeId, p] of saves) if (!p) repo.removeOwnSave(saveIdFor(repo.meId, placeId));
+    for (const [, p] of saves) if (p) repo.writeOwnSave(p.save, p.place, p.media);
     for (const id of [...t.lists].sort()) {
       const l = readList(doc, id, repo.meId);
       if (l) repo.writeOwnList(l);

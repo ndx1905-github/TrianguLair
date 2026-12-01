@@ -146,7 +146,7 @@ describe('comment language and versions on my save', () => {
     s.relinkSave('local:m0000001', osmPoint(5, 'Spot', 1, 1));
     expect(s.repo.getSave(s.saveId('osm:node/5'))).toMatchObject({ commentLang: 'fr', commentTr: { en: 'Good' } });
     s.putSave({ place: { id: 'local:m0000002', name: 'Spot 2', geometry: { type: 'Point', coordinates: [2, 2] } }, comment: 'Gut', commentLang: 'de', commentTr: { en: 'Fine', it: 'Buono' } });
-    s.relinkSave('local:m0000002', osmPoint(5, 'Spot', 1, 1));
+    s.relinkSave('local:m0000002', osmPoint(5, 'Spot', 1, 1), { allowMerge: true });
     expect(s.repo.getSave(s.saveId('osm:node/5'))).toMatchObject({ commentLang: 'fr', commentTr: { en: 'Good', it: 'Buono' } });
   });
 

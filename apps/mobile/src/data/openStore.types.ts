@@ -11,6 +11,12 @@ export interface AppStore {
   readonly encryption: 'sqlcipher' | 'unavailable' | 'web-test';
   /** Writes pending changes now (web; no-op on native). */
   flush(): Promise<void>;
+  retryDurability?(): Promise<void>;
+  exportSnapshot?(): Uint8Array;
+  readonly durability?: 'clean' | 'pending' | 'failed';
+  subscribeDurability?(listener: () => void): () => void;
   /** Remote wipe, after `DataStore.wipe()`: deletes the database file itself (and stops saving it). */
   erase(): Promise<void>;
+  /** Stops browser lifecycle handlers and closes the in-memory database. */
+  dispose?(): Promise<void>;
 }

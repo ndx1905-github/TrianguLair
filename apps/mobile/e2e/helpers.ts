@@ -59,6 +59,12 @@ export async function preparePage(page: Page, dark = false): Promise<string[]> {
   return errors;
 }
 
+/** Acknowledge the first writable-sharing disclosure when a storage setup flow presents it. */
+export async function acceptFirstSharingDisclosure(page: Page): Promise<void> {
+  const proceed = page.getByTestId('first-sharing-disclosure-continue');
+  if (await proceed.count()) await proceed.click();
+}
+
 export const test = base.extend<{ pageErrors: string[] }>({
   pageErrors: [
     async ({ page, colorScheme }, use) => {

@@ -4,10 +4,12 @@
  * (mobile browsers), otherwise downloaded.
  */
 import type { ImportFile } from '@triangulair/import';
+import { IMPORT_LIMITS, ImportLimitError, ImportUnsupportedError } from '@triangulair/import';
+import { abortError, readBoundedStream } from './readBoundedStream';
 
 export const IMPORT_ACCEPT = '.json,.geojson,.umap,.kml,.kmz,.zip,.csv,.tsv,.txt,application/json,application/geo+json,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/zip,application/x-zip-compressed,text/csv';
 
-export function pickImportFile(): Promise<ImportFile | null> {
+export function pickImportFile(signal?: AbortSignal): Promise<ImportFile | null> {
   return new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -15,24 +17,59 @@ export function pickImportFile(): Promise<ImportFile | null> {
     input.style.display = 'none';
     input.setAttribute('data-testid', 'import-file-input');
     let settled = false;
+    const abort = () => {
+      if (settled) return;
+      settled = true;
+      input.remove();
+      reject(abortError());
+    };
     const done = (v: ImportFile | null) => {
       if (settled) return;
       settled = true;
+      signal?.removeEventListener('abort', abort);
       input.remove();
       resolve(v);
     };
     input.addEventListener('change', () => {
+      if (signal?.aborted) return abort();
       const f = input.files?.[0];
       if (!f) return done(null);
-      f.arrayBuffer()
-        .then((buf) => done({ name: f.name, bytes: new Uint8Array(buf) }))
+      if (!Number.isSafeInteger(f.size)) {
+        settled = true;
+        input.remove();
+        reject(new ImportUnsupportedError('This file picker cannot safely verify the file size. Nothing was imported.'));
+        return;
+      }
+      if (f.size > IMPORT_LIMITS.inputBytes) {
+        settled = true;
+        input.remove();
+        reject(new ImportLimitError('inputBytes', IMPORT_LIMITS.inputBytes));
+        return;
+      }
+      if (typeof f.stream !== 'function') {
+        settled = true;
+        input.remove();
+        reject(new ImportUnsupportedError('This browser cannot safely stream the selected file. Nothing was imported.'));
+        return;
+      }
+      Promise.resolve().then(async () => {
+        const bytes = await readBoundedStream(f.stream(), f.size, signal);
+        done({ name: f.name, bytes });
+      })
         .catch((e: unknown) => {
+          if (settled) return;
           settled = true;
+          signal?.removeEventListener('abort', abort);
           input.remove();
-          reject(e);
+          reject(e instanceof ImportLimitError || e instanceof ImportUnsupportedError || (e instanceof Error && e.name === 'AbortError') ? e : new ImportUnsupportedError());
         });
     });
-    input.addEventListener('cancel', () => done(null));
+    input.addEventListener('cancel', () => {
+      signal?.removeEventListener('abort', abort);
+      done(null);
+    });
+    if (signal?.aborted) return abort();
+    signal?.addEventListener('abort', abort, { once: true });
     document.body.appendChild(input);
     input.click();
   });

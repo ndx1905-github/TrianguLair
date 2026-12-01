@@ -6,6 +6,7 @@ import { AuthError, NetworkError, WebDavAdapter, probeConditionalWrites } from '
 import { runAdapterConformance } from '../src/testing/conformance.ts';
 import { startDav } from './support/dav-server.ts';
 import { deadUrl, listen } from './support/http.ts';
+import { localHttpFixture } from './support/local-http.ts';
 
 runAdapterConformance('WebDAV (nephele)', async () => {
   const srv = await startDav();
@@ -14,6 +15,7 @@ runAdapterConformance('WebDAV (nephele)', async () => {
       baseUrl: `${srv.url}/dav/`,
       auth: { username: 'alice', password: 's3cret' },
       publicBaseUrl: `${srv.url}/pub/`,
+      ...localHttpFixture,
     }),
     publicUrlFetchable: true,
     // Nephele checks If-Match / If-None-Match and then writes without a lock:
@@ -44,7 +46,7 @@ async function startWebdavServer() {
 runAdapterConformance('WebDAV (webdav-server, emulated conditionals)', async () => {
   const srv = await startWebdavServer();
   return {
-    adapter: new WebDavAdapter({ baseUrl: `${srv.url}/`, publicBaseUrl: `${srv.url}/`, conditionalWrites: false }),
+    adapter: new WebDavAdapter({ baseUrl: `${srv.url}/`, publicBaseUrl: `${srv.url}/`, conditionalWrites: false, ...localHttpFixture }),
     publicUrlFetchable: true,
     cleanup: srv.close,
   };
@@ -66,7 +68,7 @@ describe('WebDAV specifics', () => {
         }
         return fetch(input, init);
       };
-      const a = new WebDavAdapter({ baseUrl: base, auth: { username: 'alice', password: 's3cret' }, fetch: corsFetch });
+      const a = new WebDavAdapter({ baseUrl: base, auth: { username: 'alice', password: 's3cret' }, fetch: corsFetch, ...localHttpFixture });
       await a.put('index.json', new TextEncoder().encode('{}'));
       expect(new TextDecoder().decode((await a.get('index.json'))!.data)).toBe('{}');
       expect(blocked.every((b) => b.startsWith('MKCOL '))).toBe(true);
@@ -78,7 +80,7 @@ describe('WebDAV specifics', () => {
   it('probe detects a server that ignores conditional headers (webdav-server)', async () => {
     const srv = await startWebdavServer();
     try {
-      expect(await probeConditionalWrites(new WebDavAdapter({ baseUrl: srv.url }))).toBe(false);
+      expect(await probeConditionalWrites(new WebDavAdapter({ baseUrl: srv.url, ...localHttpFixture }))).toBe(false);
     } finally {
       await srv.close();
     }
@@ -88,7 +90,7 @@ describe('WebDAV specifics', () => {
   it('maps bad credentials to AuthError', async () => {
     const srv = await startDav();
     try {
-      const a = new WebDavAdapter({ baseUrl: `${srv.url}/dav`, auth: { username: 'alice', password: 'nope' } });
+      const a = new WebDavAdapter({ baseUrl: `${srv.url}/dav`, auth: { username: 'alice', password: 'nope' }, ...localHttpFixture });
       await expect(a.get('index.json')).rejects.toBeInstanceOf(AuthError);
       await expect(a.put('index.json', new Uint8Array([1]))).rejects.toBeInstanceOf(AuthError);
     } finally {
@@ -97,14 +99,14 @@ describe('WebDAV specifics', () => {
   });
 
   it('maps connection failure to NetworkError', async () => {
-    const a = new WebDavAdapter({ baseUrl: await deadUrl() });
+    const a = new WebDavAdapter({ baseUrl: await deadUrl(), ...localHttpFixture });
     await expect(a.get('index.json')).rejects.toBeInstanceOf(NetworkError);
   });
 
   it('server really enforces conditional writes (probe)', async () => {
     const srv = await startDav();
     try {
-      const a = new WebDavAdapter({ baseUrl: `${srv.url}/dav/`, auth: { username: 'alice', password: 's3cret' } });
+      const a = new WebDavAdapter({ baseUrl: `${srv.url}/dav/`, auth: { username: 'alice', password: 's3cret' }, ...localHttpFixture });
       expect(await probeConditionalWrites(a)).toBe(true);
     } finally {
       await srv.close();

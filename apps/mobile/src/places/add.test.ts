@@ -3,6 +3,7 @@ import { rankByDistance, type SearchResult } from '@triangulair/osm';
 
 import { annotate, byDistance, canSave, defaultForm, fromNearby, fromSearch, makeMain, manualCandidate, nearbyRadius, suggestTags, toSaveInput } from './add';
 import type { AppTag } from './model';
+import { setSharingDefault } from '../privacy/sharingPreference';
 
 const center = { lat: 48.8592, lon: 2.3625 };
 const nearby = rankByDistance(
@@ -52,9 +53,19 @@ describe('candidates', () => {
 
 describe('form and save', () => {
   it('pre-selects my tags linked to the OSM category; spec defaults', () => {
+    setSharingDefault('friends');
     const c = fromNearby(nearby[0]!)!;
     const form = defaultForm(c, suggestTags(c, TAGS));
     expect(form).toMatchObject({ tagIds: ['t-resto'], commentVisibility: 'friends', sharing: 'friends', status: null, priceLevel: null, rating: null });
+  });
+
+  it('uses the private default, while an explicit choice remains authoritative in saved input', () => {
+    setSharingDefault('private');
+    const c = manualCandidate(center);
+    const form = defaultForm(c, []);
+    expect(form.sharing).toBe('private');
+    expect(toSaveInput(c, { ...form, sharing: 'friends' }, () => 'abcdefgh12345678').sharing).toBe('friends');
+    setSharingDefault('friends');
   });
 
   it('an OSM candidate saves under its OSM id with tags, status, price and comment visibility', () => {

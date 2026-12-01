@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import { ImportLimitError, MAX_XML_ATTRIBUTES, MAX_XML_TAG_BYTES } from './budgets.ts';
 /**
  * A tolerant, dependency-free XML reader for KML: React Native has no
  * DOMParser. Elements, attributes, text, CDATA, comments, processing
@@ -33,11 +34,12 @@ const localName = (n: string) => {
   return i >= 0 ? n.slice(i + 1) : n;
 };
 
-export function parseXml(input: string): XmlElement {
+export function parseXml(input: string, maxDepth = 32, maxNodes = 1_000_000): XmlElement {
   const root: XmlElement = { name: '#document', attrs: {}, children: [], text: '' };
   const stack: XmlElement[] = [root];
   const top = () => stack[stack.length - 1]!;
   let i = 0;
+  let nodes = 0;
   const n = input.length;
   while (i < n) {
     const lt = input.indexOf('<', i);
@@ -89,6 +91,7 @@ export function parseXml(input: string): XmlElement {
         else if (ch === '>') break;
         j++;
       }
+      if (j - lt > MAX_XML_TAG_BYTES) throw new ImportLimitError('xmlNodes', MAX_XML_TAG_BYTES);
       const raw = input.slice(lt + 1, j);
       const selfClosing = raw.endsWith('/');
       const body = selfClosing ? raw.slice(0, -1) : raw;
@@ -100,13 +103,20 @@ export function parseXml(input: string): XmlElement {
         continue;
       }
       const el: XmlElement = { name: localName(m[1]!), attrs: {}, children: [], text: '' };
+      // Check depth before allocating/attaching the node, including self-closing leaves.
+      if (stack.length > maxDepth) throw new ImportLimitError('depth', maxDepth);
+      if (++nodes > maxNodes) throw new ImportLimitError('xmlNodes', maxNodes);
       const attrRe = /([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
       const rest = body.slice(m[0].length);
+      let attributeCount = 0;
       for (let a = attrRe.exec(rest); a; a = attrRe.exec(rest)) {
+        if (++attributeCount > MAX_XML_ATTRIBUTES) throw new ImportLimitError('xmlNodes', MAX_XML_ATTRIBUTES);
         el.attrs[localName(a[1]!)] = decodeEntities(a[2] ?? a[3] ?? a[4] ?? '');
       }
       top().children.push(el);
-      if (!selfClosing) stack.push(el);
+      if (!selfClosing) {
+        stack.push(el);
+      }
       i = j + 1;
     }
   }

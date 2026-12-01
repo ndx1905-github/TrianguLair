@@ -421,8 +421,8 @@ so:
 - Ollama must allow the web app's origin. On macOS: `launchctl setenv OLLAMA_ORIGINS "https://app.example.org"`, then
   restart Ollama (on Linux, `Environment="OLLAMA_ORIGINS=https://app.example.org"` in its systemd unit). To reach it
   from other devices, also `OLLAMA_HOST=0.0.0.0`.
-- A web app served over https can only call an https address (browsers block "mixed content", except
-  `http://localhost`): put Ollama behind https, for example a reverse proxy with a certificate on your network.
+- Use an HTTPS address for Ollama, including on a local network. Put it behind an HTTPS reverse proxy with a valid
+  certificate if Ollama itself does not provide HTTPS. A bare host in the app defaults to HTTPS.
 - Test it with **Test** in Settings › Translation. Browsers with on-device translation (Chrome, Edge on desktop) need
   none of this: they translate on the device.
 

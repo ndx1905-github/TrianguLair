@@ -26,6 +26,7 @@ import type { MatchOutcome, OsmCandidate, ScoredCandidate } from './match.ts';
 import { suggestTag, tagRole, type TagRole, type TagSuggestion } from './tagMatch.ts';
 import type { ClosureSignalLike, ExportExtras, ImportedPlace, ParseResult, ParseWarning, SourceFormat, SourceTag } from './model.ts';
 import { FORMAT_VERIFIED } from './model.ts';
+import { enforceImportLimit } from './budgets.ts';
 
 export type Resolution =
   /** Link to this OSM object. */
@@ -118,6 +119,8 @@ export interface PlanOptions {
    */
   closureSignals?: (candidate: OsmCandidate, now: Date) => ClosureSignalLike[];
   now?: () => number;
+  /** Injectable only for boundary tests; production uses approved defaults. */
+  limits?: import('./budgets.ts').ImportLimits;
 }
 
 /** Colors for new tags without a source color: the app's vivid palette (spec "Colors and categories"). */
@@ -328,6 +331,7 @@ export function refreshPlan(plan: ImportPlan, repo: Repository | null): ImportPl
 }
 
 export function buildPlan(result: ParseResult, matches: Map<string, MatchOutcome>, repo: Repository | null, opts: PlanOptions = {}): ImportPlan {
+  enforceImportLimit('records', result.places.length + result.tags.length + (result.extras?.lists.length ?? 0) + (result.extras?.tagMappings.length ?? 0), opts.limits);
   const now = new Date((opts.now ?? Date.now)());
   const items: PlanItem[] = result.places.map((place) => {
     const found = matches.get(place.key) ?? { kind: place.lat === undefined ? 'unlocated' : 'manual', candidates: [] };

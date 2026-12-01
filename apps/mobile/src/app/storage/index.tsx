@@ -10,7 +10,7 @@ import { DataGate } from '../../components/DataGate';
 import { Banner, Button } from '../../components/ui';
 import { useUiColors } from '../../hooks/useUiColors';
 import { useI18n } from '../../i18n';
-import { protocolOf, writeAddressOf } from '../../storage/config';
+import { configTransportProblem, protocolOf, writeAddressOf } from '../../storage/config';
 import { runConnectionTest, type TestStep } from '../../storage/connectionTest';
 import { Muted, Section, StorageScreen, TestResults } from '../../storage/components';
 import { useStorage } from '../../storage/StorageProvider';
@@ -33,6 +33,7 @@ function StorageOverview() {
   const c = useUiColors();
   const storage = useStorage();
   const cur = storage.state.current;
+  const insecure = cur ? configTransportProblem(cur) !== null : false;
   const [steps, setSteps] = useState<TestStep[] | null>(null);
   const [running, setRunning] = useState(false);
   const date = (ms: number) => new Date(ms).toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric' });
@@ -77,9 +78,10 @@ function StorageOverview() {
             <Muted>{t('storage.readAddressHelp')}</Muted>
             {cur.kind !== 'https' && !cur.conditionalWrites && <Banner tone="warning">{t('storage.conditionalEmulated')}</Banner>}
             {storage.state.republishPending && <Banner testID="storage-republish">{t('storage.republishPending')}</Banner>}
+            {insecure && <Banner tone="warning" testID="storage-reconnect-required">{t('storage.reconnectHttps')}</Banner>}
             {storage.state.lastTestAt && <Muted>{t('storage.lastTest', { date: date(storage.state.lastTestAt) })}</Muted>}
             <View style={styles.row}>
-              <Button label={running ? t('storage.testing') : t('storage.test')} onPress={() => void test()} disabled={running} testID="storage-test" />
+              <Button label={running ? t('storage.testing') : t('storage.test')} onPress={() => void test()} disabled={running || insecure} testID="storage-test" />
               <Button kind="secondary" label={t('storage.edit')} onPress={() => router.push('/storage/setup?mode=edit')} testID="storage-edit" />
               <Button kind="secondary" label={t('storage.change')} onPress={() => router.push('/storage/setup?mode=move')} testID="storage-change" />
             </View>

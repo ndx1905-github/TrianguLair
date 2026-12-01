@@ -11,6 +11,7 @@ import { SqlJsDriver } from './sqljsDriver';
 import { openWebFileStore } from './webPersistence';
 
 const SAVE_DELAY_MS = 400;
+const PENDING_KEY = 'triangulair:browser-save-pending';
 
 /** The saved database belongs to another identity than the one on this device. */
 export class ForeignDatabaseError extends Error {
@@ -21,30 +22,75 @@ export class ForeignDatabaseError extends Error {
 
 /** `movedFrom`: identities this device left (theft of the primary device): their database moves to `meId`. */
 export async function openAppStore(meId: string, movedFrom: readonly string[] = [], _secrets?: unknown): Promise<AppStore> {
-  const [SQL, files] = await Promise.all([initSqlJs(), openWebFileStore()]);
-  let bytes: Uint8Array | null = null;
+  const fileStore = openWebFileStore();
+  let SQL: Awaited<ReturnType<typeof initSqlJs>>;
+  let files: Awaited<ReturnType<typeof openWebFileStore>>;
+  try {
+    [SQL, files] = await Promise.all([initSqlJs(), fileStore]);
+  } catch (error) {
+    (await fileStore.catch(() => null))?.close();
+    throw error;
+  }
+  // A failed read is not an empty install: never let recovery boot overwrite
+  // bytes that may still be recoverable.
+  let bytes: Uint8Array | null;
   try {
     bytes = await files.load();
-  } catch {
-    bytes = null;
+  } catch (error) {
+    files.close();
+    throw error;
   }
+  const interrupted = (() => {
+    try { return globalThis.localStorage?.getItem(PENDING_KEY) === '1'; } catch { return false; }
+  })();
 
   let timer: ReturnType<typeof setTimeout> | null = null;
   let driver: SqlJsDriver | null = null;
-  let persistent = files.persistent;
+  let recoveryAcknowledged = !interrupted;
+  let persistent = files.persistent && recoveryAcknowledged;
+  let erased = false;
+  let revision = 0;
+  let committedRevision = 0;
+  let commits = Promise.resolve();
+  let durability: 'clean' | 'pending' | 'failed' = interrupted ? 'failed' : 'clean';
+  const durabilityListeners = new Set<() => void>();
+  const setDurability = (next: typeof durability) => {
+    if (durability === next) return;
+    durability = next;
+    for (const listener of durabilityListeners) listener();
+  };
 
-  const save = async () => {
+  const save = () => {
     timer = null;
-    if (!driver || !persistent) return;
-    try {
-      persistent = await files.save(driver.export());
-    } catch {
-      persistent = false;
-    }
+    if (!driver || !persistent || erased || committedRevision === revision) return commits;
+    const snapshot = driver.export();
+    const savingRevision = revision;
+    commits = commits.catch(() => {}).then(async () => {
+      if (erased) return;
+      const ok = await files.save(snapshot);
+      if (!ok) throw new Error('IndexedDB did not commit the database transaction');
+      committedRevision = Math.max(committedRevision, savingRevision);
+      if (recoveryAcknowledged && savingRevision === revision) {
+        try { globalThis.localStorage?.removeItem(PENDING_KEY); } catch { /* diagnostic only */ }
+      }
+      setDurability(recoveryAcknowledged && committedRevision === revision ? 'clean' : 'pending');
+    });
+    commits = commits.catch((error: unknown) => {
+      setDurability('failed');
+      throw error;
+    });
+    return commits;
   };
   const schedule = () => {
-    if (!persistent || timer) return;
-    timer = setTimeout(save, SAVE_DELAY_MS);
+    revision++;
+    try { globalThis.localStorage?.setItem(PENDING_KEY, '1'); } catch { /* diagnostic only */ }
+    if (!persistent || erased || timer) return;
+    setDurability('pending');
+    timer = setTimeout(() => {
+      void (async () => {
+        try { await save(); } catch (error) { console.error('Could not persist browser data', error); }
+      })();
+    }, SAVE_DELAY_MS);
   };
 
   const open = (data: Uint8Array | null) => {
@@ -65,24 +111,57 @@ export async function openAppStore(meId: string, movedFrom: readonly string[] = 
   try {
     store = open(bytes);
   } catch (e) {
-    if (e instanceof ForeignDatabaseError) throw e;
-    // A corrupt or incompatible saved file must not brick the app: start empty.
-    console.warn('Could not open the saved database, starting from an empty one', e);
-    store = open(null);
+    // Foreign, corrupt and incompatible snapshots all require an explicit
+    // recovery path; silently opening empty can replace the only good copy.
+    if (timer) clearTimeout(timer);
+    timer = null;
+    persistent = false;
+    (driver as SqlJsDriver | null)?.close();
+    driver = null;
+    files.close();
+    throw e;
   }
 
   const flush = async () => {
     if (timer) clearTimeout(timer);
+    if (!persistent && !erased) throw new Error('Browser database is not durably writable; export or explicitly retry before leaving');
     await save();
   };
+  const retryDurability = async () => {
+    if (!files.persistent || erased) throw new Error('Persistent browser storage is unavailable');
+    recoveryAcknowledged = true;
+    persistent = true;
+    revision++;
+    setDurability('pending');
+    try {
+      await flush();
+    } catch (error) {
+      setDurability('failed');
+      throw error;
+    }
+  };
+  const onPageHide = () => { void flush().catch((e) => console.error('Could not persist browser data', e)); };
   if (typeof window !== 'undefined') {
-    window.addEventListener('pagehide', () => void flush());
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') void flush();
-    });
+    window.addEventListener('pagehide', onPageHide);
   }
 
-  let erased = false;
+  let disposal: Promise<void> | null = null;
+  const dispose = () => {
+    if (disposal) return disposal;
+    disposal = (async () => {
+      await flush();
+      if (typeof window !== 'undefined') window.removeEventListener('pagehide', onPageHide);
+      if (timer) clearTimeout(timer);
+      timer = null;
+      driver?.close();
+      driver = null;
+      files.close();
+    })();
+    return disposal.catch((error: unknown) => {
+      disposal = null;
+      throw error;
+    });
+  };
   return {
     store,
     async erase() {
@@ -90,7 +169,19 @@ export async function openAppStore(meId: string, movedFrom: readonly string[] = 
       if (timer) clearTimeout(timer);
       timer = null;
       persistent = false;
-      await files.remove();
+      await commits.catch(() => {});
+      if (typeof window !== 'undefined') window.removeEventListener('pagehide', onPageHide);
+      try {
+        await files.remove();
+      } catch (error) {
+        setDurability('failed');
+        throw error;
+      }
+      driver?.close();
+      driver = null;
+      files.close();
+      try { globalThis.localStorage?.removeItem(PENDING_KEY); } catch { /* diagnostic only */ }
+      setDurability('clean');
     },
     // The web test build is not encrypted (sql.js has no SQLCipher); the settings say so.
     encryption: 'web-test' as const,
@@ -98,6 +189,17 @@ export async function openAppStore(meId: string, movedFrom: readonly string[] = 
       if (erased) return 'memory' as const;
       return persistent ? ('indexeddb' as const) : ('memory' as const);
     },
+    get durability() { return durability; },
+    subscribeDurability(listener) {
+      durabilityListeners.add(listener);
+      return () => durabilityListeners.delete(listener);
+    },
     flush,
+    retryDurability,
+    exportSnapshot() {
+      if (!driver) throw new Error('Database is closed');
+      return driver.export();
+    },
+    dispose,
   };
 }

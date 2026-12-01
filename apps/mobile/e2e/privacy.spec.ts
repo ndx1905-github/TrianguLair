@@ -10,7 +10,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 
-import { autostart, preparePage } from './helpers';
+import { acceptFirstSharingDisclosure, autostart, preparePage } from './helpers';
 
 const DAV = 'http://127.0.0.1:8081';
 const AUTH = 'Basic ' + Buffer.from('alice:s3cret').toString('base64');
@@ -135,6 +135,7 @@ async function connect(page: Page, name: string, dir: string): Promise<void> {
   await page.getByTestId('field-readUrl').fill(`${FRIENDS}/pub/${dir}/`);
   await page.getByTestId('setup-test').click();
   await expect(page.getByTestId('test-summary')).toBeVisible({ timeout: 30_000 });
+  await acceptFirstSharingDisclosure(page);
   await page.getByTestId('master-go').click();
   await expect(page.getByTestId('storage-connected-banner')).toBeVisible();
 }

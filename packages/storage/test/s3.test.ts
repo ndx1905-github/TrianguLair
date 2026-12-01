@@ -3,6 +3,7 @@ import { AuthError, NetworkError, S3Adapter, probeConditionalWrites, type S3Opti
 import { runAdapterConformance } from '../src/testing/conformance.ts';
 import { deadUrl } from './support/http.ts';
 import { startS3Mock, type S3MockOptions } from './support/s3-mock.ts';
+import { localHttpFixture } from './support/local-http.ts';
 
 const creds = { bucket: 'tl-bucket', region: 'eu-west-3', accessKeyId: 'AKIDTEST', secretAccessKey: 'secret/KEY+1' };
 
@@ -12,7 +13,8 @@ async function setup(mock: Partial<S3MockOptions> = {}, adapter: Partial<S3Optio
     endpoint: srv.url,
     ...creds,
     prefix: 'triangulair/alice',
-    publicBaseUrl: `${srv.url}/${creds.bucket}/triangulair/alice/`,
+      publicBaseUrl: `${srv.url}/${creds.bucket}/triangulair/alice/`,
+      ...localHttpFixture,
     ...adapter,
   });
   return { srv, adapter: a };
@@ -52,7 +54,7 @@ describe('S3 specifics', () => {
   });
 
   it('maps connection failure to NetworkError', async () => {
-    const a = new S3Adapter({ endpoint: await deadUrl(), ...creds });
+    const a = new S3Adapter({ endpoint: await deadUrl(), ...creds, ...localHttpFixture });
     await expect(a.head('index.json')).rejects.toBeInstanceOf(NetworkError);
   });
 

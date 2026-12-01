@@ -209,6 +209,7 @@ the web test build) from meeting a v1 promise.
 
 | Section | Statement | Status | Evidence / what is missing | Suggested task |
 | --- | --- | --- | --- | --- |
+| Import safety | Approved encoded/expanded/entry/count/depth limits | done | `packages/import/src/budgets.ts`; bounded picker streams, selected-entry streaming extraction, JSON/CSV preflight; `packages/import/test/budgets.test.ts`; synthetic depth refusal in mobile `e2e/import-export.spec.ts` | Native device file-stream qualification |
 | Import | Google Takeout (GeoJSON, CSV) | done | `import/google.ts`; `parsers.test.ts` | — |
 | Import | Mapstr export (ZIP, CSV, GeoJSON) | done | `import/formats/mapstr.ts`, checked on a real export (T-009); `mapstr.test.ts` (join, dates, `#` tags, icons, macOS junk, invalid file, no duplicates, maybe closed); e2e `import-export.spec.ts` (Mapstr ZIP) | — |
 | Import | Pin Drop export (JSON) | done | `import/formats/pindrop.ts`, checked on a real export (T-009); `pindrop.test.ts` (tags by name and color, references to missing tags, favourite / wish list / "À essayer" statuses, secret pins private, microsecond dates, icons to categories, invalid file, no duplicates, maybe closed, photos downloaded on request with fallback, timeout, blocked, cancel, undo); e2e `import-export.spec.ts` (Pin Drop preview and import), `photos.spec.ts` (photo download, and a browser that blocks it) | — |

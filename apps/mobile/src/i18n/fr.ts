@@ -14,6 +14,7 @@ import { baseMapFr } from './baseMap.fr';
 import { viewerFr } from './viewer.fr';
 import { translationFr } from './translation.fr';
 import { searchFr } from './search.fr';
+import { mapBenchmarkFr } from './mapBenchmark.fr';
 
 /** Français. */
 export const fr: Messages = {
@@ -40,6 +41,7 @@ export const fr: Messages = {
   ...viewerFr,
   ...translationFr,
   ...searchFr,
+  ...mapBenchmarkFr,
 
   'common.back': 'Retour',
   'common.cancel': 'Annuler',
@@ -64,8 +66,9 @@ export const fr: Messages = {
   'theme.dark': 'Sombre',
 
   'data.loading': 'Ouverture de vos lieux…',
-  'data.failed': 'Impossible d’ouvrir vos lieux sur cet appareil.',
+  'data.failed': 'Impossible d’ouvrir vos lieux enregistrés. Les données existantes du navigateur n’ont pas été remplacées. Ne les effacez pas ; réessayez ou demandez de l’aide.',
   'data.memoryOnly': 'Ce navigateur n’autorise pas le stockage : les modifications durent jusqu’à la fermeture de la page.',
+  'data.retry': 'Réessayer d’ouvrir les données enregistrées',
 
   'filters.title': 'Filtres',
   'filters.titleCount': 'Filtres ({count})',
@@ -107,6 +110,15 @@ export const fr: Messages = {
   'sharing.private': 'Privé',
   'sharing.friendsHint': 'Vos amis voient ce lieu. Il peut entrer dans des listes de partage.',
   'sharing.privateHint': 'Jamais partagé : ni avec vos amis, ni dans aucune liste.',
+  'sharing.scopeFriends': 'À l’enregistrement, ce lieu ou cette zone sera visible par vos amis.',
+  'sharing.scopePrivate': 'À l’enregistrement, ce lieu ou cette zone ne sera visible que par vous.',
+  'settings.sharingDefault': 'Partage par défaut des nouveaux lieux et zones',
+  'settings.sharingDefaultHint': 'Ce réglage ne modifie pas les lieux existants. Vous pouvez choisir une autre audience avant chaque enregistrement.',
+  'settings.sharingDisclosureTitle': 'Activer le partage par défaut ?',
+  'settings.sharingDisclosureBody': 'Les lieux déjà visibles par vos amis le resteront. Modifiez chaque lieu individuellement pour le rendre privé.',
+  'settings.sharingDisclosureContinue': 'J’ai compris — continuer',
+  'import.preview.audience': 'Enregistrements nouveaux ou modifiés : {friends} visibles par vos amis, {private} privés. Les enregistrements existants gardent leur audience actuelle.',
+  'import.preview.audienceDefault': '{count} élément(s) sans métadonnée de visibilité utiliseront votre réglage « {audience} ».',
 
   'save.tags': 'Mes tags',
   'save.tagA11y': 'Tag {name}',
@@ -124,6 +136,8 @@ export const fr: Messages = {
   'save.sharing': 'Partage',
 
   'card.title': 'Lieu',
+  'card.linkUnavailableMessage': 'Ce lieu ou sa destination a changé ou est déjà enregistré. Actualisez puis réessayez.',
+  'card.undoUnavailableMessage': 'Le lieu a changé depuis la liaison. L’annulation a été abandonnée pour protéger vos modifications.',
   'card.notFound': 'Ce lieu n’est plus sur cet appareil.',
   'card.myComment': 'Mon commentaire',
   'card.inMyPlaces': 'Dans mes lieux',
@@ -344,6 +358,8 @@ export const fr: Messages = {
   'import.undo': 'Annuler cet import',
   'import.undone': 'Import annulé : les nouveaux lieux sont dans la corbeille.',
   'import.error.unreadable': 'Ce fichier n’a pas pu être lu.',
+  'import.error.limit': 'Ce fichier dépasse la limite de sécurité prise en charge. Rien n’a été importé.',
+  'import.error.unsupported': 'Cet environnement ne peut pas lire ce fichier en toute sécurité. Rien n’a été importé.',
   'import.error.unknown-format': 'Ce fichier n’est pas dans un format connu de TrianguLair.',
   'import.error.empty': 'Ce fichier ne contient aucun lieu.',
   'import.error.too-new': 'Cet export vient d’une version plus récente de TrianguLair. Mettez l’application à jour pour l’importer.',

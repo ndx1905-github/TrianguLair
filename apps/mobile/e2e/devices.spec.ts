@@ -20,7 +20,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { autostart, expect, jump, manageCard, openPin, pinColors, preparePage, test } from './helpers';
+import { acceptFirstSharingDisclosure, autostart, expect, jump, manageCard, openPin, pinColors, preparePage, test } from './helpers';
 
 const DAV = 'http://127.0.0.1:8081';
 const AUTH = 'Basic ' + Buffer.from('alice:s3cret').toString('base64');
@@ -117,6 +117,7 @@ async function person(browser: Browser, name: string, opts: { viewport?: { width
   await page.getByTestId('field-readUrl').fill(`${FRIENDS}/pub/${dir}/`);
   await page.getByTestId('setup-test').click();
   await expect(page.getByTestId('test-summary')).toBeVisible({ timeout: 30_000 });
+  await acceptFirstSharingDisclosure(page);
   await page.getByTestId('master-go').click();
   await expect(page.getByTestId('storage-connected-banner')).toBeVisible();
   const p = { ctx, page, dir, location: `${FRIENDS}/pub/${dir}/`, errors };
@@ -266,10 +267,12 @@ test('a second device by link + code, then declared lost: wiped at its next sync
   // Wrong last digits: nothing is certified.
   const last = fingerprint.replace(/\D/g, '').slice(-4);
   await a.getByTestId('add-digits').fill(last === '0000' ? '0001' : '0000');
+  await acceptFirstSharingDisclosure(a);
   await a.getByTestId('master-go').click();
   await expect(a.getByTestId('add-digits-error')).toBeVisible();
   await a.getByTestId('add-digits').fill(last);
   await shot(a, 'phone-add-confirm.png');
+  await acceptFirstSharingDisclosure(a);
   await a.getByTestId('master-go').click();
   // Done once the new device has picked its keys up.
   await expect(a.getByTestId('add-done')).toBeVisible({ timeout: 60_000 });
@@ -353,6 +356,7 @@ test('a second device by link + code, then declared lost: wiped at its next sync
     await shot(a, 'phone-dark-lost-confirm.png');
     await a.emulateMedia({ colorScheme: 'light' });
   }
+  await acceptFirstSharingDisclosure(a);
   await a.getByTestId('master-go').click();
   await expect(a.getByTestId('lost-done')).toContainText('Anna’s tablet', { timeout: 120_000 });
   await expect(a.getByTestId('guide-current')).toBeVisible();
@@ -414,6 +418,7 @@ test('French tablet: QR code on both sides, dark welcome', async ({ browser }) =
   await expect(anna.page.getByTestId('add-confirm')).toBeVisible();
   const fp = (await fresh.page.getByTestId('device-fingerprint').textContent())!;
   await anna.page.getByTestId('add-digits').fill(fp.replace(/\D/g, '').slice(-4));
+  await acceptFirstSharingDisclosure(anna.page);
   await anna.page.getByTestId('master-go').click();
   await expect(anna.page.getByTestId('add-qr-reply')).toBeVisible({ timeout: 60_000 });
   await shot(anna.page, 'tablet-fr-add-qr.png');

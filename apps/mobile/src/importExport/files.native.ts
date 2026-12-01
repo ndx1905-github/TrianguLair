@@ -8,15 +8,29 @@ import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import type { ImportFile } from '@triangulair/import';
+import { IMPORT_LIMITS, ImportLimitError, ImportUnsupportedError } from '@triangulair/import';
+import { abortError, readBoundedStream } from './readBoundedStream';
 
-export async function pickImportFile(): Promise<ImportFile | null> {
+export async function pickImportFile(signal?: AbortSignal): Promise<ImportFile | null> {
   // Any type: the formats are told apart by content (a Mapstr or TrianguLair ZIP, KMZ, CSV, GeoJSON…);
   // pickers often give a .geojson or .kmz a generic type, so a type list would grey them out.
-  const r = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true, multiple: false });
+  const r = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: false, multiple: false });
+  if (signal?.aborted) throw abortError();
   if (r.canceled || !r.assets?.[0]) return null;
   const asset = r.assets[0];
-  const bytes = await new File(asset.uri).bytes();
-  return { name: asset.name, bytes };
+  if (typeof asset.size !== 'number' || !Number.isSafeInteger(asset.size) || asset.size < 0) {
+    throw new ImportUnsupportedError('This file picker cannot safely verify the file size. Nothing was imported.');
+  }
+  if (asset.size > IMPORT_LIMITS.inputBytes) throw new ImportLimitError('inputBytes', IMPORT_LIMITS.inputBytes);
+  const source = new File(asset.uri);
+  const size = source.size;
+  if (size !== asset.size) {
+    throw new ImportUnsupportedError('This file picker cannot safely verify the file size. Nothing was imported.');
+  }
+  if (typeof source.stream !== 'function') {
+    throw new ImportUnsupportedError('This native runtime cannot safely stream the selected file. Nothing was imported.');
+  }
+  return { name: asset.name, bytes: await readBoundedStream(source.stream(), size, signal) };
 }
 
 /**

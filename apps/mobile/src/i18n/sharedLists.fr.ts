@@ -26,6 +26,8 @@ export const sharedListsFr: Messages = {
 
   'sharing.public.lead': 'Tout le monde peut lire une liste publique, même sans l’app (sur sa page publique, ou dans uMap). Les lieux connus comme fermés sont retirés.',
   'sharing.public.title': 'Publique',
+  'sharing.public.manualPending': 'Aucun lien public n’est prêt. Exportez le GeoJSON actuel depuis l’état de synchronisation, téléversez-le sur votre stockage, puis vérifiez son accès anonyme avant de partager une URL.',
+  'sharing.public.openSync': 'Ouvrir l’état de synchronisation',
   'sharing.public.file': 'Le fichier de la liste (GeoJSON)',
   'sharing.public.sentence': 'Ma liste publique « {name} » :',
   'sharing.public.umap': 'Voir sur uMap',

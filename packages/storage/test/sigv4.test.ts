@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { AwsV4Signer } from 'aws4fetch';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { S3Adapter } from '../src/index.ts';
+import { localHttpFixture } from './support/local-http.ts';
 import { canonicalQuery, hex, sha256Hex, signingKey, signV4 } from '../src/sigv4.ts';
 import { startS3Mock } from './support/s3-mock.ts';
 
@@ -142,7 +143,7 @@ describe('S3 adapter without WebCrypto (Hermes)', () => {
       }
     };
     try {
-      const a = new S3Adapter({ endpoint: srv.url, ...creds, prefix: 'tl/', fetch: fetchNoCrypto });
+      const a = new S3Adapter({ endpoint: srv.url, ...creds, prefix: 'tl/', fetch: fetchNoCrypto, ...localHttpFixture });
       vi.stubGlobal('crypto', undefined);
       expect(globalThis.crypto).toBeUndefined();
       const { etag } = await a.put('packs/x y.bin', new Uint8Array([1, 2, 3]), { ifNoneMatch: '*' });

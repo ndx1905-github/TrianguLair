@@ -107,8 +107,11 @@ cross the antimeridian (`west > east`).
   "le", "chez", "the" ignored, 1 for whole-word containment of a name of 4+
   characters). Two OSM objects are never suggested. `Repository.
   findDuplicateSuggestions` feeds it with the places found through the spatial
-  index; after the user confirms, `relinkSave(from, to)` merges my save into
-  the other place (tags and photos united, comments kept, lists re-pointed).
+  index; after the user confirms, `relinkSave(from, to)` moves my save to a
+  previously unused place and re-points memberships. Existing destinations are
+  rejected (including trashed saves); callers that intentionally merge may
+  pass `{ allowMerge: true }`. Such merges preserve the most restrictive
+  comment visibility, so private comments/translations remain private.
 - Identical OSM neighborhoods are the same `osm:relation/…` place; drawn
   zones stay distinct (`local:` ids).
 

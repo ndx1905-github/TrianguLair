@@ -375,8 +375,15 @@ export class DataStore {
   setMediaUpload(placeId: string, mediaId: string, upload: MediaUpload | null): void {
     this.change((tx) => tx.setMediaUpload(placeId, mediaId, upload));
   }
-  relinkSave(fromPlaceId: string, to: PlaceSnapshotInput | PlaceSnapshot): string {
-    return this.change((tx) => tx.relinkSave(fromPlaceId, to));
+  relinkSave(fromPlaceId: string, to: PlaceSnapshotInput | PlaceSnapshot, options: { allowMerge?: boolean } = {}): string {
+    return this.change((tx) => tx.relinkSave(fromPlaceId, to, options));
+  }
+  /** Relink only if no local or imported CRDT update has changed the document since `expected`. */
+  relinkSaveIfAt(expected: Uint8Array, fromPlaceId: string, to: PlaceSnapshotInput | PlaceSnapshot): string {
+    return this.change((tx) => {
+      if (!this.isAt(expected)) throw new Error('document changed since relink');
+      return tx.relinkSave(fromPlaceId, to);
+    });
   }
   createTag(input: TagInput): string {
     return this.change((tx) => tx.createTag(input));

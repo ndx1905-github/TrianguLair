@@ -1,0 +1,4 @@
+export function exceptionStatus(exception: { status?: string; expires?: string; owner?: string; reason?: string; reviewedBy?: string } | undefined, now?: Date): string;
+export function exceptionFileErrors(exceptions: unknown): string[];
+export function validateAuditReport(report: unknown, status: number | null, error: Error | null, signal: NodeJS.Signals | null): string | null;
+export function auditFindings(project: string, report: { vulnerabilities: Record<string, { severity: string; via: Array<string | { source?: string | number; url?: string }> }> }, exceptions: Array<{ project: string; id: string; status: string; expires: string; owner?: string; reason?: string; reviewedBy?: string }>, now?: Date): Array<{ project: string; id: string | null; name: string; severity: string; status: string }>;

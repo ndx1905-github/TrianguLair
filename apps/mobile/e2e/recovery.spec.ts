@@ -26,7 +26,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { autostart, expect, jump, manageCard, preparePage, test } from './helpers';
+import { acceptFirstSharingDisclosure, autostart, expect, jump, manageCard, preparePage, test } from './helpers';
 // The QR decoder of expo-camera's web barcode scanner (barcode-detector), here in Node.
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
 
@@ -137,6 +137,7 @@ async function connectStorage(p: Phone, name = 'Anna'): Promise<void> {
   await page.getByTestId('field-readUrl').fill(p.location);
   await page.getByTestId('setup-test').click();
   await expect(page.getByTestId('test-summary')).toContainText('Everything works', { timeout: 30_000 });
+  await acceptFirstSharingDisclosure(page);
   await page.getByTestId('master-go').click();
   await expect(page.getByTestId('storage-connected-banner')).toBeVisible();
 }

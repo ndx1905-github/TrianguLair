@@ -15,6 +15,7 @@
  */
 import type { SharingCert } from '@triangulair/crypto';
 import type { StorageAdapter } from '@triangulair/storage';
+import type { OwnedInventory } from '@triangulair/storage';
 
 import type { StorageConfig } from './config';
 
@@ -51,6 +52,8 @@ export interface StorageMoveHooks {
   publishAfterMove(args: { cert: SharingCert; to: StorageAdapter; redirects: StorageAdapter[] }): Promise<void>;
   /** Invitations still open under `previous` (created before the move, not answered): now cancelled. */
   openInvitations(previous: SharingCert): Promise<OpenInvitationSummary[]>;
+  /** Read-only verified inventory, bound to the locally persisted namespace receipt. */
+  ownershipInventory(receipt?: { owner: string; location: string; markerHash: string }): Promise<OwnedInventory>;
 }
 
 let hooks: StorageMoveHooks | null = null;

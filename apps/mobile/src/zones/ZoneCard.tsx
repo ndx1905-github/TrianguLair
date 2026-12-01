@@ -15,6 +15,7 @@ import { formatDistance } from '../places/card';
 import { useAppState } from '../state/AppState';
 import { bufferLines } from './raster';
 import { linesLengthM, linesOf } from './streets';
+import { sharingDefault } from '../privacy/sharingPreference';
 
 interface Props {
   placeId: string;
@@ -58,6 +59,7 @@ export function ZoneCard({ placeId, onClose, onDeleted, onOpenPlace }: Props) {
   const [comment, setComment] = useState(save?.comment ?? '');
   useEffect(() => setComment(save?.comment ?? ''), [save?.id, save?.comment]);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmAddAudience, setConfirmAddAudience] = useState<'friends' | 'private' | null>(null);
 
   const inside = useMemo(() => {
     if (!place) return [];
@@ -207,7 +209,23 @@ export function ZoneCard({ placeId, onClose, onDeleted, onOpenPlace }: Props) {
         </>
       ) : (
         <View style={{ marginTop: 16 }}>
-          <Button label={t('card.addToMine')} onPress={() => mutate((s) => s.putSave({ place }))} testID="add-to-mine" />
+          {confirmAddAudience ? (
+            <View style={{ gap: 8 }} testID="add-to-mine-audience" accessibilityRole="alert">
+              <Text style={{ color: c.text }} maxFontSizeMultiplier={2}>
+                {t(confirmAddAudience === 'private' ? 'sharing.scopePrivate' : 'sharing.scopeFriends')}
+              </Text>
+              <View style={styles.wrap}>
+                <Button
+                  label={t('card.addToMine')}
+                  onPress={() => mutate((s) => s.putSave({ place, sharing: confirmAddAudience }))}
+                  testID="add-to-mine-confirm"
+                />
+                <Button kind="secondary" label={t('common.cancel')} onPress={() => setConfirmAddAudience(null)} testID="add-to-mine-cancel" />
+              </View>
+            </View>
+          ) : (
+            <Button label={t('card.addToMine')} onPress={() => setConfirmAddAudience(sharingDefault())} testID="add-to-mine" />
+          )}
         </View>
       )}
     </View>

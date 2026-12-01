@@ -247,6 +247,19 @@ function ShareListScreen() {
           </Card>
         </Section>
       )}
+      {list.visibility === 'public' && !pub && engineReady && busy !== 'public' && (
+        <Section title={t('sharing.public.title')}>
+          <Banner tone="warning" testID="share-public-pending">
+            {t('sharing.public.manualPending')}
+          </Banner>
+          <Button
+            kind="secondary"
+            label={t('sharing.public.openSync')}
+            onPress={() => router.push('/sync')}
+            testID="share-public-open-sync"
+          />
+        </Section>
+      )}
 
       {(link || (list.visibility === 'public' && pub)) && (
         <Section title={t('sharing.details.title')}>

@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { AuthError, NetworkError, QuotaExceeded, S3Adapter, TimeoutError, WebDavAdapter, type StorageAdapter } from '../../src/index.ts';
 import { SftpAdapter } from '../../src/sftp.ts';
 import { startFaultProxy } from '../../src/testing/faults.ts';
+import { localHttpFixture } from '../support/local-http.ts';
 
 const ON = process.env.TL_REAL_SERVERS === '1';
 const auth = { username: 'alice', password: 's3cret' };
@@ -28,14 +29,14 @@ const reals: Real[] = [
   {
     name: 'Apache mod_dav',
     upstream: async () => `http://127.0.0.1:8081/dav/f-${randomUUID()}/`,
-    adapter: (url, timeoutMs) => new WebDavAdapter({ baseUrl: url, auth, ...(timeoutMs && { timeoutMs }) }),
+    adapter: (url, timeoutMs) => new WebDavAdapter({ baseUrl: url, auth, ...localHttpFixture, ...(timeoutMs && { timeoutMs }) }),
     // mod_dav_fs writes to a temporary file and renames it once the body is complete.
     afterCut: 'unchanged',
   },
   {
     name: 'WsgiDAV',
     upstream: async () => `http://127.0.0.1:8082/dav/f-${randomUUID()}/`,
-    adapter: (url, timeoutMs) => new WebDavAdapter({ baseUrl: url, auth, conditionalWrites: false, ...(timeoutMs && { timeoutMs }) }),
+    adapter: (url, timeoutMs) => new WebDavAdapter({ baseUrl: url, auth, conditionalWrites: false, ...localHttpFixture, ...(timeoutMs && { timeoutMs }) }),
     // Streams into the target file: a cut leaves the first bytes of the new content.
     afterCut: 'truncated',
   },
@@ -46,7 +47,7 @@ const reals: Real[] = [
       return 'http://127.0.0.1:5005';
     },
     adapter: (url, timeoutMs) =>
-      new S3Adapter({ endpoint: url, bucket: 'tl-it', region: 'us-east-1', accessKeyId: 'test', secretAccessKey: 'test', prefix: `f-${randomUUID()}/`, ...(timeoutMs && { timeoutMs }) }),
+      new S3Adapter({ endpoint: url, bucket: 'tl-it', region: 'us-east-1', accessKeyId: 'test', secretAccessKey: 'test', prefix: `f-${randomUUID()}/`, ...localHttpFixture, ...(timeoutMs && { timeoutMs }) }),
     // S3 stores an object only once the whole body (and its signed hash) arrived.
     afterCut: 'unchanged',
   },
@@ -98,7 +99,7 @@ if (ON) {
   describe('quota and credentials: the servers\' own answers', () => {
     it('Apache on a full disk (1 MiB tmpfs): 507 → QuotaExceeded, no partial file left', async () => {
       const dir = `q-${randomUUID()}/`;
-      const a = new WebDavAdapter({ baseUrl: `http://127.0.0.1:8081/full/${dir}`, auth });
+      const a = new WebDavAdapter({ baseUrl: `http://127.0.0.1:8081/full/${dir}`, auth, ...localHttpFixture });
       await a.put('packs/small.bin', new Uint8Array(1000));
       const err = await a.put('packs/big.bin', new Uint8Array(2 * 1024 * 1024)).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(QuotaExceeded);
@@ -108,15 +109,15 @@ if (ON) {
     });
 
     it('Apache with LimitRequestBody: 413 → QuotaExceeded', async () => {
-      const a = new WebDavAdapter({ baseUrl: `http://127.0.0.1:8081/small/s-${randomUUID()}/`, auth });
+      const a = new WebDavAdapter({ baseUrl: `http://127.0.0.1:8081/small/s-${randomUUID()}/`, auth, ...localHttpFixture });
       await a.put('packs/ok.bin', new Uint8Array(100));
       await expect(a.put('packs/big.bin', new Uint8Array(8192))).rejects.toMatchObject({ code: 'QUOTA', status: 413 });
     });
 
     it('wrong password → AuthError (Apache, WsgiDAV, OpenSSH)', async () => {
       const bad = { username: 'alice', password: 'wrong' };
-      await expect(new WebDavAdapter({ baseUrl: 'http://127.0.0.1:8081/dav/', auth: bad }).head('index.json')).rejects.toBeInstanceOf(AuthError);
-      await expect(new WebDavAdapter({ baseUrl: 'http://127.0.0.1:8082/dav/', auth: bad }).put('x.bin', new Uint8Array(1))).rejects.toBeInstanceOf(AuthError);
+      await expect(new WebDavAdapter({ baseUrl: 'http://127.0.0.1:8081/dav/', auth: bad, ...localHttpFixture }).head('index.json')).rejects.toBeInstanceOf(AuthError);
+      await expect(new WebDavAdapter({ baseUrl: 'http://127.0.0.1:8082/dav/', auth: bad, ...localHttpFixture }).put('x.bin', new Uint8Array(1))).rejects.toBeInstanceOf(AuthError);
       const s = new SftpAdapter({ connect: { host: '127.0.0.1', port: 2222, ...bad }, root: '/home/alice/x' });
       try {
         await expect(s.head('index.json')).rejects.toBeInstanceOf(AuthError);

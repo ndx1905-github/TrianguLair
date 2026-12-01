@@ -1,17 +1,17 @@
 /**
- * Suggesting a translation of my comment with my own Ollama server (Settings › Translation), for
- * example a Mac mini at home: `http://mac-mini.local:11434`. The address and the model name are
+ * Suggesting a translation of my comment of my own Ollama server (Settings › Translation).
+ * The address and the model name are
  * kept on this device only (never synced, never published). The text goes to that address and
  * nowhere else; nothing is sent unless I tap "Suggest a translation" (or "Test" in the settings).
  *
- * The web app runs in the browser, so the browser calls the server directly: Ollama must allow the
- * app's origin (`OLLAMA_ORIGINS=https://app.example.org`, see docs), and an app served over https
- * can only call an https address (mixed content), for example through a reverse proxy.
+ * Sending comment text to this server is opt-in. The server address and model are shown in settings.
  *
  * API: `POST /api/generate` with `stream: false` (one JSON answer), a strict translation prompt and
  * temperature 0; `GET /api/tags` for the test (is the model there?).
  */
 import { getSetting, removeSetting, setSetting } from '../data/deviceSettings';
+import { isRedirectResponse } from '@triangulair/storage';
+import { secureAppFetch, secureInjectedFetch } from '../storage/secureFetch';
 
 export interface OllamaConfig {
   /** Base address, `http(s)://host[:port][/path]`, without a trailing slash. */
@@ -24,7 +24,7 @@ export const OLLAMA_TIMEOUT_MS = 90_000;
 export const OLLAMA_TEST_TIMEOUT_MS = 8_000;
 
 /**
- * The base address of an Ollama server as typed (`mac-mini.local:11434` gets `http://`), or null:
+ * The base address of an Ollama server as typed (`ollama.example.org:11434` gets `https://`), or null:
  * only http and https, no user name or password in it, no query or fragment.
  */
 export function normalizeOllamaUrl(input: string): string | null {
@@ -32,11 +32,11 @@ export function normalizeOllamaUrl(input: string): string | null {
   if (!s) return null;
   let u: URL;
   try {
-    u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `http://${s}`);
+    u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`);
   } catch {
     return null;
   }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+  if (u.protocol !== 'https:') return null;
   if (u.username || u.password || u.search || u.hash || !u.hostname) return null;
   return u.href.replace(/\/+$/, '');
 }
@@ -84,7 +84,7 @@ export function translationPrompt(source: string, target: string): string {
   ].join(' ');
 }
 
-export type OllamaProblem = 'address' | 'unreachable' | 'timeout' | 'http' | 'model' | 'empty';
+export type OllamaProblem = 'address' | 'unreachable' | 'timeout' | 'http' | 'model' | 'empty' | 'unsupported';
 
 export class OllamaError extends Error {
   constructor(readonly problem: OllamaProblem, readonly status?: number) {
@@ -94,6 +94,7 @@ export class OllamaError extends Error {
 }
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+const nativeFetch: Fetch = (u, i) => fetch(u, i);
 
 async function call(url: string, init: RequestInit, timeoutMs: number, signal: AbortSignal | undefined, fetchFn: Fetch): Promise<Response> {
   const ctrl = new AbortController();
@@ -101,10 +102,30 @@ async function call(url: string, init: RequestInit, timeoutMs: number, signal: A
   const onAbort = () => ctrl.abort();
   signal?.addEventListener('abort', onAbort);
   try {
-    // No cookies or credentials of any kind: the server needs none.
-    return await fetchFn(url, { ...init, signal: ctrl.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+    const target = new URL(url);
+    if (target.protocol !== 'https:') throw new OllamaError('address');
+    const guarded = fetchFn === nativeFetch
+      ? secureAppFetch
+      : secureInjectedFetch((input, requestInit) => fetchFn(
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+          requestInit,
+        ));
+    const res = await guarded(url, { ...init, signal: ctrl.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'manual' });
+    if (isRedirectResponse(res)) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new OllamaError('unreachable');
+    }
+    if (res.url) {
+      const final = new URL(res.url);
+      if (final.protocol !== 'https:' || final.origin !== target.origin) {
+        await res.body?.cancel().catch(() => undefined);
+        throw new OllamaError('unreachable');
+      }
+    }
+    return res;
   } catch (e) {
     if (signal?.aborted) throw e;
+    if (e instanceof OllamaError) throw e;
     throw new OllamaError(ctrl.signal.aborted ? 'timeout' : 'unreachable');
   } finally {
     clearTimeout(timer);
@@ -145,7 +166,7 @@ export async function ollamaTranslate(
     },
     opts.timeoutMs ?? OLLAMA_TIMEOUT_MS,
     opts.signal,
-    opts.fetch ?? ((u, i) => fetch(u, i)),
+    opts.fetch ?? nativeFetch,
   );
   if (res.status === 404) throw new OllamaError('model', 404);
   if (!res.ok) throw new OllamaError('http', res.status);
@@ -166,7 +187,7 @@ export async function ollamaTest(config: OllamaConfig, opts: { fetch?: Fetch; ti
   const base = normalizeOllamaUrl(config.url);
   if (!base || !isModelName(config.model)) return { ok: false, problem: 'address' };
   try {
-    const res = await call(`${base}/api/tags`, { method: 'GET' }, opts.timeoutMs ?? OLLAMA_TEST_TIMEOUT_MS, undefined, opts.fetch ?? ((u, i) => fetch(u, i)));
+    const res = await call(`${base}/api/tags`, { method: 'GET' }, opts.timeoutMs ?? OLLAMA_TEST_TIMEOUT_MS, undefined, opts.fetch ?? nativeFetch);
     if (!res.ok) return { ok: false, problem: 'http' };
     const body = (await res.json()) as { models?: { name?: unknown; model?: unknown }[] };
     const want = config.model.trim();

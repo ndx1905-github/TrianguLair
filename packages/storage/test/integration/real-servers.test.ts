@@ -14,6 +14,7 @@ import { S3Adapter, WebDavAdapter, probeConditionalWrites } from '../../src/inde
 import { SftpAdapter } from '../../src/sftp.ts';
 import { runAdapterConformance } from '../../src/testing/conformance.ts';
 import type { StorageAdapter } from '../../src/types.ts';
+import { localHttpFixture } from '../support/local-http.ts';
 
 const ON = process.env.TL_REAL_SERVERS === '1';
 const auth = { username: 'alice', password: 's3cret' };
@@ -33,6 +34,7 @@ if (ON) {
         baseUrl: `http://127.0.0.1:8081/dav/${dir}`,
         auth,
         publicBaseUrl: `http://127.0.0.1:8081/pub/${dir}`,
+        ...localHttpFixture,
       }),
       publicUrlFetchable: true,
       // Apache returns a weak ETag for a file modified less than 1 s ago; the
@@ -50,7 +52,7 @@ if (ON) {
     return {
       // WsgiDAV also ignores If-Match on a missing resource (creates it): use
       // emulated conditions for it.
-      adapter: new WebDavAdapter({ baseUrl: `http://127.0.0.1:8082/dav/${dir}`, auth, conditionalWrites: false }),
+      adapter: new WebDavAdapter({ baseUrl: `http://127.0.0.1:8082/dav/${dir}`, auth, conditionalWrites: false, ...localHttpFixture }),
       nonAtomicConditionals: true,
       cleanup: () => davCleanup(`http://127.0.0.1:8082/dav/${dir}`),
     };
@@ -59,7 +61,7 @@ if (ON) {
   describe('WsgiDAV without the guard', () => {
     it('really has coarse ETags (same-size overwrite keeps the ETag)', async () => {
       const dir = `t-${randomUUID()}/`;
-      const a = new WebDavAdapter({ baseUrl: `http://127.0.0.1:8082/dav/${dir}`, auth, guardCoarseEtags: false });
+      const a = new WebDavAdapter({ baseUrl: `http://127.0.0.1:8082/dav/${dir}`, auth, guardCoarseEtags: false, ...localHttpFixture });
       let same = false;
       for (let i = 0; i < 3 && !same; i++) {
         const e1 = (await a.put('i.json', new TextEncoder().encode('aaaa'))).etag;
@@ -74,6 +76,7 @@ if (ON) {
   const s3 = (bucket: string, conditionalWrites = true) =>
     new S3Adapter({
       endpoint: 'http://127.0.0.1:5005',
+      ...localHttpFixture,
       bucket,
       region: 'us-east-1',
       accessKeyId: 'test',
@@ -105,8 +108,8 @@ if (ON) {
 
   describe('conditional-write probes on real servers', () => {
     const cases: [string, () => Promise<StorageAdapter>][] = [
-      ['Apache mod_dav', async () => new WebDavAdapter({ baseUrl: `http://127.0.0.1:8081/dav/p-${randomUUID()}/`, auth })],
-      ['WsgiDAV', async () => new WebDavAdapter({ baseUrl: `http://127.0.0.1:8082/dav/p-${randomUUID()}/`, auth })],
+      ['Apache mod_dav', async () => new WebDavAdapter({ baseUrl: `http://127.0.0.1:8081/dav/p-${randomUUID()}/`, auth, ...localHttpFixture })],
+      ['WsgiDAV', async () => new WebDavAdapter({ baseUrl: `http://127.0.0.1:8082/dav/p-${randomUUID()}/`, auth, ...localHttpFixture })],
       ['moto S3', async () => s3('tl-it')],
     ];
     for (const [name, make] of cases) {

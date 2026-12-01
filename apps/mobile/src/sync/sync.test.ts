@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import initSqlJs from 'sql.js';
 import {
   devicePublicKeys,
@@ -8,6 +8,9 @@ import {
   issueSharingCert,
   identityFromPhrase,
   issueDeviceCert,
+  packHash,
+  sealSharingKey,
+  toB64Url,
   ready,
   verifyIndex,
   type SharingCert,
@@ -19,9 +22,13 @@ import { MemoryStateStore, SqliteStateStore, SyncEngine, classifyError, type Syn
 import { SqlJsDriver } from '../data/sqljsDriver';
 import { createIdentity, type CreatedIdentity } from '../identity/create';
 import { rotateStoredSharingKey } from '../storage/certify';
+import { initializeOwnerNamespace, ownerReservation } from '../storage/namespace';
+import { copyAll, planMigration, verifyCopy } from '../storage/migration';
 import type { StorageConfig } from '../storage/config';
 import type { StorageAccess } from '../storage/interfaces';
 import { memoryKV, memorySecrets } from '../contacts/local';
+import { setSharingDefault } from '../privacy/sharingPreference';
+import { defaultForm, manualCandidate, toSaveInput } from '../places/add';
 import { createContactsService, type ContactsService } from '../contacts/service';
 import { ForeignIndexError, SyncController, clearStaleIndex, vaultContactNames, type ControllerDeps } from './controller';
 import { openSyncKeys, parseSyncKeys, serializeSyncKeys } from './keys';
@@ -77,6 +84,16 @@ function makeUser(name: string, extra: Partial<ControllerDeps> = {}): User {
   const u = {
     name, created, sharingKey: rot.sealedForThisDevice, syncKeys: null, location, storage, config: cfg(location), redirects: [], republishPending: false, store, wiped: [], data: 0,
   } as unknown as User;
+  const publicFetch: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    for (const [base, adapter] of world) {
+      if (!url.href.startsWith(base)) continue;
+      const path = decodeURIComponent(url.href.slice(base.length));
+      const body = await adapter.get(path);
+      return body ? new Response(Buffer.from(body.data), { status: 200 }) : new Response(null, { status: 404 });
+    }
+    return new Response(null, { status: 404 });
+  };
   const access: StorageAccess = {
     config: () => u.config,
     writeAdapter: () => u.storage,
@@ -95,6 +112,7 @@ function makeUser(name: string, extra: Partial<ControllerDeps> = {}): User {
     saveKeys: async () => {},
     access,
     readAdapter,
+    publicFetch,
     wipe: {
       secrets: async () => void u.wiped.push('secrets'),
       data: async () => {
@@ -134,6 +152,64 @@ async function friends(a: User, b: User) {
 }
 
 describe('SyncController', () => {
+  it('publishes the audience selected by the save default to a friend', async () => {
+    const a = makeUser('default-audience');
+    const b = makeUser('default-audience-friend');
+    const candidate = manualCandidate({ lat: 48.85, lon: 2.35 });
+    setSharingDefault('private');
+    a.store.putSave(toSaveInput(candidate, defaultForm(candidate, [])));
+    setSharingDefault('friends');
+    const shared = manualCandidate({ lat: 48.86, lon: 2.36 }, 'Visible by default');
+    a.store.putSave(toSaveInput(shared, defaultForm(shared, [])));
+
+    await friends(a, b);
+    expect(theirPlaces(b, a.created.record.owner).map((p) => p.name)).toEqual(['Visible by default']);
+    const index = verifyIndex((await a.storage.get('index.json'))!.data, { expectedOwner: a.created.record.owner });
+    expect(index.packs.length).toBeGreaterThan(0);
+    setSharingDefault('friends');
+  });
+
+  it('moves a freshly reserved source using real signed OwnSync ownership evidence', async () => {
+    let user!: User;
+    let recoveryCopy: string | null = null;
+    user = makeUser('move-owner', {
+      recoveryCopy: async (sharing) => {
+        recoveryCopy ??= toB64Url(sealSharingKey(sharing, identityFromPhrase(user.created.phrase)));
+        return recoveryCopy;
+      },
+    });
+    const nonce = '4d93e17c-31a2-4cfe-89e5-ffef0c46a376';
+    const marker = ownerReservation(user.created.record.owner, nonce);
+    await initializeOwnerNamespace(user.config, marker, { write: user.storage, read: user.storage });
+    await user.ctl.refresh();
+    const receipt = { owner: user.created.record.owner, location: user.location, markerHash: packHash(marker) };
+    const proof = () => user.ctl.ownershipInventory(receipt);
+    const inventory = await proof();
+    expect(inventory.historyComplete).toBe(false); // current-copy eligibility is not cleanup history
+    expect(inventory.currentStatus).toBe('complete');
+    expect(inventory.entries).toContainEqual(expect.objectContaining({ path: 'owner.json', disposition: 'owned' }));
+    expect(inventory.entries).toContainEqual(expect.objectContaining({
+      path: `keys/${user.created.record.owner.replace(/^ed25519:/, '')}.bin`,
+      disposition: 'owned',
+      evidence: 'authenticated-record',
+    }));
+
+    const destination = new MemoryAdapter();
+    const plan = await planMigration(user.storage, destination, {
+      ownership: proof,
+      destinationPreflight: async () => {},
+    });
+    const result = await copyAll(plan, user.storage, destination, {
+      ownership: proof,
+      destinationPreflight: async () => {},
+    });
+    expect((await verifyCopy(result.hashes, user.storage, destination, {
+      ownership: proof,
+      destinationPreflight: async () => {},
+    })).ok).toBe(true);
+    expect(await destination.get('owner.json')).toBeNull();
+  });
+
   it('gives the contacts screens a port over its own engine: invitation, names, invitation keys at every pass', async () => {
     const services = new Map<string, ContactsService>();
     const engines: string[] = [];
@@ -591,6 +667,11 @@ describe('SyncController: shared lists (T-211, T-212)', () => {
     expect(ben.ctl.friendLists()).toMatchObject([{ owner: anna.created.record.owner, lists: [{ id: list, name: 'Weekend', items: ['osm:node/1'] }] }]);
 
     await anna.ctl.setListVisibility(list, 'public');
+    expect(anna.ctl.publicList(list)).toBeNull(); // no public URL before origin read-back and signed-index commit
+    const action = anna.ctl.pendingPublicPublication()!;
+    const bytes = await anna.ctl.exportPendingPublicFile(action.id);
+    await anna.storage.put(action.path, bytes, { contentType: 'application/geo+json' });
+    await anna.ctl.verifyPublicAction();
     const pub = anna.ctl.publicList(list)!;
     expect(pub.file).toBe(`${anna.location}public/lists.geojson`);
     const g = await anna.storage.get('public/lists.geojson');
@@ -600,5 +681,9 @@ describe('SyncController: shared lists (T-211, T-212)', () => {
     // Ben can also follow it by its public link.
     const r = await ben.ctl.followList(pub.fragment);
     expect(theirPlaces(ben, r.id)).toEqual([{ name: 'Open', comment: '' }]);
+    await anna.ctl.setListVisibility(list, 'link');
+    expect(anna.ctl.pendingPublicPublication()).toMatchObject({ action: 'withdraw', state: 'action-required' });
+    await anna.ctl.refresh();
+    expect(anna.ctl.pendingPublicPublication()).toMatchObject({ action: 'withdraw', state: 'action-required' });
   });
 });

@@ -3,6 +3,15 @@ import type { Messages } from './core';
 /** The installable web app (PWA): update prompt, storage in this browser, CORS hints. */
 export const pwaEn: Messages = {
   'pwa.update': 'A new version of TrianguLair is ready.',
+  'data.writerUnsupported': 'This browser cannot safely open the writable app. Use a browser with Web Locks support.',
+  'data.writerWaiting': 'Another TrianguLair window is using this profile. Waiting for its write session to close…',
+  'pwa.durability.pending': 'Saving your latest changes to this browser before continuing…',
+  'pwa.durability.failed': 'Your latest changes could not be confirmed saved. Keep this window open; the last committed snapshot may be older.',
+  'pwa.durability.retryFailed': 'The save did not complete. Retry, or download a recovery snapshot before choosing to reload anyway.',
+  'pwa.durability.retry': 'Retry save',
+  'pwa.durability.export': 'Download current database snapshot',
+  'pwa.durability.exportHint': 'This file contains the current places database only; it does not contain identity keys and is not a complete device backup.',
+  'pwa.durability.confirmReloadAnyway': 'I downloaded the snapshot; reload anyway',
   'pwa.reload': 'Reload',
   'pwa.later': 'Later',
   'pwa.storage': 'Storage in this browser',

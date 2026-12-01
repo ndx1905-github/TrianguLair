@@ -10,7 +10,7 @@
  * choose to merge; places OpenStreetMap says may no longer exist are flagged
  * "Maybe closed" (closure signals of the osm package), which I can leave out.
  */
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -44,6 +44,8 @@ import {
   type ItemGroup,
   type ParseResult,
   type PlanOptions,
+  ImportLimitError,
+  ImportUnsupportedError,
 } from '@triangulair/import';
 import type { Repository } from '@triangulair/data';
 import { osmSignals } from '@triangulair/osm';
@@ -56,6 +58,7 @@ import { Banner, Button, Pill, SectionTitle, Segmented } from '../components/ui'
 import { APP_VERSION } from '../config';
 import { useData } from '../data/DataProvider';
 import { getSetting, setSetting } from '../data/deviceSettings';
+import { sharingDefault } from '../privacy/sharingPreference';
 import { useTags } from '../data/usePlaces';
 import { useLayout } from '../hooks/useLayout';
 import { useUiColors } from '../hooks/useUiColors';
@@ -74,7 +77,7 @@ type Step =
   | { kind: 'reading' }
   | { kind: 'mapping'; table: CsvTable; mapping: ColumnMapping; fileName: string }
   | { kind: 'matching'; done: number; total: number }
-  | { kind: 'preview'; plan: ImportPlan; group: ItemGroup; fileName: string; offline: boolean }
+  | { kind: 'preview'; plan: ImportPlan; group: ItemGroup; fileName: string; offline: boolean; sharingDefault: 'friends' | 'private' }
   | { kind: 'writing'; done: number; total: number; photos?: boolean }
   | { kind: 'done'; report: ImportReport };
 
@@ -105,7 +108,16 @@ function ImportScreen() {
   const [message, setMessage] = useState<{ tone: 'info' | 'warning'; text: string } | null>(null);
   const [lastImport, setLastImport] = useState<ImportReport | null>(() => undoableReport(getSetting(LAST_IMPORT_KEY), Date.now()));
   const abort = useRef<AbortController | null>(null);
+  const active = useRef(true);
   const photos = usePhotosService();
+
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      abort.current?.abort();
+    };
+  }, []);
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -117,14 +129,17 @@ function ImportScreen() {
       try {
         const matches = await matchPlaces(result.places, osmLookupFromClient(osmClient()), {
           signal: ac.signal,
-          onProgress: (done, total) => setStep({ kind: 'matching', done, total }),
+          onProgress: (done, total) => { if (active.current && !ac.signal.aborted) setStep({ kind: 'matching', done, total }); },
         });
+        if (!active.current || ac.signal.aborted) return;
         const plan = buildPlan(result, matches, repo, { closureSignals });
         const offline = [...matches.values()].some((m) => (m.kind === 'manual' || m.kind === 'unlocated') && m.lookupFailed);
-        setStep({ kind: 'preview', plan, group: firstGroup(plan), fileName, offline });
+        setStep({ kind: 'preview', plan, group: firstGroup(plan), fileName, offline, sharingDefault: sharingDefault() });
       } catch (e) {
-        if (!isAbort(e)) setMessage({ tone: 'warning', text: t('import.error.unreadable') });
-        setStep({ kind: 'home' });
+        if (active.current) {
+          if (!isAbort(e)) setMessage({ tone: 'warning', text: t('import.error.unreadable') });
+          setStep({ kind: 'home' });
+        }
       } finally {
         abort.current = null;
       }
@@ -133,12 +148,14 @@ function ImportScreen() {
   );
 
   const openFile = useCallback(
-    async (file: ImportFile) => {
+    async (file: ImportFile, signal?: AbortSignal) => {
       setMessage(null);
       setStep({ kind: 'reading' });
       // Let the spinner render before a large file is parsed synchronously.
       await new Promise((r) => setTimeout(r, 0));
+      if (!active.current || signal?.aborted) return;
       const o = readImportFile(file);
+      if (!active.current || signal?.aborted) return;
       if (o.kind === 'error') {
         setMessage({ tone: 'warning', text: t(`import.error.${o.code}`) });
         setStep({ kind: 'home' });
@@ -152,12 +169,21 @@ function ImportScreen() {
   );
 
   const pick = async () => {
+    const ac = new AbortController();
+    abort.current = ac;
+    setStep({ kind: 'reading' });
     try {
-      const f = await pickImportFile();
-      if (f) await openFile(f);
-    } catch {
-      setMessage({ tone: 'warning', text: t('import.error.unreadable') });
-      setStep({ kind: 'home' });
+      const f = await pickImportFile(ac.signal);
+      if (f && active.current && !ac.signal.aborted) await openFile(f, ac.signal);
+      else if (active.current) setStep({ kind: 'home' });
+    } catch (e) {
+      if (active.current && !isAbort(e)) {
+        setMessage({ tone: 'warning', text: t(e instanceof ImportLimitError ? 'import.error.limit' : e instanceof ImportUnsupportedError ? 'import.error.unsupported' : 'import.error.unreadable') });
+        setStep({ kind: 'home' });
+      }
+    } finally {
+      if (abort.current === ac) abort.current = null;
+      if (active.current && ac.signal.aborted) setStep({ kind: 'home' });
     }
   };
 
@@ -179,12 +205,13 @@ function ImportScreen() {
     }
   };
 
-  const confirm = async (plan: ImportPlan) => {
+  const confirm = async (plan: ImportPlan, selectedDefault: 'friends' | 'private') => {
     const ac = new AbortController();
     abort.current = ac;
     setStep({ kind: 'writing', done: 0, total: toWrite(plan) });
     try {
       const report = await applyImport(store, plan, {
+        sharingDefault: selectedDefault,
         signal: ac.signal,
         onProgress: (done, total) => setStep({ kind: 'writing', done, total }),
         // My photos from a TrianguLair archive: checked, stored on this device, uploaded at the next sync.
@@ -258,7 +285,11 @@ function ImportScreen() {
           </>
         );
       case 'reading':
-        return <Busy text={t('import.reading')} />;
+        return (
+          <Busy text={t('import.reading')}>
+            <Button label={t('import.cancel')} kind="secondary" onPress={() => abort.current?.abort()} testID="reading-cancel" />
+          </Busy>
+        );
       case 'mapping': {
         const problems = mappingProblems(step.mapping);
         return (
@@ -276,7 +307,14 @@ function ImportScreen() {
             <Button
               label={t('import.mapping.continue')}
               disabled={problems.length > 0}
-              onPress={() => void startMatching(readCsvWithMapping(step.table, step.mapping, step.fileName), `${step.fileName}.csv`)}
+              onPress={() => {
+                try {
+                  void startMatching(readCsvWithMapping(step.table, step.mapping, step.fileName), `${step.fileName}.csv`);
+                } catch (e) {
+                  setMessage({ tone: 'warning', text: t(e instanceof ImportLimitError ? 'import.error.limit' : 'import.error.unreadable') });
+                  setStep({ kind: 'home' });
+                }
+              }}
               testID="mapping-continue"
             />
           </>
@@ -292,7 +330,7 @@ function ImportScreen() {
         );
       case 'preview':
         // Downloaded photos go to the photo store: offered only when it is there.
-        return <Preview step={step} setStep={setStep} onConfirm={(p) => void confirm(p)} myTags={myTags} canDownload={!!photos} />;
+        return <Preview step={step} setStep={setStep} onConfirm={(p) => void confirm(p, step.sharingDefault)} myTags={myTags} canDownload={!!photos} />;
       case 'writing':
         return (
           <Busy text={t(step.photos ? 'import.downloadingPhotos' : 'import.writing')}>
@@ -401,6 +439,22 @@ function Preview({
   const remote = remotePhotoCount(plan);
   const app = t(plan.format === 'pindrop' ? 'import.app.pindrop' : 'import.app.mapstr');
   const count = toWrite(plan) + ratingsToFill(plan, repo);
+  const audience = useMemo(() => {
+    let friends = 0, privateCount = 0, inherited = 0;
+    for (const item of plan.items) {
+      if (item.resolution.kind === 'skip' || item.duplicateOf || item.existing && !plan.mergeExisting) continue;
+      const current = item.existing ? repo.getMySaveForPlace(item.existing.placeId) : null;
+      const visibility = current ? current.sharing : item.place.sharing;
+      if (visibility === 'friends') friends++;
+      else if (visibility === 'private') privateCount++;
+      else {
+        inherited++;
+        if (step.sharingDefault === 'private') privateCount++;
+        else friends++;
+      }
+    }
+    return { friends, privateCount, inherited };
+  }, [plan, repo, step.sharingDefault]);
   const shown = groups[step.group];
   const confirmPlan = () => onConfirm(plan);
   return (
@@ -416,6 +470,16 @@ function Preview({
       <Text style={[styles.small, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="preview-counts">
         {t('import.preview.counts', { created: summary.toCreate, existing: summary.toMerge, duplicates: summary.duplicates })}
       </Text>
+      <View testID="preview-audience" accessibilityLiveRegion="polite">
+        <Text style={[styles.small, { color: c.text }]} maxFontSizeMultiplier={2}>
+          {t('import.preview.audience', { friends: audience.friends, private: audience.privateCount })}
+        </Text>
+        {audience.inherited > 0 && (
+          <Text style={[styles.small, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
+            {t('import.preview.audienceDefault', { count: audience.inherited, audience: t(`sharing.${step.sharingDefault}`) })}
+          </Text>
+        )}
+      </View>
       {step.offline ? <Banner tone="warning">{t('import.offline')}</Banner> : null}
       {warnings.map((w) => (
         <Banner key={w.code} tone={w.code === 'remote-photos' || w.code === 'secret-places' || w.code === 'ratings-out-of-10' ? 'info' : 'warning'} testID={`preview-warning-${w.code}`}>

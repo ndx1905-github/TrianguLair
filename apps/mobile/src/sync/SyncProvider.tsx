@@ -16,6 +16,7 @@ import type { DeviceCert, SharingCert, SharingKey } from '@triangulair/crypto';
 import { SqliteStateStore, type DeviceEntry } from '@triangulair/sync';
 
 import { onLocalEdit, useMaybeData } from '../data/DataProvider';
+import { registerBrowserWriterDrain } from '../data/browserWriterDrain';
 import { clearSettings } from '../data/deviceSettings';
 import { useIdentity } from '../identity/IdentityProvider';
 import { SECRET_KEYS } from '../identity/secretStore.types';
@@ -45,6 +46,8 @@ export interface SyncApi {
   snapshot: ControllerSnapshot | null;
   /** Pull to refresh / "Sync now". */
   refresh(): Promise<void>;
+  /** Stops sync work until an update attempt is abandoned or this page reloads. */
+  prepareForUpdate(): Promise<() => void>;
   /** After reconnecting the storage. */
   resume(): Promise<void>;
   whatsNew(): WhatsNewEntry[];
@@ -164,6 +167,9 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       },
     });
     ctl.current = c;
+    const unregisterDrain = registerBrowserWriterDrain('quiesce', async () => {
+      await c.stop();
+    });
     registerStorageMoveHooks(c);
     registerBlockedSource(() => c.blocked());
     // Network status before the first pass: the browser's events on web (read at once), expo-network on phones
@@ -184,6 +190,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     });
     return () => {
       alive = false;
+      unregisterDrain();
       sub.remove();
       offEdit();
       offClosures();
@@ -191,7 +198,6 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       registerStorageMoveHooks(null);
       registerBlockedSource(null);
       registerSyncPort(null);
-      c.stop();
       if (ctl.current === c) ctl.current = null;
     };
     // One controller per identity and database.
@@ -219,6 +225,12 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     () => ({
       snapshot,
       refresh,
+      prepareForUpdate: async () => {
+        const c = ctl.current;
+        if (!c) return () => {};
+        await c.suspend();
+        return () => { void c.resumeAfterSuspend().catch((e: unknown) => console.warn('Could not resume sync after an abandoned update', e)); };
+      },
       resume: async () => ctl.current?.resume(),
       whatsNew: () => ctl.current?.whatsNew.entries() ?? [],
       lastVisit: () => ctl.current?.whatsNew.lastVisit() ?? 0,

@@ -8,6 +8,7 @@ import {
 } from '../src/index.ts';
 import { runAdapterConformance } from '../src/testing/conformance.ts';
 import { deadUrl, listen, type Running } from './support/http.ts';
+import { localHttpFixture } from './support/local-http.ts';
 
 /**
  * Local static HTTP server (stands in for any HTTPS host: Nextcloud public
@@ -40,7 +41,7 @@ afterAll(() => server.close());
 runAdapterConformance('HTTPS read-only', async () => {
   store = new MemoryAdapter();
   return {
-    adapter: new HttpsReadOnlyAdapter({ baseUrl: `${server.url}/pub/` }),
+    adapter: new HttpsReadOnlyAdapter({ baseUrl: `${server.url}/pub/`, ...localHttpFixture }),
     seed: async (p, d) => void store.putUnchecked(p, d),
     publicUrlFetchable: true,
   };
@@ -48,11 +49,11 @@ runAdapterConformance('HTTPS read-only', async () => {
 
 describe('HTTPS read-only errors', () => {
   it('maps 401 to AuthError', async () => {
-    const a = new HttpsReadOnlyAdapter({ baseUrl: `${server.url}/private` });
+    const a = new HttpsReadOnlyAdapter({ baseUrl: `${server.url}/private`, ...localHttpFixture });
     await expect(a.get('index.json')).rejects.toBeInstanceOf(AuthError);
   });
   it('maps connection failure to NetworkError', async () => {
-    const a = new HttpsReadOnlyAdapter({ baseUrl: await deadUrl() });
+    const a = new HttpsReadOnlyAdapter({ baseUrl: await deadUrl(), ...localHttpFixture });
     await expect(a.head('index.json')).rejects.toBeInstanceOf(NetworkError);
   });
   it('uses the injected fetch', async () => {

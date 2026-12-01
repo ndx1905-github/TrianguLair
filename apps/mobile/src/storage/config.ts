@@ -259,7 +259,7 @@ function writeUrlProblems(field: DraftField, input: string, out: DraftProblem[])
   }
   if (u.username || u.password) out.push({ field, code: 'urlCredentials', level: 'error' });
   // Content is encrypted, but the app password would travel in clear.
-  else if (u.protocol === 'http:') out.push({ field, code: isPrivateHost(u.hostname) ? 'httpLocal' : 'httpPublic', level: 'warning' });
+  else if (u.protocol === 'http:') out.push({ field, code: isPrivateHost(u.hostname) ? 'httpLocal' : 'httpPublic', level: 'error' });
   return u;
 }
 
@@ -388,6 +388,14 @@ export function writeAddressOf(c: StorageConfig): string | null {
   return null;
 }
 
+/** Whether a persisted endpoint must be corrected before any authenticated request. */
+export function configTransportProblem(c: StorageConfig): 'read' | 'write' | null {
+  if (readUrlProblem(c.readUrl)) return 'read';
+  if (c.kind === 'webdav' && parseUrl(c.url)?.protocol !== 'https:') return 'write';
+  if (c.kind === 's3' && parseUrl(c.endpoint)?.protocol !== 'https:') return 'write';
+  return null;
+}
+
 /** Two configs point at the same place (moving to it would copy a folder onto itself). */
 export function sameStorage(a: StorageConfig, b: StorageConfig): boolean {
   if (a.kind !== b.kind) return a.readUrl === b.readUrl;
@@ -418,6 +426,8 @@ export function parseConfig(v: unknown): StorageConfig {
   if (!v || typeof v !== 'object') throw new Error('storage config: not an object');
   const o = v as Record<string, unknown>;
   const readUrl = str(o, 'readUrl');
+  // Persisted insecure settings remain editable and recoverable. Request
+  // eligibility is checked by configTransportProblem at the transport edge.
   if (o['kind'] === 'https') return { kind: 'https', readUrl };
   const conditionalWrites = o['conditionalWrites'] !== false;
   if (o['kind'] === 'webdav') {

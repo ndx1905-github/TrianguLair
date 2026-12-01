@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ready } from '@triangulair/crypto';
-import { HttpsReadOnlyAdapter } from '@triangulair/storage';
 import * as Clipboard from 'expo-clipboard';
 
 import { Banner, Button, Segmented } from '../../components/ui';
 import { LinkActions, QrCode } from '../../contacts/ui';
 import { Scanner } from '../../contacts/Scanner';
+import { defaultReadAdapter } from '../../contacts/verify';
 import { defaultDeviceName } from '../../devices/local';
 import { LinkReceiver, QrReceiver, RestoreFailed, normalizePhrase, restoreWithPhrase, type Joined, type NewDeviceDeps } from '../../devices/sessions';
 import { ErrorText, Fingerprint, WordsField, useMachine, usePoll } from '../../devices/ui';
@@ -23,7 +23,7 @@ import { ChoiceCard, Field } from '../../storage/components';
 type Way = 'qr' | 'link' | 'phrase';
 
 const deps: NewDeviceDeps = {
-  readAdapter: (location) => new HttpsReadOnlyAdapter({ baseUrl: location }),
+  readAdapter: defaultReadAdapter,
   writeAdapter: (config) => writeAdapter(config),
 };
 

@@ -152,6 +152,9 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages }
       <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
         {value.sharing === 'private' ? t('sharing.privateHint') : t('sharing.friendsHint')}
       </Text>
+      <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="sharing-before-save">
+        {t(value.sharing === 'private' ? 'sharing.scopePrivate' : 'sharing.scopeFriends')}
+      </Text>
     </View>
   );
 }

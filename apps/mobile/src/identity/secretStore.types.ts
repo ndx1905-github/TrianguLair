@@ -1,4 +1,6 @@
 /** Where secrets live on this platform (see secretStore.native.ts / secretStore.web.ts). */
+import type { BrowserWriterPermit } from '../data/browserWriteFence';
+
 export interface SecretStore {
   /**
    * - `keychain`: iOS Keychain / Android Keystore through expo-secure-store,
@@ -10,8 +12,9 @@ export interface SecretStore {
    */
   readonly kind: 'keychain' | 'web-wrapped' | 'web-plain' | 'memory';
   get(key: SecretKey): Promise<string | null>;
-  set(key: SecretKey, value: string): Promise<void>;
-  remove(key: SecretKey): Promise<void>;
+  set(key: SecretKey, value: string, permit?: BrowserWriterPermit): Promise<void>;
+  remove(key: SecretKey, permit?: BrowserWriterPermit): Promise<void>;
+  dispose?(): Promise<void> | void;
 }
 
 /**

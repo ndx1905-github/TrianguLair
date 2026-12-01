@@ -13,9 +13,12 @@
  */
 import type { Database, Statement } from 'sql.js';
 import type { RunResult, Row, SqlDriver, SqlParams } from '@triangulair/data';
+import { currentBrowserWriterGeneration, type BrowserWriterGeneration } from './browserWriterDrain';
+import { assertBrowserWritesAllowed } from './browserWriteFence';
 
 export class SqlJsDriver implements SqlDriver {
   private readonly cache = new Map<string, Statement>();
+  private readonly writerGeneration: BrowserWriterGeneration | null = currentBrowserWriterGeneration();
   private depth = 0;
   private dirtyInTx = false;
 
@@ -47,6 +50,7 @@ export class SqlJsDriver implements SqlDriver {
   }
 
   exec(sql: string): void {
+    assertBrowserWritesAllowed(this.writerGeneration);
     // DDL invalidates prepared statements' schema; sql.js re-prepares lazily,
     // but cached statements of dropped tables must go.
     this.clearCache();
@@ -55,6 +59,7 @@ export class SqlJsDriver implements SqlDriver {
   }
 
   run(sql: string, params: SqlParams = []): RunResult {
+    assertBrowserWritesAllowed(this.writerGeneration);
     const s = this.stmt(sql);
     try {
       s.bind(params as (string | number | null | Uint8Array)[]);
@@ -94,6 +99,7 @@ export class SqlJsDriver implements SqlDriver {
 
   transaction<T>(fn: () => T): T {
     if (this.depth > 0) return fn();
+    assertBrowserWritesAllowed(this.writerGeneration);
     this.depth++;
     this.dirtyInTx = false;
     let committed = false;

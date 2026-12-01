@@ -11,6 +11,7 @@ import type {
   PutOptions,
   StorageAdapter,
 } from './types.ts';
+import { assertAllowedFetchOverride, assertExplicitNativeFetch, assertSecureTransportUrl, secureTransportFetch } from './transport.ts';
 import {
   checkPath,
   checkPrefix,
@@ -63,6 +64,8 @@ export interface S3Options {
    * (a retryable `NetworkError`) is thrown.
    */
   timeoutMs?: number;
+  /** Test fixture exception: permits HTTP only to loopback in NODE_ENV=test. */
+  allowInsecureLocalhostForTests?: boolean;
 }
 
 /** S3 error codes meaning "no space" or "upload refused for its size" (AWS, MinIO, Ceph RGW, Garage). */
@@ -105,6 +108,10 @@ export class S3Adapter implements StorageAdapter {
   private readonly nativeConditional: boolean;
 
   constructor(opts: S3Options) {
+    assertAllowedFetchOverride(opts.fetch);
+    assertExplicitNativeFetch(opts.fetch);
+    assertSecureTransportUrl(opts.endpoint, opts.allowInsecureLocalhostForTests);
+    if (opts.publicBaseUrl) assertSecureTransportUrl(opts.publicBaseUrl, opts.allowInsecureLocalhostForTests);
     this.signing = {
       accessKeyId: opts.accessKeyId,
       secretAccessKey: opts.secretAccessKey,
@@ -112,7 +119,7 @@ export class S3Adapter implements StorageAdapter {
       service: 's3',
       region: opts.region,
     };
-    this.fetch = timedFetch(resolveFetch(opts.fetch), checkTimeout(opts.timeoutMs));
+    this.fetch = timedFetch(secureTransportFetch(resolveFetch(opts.fetch), opts.allowInsecureLocalhostForTests), checkTimeout(opts.timeoutMs));
     const ep = new URL(opts.endpoint);
     const epBase = `${ep.protocol}//${ep.host}${ep.pathname.replace(/\/$/, '')}`;
     this.bucketUrl =

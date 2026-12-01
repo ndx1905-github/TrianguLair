@@ -7,7 +7,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { audienceOf, ContactBook, DEFAULT_LIMITS, LimitError, FOLLOWED_REMOVED_KEEP_MS, MAX_FOLLOWED_LISTS, mergeBooks, TooManyFollowedListsError, desiredListPacks, followIdOf, listLinkFragment, listsReady, newListKey, parseListLinkFragment, parseLists, readOwnItems, heldPublicPlaces, looksLikeHome, type Audience, type ListDef } from '../src/index.ts';
 import { generateVaultDataKey, generateX25519KeyPair, issueSharingCert, type SharingKey } from '@triangulair/crypto';
-import { addDevice, befriend, friendSaves, makeUser, point, World, type Device } from './helpers.ts';
+import { addDevice, befriend, completeManualPublicAction, friendSaves, makeUser, point, World, type Device } from './helpers.ts';
 
 await listsReady();
 
@@ -104,6 +104,7 @@ describe('review PR #85: lists', () => {
     const list = s.createList({ name: 'Brunch', kind: 'filter', visibility: 'public', filter: { tags: [tag] } });
     s.addSaveTag('osm:node/1', tag);
     await a.engine.sync();
+    await completeManualPublicAction(a);
     const names = async () => {
       const geo = JSON.parse(new TextDecoder().decode((await w.readAdapter(a.user.location).get('public/lists.geojson'))!.data));
       return (geo.features as { properties: { name: string } }[]).map((f) => f.properties.name).sort();
@@ -117,12 +118,14 @@ describe('review PR #85: lists', () => {
     s.addSaveTag('osm:node/2', tag);
     s.addSaveTag(pin, tag);
     await a.engine.sync();
+    await completeManualPublicAction(a);
     expect(await names()).toEqual(['Cafe']);
     expect([...heldPublicPlaces(s.repo, readOwnItems(s.repo)).get(list)!.map((i) => i.name)].sort()).toEqual(["Marie's", 'Pin']);
 
     // Confirmed (include): published; refused (exclude): out of the list for good.
     s.setListFilter(list, { tags: [tag], include: ['osm:node/2'], exclude: [pin] });
     await a.engine.sync();
+    await completeManualPublicAction(a);
     expect(await names()).toEqual(['Cafe', "Marie's"]);
     expect(heldPublicPlaces(s.repo, readOwnItems(s.repo)).size).toBe(0);
   });
@@ -211,6 +214,7 @@ describe('review PR #85: lists', () => {
     const a2 = addDevice(w, a.user, { author: 'Anna' });
     const ben = addDevice(w, makeUser(w, 'ben'));
     await a.engine.sync();
+    await completeManualPublicAction(a);
     const day = /^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/;
     const publicFile = async () => JSON.parse(new TextDecoder().decode((await w.readAdapter(a.user.location).get('public/lists.geojson'))!.data));
     let p = await ben.engine.previewList(linkOf(a, list));
@@ -229,7 +233,9 @@ describe('review PR #85: lists', () => {
     // Opt-in on one device: every device publishes the names.
     a.engine.setPublicTagNames(true);
     await a.engine.sync();
+    await completeManualPublicAction(a);
     await a2.engine.sync();
+    await completeManualPublicAction(a2);
     expect(a2.engine.book.publicTagNames()).toBe(true);
     expect((await a2.engine.sync()).own!.packsWritten).toBe(0); // the same packs on both devices
     p = await ben.engine.previewList(linkOf(a, list));

@@ -8,6 +8,7 @@ import type {
   ListEntry,
   StorageAdapter,
 } from './types.ts';
+import { assertAllowedFetchOverride, assertExplicitNativeFetch, assertSecureTransportUrl, secureTransportFetch } from './transport.ts';
 import { checkMaxBytes, checkPath, checkTimeout, doFetch, encodePath, httpError, normEtag, readBody, readOnceMore, resolveFetch, timedFetch, withSlash } from './util.ts';
 
 export interface HttpsReadOnlyOptions {
@@ -22,6 +23,8 @@ export interface HttpsReadOnlyOptions {
   timeoutMs?: number;
   /** Extra headers (e.g. a share-link token). */
   headers?: Record<string, string>;
+  /** Test fixture exception: permits HTTP only to loopback in NODE_ENV=test. */
+  allowInsecureLocalhostForTests?: boolean;
 }
 
 /**
@@ -40,8 +43,11 @@ export class HttpsReadOnlyAdapter implements StorageAdapter {
   private readonly headers: Record<string, string>;
 
   constructor(opts: HttpsReadOnlyOptions) {
+    assertAllowedFetchOverride(opts.fetch);
+    assertExplicitNativeFetch(opts.fetch);
+    assertSecureTransportUrl(opts.baseUrl, opts.allowInsecureLocalhostForTests);
     this.base = withSlash(opts.baseUrl);
-    this.fetch = timedFetch(resolveFetch(opts.fetch), checkTimeout(opts.timeoutMs));
+    this.fetch = timedFetch(secureTransportFetch(resolveFetch(opts.fetch), opts.allowInsecureLocalhostForTests), checkTimeout(opts.timeoutMs));
     this.headers = opts.headers ?? {};
     this.capabilities = {
       readOnly: true,

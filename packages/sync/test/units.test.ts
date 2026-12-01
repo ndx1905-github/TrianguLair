@@ -210,6 +210,25 @@ describe('payload', () => {
     expect(new TextDecoder().decode(listsCollection([], [featureFor({ ...item, commentLang: null, commentTr: {} }, 'public')]))).not.toContain('minor');
   });
 
+  it('never serializes text or translations from a private comment after a restrictive merge', () => {
+    const merged: OwnItem = {
+      placeId: 'osm:node/9', saveId: 's9', sharing: 'friends',
+      comment: 'friends text\n\nprivate source words', commentVisibility: 'private', status: null,
+      priceLevel: null, rating: null, commentLang: 'fr', commentTr: { en: 'private translation' },
+      createdAt: 0, updatedAt: 0, name: 'Merged place', category: null, kind: 'place', edge: 'sharp',
+      geometry: { type: 'Point', coordinates: [2.35, 48.85] }, lat: 48.85, lon: 2.35,
+      placeStatus: 'open', address: null, tags: [],
+    };
+    for (const audience of ['friends', 'public'] as const) {
+      const body = placesCollection([featureFor(merged, audience)]);
+      const serialized = new TextDecoder().decode(body);
+      expect(serialized).not.toContain('private source words');
+      expect(serialized).not.toContain('private translation');
+      expect(serialized).not.toContain('"comment"');
+      expect(serialized).not.toContain('"comment_tr"');
+    }
+  });
+
   it('Z-order keeps neighbours together', () => {
     expect(Math.abs(zOrder(48.85, 2.35) - zOrder(48.851, 2.351))).toBeLessThan(Math.abs(zOrder(48.85, 2.35) - zOrder(43.3, 5.4)));
   });
@@ -346,6 +365,44 @@ describe('scheduler', () => {
     expect(ft.pending()).toBe(0); // no periodic task after closing
     await ft.advance(24 * 3600_000);
     expect(runs.at(-1)).toBe('background');
+  });
+
+  it('stop fences queued follow-up passes and waits for the active pass to drain', async () => {
+    let finish!: (report: SyncReport) => void;
+    const active = new Promise<SyncReport>((resolve) => { finish = resolve; });
+    const runs: string[] = [];
+    const s = new SyncScheduler({ run: async (reason) => { runs.push(reason); return active; } });
+    void s.appForeground('launch');
+    await Promise.resolve();
+    void s.pullToRefresh();
+    const drained = s.stop();
+    let complete = false;
+    void drained.then(() => { complete = true; });
+    await Promise.resolve();
+    expect(complete).toBe(false);
+    finish(ok());
+    await drained;
+    expect(complete).toBe(true);
+    expect(runs).toEqual(['launch']);
+  });
+
+  it('suspends sync through a durable update boundary and resumes only when abandoned', async () => {
+    let finish!: (report: SyncReport) => void;
+    const active = new Promise<SyncReport>((resolve) => { finish = resolve; });
+    const runs: string[] = [];
+    const s = new SyncScheduler({ run: async (reason) => { runs.push(reason); return active; } });
+    void s.appForeground('launch');
+    await Promise.resolve();
+    const suspended = s.suspend();
+    s.localChange();
+    await s.appForeground('foreground');
+    expect(runs).toEqual(['launch']);
+    finish(ok());
+    await suspended;
+    expect(runs).toEqual(['launch']);
+    await s.resumeAfterSuspend();
+    expect(runs).toEqual(['launch', 'foreground']);
+    s.stop();
   });
 
   it('offline: changes wait, a pass runs when the network is back', async () => {

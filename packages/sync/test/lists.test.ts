@@ -3,7 +3,7 @@
  * Lists shared beyond the public file (T-211, T-212): friends with access, link-only lists followed
  * without being a contact, "new link" rotation, deletion, and public lists followed by link.
  */
-import { verifyIndex, verifyPublicFile } from '@triangulair/crypto';
+import { issueSharingCert, verifyIndex, verifyPublicFile } from '@triangulair/crypto';
 import { describe, expect, it } from 'vitest';
 import {
   ListGoneError,
@@ -15,12 +15,15 @@ import {
   newListKey,
   parseListLinkFragment,
   publicListsUrl,
+  SyncEngine,
   umapUrl,
   umapCanReach,
   type ListLink,
 } from '../src/index.ts';
 import { saveIdFor } from '@triangulair/data';
-import { addDevice, befriend, friendSaves, makeUser, point, World, type Device } from './helpers.ts';
+import { MemoryAdapter } from '@triangulair/storage';
+import { SqliteStateStore } from '../src/state.ts';
+import { addDevice, befriend, completeManualPublicAction, friendSaves, makeUser, point, World, type Device } from './helpers.ts';
 
 await listsReady();
 
@@ -321,6 +324,228 @@ describe('lists shared with friends', () => {
 });
 
 describe('public lists', () => {
+  it('cancels a pre-upload export when its only public list becomes private and preserves other public lists on partial withdrawal', async () => {
+    const w = new World();
+    const a = addDevice(w, makeUser(w, 'reconcile-public'), { sqliteState: true });
+    a.store.putSave({ place: point(91, 'Visible') });
+    const first = a.store.createList({ name: 'First', kind: 'manual', visibility: 'public' });
+    a.store.addToList(first, 'osm:node/91');
+    const second = a.store.createList({ name: 'Second', kind: 'manual', visibility: 'public' });
+    a.store.addToList(second, 'osm:node/91');
+    await a.engine.sync();
+    const seq = a.engine.own!.index!.seq;
+    const idle = await a.engine.sync();
+    expect(idle.own?.published).toBe(false);
+    expect(a.engine.own!.index!.seq).toBe(seq);
+    const pending = a.engine.own!.pendingPublicPublication()!;
+    expect(JSON.parse(new TextDecoder().decode(pending.bytes)).triangulair.lists).toHaveLength(2);
+    // Export may escape without an upload receipt, so later audience edits
+    // must not expose the stale payload again.
+    a.engine.own!.exportPendingPublicFile(pending.id);
+    // Fresh state-store handle sees the durable metadata and bytes after restart.
+    const restartedState = new SqliteStateStore(a.driver);
+    expect(restartedState.get('own:public-pending')).toBeDefined();
+    expect(restartedState.getBytes('own:public-pending:bytes')).toEqual(pending.bytes);
+
+    a.store.updateList(first, { visibility: 'link' });
+    await a.engine.sync();
+    const reconciled = a.engine.own!.pendingPublicPublication()!;
+    expect(reconciled.action).toBe('publish');
+    expect(JSON.parse(new TextDecoder().decode(reconciled.bytes)).triangulair.lists.map((l: { id: string }) => l.id)).toEqual([second]);
+    expect(new TextDecoder().decode(reconciled.bytes)).not.toContain('First');
+    expect(a.engine.own!.pendingPublicOrigins()).toHaveLength(0);
+    expect(a.engine.own!.publicWriterRisk()).toMatchObject({ state: 'unfenced' });
+    await completeManualPublicAction(a);
+    const updated = (await a.user.storage.get('public/lists.geojson'))!;
+    expect(JSON.parse(new TextDecoder().decode(updated.data)).triangulair.lists.map((l: { id: string }) => l.id)).toEqual([second]);
+  });
+
+  it('rechecks desired bytes after anonymous read-back and turns an escaped stale export into withdrawal work', async () => {
+    const w = new World();
+    const a = addDevice(w, makeUser(w, 'conflicting-public'), { sqliteState: true });
+    a.store.putSave({ place: point(93, 'Public entry') });
+    const list = a.store.createList({ name: 'Soon private', kind: 'manual', visibility: 'public' });
+    a.store.addToList(list, 'osm:node/93');
+    await a.engine.sync();
+    const action = a.engine.own!.pendingPublicPublication()!;
+    const escaped = a.engine.own!.exportPendingPublicFile(action.id);
+    await a.user.storage.put(action.path, escaped);
+    const fetcher: typeof fetch = async () => {
+      a.store.updateList(list, { visibility: 'link' });
+      return new Response(Buffer.from(action.bytes), { status: 200 });
+    };
+    await expect(a.engine.own!.verifyPendingPublicAction(action.id, fetcher)).rejects.toThrow(/changed/);
+    await a.engine.sync();
+    const withdrawal = a.engine.own!.pendingPublicPublication()!;
+    expect(withdrawal.action).toBe('withdraw');
+    expect(withdrawal.bytes).toHaveLength(0);
+    expect(withdrawal.url).toBe(action.url);
+    await a.engine.sync();
+    expect(a.engine.own!.pendingPublicPublication()).toMatchObject({
+      action: 'withdraw', state: 'action-required', url: action.url,
+    });
+    const restartedState = new SqliteStateStore(a.driver);
+    expect(restartedState.get('own:public-pending')).toMatchObject({
+      action: 'withdraw', state: 'action-required', url: action.url, path: 'public/lists.geojson',
+    });
+  });
+
+  it('refuses redirect responses and leaves the public action actionable', async () => {
+    const w = new World();
+    const a = addDevice(w, makeUser(w, 'redirect-public'));
+    a.store.putSave({ place: point(98, 'Public entry') });
+    const list = a.store.createList({ name: 'Public', kind: 'manual', visibility: 'public' });
+    a.store.addToList(list, 'osm:node/98');
+    await a.engine.sync();
+    const action = a.engine.own!.pendingPublicPublication()!;
+    a.engine.own!.exportPendingPublicFile(action.id);
+    await expect(a.engine.own!.verifyPendingPublicAction(action.id, async () =>
+      ({ status: 200, url: 'https://elsewhere.example/file', redirected: true, body: null } as Response),
+    )).rejects.toThrow(/redirected/);
+    expect(a.engine.own!.pendingPublicPublication()).toMatchObject({ id: action.id, state: 'action-required' });
+    expect(a.engine.own!.index!.public).toBeUndefined();
+  });
+
+  it('retains the other list when withdrawing one from an already published aggregate', async () => {
+    const w = new World();
+    const a = addDevice(w, makeUser(w, 'partial-withdrawal'));
+    a.store.putSave({ place: point(99, 'Visible') });
+    const withdrawn = a.store.createList({ name: 'Withdrawn', kind: 'manual', visibility: 'public' });
+    a.store.addToList(withdrawn, 'osm:node/99');
+    const retained = a.store.createList({ name: 'Retained', kind: 'manual', visibility: 'public' });
+    a.store.addToList(retained, 'osm:node/99');
+    await a.engine.sync();
+    await completeManualPublicAction(a);
+
+    a.store.updateList(withdrawn, { visibility: 'link' });
+    await a.engine.sync();
+    const pending = a.engine.own!.pendingPublicPublication()!;
+    expect(pending.action).toBe('publish');
+    expect(JSON.parse(new TextDecoder().decode(pending.bytes)).triangulair.lists.map((l: { id: string }) => l.id)).toEqual([retained]);
+    await completeManualPublicAction(a);
+    const bytes = (await a.user.storage.get('public/lists.geojson'))!.data;
+    expect(JSON.parse(new TextDecoder().decode(bytes)).triangulair.lists.map((l: { id: string }) => l.id)).toEqual([retained]);
+  });
+
+  it('refuses to sign after another publication advances the owner index during anonymous verification', async () => {
+    const w = new World();
+    const a = addDevice(w, makeUser(w, 'revision-public'));
+    a.store.putSave({ place: point(96, 'Public entry') });
+    a.store.putSave({ place: point(97, 'Private entry'), comment: 'private' });
+    const list = a.store.createList({ name: 'Public', kind: 'manual', visibility: 'public' });
+    a.store.addToList(list, 'osm:node/96');
+    await a.engine.sync();
+    const pending = a.engine.own!.pendingPublicPublication()!;
+    const bytes = a.engine.own!.exportPendingPublicFile(pending.id);
+    await a.user.storage.put(pending.path, bytes);
+    const fetcher: typeof fetch = async () => {
+      a.store.updateSave('osm:node/97', { comment: 'private edit during readback' });
+      await a.engine.sync();
+      return new Response(Buffer.from(bytes), { status: 200 });
+    };
+    await expect(a.engine.own!.verifyPendingPublicAction(pending.id, fetcher)).rejects.toThrow(/index changed/);
+    expect(a.engine.own!.index!.public).toBeUndefined();
+  });
+
+  it('cancels an unexposed public export when made private before its first upload', async () => {
+    const w = new World();
+    const a = addDevice(w, makeUser(w, 'private-before-upload'));
+    a.store.putSave({ place: point(92, 'Sensitive') });
+    const list = a.store.createList({ name: 'Temporary public', kind: 'manual', visibility: 'public' });
+    a.store.addToList(list, 'osm:node/92');
+    await a.engine.sync();
+    a.store.updateList(list, { visibility: 'link' });
+    await a.engine.sync();
+    expect(a.engine.own!.pendingPublicPublication()).toBeNull();
+    expect(await a.user.storage.get('public/lists.geojson')).toBeNull();
+  });
+
+  it('does not retarget a legacy unbound export after upgrade', async () => {
+    const w = new World();
+    const a = addDevice(w, makeUser(w, 'legacy-public'));
+    a.store.putSave({ place: point(95, 'Public entry') });
+    const list = a.store.createList({ name: 'Legacy', kind: 'manual', visibility: 'public' });
+    a.store.addToList(list, 'osm:node/95');
+    await a.engine.sync();
+    const oldBytes = new TextEncoder().encode('legacy payload not bound to a known origin');
+    a.state.setBytes('own:public-pending:bytes', oldBytes);
+    a.state.set('own:public-pending', { action: 'publish', hash: 'unknown-old-hash', path: 'public/lists.geojson', state: 'action-required' });
+    await a.engine.sync();
+    const current = a.engine.own!.pendingPublicPublication()!;
+    expect(current.url).toBe('https://legacy-public.example/tl/public/lists.geojson');
+    expect(current.bytes).not.toEqual(oldBytes);
+    expect(a.engine.own!.pendingPublicOrigins()).toContainEqual(expect.objectContaining({ url: null, state: 'uncertain' }));
+  });
+
+  it('keeps an exposed old-location withdrawal separate from the new location after a move', async () => {
+    const w = new World();
+    const a = addDevice(w, makeUser(w, 'moving-public'));
+    a.store.putSave({ place: point(94, 'Public entry') });
+    const list = a.store.createList({ name: 'Travel', kind: 'manual', visibility: 'public' });
+    a.store.addToList(list, 'osm:node/94');
+    await a.engine.sync();
+    const previous = a.engine.own!.pendingPublicPublication()!;
+    await completeManualPublicAction(a);
+    const nextLocation = 'https://moving-public-next.example/tl/';
+    const nextStorage = new MemoryAdapter({ publicBaseUrl: nextLocation });
+    w.storages.set(nextLocation, nextStorage);
+    a.engine.own!.sharing.cert = issueSharingCert(a.user.identity, a.engine.own!.sharing.keyPair.publicKey, {
+      rotation: 1, location: nextLocation,
+    });
+    (a.engine.own as unknown as { storage: MemoryAdapter }).storage = nextStorage;
+    a.store.updateList(list, { name: 'Updated travel' });
+    await a.engine.sync();
+    const oldOrigin = a.engine.own!.pendingPublicOrigins().find((origin) => origin.url === previous.url)!;
+    expect(oldOrigin).toMatchObject({ state: 'uncertain' });
+    expect(await a.engine.own!.verifyOldPublicOrigin(oldOrigin.id, async () => new Response(null, { status: 404 }))).toBe('origin-confirmed');
+    expect(a.engine.own!.pendingPublicOrigins().find((origin) => origin.id === oldOrigin.id)?.state).toBe('origin-confirmed');
+    const current = a.engine.own!.pendingPublicPublication();
+    if (current) expect(current.url).toContain(nextLocation);
+    expect(current?.bytes).not.toEqual(previous.bytes);
+  });
+
+  it('keeps raw publication manual and exposes the durable aggregate payload without blocking encrypted sync', async () => {
+    const w = new World();
+    const a = addDevice(w, makeUser(w, 'manual-public'));
+    a.store.putSave({ place: point(91, 'Public entry') });
+    const list = a.store.createList({ name: 'Still public', kind: 'manual', visibility: 'public' });
+    a.store.addToList(list, 'osm:node/91');
+    const result = await a.engine.sync();
+    expect(result.own?.published).toBe(true);
+    expect((await w.readAdapter(a.user.location).get('public/lists.geojson'))).toBeNull();
+    const pending = a.engine.own!.pendingPublicPublication();
+    expect(pending).toMatchObject({ action: 'publish', state: 'action-required', path: 'public/lists.geojson' });
+    const geo = JSON.parse(new TextDecoder().decode(pending!.bytes));
+    expect(geo.triangulair.lists.map((l: { name: string }) => l.name)).toEqual(['Still public']);
+    expect(a.engine.own!.index!.public).toBeUndefined();
+  });
+
+  it('restores a confirmed public link from the persisted signed index on fresh engine startup', async () => {
+    const w = new World();
+    const a = addDevice(w, makeUser(w, 'reload-public'), { sqliteState: true, author: 'Anna' });
+    a.store.putSave({ place: point(90, 'Public entry') });
+    const list = a.store.createList({ name: 'Confirmed', kind: 'manual', visibility: 'public' });
+    a.store.addToList(list, 'osm:node/90');
+    await a.engine.sync();
+    await completeManualPublicAction(a);
+    expect(a.engine.own!.publicPublicationConfirmed()).toBe(true);
+
+    const restarted = new SyncEngine({
+      store: a.store,
+      state: new SqliteStateStore(a.driver),
+      sharing: a.user.sharing,
+      device: a.signer,
+      storage: a.user.storage,
+      readAdapter: w.readAdapter,
+      fullCheckMs: 0,
+      author: 'Anna',
+    });
+    expect(restarted.own!.index).toBeNull();
+    expect(restarted.own!.publicPublicationConfirmed()).toBe(true);
+    await restarted.sync({ publish: false, readFriends: false });
+    expect(restarted.own!.publicPublicationConfirmed()).toBe(true);
+  });
+
   it('the file is valid GeoJSON with attribution and uMap styles; a public list is followed by link', async () => {
     const w = new World();
     const a = addDevice(w, makeUser(w, 'anna'), { author: 'Anna' });
@@ -335,6 +560,7 @@ describe('public lists', () => {
     for (const id of ['osm:node/1', 'osm:node/2', 'osm:node/3', zone]) s.addSaveTag(id, tag);
     const list = s.createList({ name: 'Brunch spots', description: 'Weekends', kind: 'filter', visibility: 'public', filter: { tags: [tag] } });
     await a.engine.sync();
+    await completeManualPublicAction(a);
     const bytes = (await w.readAdapter(a.user.location).get('public/lists.geojson'))!.data;
     verifyPublicFile(bytes, a.engine.own!.index!);
     const geo = JSON.parse(new TextDecoder().decode(bytes));
@@ -366,6 +592,7 @@ describe('public lists', () => {
     expect(friendSaves(ben, id).get('osm:node/1')).toEqual({ comment: 'public note', status: null, rating: null });
     s.deleteList(list);
     await a.engine.sync();
+    await completeManualPublicAction(a);
     expect((await ben.engine.sync()).lists![0]).toMatchObject({ status: 'gone', gone: 'deleted' });
     // The index still verifies for anyone (sanity).
     verifyIndex((await w.readAdapter(a.user.location).get('index.json'))!.data, { expectedOwner: a.user.owner, location: a.user.location });
@@ -386,6 +613,7 @@ describe('comment language and versions', () => {
     const link = s.createList({ name: 'Link', kind: 'manual', visibility: 'link', linkKey: newListKey() });
     for (const l of [pub, link]) for (const id of ['osm:node/1', 'osm:node/2', 'osm:node/3']) s.addToList(l, id);
     for (const d of [a, ben, cleo]) await d.engine.sync();
+    await completeManualPublicAction(a);
     await befriend(w, a, ben);
     await a.engine.sync();
     await ben.engine.sync();

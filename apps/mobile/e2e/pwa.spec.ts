@@ -29,6 +29,30 @@ async function controlled(page: Page): Promise<string> {
   return page.evaluate(async () => (await navigator.serviceWorker.ready).scope);
 }
 
+async function injectDatabaseWriteFailure(page: Page, kind: 'abort' | 'quota'): Promise<void> {
+  await page.addInitScript((failure) => {
+    const original = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (this: IDBDatabase, ...args: Parameters<typeof original>) {
+      const tx = original.apply(this, args);
+      if (this.name !== 'triangulair' || args[1] !== 'readwrite') return tx;
+      const objectStore = tx.objectStore.bind(tx);
+      tx.objectStore = ((name: string) => {
+        const store = objectStore(name);
+        const put = store.put.bind(store);
+        store.put = ((value: unknown, key?: IDBValidKey) => {
+          if (key !== 'main.sqlite') return put(value, key);
+          if (failure === 'quota') throw new DOMException('Injected quota failure', 'QuotaExceededError');
+          const request = put(value, key);
+          request.addEventListener('success', () => tx.abort(), { once: true });
+          return request;
+        }) as typeof store.put;
+        return store;
+      }) as typeof tx.objectStore;
+      return tx;
+    };
+  }, kind);
+}
+
 test('the manifest is served and valid, with the icons and iOS tags; the service worker registers', async ({ page, request }) => {
   await openMap(page, `${BASE}/`);
 
@@ -129,6 +153,323 @@ test('after one visit, the app opens offline with my places', async ({ page, con
   expect(baseMap.map((c) => c.url)).toContain('https://tiles.openfreemap.org/planet');
   expect(baseMap.filter((c) => !c.url.startsWith('https://tiles.openfreemap.org/'))).toEqual([]);
   expect(cached.filter((c) => c.cache !== `triangulair-basemap ${BASE}/ v1` && !c.cache.startsWith('triangulair-shell'))).toEqual([]);
+});
+
+test('same-origin tabs serialize the first launch and hand off the committed database', async ({ page, context }) => {
+  await openMap(page, `${BASE}/`);
+  const follower = await context.newPage();
+  await follower.goto(autostart(`${BASE}/`));
+  await expect(follower.getByText(/Another TrianguLair window|Une autre fenêtre TrianguLair/)).toBeVisible();
+
+  await jump(page, 48.8594, 2.3624, 16);
+  await page.getByTestId('open-add').click();
+  await page.getByTestId(`candidate-${NAME}`).click();
+  await expect(page.getByTestId('add-form')).toBeVisible();
+  await page.getByTestId('save-place').click();
+  await expect(page.getByTestId('place-card')).toBeVisible();
+  // Close while the debounced database snapshot is still pending. Ownership
+  // handoff must wait for the old writer's durable commit.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('triangulair:browser-save-pending'))).toBe('1');
+
+  await page.close();
+  await expect(follower.getByTestId('map')).toBeVisible({ timeout: 30_000 });
+  await follower.goto(autostart(`${BASE}/list`));
+  await expect(follower.getByTestId(`row-${NAME}`)).toBeVisible();
+  await follower.close();
+
+  const reopened = await context.newPage();
+  await reopened.goto(autostart(`${BASE}/list`));
+  await expect(reopened.getByTestId(`row-${NAME}`)).toBeVisible();
+});
+
+test('unsupported Web Locks blocks the personal writer without touching identity or DB', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined }));
+  await page.goto(autostart(`${BASE}/`));
+  await expect(page.getByText(/cannot safely open the writable app|ne peut pas ouvrir l’application en écriture/)).toBeVisible();
+  expect(await page.evaluate(async () => (await indexedDB.databases()).map((db) => db.name))).toEqual([]);
+});
+
+for (const failure of ['abort', 'quota'] as const) {
+  test(`failed IndexedDB ${failure} is visible and offers retry, snapshot export and an informed update choice`, async ({ page, context }) => {
+    await openMap(page, `${BASE}/`);
+    await jump(page, 48.8594, 2.3624, 16);
+    await page.getByTestId('open-add').click();
+    await page.getByTestId(`candidate-${NAME}`).click();
+    await page.getByTestId('save-place').click();
+    await expect(page.getByTestId('map')).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('triangulair:browser-save-pending'))).toBeNull();
+    const savedBeforeFailure = await page.evaluate(() => new Promise<number[]>((resolve, reject) => {
+      const req = indexedDB.open('triangulair', 1);
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('files', 'readonly');
+        const get = tx.objectStore('files').get('main.sqlite');
+        get.onsuccess = () => resolve(Array.from(get.result as Uint8Array));
+        tx.oncomplete = () => db.close();
+      };
+    }));
+    await injectDatabaseWriteFailure(page, failure);
+    await page.reload();
+    await expect(page.getByTestId('map')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/could not be confirmed saved|n’a pas pu être confirmé/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('pwa-durability-retry')).toBeVisible();
+    const savedAfterFailure = await page.evaluate(() => new Promise<number[]>((resolve, reject) => {
+      const req = indexedDB.open('triangulair', 1);
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('files', 'readonly');
+        const get = tx.objectStore('files').get('main.sqlite');
+        get.onsuccess = () => resolve(Array.from(get.result as Uint8Array));
+        tx.oncomplete = () => db.close();
+      };
+    }));
+    expect(savedAfterFailure).toEqual(savedBeforeFailure);
+    const download = page.waitForEvent('download');
+    await page.getByTestId('pwa-durability-export').click();
+    expect((await download).suggestedFilename()).toMatch(/triangulair-recovery-.*\.sqlite/);
+    const origin = new URL(page.url()).origin;
+    await context.addCookies([{ name: 'tl-e2e-sw', value: 'next', url: origin }]);
+    await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())!.update());
+    await expect.poll(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting)).toBe(true);
+    await expect(page.getByTestId('pwa-update')).toBeVisible();
+    await expect(page.getByTestId('pwa-update-reload')).toHaveCount(0);
+    await expect(page.getByTestId('pwa-update-reload-anyway')).toBeEnabled();
+  });
+}
+
+test('an interrupted initial snapshot remains visibly pending and is not replaced with a clean empty database', async ({ page }) => {
+  await injectDatabaseWriteFailure(page, 'abort');
+  await page.goto(autostart(`${BASE}/`));
+  await expect(page.getByTestId('map')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/could not be confirmed saved|n’a pas pu être confirmé/)).toBeVisible({ timeout: 30_000 });
+  await page.reload();
+  await expect(page.getByTestId('map')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/could not be confirmed saved|n’a pas pu être confirmé/)).toBeVisible();
+  const persisted = await page.evaluate(() => new Promise<unknown>((resolve, reject) => {
+    const req = indexedDB.open('triangulair', 1);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction('files', 'readonly');
+      const get = tx.objectStore('files').get('main.sqlite');
+      get.onsuccess = () => resolve(get.result);
+      tx.oncomplete = () => db.close();
+    };
+  }));
+  expect(persisted).toBeUndefined();
+});
+
+test('an interrupted save marker with an older committed image remains sticky through startup writes', async ({ page }) => {
+  await openMap(page, `${BASE}/`);
+  await jump(page, 48.8594, 2.3624, 16);
+  await page.getByTestId('open-add').click();
+  await page.getByTestId(`candidate-${NAME}`).click();
+  await page.getByTestId('save-place').click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('triangulair:browser-save-pending'))).toBeNull();
+  const committed = await page.evaluate(() => new Promise<number[]>((resolve, reject) => {
+    const req = indexedDB.open('triangulair', 1);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction('files', 'readonly');
+      const get = tx.objectStore('files').get('main.sqlite');
+      get.onsuccess = () => resolve(Array.from(get.result as Uint8Array));
+      tx.oncomplete = () => db.close();
+    };
+  }));
+  expect(committed.length).toBeGreaterThan(0);
+  await page.addInitScript(() => {
+    if (new URLSearchParams(location.search).has('simulate-interrupted-save')) {
+      localStorage.setItem('triangulair:browser-save-pending', '1');
+    }
+  });
+  await page.goto(autostart(`${BASE}/?simulate-interrupted-save=1`));
+  await expect(page.getByTestId('map')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('pwa-durability-retry')).toBeVisible();
+  await page.waitForTimeout(800);
+  expect(await page.evaluate(() => localStorage.getItem('triangulair:browser-save-pending'))).toBe('1');
+  const after = await page.evaluate(() => new Promise<number[]>((resolve, reject) => {
+    const req = indexedDB.open('triangulair', 1);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction('files', 'readonly');
+      const get = tx.objectStore('files').get('main.sqlite');
+      get.onsuccess = () => resolve(Array.from(get.result as Uint8Array));
+      tx.oncomplete = () => db.close();
+    };
+  }));
+  expect(after).toEqual(committed);
+});
+
+test('transient database read failure and a foreign stored value never become an empty overwrite', async ({ page }) => {
+  await openMap(page, `${BASE}/`);
+  // Leave the app first so its pagehide flush cannot race this deliberate
+  // corruption of the only persisted image.
+  await page.goto(`${BASE}/missing-storage-test-page`);
+  await page.evaluate(
+    () => new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('triangulair', 1);
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('files', 'readwrite');
+        tx.objectStore('files').put('not a database image', 'main.sqlite');
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => reject(tx.error);
+      };
+    }),
+  );
+  await page.goto(autostart(`${BASE}/`));
+  await expect(page.getByTestId('data-gate')).toContainText(/places could not be opened|lieux sur cet appareil/);
+  await page.getByTestId('data-retry').click();
+  await expect(page.getByTestId('data-gate')).toBeVisible();
+  expect(await page.evaluate(() => new Promise<unknown>((resolve, reject) => {
+    const req = indexedDB.open('triangulair', 1);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction('files', 'readonly');
+      const get = tx.objectStore('files').get('main.sqlite');
+      get.onsuccess = () => resolve(get.result);
+      tx.oncomplete = () => db.close();
+    };
+  }))).toBe('not a database image');
+  await page.evaluate(
+    () => new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('triangulair', 1);
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('files', 'readwrite');
+        tx.objectStore('files').put(new Uint8Array([0, 1, 2, 3]), 'main.sqlite');
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => reject(tx.error);
+      };
+    }),
+  );
+  await page.reload();
+  await expect(page.getByTestId('data-gate')).toBeVisible();
+  const corruptBytes = await page.evaluate(() => new Promise<number[]>((resolve, reject) => {
+    const req = indexedDB.open('triangulair', 1);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction('files', 'readonly');
+      const get = tx.objectStore('files').get('main.sqlite');
+      get.onsuccess = () => resolve(Array.from(get.result as Uint8Array));
+      tx.oncomplete = () => db.close();
+    };
+  }));
+  expect(corruptBytes).toEqual([0, 1, 2, 3]);
+});
+
+test('a failed IndexedDB read can be retried without replacing the saved database', async ({ page }) => {
+  await openMap(page, `${BASE}/`);
+  await page.addInitScript(() => {
+    if (!location.search.includes('fault=read')) return;
+    const original = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (this: IDBDatabase, ...args: Parameters<typeof original>) {
+      const tx = original.apply(this, args);
+      if (this.name !== 'triangulair' || args[1] !== 'readonly') return tx;
+      const objectStore = tx.objectStore.bind(tx);
+      tx.objectStore = ((name: string) => {
+        const store = objectStore(name);
+        const get = store.get.bind(store);
+        store.get = ((key: IDBValidKey) => {
+          const request = get(key);
+          if (key === 'main.sqlite') request.addEventListener('success', () => tx.abort(), { once: true });
+          return request;
+        }) as typeof store.get;
+        return store;
+      }) as typeof tx.objectStore;
+      return tx;
+    };
+  });
+  await page.goto(autostart(`${BASE}/?fault=read`));
+  await expect(page.getByTestId('data-gate')).toBeVisible();
+  await page.goto(autostart(`${BASE}/`));
+  await expect(page.getByTestId('map')).toBeVisible({ timeout: 30_000 });
+});
+
+test('an unreadable browser wrapping key is not replaced by a new identity key', async ({ page }) => {
+  await openMap(page, `${BASE}/`);
+  await page.evaluate(
+    () => new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('triangulair-secrets', 1);
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('secrets', 'readwrite');
+        tx.objectStore('secrets').put('corrupt-key-value', '__wrap-key');
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => reject(tx.error);
+      };
+    }),
+  );
+  const immediatelyStored = await page.evaluate(() => new Promise<unknown>((resolve, reject) => {
+    const req = indexedDB.open('triangulair-secrets', 1);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction('secrets', 'readonly');
+      const get = tx.objectStore('secrets').get('__wrap-key');
+      get.onsuccess = () => resolve(get.result);
+      tx.oncomplete = () => db.close();
+    };
+  }));
+  expect(immediatelyStored).toBe('corrupt-key-value');
+  await page.reload();
+  await expect(page.getByTestId('identity-error')).toBeVisible();
+  const stored = await page.evaluate(() => new Promise<unknown>((resolve, reject) => {
+    const req = indexedDB.open('triangulair-secrets', 1);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction('secrets', 'readonly');
+      const get = tx.objectStore('secrets').get('__wrap-key');
+      get.onsuccess = () => resolve(get.result);
+      tx.oncomplete = () => db.close();
+    };
+  }));
+  expect(stored).toBe('corrupt-key-value');
+});
+
+test('erase cancels pending web commits and leaves no database record to resurrect', async ({ page }) => {
+  await openMap(page, `${BASE}/`);
+  await jump(page, 48.8594, 2.3624, 16);
+  await page.getByTestId('open-add').click();
+  await page.getByTestId(`candidate-${NAME}`).click();
+  await page.getByTestId('save-place').click();
+  if (await page.getByTestId('pwa-update-later').isVisible().catch(() => false)) {
+    await page.getByTestId('pwa-update-later').click();
+  }
+  await page.goto(autostart(`${BASE}/delete-all`));
+  await page.addStyleTag({ content: '[data-testid="pwa-update"] { display:none !important }' });
+  await page.getByTestId('delete-all-understand').click();
+  await page.getByTestId('delete-all-word').fill('delete');
+  await page.getByTestId('delete-all-go').click();
+  await expect(page.getByTestId('delete-all-summary')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('delete-all-restart').click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('triangulair:browser-save-pending'))).toBeNull();
+  const saved = await page.evaluate(() => new Promise<unknown>((resolve, reject) => {
+    const req = indexedDB.open('triangulair', 1);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction('files', 'readonly');
+      const get = tx.objectStore('files').get('main.sqlite');
+      get.onsuccess = () => resolve(get.result);
+      tx.oncomplete = () => db.close();
+    };
+  }));
+  expect(saved).toBeUndefined();
+  await page.goto(autostart(`${BASE}/`));
+  await expect(page.getByTestId('map')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('pwa-durability-retry')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('triangulair:browser-save-pending'))).toBeNull();
 });
 
 test('the public page (/v#…) opens from the shell, offline too, and its file is never cached', async ({ page, context }) => {

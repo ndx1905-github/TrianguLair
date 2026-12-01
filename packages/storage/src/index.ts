@@ -9,3 +9,5 @@ export * from './snapshot.ts';
 export { probeConditionalWrites } from './probe.ts';
 // SFTP is Node-only: import from '@triangulair/storage/sftp'.
 // Conformance suite (depends on vitest): '@triangulair/storage/testing'.
+export { inventoryOwnedFiles, type InventoryEntry, type OwnedInventory, type VerifiedOwnership } from './inventory.ts';
+export { assertAllowedFetchOverride, assertExplicitNativeFetch, assertSecureTransportUrl, isRedirectResponse, secureTransportFetch } from './transport.ts';

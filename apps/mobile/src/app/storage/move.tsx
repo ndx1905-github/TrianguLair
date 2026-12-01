@@ -14,21 +14,23 @@ import { useUiColors } from '../../hooks/useUiColors';
 import { useI18n } from '../../i18n';
 import { readAdapter, writeAdapter } from '../../storage/adapters';
 import type { MasterKeySource } from '../../storage/certify';
-import { protocolOf, sameStorage } from '../../storage/config';
+import { protocolOf, sameStorage, sameWriteTarget } from '../../storage/config';
 import { MasterKeyPrompt, Muted, ProgressBar, Section, StorageScreen, formatBytes } from '../../storage/components';
 import {
   MigrationCancelled,
   MigrationConflict,
+  DestinationCleanupPending,
+  DestinationPreflightError,
+  OwnershipPreflightError,
   REDIRECT_KEEP_MS,
   SourceChanged,
-  copyAll,
   planMigration,
-  verifyCopy,
   verifyPublished,
   type MigrationPlan,
   type Progress,
   type VerifyResult,
 } from '../../storage/migration';
+import { copyAndVerifyMove, verifyMoveBeforeCertification } from '../../storage/moveFlow';
 import { useStorage, type SwitchResult } from '../../storage/StorageProvider';
 
 type Phase =
@@ -38,7 +40,7 @@ type Phase =
   | { kind: 'verified'; plan: MigrationPlan; result: VerifyResult; copied: number; skipped: number }
   | { kind: 'switching'; plan: MigrationPlan }
   | { kind: 'done'; plan: MigrationPlan; result: SwitchResult }
-  | { kind: 'error'; plan: MigrationPlan | null; error: 'conflict' | 'cancelled' | 'changed' | 'verify' | 'network' | 'phrase' | 'certify'; paths?: string[] };
+  | { kind: 'error'; plan: MigrationPlan | null; error: 'conflict' | 'cancelled' | 'changed' | 'verify' | 'network' | 'phrase' | 'certify' | 'ownership' | 'destination' | 'cleanup'; paths?: string[] };
 
 function MoveScreen() {
   const c = useUiColors();
@@ -51,22 +53,36 @@ function MoveScreen() {
   const [phase, setPhase] = useState<Phase>({ kind: 'planning' });
   const abort = useRef<AbortController | null>(null);
   const adapters = useRef<{ from: StorageAdapter | null; to: StorageAdapter } | null>(null);
+  const effectiveTo = useRef(to);
   const date = (ms: number) => new Date(ms).toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric' });
 
   const plan = async () => {
     if (!to) return;
     setPhase({ kind: 'planning' });
-    const same = from !== null && sameStorage(from, to);
-    const a = {
-      from: from && !same ? writeAdapter(from) : null,
-      to: to.kind === 'https' ? readAdapter(to) : writeAdapter(to),
-    };
-    adapters.current = a;
     try {
-      const p = await planMigration(a.from, a.to);
+      const destination = await storage.prepareMoveDestination(to);
+      effectiveTo.current = destination;
+      if (from && from.readUrl === destination.readUrl && !sameWriteTarget(from, destination)) {
+        throw new DestinationPreflightError();
+      }
+      const same = from !== null && sameStorage(from, destination);
+      const a = {
+        from: from && !same ? writeAdapter(from) : null,
+        to: destination.kind === 'https' ? readAdapter(destination) : writeAdapter(destination),
+      };
+      adapters.current = a;
+      const destinationPreflight = () => storage.verifyMoveDestination(destination);
+      const p = await planMigration(a.from, a.to, { destinationPreflight, ownership: from ? () => storage.ownershipInventory().then((inventory) => {
+        if (!inventory) throw new OwnershipPreflightError();
+        return inventory;
+      }) : undefined });
       setPhase({ kind: 'plan', plan: p });
-    } catch {
-      setPhase({ kind: 'error', plan: null, error: 'network' });
+    } catch (error) {
+      setPhase({
+        kind: 'error', plan: null,
+        error: error instanceof OwnershipPreflightError ? 'ownership' : error instanceof DestinationPreflightError ? 'destination' : error instanceof DestinationCleanupPending ? 'cleanup' : 'network',
+        ...(error instanceof DestinationCleanupPending ? { paths: error.paths } : {}),
+      });
     }
   };
 
@@ -85,21 +101,34 @@ function MoveScreen() {
     const onProgress = (progress: Progress) => setPhase((ph) => (ph.kind === 'copying' ? { ...ph, progress } : ph));
     try {
       if (p.kind === 'copy' && a.from) {
-        // Plan again: a resumed copy skips what is already there.
-        const fresh = await planMigration(a.from, a.to);
-        const res = await copyAll(fresh, a.from, a.to, { signal: ctl.signal, onProgress });
-        const result = await verifyCopy(res.hashes, a.to, { signal: ctl.signal, onProgress });
-        setPhase(result.ok ? { kind: 'verified', plan: fresh, result, copied: res.copied, skipped: res.skipped } : { kind: 'error', plan: fresh, error: 'verify', paths: [...result.missing, ...result.mismatched] });
+        const ownership = async () => {
+          const inventory = await storage.ownershipInventory();
+          if (!inventory) throw new OwnershipPreflightError();
+          return inventory;
+        };
+        const destinationPreflight = () => storage.verifyMoveDestination(effectiveTo.current!);
+        const moved = await copyAndVerifyMove(p, a.from, a.to, { ownership, destinationPreflight }, { signal: ctl.signal, onProgress });
+        setPhase(moved.result.ok
+          ? { kind: 'verified', plan: moved.plan, result: moved.result, copied: moved.copied, skipped: moved.skipped }
+          : { kind: 'error', plan: moved.plan, error: 'verify', paths: [...moved.result.missing, ...moved.result.mismatched] });
       } else if (p.kind === 'target-read-only' && a.from) {
-        const result = await verifyPublished(p, a.from, a.to, { signal: ctl.signal, onProgress });
+        const ownership = async () => {
+          const inventory = await storage.ownershipInventory();
+          if (!inventory) throw new OwnershipPreflightError();
+          return inventory;
+        };
+        const result = await verifyPublished(p, a.from, a.to, { ownership, signal: ctl.signal, onProgress });
         setPhase(result.ok ? { kind: 'verified', plan: p, result, copied: 0, skipped: 0 } : { kind: 'error', plan: p, error: 'verify', paths: [...result.missing, ...result.mismatched] });
       } else {
-        setPhase({ kind: 'verified', plan: p, result: { ok: true, checked: 0, missing: [], mismatched: [] }, copied: 0, skipped: 0 });
+        setPhase({ kind: 'verified', plan: p, result: { ok: true, checked: 0, missing: [], mismatched: [], sourceRevision: '' }, copied: 0, skipped: 0 });
       }
     } catch (e) {
       if (e instanceof MigrationCancelled) setPhase({ kind: 'error', plan: p, error: 'cancelled' });
       else if (e instanceof MigrationConflict) setPhase({ kind: 'error', plan: p, error: 'conflict', paths: e.paths });
       else if (e instanceof SourceChanged) setPhase({ kind: 'error', plan: p, error: 'changed' });
+      else if (e instanceof OwnershipPreflightError) setPhase({ kind: 'error', plan: p, error: 'ownership' });
+      else if (e instanceof DestinationPreflightError) setPhase({ kind: 'error', plan: p, error: 'destination' });
+      else if (e instanceof DestinationCleanupPending) setPhase({ kind: 'error', plan: p, error: 'cleanup', paths: e.paths });
       else {
         console.warn('Storage move failed', e);
         setPhase({ kind: 'error', plan: p, error: 'network' });
@@ -113,11 +142,26 @@ function MoveScreen() {
     if (!to) return;
     setPhase({ kind: 'switching', plan: p });
     try {
-      const result = await storage.switchTo(to, master);
+      const ownership = async () => {
+        const inventory = await storage.ownershipInventory();
+        if (!inventory) throw new OwnershipPreflightError();
+        return inventory;
+      };
+      const destinationPreflight = () => storage.verifyMoveDestination(effectiveTo.current!);
+      // StorageProvider invokes this again immediately before issuing the cert,
+      // after the UI's master-key prompt and all other setup work.
+      const certificationPreflight = async () => {
+        await verifyMoveBeforeCertification(p, adapters.current?.from ?? null, adapters.current!.to, { ownership, destinationPreflight });
+      };
+      const result = await storage.switchTo(effectiveTo.current ?? to, master, certificationPreflight);
       storage.setDraft(null);
       setPhase({ kind: 'done', plan: p, result });
     } catch (e) {
-      setPhase({ kind: 'error', plan: p, error: e instanceof Error && e.message === 'phrase-mismatch' ? 'phrase' : 'certify' });
+      setPhase({
+        kind: 'error', plan: p,
+        error: e instanceof Error && e.message === 'phrase-mismatch' ? 'phrase' : e instanceof OwnershipPreflightError ? 'ownership' : e instanceof DestinationPreflightError ? 'destination' : e instanceof DestinationCleanupPending ? 'cleanup' : 'certify',
+        ...(e instanceof DestinationCleanupPending ? { paths: e.paths } : {}),
+      });
     }
   };
 
@@ -232,7 +276,10 @@ function MoveScreen() {
               <Button label={phase.error === 'cancelled' ? t('storage.move.resume') : t('storage.move.retry')} onPress={() => void copy(phase.plan!)} testID="move-resume" />
             )}
             {(phase.error === 'phrase' || phase.error === 'certify') && phase.plan && (
-              <Button label={t('storage.move.retry')} onPress={() => setPhase({ kind: 'verified', plan: phase.plan!, result: { ok: true, checked: 0, missing: [], mismatched: [] }, copied: 0, skipped: 0 })} testID="move-retry-certify" />
+              <Button label={t('storage.move.retry')} onPress={() => void copy(phase.plan!)} testID="move-retry-certify" />
+            )}
+            {phase.error === 'cleanup' && !phase.plan && (
+              <Button label={t('storage.move.retry')} onPress={() => void plan()} testID="move-retry-cleanup" />
             )}
             <Button kind="secondary" label={t('storage.move.keepCurrent')} onPress={() => router.dismissTo('/storage')} testID="move-abandon" />
           </View>
