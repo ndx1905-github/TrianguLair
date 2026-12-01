@@ -344,6 +344,8 @@ export const fr: Messages = {
   'import.undo': 'Annuler cet import',
   'import.undone': 'Import annulé : les nouveaux lieux sont dans la corbeille.',
   'import.error.unreadable': 'Ce fichier n’a pas pu être lu.',
+  'import.error.limit': 'Ce fichier dépasse ce que TrianguLair peut importer en toute sécurité (trop gros, trop d’éléments ou trop imbriqué). Rien n’a été importé.',
+  'import.error.unsupported': 'Ce fichier n’a pas pu être lu en toute sécurité (il a peut-être changé pendant la lecture, ou l’archive est malformée). Rien n’a été importé.',
   'import.error.unknown-format': 'Ce fichier n’est pas dans un format connu de TrianguLair.',
   'import.error.empty': 'Ce fichier ne contient aucun lieu.',
   'import.error.too-new': 'Cet export vient d’une version plus récente de TrianguLair. Mettez l’application à jour pour l’importer.',

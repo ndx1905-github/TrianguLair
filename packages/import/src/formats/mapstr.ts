@@ -42,16 +42,14 @@
  * server); never written.
  */
 import { normalizeText } from '@triangulair/data';
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8 } from 'fflate';
 
 import { parseCsv, stripBom, type CsvTable } from '../csv.ts';
 import type { ImportedPlace, ParseResult, ParseWarning, SourceTag } from '../model.ts';
 import { normalizeColor, normalizeRatings, str, uniq, validLatLon } from '../util.ts';
+import { BoundedZip, enforceImportLimit, inspectZip, IMPORT_LIMITS, validateJsonText, type ImportLimits } from '../budgets.ts';
 
 export const MAPSTR_CSV_HEADER = ['date', 'name', 'address', 'icon', 'userComment', 'rating', 'tags', 'photos'] as const;
-
-/** Largest file read from the ZIP (a few thousand places weigh well under a megabyte). */
-const MAX_ENTRY = 64 * 1024 * 1024;
 
 type Props = Record<string, unknown>;
 
@@ -177,18 +175,11 @@ const entryKind = (name: string): 'csv' | 'geojson' | null => {
 
 /** A ZIP holding `mapstr.csv` or `mapstr.geojson` (at any depth; macOS junk ignored). */
 export function isMapstrZip(bytes: Uint8Array): boolean {
-  let found = false;
   try {
-    unzipSync(bytes, {
-      filter: (f) => {
-        if (entryKind(f.name)) found = true;
-        return false;
-      },
-    });
+    return inspectZip(bytes).some((f) => entryKind(f.name) !== null);
   } catch {
     return false;
   }
-  return found;
 }
 
 // ------------------------------------------------------------------ reading
@@ -214,8 +205,8 @@ interface GeoRow {
   tags: { name: string; color?: string }[];
 }
 
-function readCsvRows(text: string, warnings: ParseWarning[]): CsvRow[] {
-  const table = parseCsv(stripBom(text), ',');
+function readCsvRows(text: string, warnings: ParseWarning[], limits: ImportLimits): CsvRow[] {
+  const table = parseCsv(stripBom(text), ',', limits.records);
   const out: CsvRow[] = [];
   table.rows.forEach((r, i) => {
     const cell = (c: (typeof MAPSTR_CSV_HEADER)[number]) => str(r[MAPSTR_CSV_HEADER.indexOf(c)]);
@@ -239,9 +230,11 @@ function readCsvRows(text: string, warnings: ParseWarning[]): CsvRow[] {
   return out;
 }
 
-function readGeoRows(json: unknown, warnings: ParseWarning[]): GeoRow[] {
+function readGeoRows(json: unknown, warnings: ParseWarning[], limits: ImportLimits): GeoRow[] {
+  const features = featuresOf(json);
+  enforceImportLimit('records', features.length, limits);
   const out: GeoRow[] = [];
-  featuresOf(json).forEach((f, i) => {
+  features.forEach((f, i) => {
     const props = asObject(asObject(f)?.properties) ?? {};
     const name = str(props.name);
     if (!name) {
@@ -305,29 +298,35 @@ export class InvalidGeoJsonError extends Error {
   }
 }
 
-export function parseMapstr(files: MapstrFiles): ParseResult {
+export function parseMapstr(files: MapstrFiles, limits: ImportLimits = IMPORT_LIMITS): ParseResult {
   const warnings: ParseWarning[] = [];
   let geo: GeoRow[] | null = null;
   if (files.geojson !== undefined) {
     try {
-      geo = readGeoRows(JSON.parse(stripBom(files.geojson)), warnings);
-    } catch {
+      validateJsonText(files.geojson, limits);
+      geo = readGeoRows(JSON.parse(stripBom(files.geojson)), warnings, limits);
+    } catch (e) {
+      if (e instanceof Error && ('code' in e) && (e as { code: string }).code === 'import-limit') throw e;
       if (files.csv === undefined) throw new InvalidGeoJsonError();
       warnings.push({ code: 'invalid-geojson' });
     }
   }
-  const csv = files.csv !== undefined ? readCsvRows(files.csv, warnings) : null;
+  const csv = files.csv !== undefined ? readCsvRows(files.csv, warnings, limits) : null;
 
   const colors = new Map<string, string>();
   const tagOrder: string[] = [];
   const noteTag = (name: string, color?: string) => {
     const k = normalizeText(name);
-    if (!tagOrder.some((x) => normalizeText(x) === k)) tagOrder.push(name);
+    if (!tagOrder.some((x) => normalizeText(x) === k)) {
+      enforceImportLimit('records', places.length + 1 + tagOrder.length + 1, limits);
+      tagOrder.push(name);
+    }
     if (color && !colors.has(k)) colors.set(k, color);
   };
   const places: ImportedPlace[] = [];
   const rawRatings: (string | undefined)[] = [];
   const build = (c: CsvRow | null, g: GeoRow | null) => {
+    enforceImportLimit('records', places.length + 1 + tagOrder.length, limits);
     const key = `m${places.length}`;
     const name = g?.name ?? c!.name;
     for (const t of g?.tags ?? []) noteTag(t.name, t.color);
@@ -387,12 +386,20 @@ export function parseMapstr(files: MapstrFiles): ParseResult {
     const color = colors.get(normalizeText(name));
     return { key: name, name, ...(color && { color }) };
   });
+  enforceImportLimit('records', places.length + tags.length, limits);
   return { format: 'mapstr', places, tags, warnings };
 }
 
 /** The Mapstr ZIP: `mapstr.csv` and/or `mapstr.geojson`, macOS junk ignored. */
-export function parseMapstrZip(bytes: Uint8Array): ParseResult {
-  const entries = unzipSync(bytes, { filter: (f) => entryKind(f.name) !== null && f.originalSize <= MAX_ENTRY });
+export function parseMapstrZip(bytes: Uint8Array, limits: ImportLimits = IMPORT_LIMITS): ParseResult {
+  const archive = new BoundedZip(bytes, limits);
+  const candidates = archive.entries.filter((f) => entryKind(f.name) !== null);
+  const chosen = new Map<'csv' | 'geojson', string>();
+  for (const e of candidates.sort((a, b) => a.name.split('/').length - b.name.split('/').length)) {
+    const k = entryKind(e.name)!;
+    if (!chosen.has(k)) chosen.set(k, e.name);
+  }
+  const entries = archive.extract(new Set(chosen.values()));
   const files: MapstrFiles = {};
   // The shallowest entry wins if a ZIP holds two copies.
   for (const name of Object.keys(entries).sort((a, b) => a.split('/').length - b.split('/').length)) {
@@ -400,7 +407,7 @@ export function parseMapstrZip(bytes: Uint8Array): ParseResult {
     if (files[kind] === undefined) files[kind] = strFromU8(entries[name]!);
   }
   if (files.csv === undefined && files.geojson === undefined) throw new Error('This ZIP holds no Mapstr file.');
-  return parseMapstr(files);
+  return parseMapstr(files, limits);
 }
 
 export const parseMapstrCsv = (text: string): ParseResult => parseMapstr({ csv: text });

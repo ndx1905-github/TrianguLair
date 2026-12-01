@@ -9,6 +9,8 @@ import {
   setMergeExisting,
   setTagAction,
   undoImport,
+  IMPORT_LIMITS,
+  ImportLimitError,
   type ImportedPlace,
   type ParseResult,
 } from '../src/index.ts';
@@ -31,6 +33,24 @@ function many(n: number): ParseResult {
 }
 
 describe('applyImport', () => {
+  it('refuses over-budget plans and pre-cancelled writes without touching persistence', async () => {
+    const store = openStore();
+    const result = many(2);
+    const plan = buildPlan(result, new Map(), store.repo);
+    let changes = 0;
+    const original = store.change.bind(store);
+    store.change = ((fn, meta) => { changes++; return original(fn, meta); }) as typeof store.change;
+    await expect(applyImport(store, plan, { limits: { ...IMPORT_LIMITS, records: 1 } })).rejects.toBeInstanceOf(ImportLimitError);
+    expect(changes).toBe(0);
+    const controller = new AbortController();
+    controller.abort();
+    const report = await applyImport(store, plan, { signal: controller.signal });
+    expect(report.cancelled).toBe(true);
+    expect(changes).toBe(0);
+    expect(store.repo.queryPlaces({ source: 'mine' })).toHaveLength(0);
+    expect(store.repo.tags()).toHaveLength(0);
+  });
+
   it('writes in batches of 200 by default, reports progress', async () => {
     const store = openStore();
     const r = many(450);

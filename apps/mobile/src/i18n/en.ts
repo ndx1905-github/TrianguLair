@@ -345,6 +345,8 @@ export const en: Messages = {
   'import.undo': 'Undo this import',
   'import.undone': 'Import undone: the new places are in the trash.',
   'import.error.unreadable': 'This file could not be read.',
+  'import.error.limit': 'This file is beyond what TrianguLair can safely import (too large, too many entries or too deeply nested). Nothing was imported.',
+  'import.error.unsupported': 'This file could not be read safely (it may have changed while being read, or the archive is malformed). Nothing was imported.',
   'import.error.unknown-format': 'This file is not in a format TrianguLair knows.',
   'import.error.empty': 'This file holds no places.',
   'import.error.too-new': 'This export comes from a newer version of TrianguLair. Update the app to import it.',
