@@ -16,6 +16,7 @@
  * folder, friends and the phone read it over HTTPS).
  */
 import { checkLocation } from '@triangulair/crypto';
+import { isLocalNetworkHost } from '@triangulair/storage';
 
 export const STORAGE_CONFIG_VERSION = 1;
 /** Region used when none is typed (most S3-compatible providers accept it). */
@@ -125,8 +126,6 @@ export interface DraftProblem {
 /** Folder the app uses on a Nextcloud account. */
 export const NEXTCLOUD_FOLDER = 'TrianguLair';
 
-const PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\]|[^.]+$|.*\.(local|lan|home|internal|localhost)$)/i;
-
 /** Lenient URL parse: adds https:// when no scheme is typed. Null when it is not an http(s) URL. */
 export function parseUrl(input: string): URL | null {
   const s = input.trim();
@@ -150,8 +149,9 @@ export function folderUrl(u: URL): string {
   return v.href;
 }
 
+/** This machine or the local network (where plain http is accepted, with a warning). */
 export function isPrivateHost(hostname: string): boolean {
-  return PRIVATE_HOST.test(hostname);
+  return isLocalNetworkHost(hostname);
 }
 
 /**
@@ -258,8 +258,12 @@ function writeUrlProblems(field: DraftField, input: string, out: DraftProblem[])
     return null;
   }
   if (u.username || u.password) out.push({ field, code: 'urlCredentials', level: 'error' });
-  // Content is encrypted, but the app password would travel in clear.
-  else if (u.protocol === 'http:') out.push({ field, code: isPrivateHost(u.hostname) ? 'httpLocal' : 'httpPublic', level: 'warning' });
+  // Content is encrypted, but the app password would travel in clear: accepted on the local network
+  // only (the storage adapters refuse to send credentials in clear anywhere else).
+  else if (u.protocol === 'http:') {
+    if (isPrivateHost(u.hostname)) out.push({ field, code: 'httpLocal', level: 'warning' });
+    else out.push({ field, code: 'httpPublic', level: 'error' });
+  }
   return u;
 }
 

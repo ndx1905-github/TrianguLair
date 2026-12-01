@@ -1,7 +1,7 @@
 /**
  * "A new version is ready · Reload" (web PWA builds only; renders nothing on the phones). The new
  * service worker waits until this button: the database is saved, then the page reloads on the new
- * version. "Later" hides the bar until the next launch, which runs the new version anyway once
+ * version (not when the save fails: the changes would be lost). "Later" hides the bar until the next launch, which runs the new version anyway once
  * every tab of the app is closed.
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';
@@ -25,6 +25,16 @@ export function PwaUpdatePrompt() {
   const insets = useSafeAreaInsets();
   const data = useMaybeData();
   if (!PWA_ENABLED || !state.updateReady || hidden) return null;
+  const reload = async () => {
+    // Reload only once my changes are saved: when the save fails, the page stays (with what is in
+    // memory) and the "could not be saved" prompt offers to retry or download a copy.
+    try {
+      await data?.flush();
+    } catch {
+      return;
+    }
+    await applyUpdate();
+  };
   return (
     <View pointerEvents="box-none" style={[styles.wrap, { bottom: insets.bottom + 12 }]}>
       <View style={[styles.bar, { backgroundColor: c.surface, borderColor: c.border }]} accessibilityRole="alert" testID="pwa-update">
@@ -33,7 +43,7 @@ export function PwaUpdatePrompt() {
         </Text>
         <View style={styles.actions}>
           <Button kind="secondary" label={t('pwa.later')} onPress={() => setHidden(true)} testID="pwa-update-later" />
-          <Button label={t('pwa.reload')} onPress={() => void applyUpdate(data?.flush)} testID="pwa-update-reload" />
+          <Button label={t('pwa.reload')} onPress={() => void reload()} testID="pwa-update-reload" />
         </View>
       </View>
     </View>

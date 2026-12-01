@@ -229,6 +229,16 @@ test('import a Pin Drop export: verified, statuses, secret places private, missi
   // A file cut short: a clear error, nothing imported.
   await pickFile(page, PINDROP_CUT);
   await expect(page.getByTestId('import-message')).toHaveText('This Pin Drop export is not valid JSON: it may be incomplete or have been edited by hand. Export it again from Pin Drop.');
+  await expect(page.getByTestId('import-preview')).toHaveCount(0);
+
+  // Safety limit: a document nested beyond 64 levels is refused before any lookup or write,
+  // and the next valid file still imports.
+  const tooDeep = `${'['.repeat(65)}0${']'.repeat(65)}`;
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByTestId('import-pick').click();
+  await (await chooser).setFiles({ name: 'depth-boundary.json', mimeType: 'application/json', buffer: Buffer.from(tooDeep) });
+  await expect(page.getByTestId('import-message')).toHaveText('This file is beyond what TrianguLair can safely import (too large, too many entries or too deeply nested). Nothing was imported.');
+  await expect(page.getByTestId('import-preview')).toHaveCount(0);
 
   await pickFile(page, PINDROP);
   const preview = page.getByTestId('import-preview');

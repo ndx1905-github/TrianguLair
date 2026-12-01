@@ -7,6 +7,36 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+Security hardening adopted from the contribution of Phyks (Lucas Verney) in #56: thank you!
+
+### Changed
+
+- **Imports have safety limits.** A picked file, a ZIP archive (its members, declared and actual sizes, total
+  expansion), the nesting of a JSON or KML document and its number of places are checked before anything is read
+  into memory, matched or written; a file beyond them gets a clear message and nothing is imported. The limits are
+  far above real exports (1 GB file, 1.5 GB once decompressed, 50,000 archive members, 500,000 places and tags,
+  64 levels of nesting): a TrianguLair archive of thousands of places with their photos, a Mapstr, Pin Drop or
+  Google Takeout export import as before. Reading a picked file can be cancelled.
+- **Storage credentials are never sent in clear outside the local network.** A WebDAV or Nextcloud password or
+  S3 keys over `http://` to an internet address are refused before anything is sent (use `https://`); the storage
+  setup says so. Plain http keeps working on this device and the local network (a NAS, a Tailscale address).
+
+### Fixed
+
+- Web: saved places that could not be read from the browser's storage are no longer replaced by an empty
+  database: an error with Retry shows instead, and the data is left untouched. A corrupt saved file is kept aside
+  before starting empty.
+- Web: a save that fails (storage full or blocked) is no longer silent: a prompt offers Retry and a download of
+  the changes kept in memory, and the next edit tries again. A save counts once the browser has committed it; the
+  "Reload" for a new version waits for it and does not reload when it fails.
+- Merging a place whose comment is private into one of my places shared with friends kept the joined comment
+  visible to friends; it now stays private.
+- Moving a save with photos back to its former place could fail ("UNIQUE constraint failed: media.id").
+
+### Security
+
+- Updated `cross-spawn` to 7.1.2 in the mobile build tools (GHSA-ghv9-86vm-4v8m).
+
 ## [0.9.0-beta.17] - 2026-11-30
 
 ### Fixed

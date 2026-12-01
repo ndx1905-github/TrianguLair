@@ -6,6 +6,7 @@ import { useDataStatus } from '../data/DataProvider';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { useIdentity } from '../identity/IdentityProvider';
+import { Button } from './ui';
 
 /**
  * Renders its children once my identity exists and the local database is open
@@ -38,9 +39,12 @@ export function DataGate({ children }: { children: ReactNode }) {
           </Text>
         </>
       ) : (
-        <Text style={[styles.text, { color: c.text }]} maxFontSizeMultiplier={2}>
-          {t('data.failed')}
-        </Text>
+        <>
+          <Text style={[styles.text, { color: c.text }]} maxFontSizeMultiplier={2}>
+            {t('data.failed')}
+          </Text>
+          {status.kind === 'error' ? <Button label={t('data.retry')} onPress={status.retry} testID="data-retry" /> : null}
+        </>
       )}
     </View>
   );

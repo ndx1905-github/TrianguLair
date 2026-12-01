@@ -103,6 +103,13 @@ describe('validation', () => {
     expect(buildConfig(draft({ choice: 'webdav', davUrl: 'https://x.org/', davUser: 'a', davPassword: 'b', readUrl: 'http://x.org/p/' })).problems).toEqual([{ field: 'readUrl', code: 'readUrlHttp', level: 'error' }]);
   });
 
+  it('http with a password outside the local network: refused (the password would travel in clear)', () => {
+    expect(buildConfig(draft({ choice: 'webdav', davUrl: 'http://cloud.example.org/dav/', davUser: 'me', davPassword: 'pw', readUrl: 'https://places.example.org/' })).problems)
+      .toEqual([{ field: 'davUrl', code: 'httpPublic', level: 'error' }]);
+    expect(buildConfig(draft({ choice: 'webdav', davUrl: 'http://nas.local:8080/dav/', davUser: 'me', davPassword: 'pw', readUrl: 'https://places.example.org/' })).problems)
+      .toEqual([{ field: 'davUrl', code: 'httpLocal', level: 'warning' }]);
+  });
+
   it('S3: bucket rules, prefix, suggested public URL, defaults', () => {
     const ok = buildConfig(draft({ choice: 's3', s3Endpoint: 's3.fr-par.scw.cloud', s3Bucket: 'my-places', s3Region: 'fr-par', s3AccessKey: 'AK', s3SecretKey: 'SK', s3Prefix: '/triangulair' }));
     expect(ok.problems).toEqual([]);

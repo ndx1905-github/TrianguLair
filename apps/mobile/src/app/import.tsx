@@ -10,7 +10,7 @@
  * choose to merge; places OpenStreetMap says may no longer exist are flagged
  * "Maybe closed" (closure signals of the osm package), which I can leave out.
  */
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -44,6 +44,8 @@ import {
   type ItemGroup,
   type ParseResult,
   type PlanOptions,
+  ImportLimitError,
+  ImportUnsupportedError,
 } from '@triangulair/import';
 import type { Repository } from '@triangulair/data';
 import { osmSignals } from '@triangulair/osm';
@@ -105,7 +107,17 @@ function ImportScreen() {
   const [message, setMessage] = useState<{ tone: 'info' | 'warning'; text: string } | null>(null);
   const [lastImport, setLastImport] = useState<ImportReport | null>(() => undoableReport(getSetting(LAST_IMPORT_KEY), Date.now()));
   const abort = useRef<AbortController | null>(null);
+  const active = useRef(true);
   const photos = usePhotosService();
+
+  // Leaving the screen cancels a file read or a lookup still running.
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      abort.current?.abort();
+    };
+  }, []);
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -117,13 +129,17 @@ function ImportScreen() {
       try {
         const matches = await matchPlaces(result.places, osmLookupFromClient(osmClient()), {
           signal: ac.signal,
-          onProgress: (done, total) => setStep({ kind: 'matching', done, total }),
+          onProgress: (done, total) => {
+            if (active.current && !ac.signal.aborted) setStep({ kind: 'matching', done, total });
+          },
         });
+        if (!active.current) return;
         const plan = buildPlan(result, matches, repo, { closureSignals });
         const offline = [...matches.values()].some((m) => (m.kind === 'manual' || m.kind === 'unlocated') && m.lookupFailed);
         setStep({ kind: 'preview', plan, group: firstGroup(plan), fileName, offline });
       } catch (e) {
-        if (!isAbort(e)) setMessage({ tone: 'warning', text: t('import.error.unreadable') });
+        if (!active.current) return;
+        if (!isAbort(e)) setMessage({ tone: 'warning', text: t(e instanceof ImportLimitError ? 'import.error.limit' : 'import.error.unreadable') });
         setStep({ kind: 'home' });
       } finally {
         abort.current = null;
@@ -138,6 +154,7 @@ function ImportScreen() {
       setStep({ kind: 'reading' });
       // Let the spinner render before a large file is parsed synchronously.
       await new Promise((r) => setTimeout(r, 0));
+      if (!active.current) return;
       const o = readImportFile(file);
       if (o.kind === 'error') {
         setMessage({ tone: 'warning', text: t(`import.error.${o.code}`) });
@@ -152,13 +169,29 @@ function ImportScreen() {
   );
 
   const pick = async () => {
+    const ac = new AbortController();
+    abort.current = ac;
+    let f: ImportFile | null;
     try {
-      const f = await pickImportFile();
-      if (f) await openFile(f);
-    } catch {
-      setMessage({ tone: 'warning', text: t('import.error.unreadable') });
+      f = await pickImportFile(ac.signal, () => {
+        if (!active.current) return;
+        setMessage(null);
+        setStep({ kind: 'reading' });
+      });
+    } catch (e) {
+      if (!active.current) return;
+      if (!isAbort(e)) {
+        const code = e instanceof ImportLimitError ? 'limit' : e instanceof ImportUnsupportedError ? 'unsupported' : 'unreadable';
+        setMessage({ tone: 'warning', text: t(`import.error.${code}`) });
+      }
       setStep({ kind: 'home' });
+      return;
+    } finally {
+      if (abort.current === ac) abort.current = null;
     }
+    if (!active.current) return;
+    if (f) await openFile(f);
+    else setStep({ kind: 'home' });
   };
 
   const doExport = async () => {
@@ -258,7 +291,11 @@ function ImportScreen() {
           </>
         );
       case 'reading':
-        return <Busy text={t('import.reading')} />;
+        return (
+          <Busy text={t('import.reading')}>
+            <Button label={t('import.cancel')} kind="secondary" onPress={() => abort.current?.abort()} testID="reading-cancel" />
+          </Busy>
+        );
       case 'mapping': {
         const problems = mappingProblems(step.mapping);
         return (
@@ -276,7 +313,17 @@ function ImportScreen() {
             <Button
               label={t('import.mapping.continue')}
               disabled={problems.length > 0}
-              onPress={() => void startMatching(readCsvWithMapping(step.table, step.mapping, step.fileName), `${step.fileName}.csv`)}
+              onPress={() => {
+                let result: ParseResult;
+                try {
+                  result = readCsvWithMapping(step.table, step.mapping, step.fileName);
+                } catch (e) {
+                  setMessage({ tone: 'warning', text: t(e instanceof ImportLimitError ? 'import.error.limit' : 'import.error.unreadable') });
+                  setStep({ kind: 'home' });
+                  return;
+                }
+                void startMatching(result, `${step.fileName}.csv`);
+              }}
               testID="mapping-continue"
             />
           </>

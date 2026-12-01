@@ -1040,6 +1040,10 @@ export class DocTx {
       if (readRating(t) === null && fromRating !== null) t.set('rating', fromRating);
       if (readCommentLang(t) === null && fromLang !== null) t.set('commentLang', fromLang);
       if (readSharing(from) === 'private') mvSet(new Slots(t, SHARING), this.me, 'private');
+      // The comments are joined: the joined text keeps the most restrictive of their audiences.
+      const audience = (v: string | null) => (v === 'private' ? 0 : v === 'public' ? 2 : 1);
+      const fromVisibility = getStrOrNull(from, 'commentVisibility');
+      if (audience(fromVisibility) < audience(getStrOrNull(t, 'commentVisibility'))) t.set('commentVisibility', fromVisibility ?? 'friends');
       this.touch(t);
     }
     // My versions in other languages: the target's own win; the others are added within the limit.

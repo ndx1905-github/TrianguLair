@@ -11,6 +11,7 @@ import type {
   PutOptions,
   StorageAdapter,
 } from './types.ts';
+import { credentialsFetch } from './transport.ts';
 import {
   checkPath,
   checkPrefix,
@@ -112,7 +113,8 @@ export class S3Adapter implements StorageAdapter {
       service: 's3',
       region: opts.region,
     };
-    this.fetch = timedFetch(resolveFetch(opts.fetch), checkTimeout(opts.timeoutMs));
+    // Signed with my keys: never in clear outside the local network.
+    this.fetch = timedFetch(credentialsFetch(resolveFetch(opts.fetch)), checkTimeout(opts.timeoutMs));
     const ep = new URL(opts.endpoint);
     const epBase = `${ep.protocol}//${ep.host}${ep.pathname.replace(/\/$/, '')}`;
     this.bucketUrl =

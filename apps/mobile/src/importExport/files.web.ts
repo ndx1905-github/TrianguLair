@@ -3,11 +3,17 @@
  * the export offered to the share sheet when the browser can share files
  * (mobile browsers), otherwise downloaded.
  */
-import type { ImportFile } from '@triangulair/import';
+import { IMPORT_LIMITS, ImportLimitError, type ImportFile } from '@triangulair/import';
+import { abortError, readBoundedStream } from './readBoundedStream';
 
 export const IMPORT_ACCEPT = '.json,.geojson,.umap,.kml,.kmz,.zip,.csv,.tsv,.txt,application/json,application/geo+json,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/zip,application/x-zip-compressed,text/csv';
 
-export function pickImportFile(): Promise<ImportFile | null> {
+/**
+ * `onSelected`: a file was chosen and is being read. A file over the import size limit is refused
+ * before it is read; the read is streamed into a buffer of the announced size and can be cancelled
+ * with `signal`.
+ */
+export function pickImportFile(signal?: AbortSignal, onSelected?: () => void): Promise<ImportFile | null> {
   return new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -15,24 +21,46 @@ export function pickImportFile(): Promise<ImportFile | null> {
     input.style.display = 'none';
     input.setAttribute('data-testid', 'import-file-input');
     let settled = false;
+    const finish = () => {
+      settled = true;
+      signal?.removeEventListener('abort', abort);
+      input.remove();
+    };
+    function abort() {
+      if (settled) return;
+      finish();
+      reject(abortError());
+    }
     const done = (v: ImportFile | null) => {
       if (settled) return;
-      settled = true;
-      input.remove();
+      finish();
       resolve(v);
     };
+    const fail = (e: unknown) => {
+      if (settled) return;
+      finish();
+      reject(e);
+    };
     input.addEventListener('change', () => {
+      if (signal?.aborted) return abort();
       const f = input.files?.[0];
       if (!f) return done(null);
-      f.arrayBuffer()
-        .then((buf) => done({ name: f.name, bytes: new Uint8Array(buf) }))
-        .catch((e: unknown) => {
-          settled = true;
-          input.remove();
-          reject(e);
-        });
+      if (f.size > IMPORT_LIMITS.inputBytes) return fail(new ImportLimitError('inputBytes', IMPORT_LIMITS.inputBytes));
+      onSelected?.();
+      const read =
+        typeof f.stream === 'function'
+          ? readBoundedStream(f.stream(), f.size, signal)
+          : f.arrayBuffer().then((buf) => new Uint8Array(buf));
+      read
+        .then((bytes) => {
+          if (bytes.byteLength > IMPORT_LIMITS.inputBytes) throw new ImportLimitError('inputBytes', IMPORT_LIMITS.inputBytes);
+          done({ name: f.name, bytes });
+        })
+        .catch(fail);
     });
     input.addEventListener('cancel', () => done(null));
+    if (signal?.aborted) return abort();
+    signal?.addEventListener('abort', abort, { once: true });
     document.body.appendChild(input);
     input.click();
   });

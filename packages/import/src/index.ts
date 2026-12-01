@@ -72,3 +72,4 @@ export * from './match.ts';
 export * from './plan.ts';
 export * from './apply.ts';
 export { suggestTag, tagKey, tagRole, editDistance, TAG_SYNONYMS, TAG_ROLE_NAMES, type TagSuggestion, type TagMatchReason, type MatchableTag, type TagRole } from './tagMatch.ts';
+export { IMPORT_LIMITS, ImportLimitError, ImportUnsupportedError } from './budgets.ts';

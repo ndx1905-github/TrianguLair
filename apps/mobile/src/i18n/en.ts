@@ -64,7 +64,11 @@ export const en: Messages = {
   'theme.dark': 'Dark',
 
   'data.loading': 'Opening your places…',
-  'data.failed': 'Your places could not be opened on this device.',
+  'data.failed': 'Your places could not be opened on this device. Nothing was replaced: retry, and do not clear this browser’s data meanwhile.',
+  'data.retry': 'Retry',
+  'data.saveFailed': 'Your latest changes could not be saved in this browser. They are kept while this page stays open; retry, or download a copy before closing it.',
+  'data.saveRetry': 'Retry',
+  'data.saveDownload': 'Download a copy',
   'data.memoryOnly': 'This browser does not allow storage: changes last until the page is closed.',
 
   'filters.title': 'Filters',
@@ -345,6 +349,8 @@ export const en: Messages = {
   'import.undo': 'Undo this import',
   'import.undone': 'Import undone: the new places are in the trash.',
   'import.error.unreadable': 'This file could not be read.',
+  'import.error.limit': 'This file is beyond what TrianguLair can safely import (too large, too many entries or too deeply nested). Nothing was imported.',
+  'import.error.unsupported': 'This file could not be read safely (it may have changed while being read, or the archive is malformed). Nothing was imported.',
   'import.error.unknown-format': 'This file is not in a format TrianguLair knows.',
   'import.error.empty': 'This file holds no places.',
   'import.error.too-new': 'This export comes from a newer version of TrianguLair. Update the app to import it.',

@@ -27,10 +27,14 @@ import {
 import type { ImportedPhoto, ImportedPlace, RemotePhoto, SourceFormat } from './model.ts';
 import { sameAddressLine } from './util.ts';
 import { targetPlaceId, type ImportPlan, type PlanItem } from './plan.ts';
+import { enforceImportLimit } from './budgets.ts';
+import type { ImportLimits } from './budgets.ts';
 
 export interface ApplyOptions {
   /** Saves per change (default 200). */
   batchSize?: number;
+  /** Injectable only for boundary tests; production uses approved defaults. */
+  limits?: ImportLimits;
   signal?: AbortSignal;
   onProgress?: (written: number, total: number) => void;
   /** Between batches; default a macrotask (lets React render the progress). */
@@ -262,6 +266,8 @@ function remapFilter(f: ListFilter, tagIds: Map<string, string>): ListFilter {
 }
 
 export async function applyImport(store: DataStore, plan: ImportPlan, opts: ApplyOptions = {}): Promise<ImportReport> {
+  // Validate the complete plan before opening any write transaction/batch.
+  enforceImportLimit('records', plan.items.length + plan.tags.length + (plan.extras?.lists.length ?? 0) + (plan.extras?.tagMappings.length ?? 0), opts.limits);
   const batchSize = Math.max(1, opts.batchSize ?? 200);
   const yieldFn = opts.yieldFn ?? defaultYield;
   const now = opts.now ?? Date.now;
@@ -312,6 +318,10 @@ export async function applyImport(store: DataStore, plan: ImportPlan, opts: Appl
   const total = work.length;
   opts.onProgress?.(0, total);
 
+  if (opts.signal?.aborted) {
+    report.cancelled = true;
+    return report;
+  }
   const tagIds = store.change((tx) => writeTags(tx, plan, report), 'import');
   const mapTags = (keys: readonly string[]) => [...new Set(keys.map((k) => tagIds.get(k)).filter((x): x is string => !!x))];
   // Source tags that stand for a status ("À essayer" → to try): the best one wins over the place's own.

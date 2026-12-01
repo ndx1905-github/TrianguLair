@@ -210,6 +210,25 @@ describe('payload', () => {
     expect(new TextDecoder().decode(listsCollection([], [featureFor({ ...item, commentLang: null, commentTr: {} }, 'public')]))).not.toContain('minor');
   });
 
+  it('never serializes text or translations from a private comment after a restrictive merge', () => {
+    const merged: OwnItem = {
+      placeId: 'osm:node/9', saveId: 's9', sharing: 'friends',
+      comment: 'friends text\n\nprivate source words', commentVisibility: 'private', status: null,
+      priceLevel: null, rating: null, commentLang: 'fr', commentTr: { en: 'private translation' },
+      createdAt: 0, updatedAt: 0, name: 'Merged place', category: null, kind: 'place', edge: 'sharp',
+      geometry: { type: 'Point', coordinates: [2.35, 48.85] }, lat: 48.85, lon: 2.35,
+      placeStatus: 'open', address: null, tags: [],
+    };
+    for (const audience of ['friends', 'public'] as const) {
+      const body = placesCollection([featureFor(merged, audience)]);
+      const serialized = new TextDecoder().decode(body);
+      expect(serialized).not.toContain('private source words');
+      expect(serialized).not.toContain('private translation');
+      expect(serialized).not.toContain('"comment"');
+      expect(serialized).not.toContain('"comment_tr"');
+    }
+  });
+
   it('Z-order keeps neighbours together', () => {
     expect(Math.abs(zOrder(48.85, 2.35) - zOrder(48.851, 2.351))).toBeLessThan(Math.abs(zOrder(48.85, 2.35) - zOrder(43.3, 5.4)));
   });

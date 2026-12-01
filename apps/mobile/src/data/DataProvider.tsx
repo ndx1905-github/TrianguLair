@@ -15,6 +15,7 @@ import { DEMO_FRIEND, seedDemoData, seedExamples, seedStarterTags } from './demo
 import { EXAMPLES_WANTED_KEY, exampleOptions } from './examples';
 import { getSetting, setSetting } from './deviceSettings';
 import { openAppStore, type AppStore } from './openStore';
+import type { Durability } from './openStore.types';
 
 export interface DataState {
   store: DataStore;
@@ -30,8 +31,14 @@ export interface DataState {
   refresh: () => void;
   /** Deletes the database file (remote wipe, after `store.wipe()`). */
   erase: () => Promise<void>;
-  /** Saves pending changes now (web: before the page reloads on a new version). */
+  /** Saves pending changes now (web: before the page reloads on a new version). Rejects when they could not be saved. */
   flush: () => Promise<void>;
+  /** Web: are my latest changes saved in the browser (`failed`: the last save did not commit)? Always `clean` on the phones. */
+  durability: Durability;
+  /** Web, after a failed save: saves everything again now. */
+  retrySave: () => Promise<void>;
+  /** Web: the database file as it is in memory, to download it when it cannot be saved. */
+  exportSnapshot: (() => Uint8Array) | null;
 }
 
 /** Listeners of my own edits (the sync scheduler publishes them, debounced). */
@@ -49,7 +56,7 @@ function lastChunk(store: DataStore): number {
   }
 }
 
-type Status = { kind: 'loading' } | { kind: 'ready'; app: AppStore } | { kind: 'error'; error: unknown };
+type Status = { kind: 'loading' } | { kind: 'ready'; app: AppStore } | { kind: 'error'; error: unknown; retry: () => void };
 
 const DataContext = createContext<DataState | null>(null);
 const StatusContext = createContext<Status>({ kind: 'loading' });
@@ -58,6 +65,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const [status, setStatus] = useState<Status>({ kind: 'loading' });
   const [version, setVersion] = useState(0);
+  const [openAttempt, setOpenAttempt] = useState(0);
   const tRef = useRef(t);
   tRef.current = t;
   const { state: identity, secrets } = useIdentity();
@@ -69,6 +77,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const hasSecrets = !!secrets;
   useEffect(() => {
     if (!meId || !hasSecrets) return;
+    if (openAttempt > 0) setStatus({ kind: 'loading' });
     let cancelled = false;
     openAppStore(meId, movedFrom(), secrets)
       .then((app) => {
@@ -110,20 +119,29 @@ export function DataProvider({ children }: { children: ReactNode }) {
         purgeExpired(app.store);
         // The first launch's data is saved at once, not after the usual short delay: a page reloaded
         // or closed meanwhile kept "demo-seeded" but lost what it was set for (seen as an empty map).
-        if (firstLaunch) void app.flush();
+        if (firstLaunch) void app.flush().catch(() => {});
         setStatus({ kind: 'ready', app });
       })
       .catch((error: unknown) => {
         console.error('Could not open the local database', error);
-        if (!cancelled) setStatus({ kind: 'error', error });
+        // The saved data could not be read (it is left untouched): retry, never start empty over it.
+        if (!cancelled) setStatus({ kind: 'error', error, retry: () => setOpenAttempt((n) => n + 1) });
       });
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [meId, hasSecrets]);
+  }, [meId, hasSecrets, openAttempt]);
 
   const app = status.kind === 'ready' ? status.app : null;
+
+  const [durability, setDurability] = useState<Durability>('clean');
+  useEffect(() => {
+    if (!app) return;
+    const update = () => setDurability(app.durability ?? 'clean');
+    update();
+    return app.subscribeDurability?.(update);
+  }, [app]);
 
   // My name and photo, as my friends will see them (people row of "me").
   useEffect(() => {
@@ -152,8 +170,24 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
 
   const value = useMemo<DataState | null>(
-    () => (app ? { store: app.store, repo: app.store.repo, version, persistence: app.persistence, encryption: app.encryption, mutate, refresh, erase: () => app.erase(), flush: () => app.flush() } : null),
-    [app, version, mutate, refresh],
+    () =>
+      app
+        ? {
+            store: app.store,
+            repo: app.store.repo,
+            version,
+            persistence: app.persistence,
+            encryption: app.encryption,
+            mutate,
+            refresh,
+            erase: () => app.erase(),
+            flush: () => app.flush(),
+            durability,
+            retrySave: () => app.retrySave?.() ?? app.flush(),
+            exportSnapshot: app.exportSnapshot ? () => app.exportSnapshot!() : null,
+          }
+        : null,
+    [app, version, durability, mutate, refresh],
   );
 
   return (

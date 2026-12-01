@@ -110,6 +110,10 @@ describe('Nextcloud Login Flow v2', () => {
     await expect(startLoginFlow('https://not-nextcloud.example', { fetch: html })).rejects.toMatchObject({ problem: 'notNextcloud' });
     await expect(startLoginFlow('https://nowhere.example', { fetch: async () => Promise.reject(new TypeError('Failed to fetch')) })).rejects.toMatchObject({ problem: 'unreachable' });
     await expect(startLoginFlow('https://x.example', { fetch: async () => new Response('', { status: 404 }) })).rejects.toMatchObject({ problem: 'notNextcloud' });
+    // In clear outside the local network: refused before anything is sent.
+    let sent = 0;
+    await expect(startLoginFlow('http://cloud.example.org', { fetch: async () => (sent++, new Response('{}')) })).rejects.toMatchObject({ problem: 'insecure' });
+    expect(sent).toBe(0);
   });
 
   it('refuses a poll endpoint on another server (the token would leak) and a non-http login page', async () => {
