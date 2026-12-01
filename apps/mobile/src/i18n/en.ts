@@ -64,7 +64,11 @@ export const en: Messages = {
   'theme.dark': 'Dark',
 
   'data.loading': 'Opening your places…',
-  'data.failed': 'Your places could not be opened on this device.',
+  'data.failed': 'Your places could not be opened on this device. Nothing was replaced: retry, and do not clear this browser’s data meanwhile.',
+  'data.retry': 'Retry',
+  'data.saveFailed': 'Your latest changes could not be saved in this browser. They are kept while this page stays open; retry, or download a copy before closing it.',
+  'data.saveRetry': 'Retry',
+  'data.saveDownload': 'Download a copy',
   'data.memoryOnly': 'This browser does not allow storage: changes last until the page is closed.',
 
   'filters.title': 'Filters',

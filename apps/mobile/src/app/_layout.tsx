@@ -13,6 +13,7 @@ import { IdentityProvider } from '../identity/IdentityProvider';
 import { LockProvider } from '../identity/LockGate';
 import { StatusBarBand } from '../pwa/StatusBarBand';
 import { PwaUpdatePrompt } from '../pwa/UpdatePrompt';
+import { SaveFailedPrompt } from '../data/SaveFailedPrompt';
 import { AppStateProvider } from '../state/AppState';
 import { StorageProvider } from '../storage/StorageProvider';
 import { SyncProvider } from '../sync/SyncProvider';
@@ -70,6 +71,7 @@ export default function RootLayout() {
                     <ThemedStack />
                     <PendingInvitation />
                     <PwaUpdatePrompt />
+                    <SaveFailedPrompt />
                   </LockProvider>
                 </ContactsProvider>
               </AppStateProvider>

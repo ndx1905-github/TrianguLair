@@ -64,7 +64,11 @@ export const fr: Messages = {
   'theme.dark': 'Sombre',
 
   'data.loading': 'Ouverture de vos lieux…',
-  'data.failed': 'Impossible d’ouvrir vos lieux sur cet appareil.',
+  'data.failed': 'Impossible d’ouvrir vos lieux sur cet appareil. Rien n’a été remplacé : réessayez, et n’effacez pas les données de ce navigateur en attendant.',
+  'data.retry': 'Réessayer',
+  'data.saveFailed': 'Vos dernières modifications n’ont pas pu être enregistrées dans ce navigateur. Elles sont gardées tant que cette page reste ouverte ; réessayez, ou téléchargez une copie avant de la fermer.',
+  'data.saveRetry': 'Réessayer',
+  'data.saveDownload': 'Télécharger une copie',
   'data.memoryOnly': 'Ce navigateur n’autorise pas le stockage : les modifications durent jusqu’à la fermeture de la page.',
 
   'filters.title': 'Filtres',

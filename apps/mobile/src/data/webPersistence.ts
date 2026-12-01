@@ -1,12 +1,19 @@
 /**
- * Web persistence of the sql.js database file in IndexedDB. Every call is
+ * Web persistence of the sql.js database file in IndexedDB. Opening is
  * guarded: in a private window, with blocked site data or in a sandboxed
- * preview, IndexedDB may be missing or throw, and the app then keeps its
- * data in memory for the session (and says so).
+ * preview, IndexedDB may be missing or refuse to open, and the app then keeps
+ * its data in memory for the session (and says so).
+ *
+ * Once IndexedDB is open, a failure is reported, never taken for an empty or
+ * a saved database: `load` rejects when the saved file cannot be read (the
+ * app shows an error with a retry instead of starting empty and overwriting
+ * it), and `save` resolves only when the IndexedDB transaction has committed.
  */
 const DB_NAME = 'triangulair';
 const STORE = 'files';
 const KEY = 'main.sqlite';
+
+export class WebPersistenceError extends Error {}
 
 function openIdb(): Promise<IDBDatabase | null> {
   return new Promise((resolve) => {
@@ -29,8 +36,12 @@ function openIdb(): Promise<IDBDatabase | null> {
 export interface WebFileStore {
   /** false when IndexedDB is unavailable (memory only). */
   persistent: boolean;
+  /** The saved file, null when there is none; rejects when it cannot be read. */
   load(): Promise<Uint8Array | null>;
+  /** Resolves true once the transaction has committed (false: memory only); rejects on failure. */
   save(bytes: Uint8Array): Promise<boolean>;
+  /** Keeps a copy of a saved file that could not be opened, beside it (never overwritten). */
+  keepUnreadable(bytes: Uint8Array): Promise<void>;
   /** Deletes the saved file (remote wipe). */
   remove(): Promise<void>;
 }
@@ -38,27 +49,36 @@ export interface WebFileStore {
 export async function openWebFileStore(): Promise<WebFileStore> {
   const db = await openIdb();
   if (!db) {
-    return { persistent: false, load: async () => null, save: async () => false, remove: async () => {} };
+    return { persistent: false, load: async () => null, save: async () => false, keepUnreadable: async () => {}, remove: async () => {} };
   }
-  const tx = <T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T | null> =>
-    new Promise((resolve) => {
+  /** One request in its own transaction: settles when the transaction completes, not when the request succeeds. */
+  const tx = <T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> =>
+    new Promise((resolve, reject) => {
       try {
-        const req = fn(db.transaction(STORE, mode).objectStore(STORE));
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => resolve(null);
-      } catch {
-        resolve(null);
+        const transaction = db.transaction(STORE, mode);
+        const req = fn(transaction.objectStore(STORE));
+        transaction.oncomplete = () => resolve(req.result);
+        transaction.onabort = () => reject(transaction.error ?? req.error ?? new WebPersistenceError('IndexedDB transaction aborted'));
+        transaction.onerror = () => reject(transaction.error ?? req.error ?? new WebPersistenceError('IndexedDB transaction failed'));
+      } catch (error) {
+        reject(error);
       }
     });
   return {
     persistent: true,
     async load() {
       const v = await tx<unknown>('readonly', (s) => s.get(KEY));
-      return v instanceof Uint8Array ? v : v instanceof ArrayBuffer ? new Uint8Array(v) : null;
+      if (v === undefined || v === null) return null;
+      if (v instanceof Uint8Array) return v;
+      if (v instanceof ArrayBuffer) return new Uint8Array(v);
+      throw new WebPersistenceError('The saved database has an unexpected type; it was left untouched');
     },
     async save(bytes) {
-      const r = await tx('readwrite', (s) => s.put(bytes, KEY));
-      return r !== null;
+      await tx('readwrite', (s) => s.put(bytes, KEY));
+      return true;
+    },
+    async keepUnreadable(bytes) {
+      await tx('readwrite', (s) => s.put(bytes, `${KEY}.unreadable-${Date.now()}`));
     },
     async remove() {
       await tx('readwrite', (s) => s.delete(KEY));
