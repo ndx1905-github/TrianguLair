@@ -328,6 +328,34 @@ describe('Yjs document', () => {
     expect(s.repo.listItems(list)).toEqual([s.saveId('osm:node/9')]);
   });
 
+  it('relinking there and back keeps the photos projected (whatever the order of the place ids)', () => {
+    const s = openStore();
+    const tag = s.createTag({ name: 'Keep' });
+    s.putSave({ place: localPoint('manual01', 'Source', 48.85, 2.35), tagIds: [tag], comment: 'Visible to friends', commentVisibility: 'friends' });
+    const media = s.addMedia('local:manual01', { file: 'fixture/photo.webp', width: 20, height: 10 });
+    const list = s.createList({ name: 'Keep list', kind: 'manual', items: ['local:manual01'] });
+    s.relinkSave('local:manual01', osmPoint(10, 'Fresh', 48.85, 2.35));
+    expect(s.repo.getMedia(s.saveId('osm:node/10'))).toMatchObject([{ id: media, file: 'fixture/photo.webp' }]);
+    s.relinkSave('osm:node/10', s.repo.getPlace('local:manual01')!);
+    expect(s.repo.getSave(s.saveId('local:manual01'))).toMatchObject({ tagIds: [tag], comment: 'Visible to friends' });
+    expect(s.repo.getMedia(s.saveId('local:manual01'))).toMatchObject([{ id: media }]);
+    expect(s.repo.listItems(list)).toEqual([s.saveId('local:manual01')]);
+  });
+
+  it('merging a save with a private comment into one shared with friends keeps the comment private', () => {
+    const s = openStore();
+    s.putSave({
+      place: localPoint('manual01', 'Secret source', 48.85, 2.35),
+      comment: 'private source words', commentLang: 'fr', commentTr: { en: 'private translation' },
+      commentVisibility: 'private',
+    });
+    s.putSave({ place: osmPoint(10, 'Friends destination', 48.85, 2.35), comment: 'friend text', commentVisibility: 'friends' });
+    s.relinkSave('local:manual01', osmPoint(10, 'Friends destination', 48.85, 2.35));
+    const merged = s.repo.getSave(s.saveId('osm:node/10'))!;
+    expect(merged.comment).toContain('private source words');
+    expect(merged.commentVisibility).toBe('private');
+  });
+
   it('media metadata and tag mappings are projected', () => {
     const s = openStore();
     s.putSave({ place: osmPoint(1, 'Napoli', 48.85, 2.35) });
