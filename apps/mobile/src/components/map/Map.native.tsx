@@ -6,7 +6,8 @@ import { SvgXml } from 'react-native-svg';
 import { PIN_VIEWBOX, pinLayout, pinScale, pinSvg } from '../../pins/pinSvg';
 import { BADGE_VIEWBOX, badgeSvg } from '../../zones/badgeSvg';
 import { SHAPE_LAYERS, SHAPES_SOURCE, shapesToGeoJSON } from '../../zones/shapes';
-import { BaseMapFallback, specKey, type BaseMapStyle } from './baseMap';
+import { BaseMapFallback, specKey, type BaseMapStyle, type StyleObject } from './baseMap';
+import { DEFAULT_LABELS, absolutizeStyle, localizeStyle, type LabelOptions } from './latinLabels';
 import {
   AMENITIES_SOURCE,
   OVERLAY_BEFORE,
@@ -47,6 +48,9 @@ import type { MapCluster, MapPin, MapViewProps } from './types';
  * The ambient cache (the areas viewed, kept across launches, least recently used dropped first) is
  * on by default in MapLibre Native; its cap is raised to AMBIENT_CACHE_BYTES once per launch.
  *
+ * Names (latinLabels.ts): a style given by address is read here (once per address) and handed to
+ * MapLibre Native as JSON with its names in the app's language, else the Latin alphabet.
+ *
  * Overlays (mapOverlays.ts): the loaded style is read once per address (a fetch of its JSON, as
  * MapLibre React Native does not expose the style), then the shops and places, toilets, drinking
  * water and transit layers are drawn under the zones, with their glyph images (assets/map-glyphs,
@@ -65,22 +69,48 @@ function setAmbientCache(): void {
   OfflineManager.setMaximumAmbientCacheSize(AMBIENT_CACHE_BYTES).catch(() => {});
 }
 
-const styleInfos = new globalThis.Map<string, Promise<StyleInfo>>();
-/** What a style offers to draw on (its JSON, read once per address for the session). */
-function styleInfoOf(style: BaseMapStyle): Promise<StyleInfo> {
-  if (typeof style !== 'string') return Promise.resolve(analyzeStyle(style));
-  let p = styleInfos.get(style);
+/** A style's JSON is given up on after this (the map then loads the address itself). */
+const STYLE_FETCH_TIMEOUT_MS = 5_000;
+const styleJsons = new globalThis.Map<string, Promise<StyleObject | null>>();
+/** A style's JSON (read once per address for the session; null when it cannot be read now). */
+function styleJsonOf(url: string): Promise<StyleObject | null> {
+  let p = styleJsons.get(url);
   if (!p) {
-    p = fetch(style)
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), STYLE_FETCH_TIMEOUT_MS);
+    p = fetch(url, { signal: ctrl.signal })
       .then((r) => (r.ok ? r.json() : null))
-      .then((json) => analyzeStyle(json))
+      .then((json: unknown) => {
+        const s = json as StyleObject | null;
+        if (!s || s.version !== 8 || !Array.isArray(s.layers)) throw new Error('not a style');
+        return s;
+      })
       .catch(() => {
-        styleInfos.delete(style);
-        return analyzeStyle(null);
-      });
-    styleInfos.set(style, p);
+        styleJsons.delete(url);
+        return null;
+      })
+      .finally(() => clearTimeout(timer));
+    styleJsons.set(url, p);
   }
   return p;
+}
+
+/** What a style offers to draw on. */
+function styleInfoOf(style: BaseMapStyle): Promise<StyleInfo> {
+  if (typeof style !== 'string') return Promise.resolve(analyzeStyle(style));
+  return styleJsonOf(style).then((json) => analyzeStyle(json));
+}
+
+/**
+ * The style handed to MapLibre Native: with the names in the app's language, else the Latin
+ * alphabet (latinLabels.ts). A style given by address is read here and handed over as JSON (its
+ * relative addresses made absolute); when it cannot be read (offline), its address, so that
+ * MapLibre Native serves it from its cache with the style's own labels. Setting off: as given.
+ */
+function labelledStyle(style: BaseMapStyle, labels: LabelOptions): Promise<BaseMapStyle> {
+  if (typeof style !== 'string') return Promise.resolve(localizeStyle(style, labels));
+  if (!labels.latin) return Promise.resolve(style);
+  return styleJsonOf(style).then((json) => (json ? localizeStyle(absolutizeStyle(json, style), labels) : style));
 }
 
 /** The overlays' glyph images (poiGlyphs.ts), at pixel ratio 2. */
@@ -201,8 +231,22 @@ export default function Map({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const fallback = useMemo(() => new BaseMapFallback(baseMap), [baseKey]);
   const [styleIndex, setStyleIndex] = useState(fallback.index);
-  const mapStyle = fallback.current() as ComponentProps<typeof MLMap>['mapStyle'];
   useEffect(setAmbientCache, []);
+  // The style with its names (labelledStyle). While a new one is read, the previous one stays;
+  // nothing is drawn before the first.
+  const labels = baseMap.labels ?? DEFAULT_LABELS;
+  const wantKey = `${fallback.key}#${fallback.index}#${labels.lang}#${labels.latin}`;
+  const [labelled, setLabelled] = useState<{ key: string; style: BaseMapStyle } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void labelledStyle(fallback.current(), labels).then((style) => live && setLabelled({ key: wantKey, style }));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantKey]);
+  const styleReady = labelled?.key === wantKey;
+  const mapStyle = labelled?.style as ComponentProps<typeof MLMap>['mapStyle'] | undefined;
 
   // Overlays: the loaded style's info, then the layers for the current settings.
   const [loaded, setLoaded] = useState<{ key: string; index: number } | null>(null);
@@ -224,7 +268,10 @@ export default function Map({
   // Places of the base map that are pins too (poiDuplicates.ts): left out of our places layers.
   const dupRef = useRef(new PoiDuplicates());
   const [hidden, setHidden] = useState<number[]>([]);
-  const overlayList = useMemo(() => (info && plan ? overlayLayers(info, plan, baseMap.dark, hidden) : []), [info, plan, baseMap.dark, hidden]);
+  const overlayList = useMemo(
+    () => (info && plan ? overlayLayers(info, plan, baseMap.dark, hidden, labels) : []),
+    [info, plan, baseMap.dark, hidden, labels.lang, labels.latin], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const hasPoiDots = overlayList.some((l) => l.id === POI_DOT);
   const refreshDuplicates = useCallback(() => {
     const dup = dupRef.current;
@@ -318,6 +365,7 @@ export default function Map({
     cameraRef.current?.easeTo({ center: [camera.center.lon, camera.center.lat], zoom: camera.zoom, duration: 450 });
   }, [camera]);
 
+  if (!mapStyle) return <View style={[styles.fill, style]} />;
   return (
     <View style={[styles.fill, style]}>
       <MLMap
@@ -325,10 +373,12 @@ export default function Map({
         style={styles.fill}
         mapStyle={mapStyle}
         onDidFinishLoadingStyle={() => {
+          if (!styleReady) return;
           fallback.styleLoad();
           setLoaded({ key: fallback.key, index: fallback.index });
         }}
         onDidFailLoadingMap={() => {
+          if (!styleReady) return;
           if (fallback.styleError()) setStyleIndex(fallback.index);
         }}
         // Attribution is drawn by our own always-visible overlay (MapAttribution).
@@ -384,7 +434,7 @@ export default function Map({
         <Images images={GLYPH_IMAGES} />
         {overpassAmenities && <GeoJSONSource id={AMENITIES_SOURCE} data={amenities ?? { type: 'FeatureCollection', features: [] }} />}
         {overlayList.map((layer) => (
-          <Layer key={`${fallback.key}#${fallback.index}#${layer.id}`} {...(layer as unknown as LayerProps)} beforeId={info ? overlayBeforeId(info, layer.id) : OVERLAY_BEFORE} />
+          <Layer key={`${wantKey}#${layer.id}`} {...(layer as unknown as LayerProps)} beforeId={info ? overlayBeforeId(info, layer.id) : OVERLAY_BEFORE} />
         ))}
         {markers.map((m) =>
           m.kind === 'cluster' ? (

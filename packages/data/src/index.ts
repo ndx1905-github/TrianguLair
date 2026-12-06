@@ -10,6 +10,7 @@ export type { SqlDriver, SqlValue, SqlParams, Row, RunResult } from './driver/ty
 export * from './ids.ts';
 export * from './geo.ts';
 export * from './text.ts';
+export * from './latin.ts';
 export * from './lang.ts';
 export * from './dedup.ts';
 export * from './filter.ts';

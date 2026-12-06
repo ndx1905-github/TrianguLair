@@ -4,7 +4,7 @@
  * (Overpass raced on two endpoints, Photon), merged without duplicates as they arrive, and kept
  * for the session per ~100 m cell. Pure, unit-tested; the screens pass the sources in.
  */
-import { haversineM } from '@triangulair/data';
+import { haversineM, latinForms } from '@triangulair/data';
 import { categoryForTag, type BBox as OsmBBox, type SearchResult } from '@triangulair/osm';
 
 import type { TileFeatureLike } from '../components/map/poiDuplicates';
@@ -54,6 +54,11 @@ export function nameMatches(name: string, text: string): boolean {
   return words.every((w) => n.includes(w));
 }
 
+/** The name, or one of its Latin forms (names of the tile, transliteration), matches. */
+export function anyNameMatches(p: Pick<BasePoi, 'name' | 'names'>, text: string): boolean {
+  return nameMatches(p.name, text) || latinForms(p.name, p.names).some((n) => nameMatches(n, text));
+}
+
 /** The base map's places whose name matches, nearest to `from` first (inside `bbox` [w, s, e, n] when given). */
 export function tilePoisMatching(
   features: readonly TileFeatureLike[],
@@ -63,7 +68,7 @@ export function tilePoisMatching(
 ): NearPoi[] {
   const b = opts.bbox;
   return tilePois(features, from)
-    .filter((p) => (!b || (p.lon >= b[0] && p.lat >= b[1] && p.lon <= b[2] && p.lat <= b[3])) && nameMatches(p.name, text))
+    .filter((p) => (!b || (p.lon >= b[0] && p.lat >= b[1] && p.lon <= b[2] && p.lat <= b[3])) && anyNameMatches(p, text))
     .slice(0, opts.limit ?? 20);
 }
 
@@ -92,6 +97,11 @@ export function similarNames(a: string, b: string): boolean {
   return x === y || x.includes(y) || y.includes(x);
 }
 
+/** My name is like the candidate's, or like one of its Latin forms ("Mirmitzeli", "Μιρμιτζέλι"). */
+export function similarAnyName(name: string, c: Pick<Candidate, 'name' | 'tags' | 'names'>): boolean {
+  return similarNames(name, c.name) || latinForms(c.name, { ...(c.names ?? {}), ...(c.tags ?? {}) }).some((n) => similarNames(name, n));
+}
+
 /** Two candidates for the same place: the same OSM object, or (one without a reference) a similar name close by. */
 export function samePlace(a: Candidate, b: Candidate, radiusM = 80): boolean {
   if (a.key === b.key) return true;
@@ -111,6 +121,7 @@ function mergeTwo(a: Candidate, b: Candidate): Candidate {
     category: rich.category ?? poor.category,
     osmCategory: rich.osmCategory ?? poor.osmCategory,
     tags: rich.tags ?? poor.tags,
+    ...((rich.names ?? poor.names) ? { names: rich.names ?? poor.names } : {}),
     alreadyMine: rich.alreadyMine || poor.alreadyMine,
     friendsCount: Math.max(rich.friendsCount, poor.friendsCount),
   };
@@ -293,7 +304,7 @@ export function linkTarget(place: { id: string; name: string; lat: number; lon: 
   let best: Candidate | null = null;
   let bestD = Infinity;
   for (const c of list) {
-    if (!c.ref || c.placeId === place.id || c.alreadyMine || !similarNames(place.name, c.name)) continue;
+    if (!c.ref || c.placeId === place.id || c.alreadyMine || !similarAnyName(place.name, c)) continue;
     const d = haversineM(place, c);
     if (d <= radiusM && d < bestD) {
       best = c;

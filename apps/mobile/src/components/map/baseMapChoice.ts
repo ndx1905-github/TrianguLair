@@ -13,7 +13,7 @@
  * Jawg (0.9.0-beta.11 only) is gone: a device that chose it is back on the default, and the access
  * token it kept is deleted at the first read.
  */
-import { useMemo, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 
 import {
   MAP_STYLE_FALLBACK_URLS,
@@ -25,6 +25,7 @@ import {
 } from '../../config';
 import { getSetting, removeSetting, setSetting } from '../../data/deviceSettings';
 import { dedupeStyles, type BaseMapSpec, type BaseMapStyle } from './baseMap';
+import type { LabelOptions } from './latinLabels';
 import { triangulairStyle } from './triangulairStyle';
 
 export const BASE_MAP_PRESETS = ['triangulair', 'positron', 'liberty', 'bright', 'custom'] as const;
@@ -43,6 +44,11 @@ export interface BaseMapChoice {
   water: boolean;
   /** Show metro and tram lines and their stations. Off by default. */
   transit: boolean;
+  /**
+   * Show names in the Latin alphabet (the map's labels and the OpenStreetMap names in the app:
+   * latinLabels.ts, places/names.ts). On by default.
+   */
+  latin: boolean;
 }
 
 const KEYS = {
@@ -52,6 +58,7 @@ const KEYS = {
   toilets: 'map.showToilets',
   water: 'map.showWater',
   transit: 'map.showTransit',
+  latin: 'map.latinNames',
 } as const;
 
 /** The Jawg access token of 0.9.0-beta.11, deleted at the first read. */
@@ -79,6 +86,7 @@ export function readChoice(get: Get = getSetting, remove: (key: string) => void 
     toilets: get(KEYS.toilets) !== '0',
     water: get(KEYS.water) !== '0',
     transit: get(KEYS.transit) === '1',
+    latin: get(KEYS.latin) !== '0',
   };
 }
 
@@ -106,6 +114,7 @@ export function updateBaseMapChoice(patch: Partial<BaseMapChoice>, set: (k: stri
   if (patch.toilets !== undefined) set(KEYS.toilets, next.toilets ? '1' : '0');
   if (patch.water !== undefined) set(KEYS.water, next.water ? '1' : '0');
   if (patch.transit !== undefined) set(KEYS.transit, next.transit ? '1' : '0');
+  if (patch.latin !== undefined) set(KEYS.latin, next.latin ? '1' : '0');
   current = next;
   for (const fn of listeners) fn();
   return next;
@@ -136,11 +145,16 @@ export function redactToken(url: string): string {
   return url.replace(/([?&](?:access[-_]token|key|token|api_key)=)[^&#]*/gi, '$1***');
 }
 
+/** The labels of the map for the choice and the app's language. */
+export function labelOptions(choice: Pick<BaseMapChoice, 'latin'>, lang: string): LabelOptions {
+  return { lang, latin: choice.latin };
+}
+
 /** The style of the choice for a theme (null: the configured default). */
-export function presetStyle(choice: BaseMapChoice, dark: boolean): BaseMapStyle | null {
+export function presetStyle(choice: BaseMapChoice, dark: boolean, lang = 'en'): BaseMapStyle | null {
   switch (choice.preset) {
     case 'triangulair':
-      return triangulairStyle(dark);
+      return triangulairStyle(dark, undefined, labelOptions(choice, lang));
     case 'positron':
       return null;
     case 'liberty':
@@ -160,18 +174,14 @@ export function baseMapSpecFor(
     primary: dark ? MAP_STYLE_URL_DARK : MAP_STYLE_URL,
     fallbacks: dark ? MAP_STYLE_FALLBACK_URLS_DARK : MAP_STYLE_FALLBACK_URLS,
   },
+  lang = 'en',
 ): BaseMapSpec {
   return {
-    styles: dedupeStyles([presetStyle(choice, dark), config.primary, ...config.fallbacks]),
+    styles: dedupeStyles([presetStyle(choice, dark, lang), config.primary, ...config.fallbacks]),
     dark,
     overlays: { pois: choice.pois, toilets: choice.toilets, water: choice.water, transit: choice.transit },
+    labels: labelOptions(choice, lang),
   };
-}
-
-/** The base map of this device for a theme (follows Settings › Map). */
-export function useBaseMap(dark: boolean): BaseMapSpec {
-  const choice = useBaseMapChoice();
-  return useMemo(() => baseMapSpecFor(dark, choice), [dark, choice]);
 }
 
 /** Which attribution the map shows (MapAttribution). */

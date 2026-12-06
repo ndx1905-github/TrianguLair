@@ -13,6 +13,7 @@ import {
   redactToken,
   type BaseMapChoice,
 } from './baseMapChoice';
+import { nameLabel } from './latinLabels';
 import { OWN_STYLE_NAME_DARK, OWN_STYLE_NAME_LIGHT } from './triangulairStyle';
 
 // A made-up token (never a real one).
@@ -28,7 +29,7 @@ describe('base map choice (Settings › Map)', () => {
   it('defaults: the app’s own style, shops, toilets and drinking water on, metro and tram off', () => {
     expect(DEFAULT_PRESET).toBe('triangulair');
     expect(BASE_MAP_PRESETS).toEqual(['triangulair', 'positron', 'liberty', 'bright', 'custom']);
-    expect(readChoice(settings({}), noRemove)).toEqual({ preset: 'triangulair', customUrl: '', pois: true, toilets: true, water: true, transit: false });
+    expect(readChoice(settings({}), noRemove)).toEqual({ preset: 'triangulair', customUrl: '', pois: true, toilets: true, water: true, transit: false, latin: true });
     expect(
       readChoice(settings({ 'map.showPois': '0', 'map.showToilets': '0', 'map.showWater': '0', 'map.showTransit': '1', 'map.basePreset': 'liberty' }), noRemove),
     ).toMatchObject({ preset: 'liberty', pois: false, toilets: false, water: false, transit: true });
@@ -63,6 +64,14 @@ describe('base map choice (Settings › Map)', () => {
     expect(baseMapSpecFor(false, choice({ preset: 'bright' }), config(false)).styles[0]).toBe('https://tiles.openfreemap.org/styles/bright');
     expect(styleChain(baseMapSpecFor(true, choice({ preset: 'liberty' }), config(true))).at(-1)).toEqual(blankStyle(true));
     expect(baseMapSpecFor(false, choice({ preset: 'custom', customUrl: ' https://tiles.example.org/s.json ' }), config(false)).styles[0]).toBe('https://tiles.example.org/s.json');
+  });
+
+  it('names in the Latin alphabet: on by default, off when chosen; the labels follow the app’s language', () => {
+    expect(readChoice(settings({ 'map.latinNames': '0' }), noRemove).latin).toBe(false);
+    expect(baseMapSpecFor(false, choice({}), config(false), 'fr').labels).toEqual({ lang: 'fr', latin: true });
+    expect(baseMapSpecFor(false, choice({ latin: false }), config(false), 'fr').labels).toEqual({ lang: 'fr', latin: false });
+    const own = baseMapSpecFor(false, choice({}), config(false), 'fr').styles[0] as { layers: { id: string; layout?: Record<string, unknown> }[] };
+    expect(own.layers.find((l) => l.id === 'place-country')!.layout!['text-field']).toEqual(nameLabel({ lang: 'fr', latin: true }));
   });
 
   it('never shows a custom style’s key in logs', () => {

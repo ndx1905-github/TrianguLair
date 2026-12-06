@@ -10,7 +10,7 @@
  * in the background (as it fetches the details of a decoded one: hours, address, website), without
  * blocking the form. Pure, unit-tested.
  */
-import { haversineM, placeIdFromOsm } from '@triangulair/data';
+import { haversineM, isLatinName, needsLatin, placeIdFromOsm } from '@triangulair/data';
 import type { OsmRef, OsmType, PlaceInfo } from '@triangulair/osm';
 
 import { annotate, type Candidate, type KnownState } from './add';
@@ -23,6 +23,28 @@ export interface BasePoi {
   osmCategory: string | null;
   /** From the tile's feature id; null when it does not decode. */
   ref: OsmRef | null;
+  /**
+   * The tile's other names (`name:latin`, `name_int`, `name:en`, `name:fr`…) when the name is not
+   * in the Latin alphabet: its Latin forms (names.ts).
+   */
+  names?: Record<string, string>;
+}
+
+/** At most this many other names are kept from a tile feature. */
+const MAX_NAMES = 12;
+
+/** The Latin names of a tile feature whose name is in another script (none otherwise). */
+export function tileNames(props: Record<string, unknown>, name: string): Record<string, string> | undefined {
+  if (!needsLatin(name)) return undefined;
+  const out: Record<string, string> = {};
+  let n = 0;
+  for (const [k, v] of Object.entries(props)) {
+    if (n >= MAX_NAMES) break;
+    if (k === 'name' || !(k === 'int_name' || /^name(?:[:_][A-Za-z0-9_-]+)$/.test(k)) || !isLatinName(typeof v === 'string' ? v : null)) continue;
+    out[k] = (v as string).trim();
+    n++;
+  }
+  return n ? out : undefined;
 }
 
 const TYPES: Record<number, OsmType> = { 1: 'node', 2: 'way', 3: 'relation' };
@@ -92,7 +114,8 @@ export function basePoiFromFeature(f: FeatureLike): BasePoi | null {
   const lon = Number(c?.[0]);
   const lat = Number(c?.[1]);
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
-  return { name, lat, lon, osmCategory: osmCategoryOf(p.class, p.subclass), ref: osmRefFromTileId(f.id) };
+  const names = tileNames(p, name);
+  return { name, lat, lon, osmCategory: osmCategoryOf(p.class, p.subclass), ref: osmRefFromTileId(f.id), ...(names ? { names } : {}) };
 }
 
 /** The add screen's route parameters for a tapped place. */
@@ -104,11 +127,25 @@ export function basePoiParams(poi: BasePoi): Record<string, string> {
     lon: String(poi.lon),
     ...(poi.osmCategory ? { cat: poi.osmCategory } : {}),
     ...(poi.ref ? { osm: `${poi.ref.type}/${poi.ref.id}` } : {}),
+    ...(poi.names ? { names: JSON.stringify(poi.names) } : {}),
   };
 }
 
+function parseNames(v: string | undefined): Record<string, string> | undefined {
+  if (!v || v.length > 2000) return undefined;
+  try {
+    const o = JSON.parse(v) as unknown;
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return undefined;
+    const out: Record<string, string> = {};
+    for (const [k, x] of Object.entries(o).slice(0, MAX_NAMES)) if ((k === 'int_name' || /^name[:_]/.test(k)) && typeof x === 'string') out[k] = x;
+    return Object.keys(out).length ? out : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Back from the route parameters (null unless they describe a tapped place). */
-export function basePoiFromParams(p: { poi?: string; name?: string; lat?: string; lon?: string; cat?: string; osm?: string }): BasePoi | null {
+export function basePoiFromParams(p: { poi?: string; name?: string; lat?: string; lon?: string; cat?: string; osm?: string; names?: string }): BasePoi | null {
   if (p.poi !== '1') return null;
   const name = (p.name ?? '').trim();
   const lat = Number(p.lat);
@@ -122,6 +159,7 @@ export function basePoiFromParams(p: { poi?: string; name?: string; lat?: string
     lon,
     osmCategory: p.cat && /^[a-z_]+=[a-z0-9_;:-]+$/.test(p.cat) ? p.cat : null,
     ref: m && Number.isSafeInteger(id) && id > 0 ? { type: m[1] as OsmType, id } : null,
+    ...(parseNames(p.names) ? { names: parseNames(p.names)! } : {}),
   };
 }
 
@@ -140,6 +178,7 @@ export function basePoiCandidate(poi: BasePoi, known: (placeId: string) => Known
     distance: null,
     address: null,
     tags: null,
+    ...(poi.names ? { names: poi.names } : {}),
     alreadyMine: false,
     friendsCount: 0,
   };
@@ -152,7 +191,7 @@ export function normalizeName(s: string): string {
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 }
 

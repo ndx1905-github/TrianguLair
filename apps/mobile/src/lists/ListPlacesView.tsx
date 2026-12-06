@@ -4,7 +4,7 @@
  * selected one. Same layout as my own list (`/lists/[id]`): split on wide screens, map / list on
  * phones.
  */
-import { shownName } from '@triangulair/data';
+
 import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -17,6 +17,8 @@ import { useLayout } from '../hooks/useLayout';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { categoryLabel } from '../places/card';
+import { shownPlaceName } from '../places/names';
+import { useNameDisplay } from '../places/useNames';
 import { useAppState } from '../state/AppState';
 import { PlaceOrZoneCard } from '../zones/ZoneCard';
 import { categoryIdOf } from './listLogic';
@@ -46,15 +48,16 @@ export function ListPlacesView({
   const { wide, gutter, width } = useLayout();
   const { repo, version } = useData();
   const { focusPlace } = useAppState();
+  // My name for a place when I gave one, else its OSM name (in the Latin alphabet: places/names.ts).
+  const nameDisplay = useNameDisplay();
   const places = useMemo(
     () =>
       placeIds
         .map((pid) => repo.getPlace(pid))
         .filter((p): p is NonNullable<typeof p> => !!p)
-        // My name for a place, when I gave one, is the one the list shows.
-        .map((p) => ({ ...p, name: shownName(p) }))
+        .map((p) => ({ ...p, name: shownPlaceName(p, nameDisplay).name }))
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [placeIds, repo, version],
+    [placeIds, repo, version, nameDisplay],
   );
   const inIds = useMemo(() => new Set(places.map((p) => p.id)), [places]);
   const tagsOf = useMemo(() => {

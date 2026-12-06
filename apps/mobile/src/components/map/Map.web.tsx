@@ -27,6 +27,8 @@ import {
   type StyleInfo,
 } from './mapOverlays';
 import { AmenitiesLoader } from './amenitiesOverpass';
+import { DEFAULT_LABELS, localizeTextField, showsName } from './latinLabels';
+import { isOwnStyleName, triangulairStyle } from './triangulairStyle';
 import { GLYPH_NAMES, GLYPH_PIXEL_RATIO, GLYPH_SIZE, glyphImageId, rasterizeGlyph } from './poiGlyphs';
 import { basePoiFromFeature } from '../../places/basePoi';
 import { osmClient } from '../../osm/client';
@@ -193,6 +195,11 @@ export default function Map({
   overlaysRef.current = overlays;
   const darkRef = useRef(baseMap.dark);
   darkRef.current = baseMap.dark;
+  const labels = baseMap.labels ?? DEFAULT_LABELS;
+  const labelsRef = useRef(labels);
+  labelsRef.current = labels;
+  // The text fields of the style's labels that show a name, as the style gave them (latinLabels.ts).
+  const labelFieldsRef = useRef(new globalThis.Map<string, unknown>());
   const amenitiesRef = useRef<AmenitiesLoader | null>(null);
   const infoRef = useRef<StyleInfo | null>(null);
   // Places of the base map that are pins too (poiDuplicates.ts): left out of our places layers.
@@ -226,7 +233,7 @@ export default function Map({
       if (m.getSource(AMENITIES_SOURCE)) m.removeSource(AMENITIES_SOURCE);
     }
     baseFiltersRef.current = new globalThis.Map(overlayLayers(info, plan, dark).map((l) => [l.id, l.filter]));
-    const layers = overlayLayers(info, plan, dark, hiddenRef.current);
+    const layers = overlayLayers(info, plan, dark, hiddenRef.current, labelsRef.current);
     for (const layer of layers) {
       const before = overlayBeforeId(info, layer.id);
       m.addLayer(layer as Parameters<GLMap['addLayer']>[0], m.getLayer(before) ? before : m.getLayer(OVERLAY_BEFORE) ? OVERLAY_BEFORE : undefined);
@@ -235,6 +242,30 @@ export default function Map({
   };
   const applyRef = useRef(applyOverlays);
   applyRef.current = applyOverlays;
+
+  /** The style's names in the app's language, else the Latin alphabet (or their own script). */
+  const applyLabels = (m: GLMap) => {
+    for (const [id, field] of labelFieldsRef.current) {
+      if (!m.getLayer(id)) continue;
+      (m as unknown as { setLayoutProperty(layer: string, name: string, value: unknown): void }).setLayoutProperty(id, 'text-field', localizeTextField(field, labelsRef.current));
+    }
+  };
+  /** After a style load: remembers the style's own name labels (not ours), then localizes them. */
+  const captureLabels = (m: GLMap) => {
+    const fields = new globalThis.Map<string, unknown>();
+    const ours = new Set<string>([...OVERLAY_LAYER_IDS, ...SHAPE_LAYERS.map((l) => l.id)]);
+    const style = m.getStyle();
+    // Our own style was built for the labels of its time: its labels without the setting instead.
+    const layers = isOwnStyleName(style?.name) ? triangulairStyle(darkRef.current, undefined, { lang: 'en', latin: false }).layers : (style?.layers ?? []);
+    for (const l of layers as { id: string; type: string; layout?: Record<string, unknown> }[]) {
+      const field = l.layout?.['text-field'];
+      if (l.type === 'symbol' && !ours.has(l.id) && showsName(field)) fields.set(l.id, field);
+    }
+    labelFieldsRef.current = fields;
+    applyLabels(m);
+  };
+  const labelsFns = useRef({ applyLabels, captureLabels });
+  labelsFns.current = { applyLabels, captureLabels };
 
   /** Leaves out of our places layers the ones that are pins too (after a move, new pins, new tiles). */
   const refreshDuplicates = (m: GLMap) => {
@@ -441,6 +472,7 @@ export default function Map({
       };
       map.on('style.load', () => {
         fallbackRef.current?.styleLoad();
+        labelsFns.current.captureLabels(map!);
         applyRef.current(map!);
         addShapes();
       });
@@ -520,6 +552,15 @@ export default function Map({
     const m = mapRef.current;
     if (ready && m?.isStyleLoaded()) applyRef.current(m);
   }, [ready, overlays.pois, overlays.toilets, overlays.water, overlays.transit]);
+
+  // Settings › Map, "Show names in the Latin alphabet", and the app's language: the names follow
+  // (no style reload).
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!ready || !m?.isStyleLoaded()) return;
+    labelsFns.current.applyLabels(m);
+    applyRef.current(m);
+  }, [ready, labels.lang, labels.latin]);
 
   // Camera requests (cluster taps, "show on map").
   const camKey = useRef<number | null>(null);

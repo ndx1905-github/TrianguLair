@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { parseOsmPlaceId, shownName, type SavePatch } from '@triangulair/data';
+import { parseOsmPlaceId, type SavePatch } from '@triangulair/data';
 import type { Photo } from '@triangulair/osm';
 
 import { usePathname, useRouter } from 'expo-router';
@@ -14,6 +14,8 @@ import { useI18n } from '../i18n';
 import { osmClient } from '../osm/client';
 import { classifyOsmError } from '../osm/errors';
 import { cardInfo } from '../places/card';
+import { shownPlaceName } from '../places/names';
+import { useNameDisplay } from '../places/useNames';
 import { placeInfoOf } from '../places/model';
 import { useAppState } from '../state/AppState';
 import { ClosureSection } from './ClosureSection';
@@ -76,6 +78,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
     return s && s.deletedAt === null ? s : null;
   }, [repo, placeId, version]);
   const info = useMemo(() => (place ? placeInfoOf(place) : null), [place]);
+  const nameDisplay = useNameDisplay();
   const now = new Date();
   const card = place ? cardInfo(place, info, now, tr, tr.region) : null;
 
@@ -222,7 +225,10 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
     showPlace(from.id);
   };
 
-  const name = shownName(place);
+  // My name for it, else its OSM name in the Latin alphabet, the original under it (places/names.ts).
+  const shown = shownPlaceName(place, nameDisplay);
+  const name = shown.name;
+  const osmName = shownPlaceName({ ...place, myName: null }, nameDisplay).name;
   const rename = (next: string | null) => {
     if (!save) return;
     if (place.osmType) mutate((s) => s.updateSave(placeId, { customName: next }));
@@ -240,6 +246,11 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
           <Text style={[styles.name, { color: c.text }]} accessibilityRole="header" maxFontSizeMultiplier={2}>
             {name}
           </Text>
+          {shown.original ? (
+            <Text style={[styles.original, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="card-original-name">
+              {shown.original}
+            </Text>
+          ) : null}
           <Text style={[styles.meta, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
             {card.category}
             {save ? ` · ${t('card.inMyPlaces')}` : ''}
@@ -305,7 +316,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
       {manage ? (
         <>
           {save && place.kind !== 'zone' && (
-            <NameField placeName={place.name} customName={save.customName ?? null} osm={!!place.osmType} onCommit={rename} />
+            <NameField placeName={osmName} customName={save.customName ?? null} osm={!!place.osmType} onCommit={rename} />
           )}
           {save && !place.osmType && place.kind !== 'zone' && !isKept(place.id) && <LinkOsmSection place={place} onLink={linkToOsm} />}
           {save && place.osmType && <CuisineSection key={placeId} place={place} save={save} />}
@@ -499,6 +510,7 @@ function OsmPhotos({ photos }: { photos: readonly Photo[] }) {
 const styles = StyleSheet.create({
   headerRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginTop: 4 },
   name: { fontSize: 22, fontWeight: '700' },
+  original: { fontSize: 15, marginTop: 1 },
   meta: { fontSize: 14, marginTop: 2 },
   close: { minWidth: 44, minHeight: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   modeBtn: { minHeight: 44, borderRadius: 22, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },

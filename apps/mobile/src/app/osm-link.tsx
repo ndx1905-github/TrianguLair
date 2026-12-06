@@ -16,6 +16,8 @@ import { useData } from '../data/DataProvider';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { formatDistance } from '../places/card';
+import { shownOsmName, withOriginal } from '../places/names';
+import { useNameDisplay } from '../places/useNames';
 import { CuisineBulk } from '../osmLink/CuisineBulk';
 import { applyLinks, confidentChoices, placesInScope, summarize, undoLinks, type LinkBatch, type PlaceMatch } from '../osmLink/match';
 import { forget } from '../osmLink/review';
@@ -26,10 +28,13 @@ import { Muted, StorageScreen } from '../storage/components';
 function MatchRow({ m }: { m: PlaceMatch }) {
   const c = useUiColors();
   const tr = useI18n();
+  const nameDisplay = useNameDisplay();
   const best = m.candidates[0];
+  // In the Latin alphabet, with the original (places/names.ts).
+  const osm = best ? withOriginal(shownOsmName(best.name, best.tags, nameDisplay)) : '';
   return (
     <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2} testID={`osm-link-match-${m.name}`}>
-      {best ? tr.t('osmLink.matchRow', { mine: m.name, osm: best.name, distance: formatDistance(best.distanceM, tr) ?? '' }) : m.name}
+      {best ? tr.t('osmLink.matchRow', { mine: m.name, osm, distance: formatDistance(best.distanceM, tr) ?? '' }) : m.name}
     </Text>
   );
 }

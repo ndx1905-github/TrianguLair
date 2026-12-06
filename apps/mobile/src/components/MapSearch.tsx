@@ -10,6 +10,8 @@ import { useI18n } from '../i18n';
 import { osmClient } from '../osm/client';
 import { annotate, fromLocal, fromNearby, type Candidate } from '../places/add';
 import { categoryLabel, formatDistance } from '../places/card';
+import { shownCandidateName } from '../places/names';
+import { useNameDisplay } from '../places/useNames';
 import { bboxAround, candidateOfPhoton, searchAroundByName, type NearbyState } from '../places/localSearch';
 
 interface Props {
@@ -46,6 +48,7 @@ export function MapSearch({ region, onClose, onPickMine, onPickAround }: Props) 
   const tr = useI18n();
   const { t } = tr;
   const { repo, version } = useData();
+  const nameDisplay = useNameDisplay();
   const { gutter, wide, filterMaxWidth, height } = useLayout();
   const [text, setText] = useState('');
   const [around, setAround] = useState<NearbyState | null>(null);
@@ -116,7 +119,10 @@ export function MapSearch({ region, onClose, onPickMine, onPickAround }: Props) 
 
   const row = (cand: Candidate, group: 'mine' | 'around') => {
     const dist = formatDistance(cand.distance, tr);
+    // In the Latin alphabet, the original first in the line under it (places/names.ts).
+    const shown = shownCandidateName(cand, nameDisplay, (id) => repo.getPlace(id));
     const meta = [
+      shown.original,
       cand.category ? categoryLabel(cand.category, tr) : null,
       group === 'mine' && !cand.alreadyMine ? t('search.friends') : null,
       cand.address,
@@ -131,7 +137,7 @@ export function MapSearch({ region, onClose, onPickMine, onPickAround }: Props) 
       >
         <View style={{ flex: 1 }}>
           <Text style={[styles.name, { color: c.text }]} numberOfLines={1} maxFontSizeMultiplier={2}>
-            {cand.name}
+            {shown.name}
           </Text>
           {meta.length > 0 && (
             <Text style={[styles.meta, { color: c.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={2}>
