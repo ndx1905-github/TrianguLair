@@ -48,7 +48,7 @@ function outside(page: Page): Request[] {
   const seen: Request[] = [];
   page.on('request', (r) => {
     const u = new URL(r.url());
-    const fixtures = ['tiles.openfreemap.org', 'cloud.example.org', 'upload.wikimedia.org'].includes(u.hostname) || u.hostname.includes('panoramax');
+    const fixtures = ['tiles.openfreemap.org', 'cloud.example.org', 'upload.wikimedia.org'].includes(u.hostname);
     if (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost' && !fixtures && u.protocol !== 'data:' && u.protocol !== 'blob:') seen.push(r);
   });
   return seen;

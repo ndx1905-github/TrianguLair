@@ -6,6 +6,7 @@ import { PALETTE } from '../theme/tags';
 import { buildFriendTagIndex, friendTagKey, normalizeTagName, resolveFriendTag } from './friendTags';
 import { colorDeltaE, shadesOf, tagColorDistance } from '@triangulair/data';
 
+import { applyCuisinePlans } from './cuisine';
 import { ALL_TAG_ICONS, ICON_GROUPS } from './iconSet';
 import { suggestIcon, suggestTagStyle, suggestTagStyles } from './suggest';
 import { buildTagTree, canReparent, descendantIds, parentOptions, placeCounts, tagDeletionPreview, tagPath, validateTagName } from './tree';
@@ -190,5 +191,18 @@ describe("friends' tags", () => {
       ['Bars', 1, 'b', null],
     ]);
     expect(idx.entries[0]!.personName).toBe('Léa');
+  });
+});
+
+describe('cuisine sub-tags get a color', () => {
+  it('each new one a different shade of its parent', () => {
+    const created: { name: string; parentId: string; color?: string }[] = [];
+    const w = { createTag: (i: { name: string; parentId: string; color?: string }) => (created.push(i), `n${created.length}`), addSaveTag: () => {} };
+    const parent = { id: 'r', name: 'Restaurant', parentId: null, osmCategories: [] };
+    const plan = { parent, items: [{ value: 'italian', name: 'Italian', tagId: null }, { value: 'pizza', name: 'Pizza', tagId: null }] };
+    applyCuisinePlans(w, [{ placeId: 'p1', plan }], [tag('r', 'Restaurant')]);
+    expect(created).toHaveLength(2);
+    for (const c of created) expect(shadesOf(PALETTE.red)).toContain(c.color);
+    expect(created[0]!.color).not.toBe(created[1]!.color);
   });
 });

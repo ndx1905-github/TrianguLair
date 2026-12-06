@@ -9,6 +9,23 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ### Added
 
+- **Link to OpenStreetMap in bulk.** From the list's selection ("OpenStreetMap") or Settings › My places, my places
+  not linked to OpenStreetMap are matched with the import's engine (batched Overpass queries on raced servers, name
+  similarity and distance, completed by the base map's places already loaded). A summary (confident, to check, not
+  found), then "Link the N confident matches" in one action, undone in one: tags, comment, status, rating, photos
+  and lists stay; the position and the name become OpenStreetMap's. An OpenStreetMap place already in my places is
+  never merged automatically.
+- **Review of the places not linked**, as a list (tick, link to the suggestion, skip, keep as my point) or one by one
+  (my place and its candidates on a small map, distance and name similarity: Link, Another candidate, Keep as my
+  point, Next). A place kept as my point is not proposed again. The review is kept on this device.
+- **My name for a place.** The card's Edit has a name field: an OpenStreetMap place keeps its OSM name and shows mine
+  everywhere (card, pins, list, search, lists, export), and my friends see it for my save; "Use the OpenStreetMap
+  name" goes back. My own point is renamed itself. Data: optional `customName` on a save (Yjs key, absent = none;
+  older versions keep it as an unknown field), SQLite schema 6 (`saves.custom_name`), projection version 6. Shared
+  as the plain `name` of my place (no format change). TrianguLair export minor 4 (`custom_name`, `osm_name`).
+- **Cuisine as sub-tags.** When OpenStreetMap gives a restaurant's `cuisine` (`italian;pizza`), Edit offers to add it
+  as sub-tags of my tag for its category ("Restaurant › Italian", "Italienne" in French), reusing a sub-tag I have and
+  never adding one twice; the bulk tool offers "Add cuisines to N restaurants", listed before anything is added.
 - **Suggest colors for my tags.** In My tags, "Suggest colors" previews a default color for each tag (current →
   suggested, and an icon for a tag without one), each ticked; untick the ones to leave as they are, and the other
   suggestions move away from their colors. "Apply" changes them in one go, and one Undo puts them all back.
@@ -19,8 +36,8 @@ All notable changes to TrianguLair are listed here. The format follows
   Restaurant red and Bar violet, Café orange and Bakery no longer two close oranges. Distances are perceptual
   (CIEDE2000) and also checked as seen with a red/green color deficiency. A sub-tag gets a shade of its parent's
   color.
-- **New tags get a little-used color.** A new tag (in My tags or from an import) gets the palette color least used
-  among my tags, preferring its kind's hues and avoiding the colors of the tags it shares places with; a new
+- **New tags get a little-used color.** A new tag (in My tags, from an import, or a cuisine sub-tag) gets the palette color least used
+  among my tags, preferring its kind’s hues and avoiding the colors of the tags it shares places with; a new
   sub-tag gets the least used shade of its parent's color, away from its siblings. A shade of the parent is offered
   next to the palette in the tag editor.
 - **New icons**: a lotus for spa, massage and wellness, and a washing machine for laundries and dry cleaners, plus
@@ -32,6 +49,11 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ### Changed
 
+- **Place photos no longer show the street.** The card's photos are mine and my friends' first, then only Wikimedia
+  Commons files explicitly tied to the OpenStreetMap object (`wikimedia_commons=File:…`, or the image of its Wikidata
+  item), each credited with how it is tied to the place. Panoramax street views are gone, and `image=` links
+  (often Mapillary or other street-level pictures) and Commons categories are no longer read: a place without such a
+  tag fetches no photo at all.
 - Pins without a tag icon take a more precise icon from their OpenStreetMap category (spa, sauna, massage and
   beauty salons: lotus; laundries and dry cleaners: washing machine; pharmacies, hospitals, parkings, stations,
   airports, peaks, pubs, ice cream…). The Mapstr and Pin Drop imports know more of their icons (spa, massage,

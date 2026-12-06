@@ -53,7 +53,7 @@ export async function preparePage(page: Page, dark = false): Promise<string[]> {
   // On the context, so the service worker's requests (base map cache, PWA build) are answered too.
   await page.context().route('https://tiles.openfreemap.org/**', (r) => fulfillOpenFreeMap(r, dark));
   await page.route(
-    (u) => u.hostname === 'upload.wikimedia.org' || u.hostname.includes('panoramax'),
+    (u) => u.hostname === 'upload.wikimedia.org',
     (r) => r.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO }),
   );
   return errors;

@@ -53,6 +53,7 @@ export {
   readDeletedAt,
   readSharing,
   readRating,
+  readCustomName,
   readCommentLang,
   readCommentTr,
   updateText,

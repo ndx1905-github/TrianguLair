@@ -56,3 +56,18 @@ export function normalizeSnapshot(input: PlaceSnapshotInput | PlaceSnapshot): Pl
     geometry: input.geometry,
   };
 }
+
+/** The name to show for a place: mine when I renamed it (`PlaceRecord.myName`), else its own. */
+export function shownName(p: { name: string; myName?: string | null }): string {
+  return p.myName || p.name;
+}
+
+/** Longest name I can give a place (`customName` of a save). */
+export const MAX_CUSTOM_NAME = 200;
+
+/** My name for a place as stored: inner whitespace collapsed, trimmed, capped; empty or not a string means none. */
+export function cleanCustomName(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const s = v.replace(/\s+/g, ' ').trim();
+  return s ? s.slice(0, MAX_CUSTOM_NAME) : null;
+}

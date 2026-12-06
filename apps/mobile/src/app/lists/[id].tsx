@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { shownName } from '@triangulair/data';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -37,6 +38,8 @@ function ListScreen() {
       placeIds
         .map((pid) => repo.getPlace(pid))
         .filter((p): p is NonNullable<typeof p> => !!p)
+        // My name for a place, when I gave one, is the one the list shows.
+        .map((p) => ({ ...p, name: shownName(p) }))
         .sort((a, b) => a.name.localeCompare(b.name)),
     [placeIds, repo, version],
   );

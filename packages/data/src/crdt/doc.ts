@@ -21,7 +21,8 @@
  * `place` (snapshot: name, category, kind, edge, geometry, a point as
  * `[lon, lat]`; the OSM identity is the place id), `comment` (Y.Text),
  * `commentVisibility`, `commentLang` (BCP-47 tag of the comment's language),
- * `status`, `priceLevel`, `rating`, `mainTagId`, `createdAt`,
+ * `status`, `priceLevel`, `rating`, `customName` (my name for the place, an
+ * OSM place's display name override), `mainTagId`, `createdAt`,
  * `updatedAt`, and keyed elements: `t:<tagId>` (tag set), `tr:<lang>` (my
  * version of the comment in that language, a plain string), `m:<mediaId>`
  * (photo metadata), `u:<mediaId>` (where that photo is on my storage, its key;
@@ -69,7 +70,7 @@
 import * as Y from 'yjs';
 import { canonicalJson } from '../filter.ts';
 import { parseOsmPlaceId, randomId, type IdGenerator } from '../ids.ts';
-import { normalizeSnapshot, type PlaceSnapshotInput } from '../place.ts';
+import { cleanCustomName, normalizeSnapshot, type PlaceSnapshotInput } from '../place.ts';
 import { MAX_COMMENT_TRANSLATIONS, MAX_TRANSLATION_CHARS, cleanCommentTr, normalizeLangTag } from '../lang.ts';
 import type {
   AreaGeometry,
@@ -107,7 +108,7 @@ const BASE_CLIENT = 0;
 const SEP = '\n';
 
 /** Scalar keys and element prefixes of a save entry that this version knows (others are preserved and copied). */
-const SAVE_KEYS = new Set(['place', 'comment', 'commentVisibility', 'commentLang', 'status', 'priceLevel', 'rating', 'mainTagId', 'createdAt', 'updatedAt']);
+const SAVE_KEYS = new Set(['place', 'comment', 'commentVisibility', 'commentLang', 'status', 'priceLevel', 'rating', 'customName', 'mainTagId', 'createdAt', 'updatedAt']);
 const TAG = 't:';
 /** My version of the comment in another language (`tr:<lang>`, a string; last writer wins per language). */
 const TRANSLATION = 'tr:';
@@ -547,6 +548,8 @@ export interface SaveInput {
   priceLevel?: PriceLevel | null;
   /** My rating, 1 to 5 stars (null: none). */
   rating?: Rating | null;
+  /** My name for the place (an OSM place's display name override; null: none). */
+  customName?: string | null;
   /** Language of the comment (BCP-47, see lang.ts; null: unknown). */
   commentLang?: string | null;
   /** My versions of the comment in other languages (lang.ts limits). */
@@ -569,6 +572,11 @@ export interface SavePatch {
   status?: SaveStatus | null;
   priceLevel?: PriceLevel | null;
   rating?: Rating | null;
+  /**
+   * My name for the place, shown instead of the OSM name (null or an empty
+   * text: none, the key is removed). For a manual place, rename it (`name`).
+   */
+  customName?: string | null;
   /** Language of the comment (null: unknown, the key is removed). */
   commentLang?: string | null;
   /**
@@ -716,6 +724,19 @@ export function readRating(m: YMap): Rating | null {
   return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 5 ? (v as Rating) : null;
 }
 
+function checkCustomName(v: string | null): string | null {
+  if (v !== null && typeof v !== 'string') throw new TypeError('invalid custom name');
+  return cleanCustomName(v);
+}
+/**
+ * My name for the place of a save entry (`customName`), or null: absent, or a
+ * value this version cannot read. It overrides the OSM name wherever the app
+ * shows my save; a manual place is renamed itself instead.
+ */
+export function readCustomName(m: YMap): string | null {
+  return cleanCustomName(m.get('customName'));
+}
+
 function checkLang(v: string | null): string | null {
   if (v === null) return null;
   const tag = normalizeLangTag(v);
@@ -823,6 +844,7 @@ export class DocTx {
       const status = input.status == null ? null : check(input.status, SAVE_STATUSES, 'status');
       const priceLevel = checkPrice(input.priceLevel ?? null);
       const rating = checkRating(input.rating ?? null);
+      const customName = checkCustomName(input.customName ?? null);
       const commentLang = checkLang(input.commentLang ?? null);
       const tr = checkTr(null, input.commentTr ?? {});
       const sharing = check(input.sharing ?? 'friends', SHARINGS, 'sharing');
@@ -836,6 +858,7 @@ export class DocTx {
       if (status !== null) e.set('status', status);
       if (priceLevel !== null) e.set('priceLevel', priceLevel);
       if (rating !== null) e.set('rating', rating);
+      if (customName !== null) e.set('customName', customName);
       if (commentLang !== null) e.set('commentLang', commentLang);
       writeTr(e, tr);
       if (sharing !== 'friends') e.set(SHARING + this.me, sharing);
@@ -851,6 +874,7 @@ export class DocTx {
       ...(input.status !== undefined && { status: input.status }),
       ...(input.priceLevel !== undefined && { priceLevel: input.priceLevel }),
       ...(input.rating !== undefined && { rating: input.rating }),
+      ...(input.customName !== undefined && { customName: input.customName }),
       ...(input.commentLang !== undefined && { commentLang: input.commentLang }),
       ...(input.commentTr !== undefined && { commentTr: input.commentTr }),
       ...(input.sharing !== undefined && { sharing: input.sharing }),
@@ -871,6 +895,7 @@ export class DocTx {
       patch.status === undefined ? undefined : patch.status === null ? null : check(patch.status, SAVE_STATUSES, 'status');
     const priceLevel = patch.priceLevel === undefined ? undefined : checkPrice(patch.priceLevel);
     const rating = patch.rating === undefined ? undefined : checkRating(patch.rating);
+    const customName = patch.customName === undefined ? undefined : checkCustomName(patch.customName);
     const commentLang = patch.commentLang === undefined ? undefined : checkLang(patch.commentLang);
     const tr = patch.commentTr === undefined ? null : checkTr(s, patch.commentTr);
     const sharing = patch.sharing === undefined ? undefined : check(patch.sharing, SHARINGS, 'sharing');
@@ -898,6 +923,11 @@ export class DocTx {
       if (rating === null) {
         if (s.has('rating')) s.delete('rating');
       } else s.set('rating', rating);
+    }
+    if (customName !== undefined) {
+      if (customName === null) {
+        if (s.has('customName')) s.delete('customName');
+      } else if (s.get('customName') !== customName) s.set('customName', customName);
     }
     if (commentLang !== undefined) {
       if (commentLang === null) {
@@ -1011,6 +1041,8 @@ export class DocTx {
     const fromPrice = getNum(from, 'priceLevel') as PriceLevel | null;
     const fromRating = readRating(from);
     const fromLang = readCommentLang(from);
+    // My name for the place follows to an OSM place; a manual place carries its own name.
+    const fromCustom = target.osmType !== null ? readCustomName(from) : null;
     let dest = saveEntry(this.doc, target.id);
     if (!dest) {
       this.putSave({
@@ -1020,6 +1052,7 @@ export class DocTx {
         status: fromStatus,
         priceLevel: fromPrice,
         rating: fromRating,
+        customName: fromCustom,
         commentLang: fromLang,
         sharing: readSharing(from),
         tagIds: fromTags,
@@ -1038,6 +1071,7 @@ export class DocTx {
       if (getStrOrNull(t, 'status') === null && fromStatus !== null) t.set('status', fromStatus);
       if (getNum(t, 'priceLevel') === null && fromPrice !== null) t.set('priceLevel', fromPrice);
       if (readRating(t) === null && fromRating !== null) t.set('rating', fromRating);
+      if (readCustomName(t) === null && fromCustom !== null) t.set('customName', fromCustom);
       if (readCommentLang(t) === null && fromLang !== null) t.set('commentLang', fromLang);
       if (readSharing(from) === 'private') mvSet(new Slots(t, SHARING), this.me, 'private');
       // The comments are joined: the joined text keeps the most restrictive of their audiences.
@@ -1390,7 +1424,7 @@ function fold(w: YMap, l: YMap, lk: string): void {
   const wc = getText(w, 'comment');
   const lc = getText(l, 'comment');
   if (lc && !wc.includes(lc)) w.set('comment', new Y.Text(wc ? `${wc}\n\n${lc}` : lc));
-  for (const k of ['status', 'priceLevel', 'rating', 'mainTagId', 'commentVisibility', 'commentLang'] as const) {
+  for (const k of ['status', 'priceLevel', 'rating', 'customName', 'mainTagId', 'commentVisibility', 'commentLang'] as const) {
     if (w.get(k) == null && l.get(k) != null) w.set(k, l.get(k));
   }
   const lc0 = getNum(l, 'createdAt');

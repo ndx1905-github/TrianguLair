@@ -29,23 +29,23 @@ describe('createOsmClient', () => {
     expect(ff.calls.every((x) => x.headers['user-agent'] === TEST_UA)).toBe(true);
   });
 
-  it('placePhotos: Commons first, Panoramax only as a fallback', async () => {
+  it('placePhotos: only Commons files tied to the object, never street-level imagery', async () => {
     const ff = fakeFetch()
       .on('wikidata', fixture('photos/wikidata-Q99999901.json'))
-      .on('generator=categorymembers', fixture('photos/commons-category-museum.json'))
-      .on('commons', fixture('photos/commons-imageinfo-museum.json'))
-      .on('panoramax', fixture('photos/panoramax-search.json'));
+      .on('commons', fixture('photos/commons-imageinfo-museum.json'));
     const c = osm.createOsmClient({ userAgent: TEST_UA, fetch: ff.fetch, platform: 'native', http: { clock: fakeClock() } });
+    expect('panoramax' in c).toBe(false);
     const museum = osm.normalizeElement(
       fixtureJson<{ elements: osm.OsmElement[] }>('overpass/nearby-marais.json').elements.find((e) => e.id === 412345678)!,
     )!;
     const photos = await c.placePhotos(museum);
-    expect(photos.every((p) => p.source === 'wikimedia_commons')).toBe(true);
+    expect(photos.map((p) => [p.source, p.origin])).toEqual([['wikimedia_commons', 'wikidata']]);
 
-    const cafe = { tags: { amenity: 'cafe' }, location: { lat: 48.8591, lon: 2.36215 } };
-    const street = await c.placePhotos(cafe);
-    expect(street.map((p) => p.source)).toEqual(['panoramax', 'panoramax']);
-    expect(street.every((p) => p.attribution.includes('via Panoramax'))).toBe(true);
+    // A café with street-level references: nothing is fetched.
+    ff.calls.length = 0;
+    const cafe = { tags: { amenity: 'cafe', image: 'https://images.mapillary.com/x.jpg', mapillary: '123' }, location: { lat: 48.8591, lon: 2.36215 } };
+    expect(await c.placePhotos(cafe)).toEqual([]);
+    expect(ff.calls).toHaveLength(0);
   });
 
   it('exposes OSM attribution text', () => {

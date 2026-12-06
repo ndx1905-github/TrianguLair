@@ -100,6 +100,7 @@
       "tags": {
         "tourism": "museum",
         "museum": "history",
+        "wikidata": "Q99999901",
         "name": "Musée des Cartes Anciennes",
         "opening_hours": "Tu-Su 10:00-18:00; Mo off; PH off",
         "fee": "yes",

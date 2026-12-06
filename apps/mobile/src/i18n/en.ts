@@ -14,6 +14,7 @@ import { baseMapEn } from './baseMap.en';
 import { viewerEn } from './viewer.en';
 import { translationEn } from './translation.en';
 import { searchEn } from './search.en';
+import { osmLinkEn } from './osmLink.en';
 
 /** English (reference dictionary: every key exists here). */
 export const en: Messages = {
@@ -137,7 +138,8 @@ export const en: Messages = {
   'card.call': 'Call',
   'card.photos': 'Photos',
   'card.photo': 'Photo of the place',
-  'card.streetPhoto': 'Street view',
+  'card.photoFromOsm': 'Linked from OpenStreetMap (wikimedia_commons)',
+  'card.photoFromWikidata': 'Image of its Wikidata item',
   'card.photoCredit': 'Photo: {author}, {license}, via {source}',
   'card.unknownAuthor': 'unknown author',
   'card.offline': 'Could not refresh the info from OpenStreetMap; showing what is saved on this device.',
@@ -473,4 +475,6 @@ export const en: Messages = {
   'import.done.map': 'See them on the map',
   'import.again': 'Import another file',
   ...enFiltersTags,
+  // Linking to OpenStreetMap in bulk, the review, my name for a place, cuisine sub-tags.
+  ...osmLinkEn,
 };

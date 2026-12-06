@@ -19,7 +19,7 @@ import type { CacheEntry, OsmCache } from './cache.ts';
 import { MemoryCache } from './cache.ts';
 import { type Clock, type RateLimit, RateLimiter, realClock } from './limiter.ts';
 
-export type ServiceId = 'overpass' | 'photon' | 'nominatim' | 'commons' | 'wikidata' | 'panoramax' | 'osmApi';
+export type ServiceId = 'overpass' | 'photon' | 'nominatim' | 'commons' | 'wikidata' | 'osmApi';
 
 /**
  * Default client-side limits, chosen from each service's usage policy:
@@ -28,7 +28,6 @@ export type ServiceId = 'overpass' | 'photon' | 'nominatim' | 'commons' | 'wikid
  * - OSM API: editing API, read-only use must stay light; 1 request per second.
  * - Photon (komoot public instance): fair use, made for search-as-you-type.
  * - Wikimedia APIs: serial requests are asked for ("make your requests in series").
- * - Panoramax: no published limit; we stay modest.
  */
 export const DEFAULT_RATE_LIMITS: Record<ServiceId, RateLimit> = {
   overpass: { minIntervalMs: 1000, maxConcurrent: 1 },
@@ -36,7 +35,6 @@ export const DEFAULT_RATE_LIMITS: Record<ServiceId, RateLimit> = {
   nominatim: { minIntervalMs: 1100, maxConcurrent: 1 },
   commons: { minIntervalMs: 0, maxConcurrent: 1 },
   wikidata: { minIntervalMs: 0, maxConcurrent: 1 },
-  panoramax: { minIntervalMs: 250, maxConcurrent: 2 },
   osmApi: { minIntervalMs: 1000, maxConcurrent: 1 },
 };
 

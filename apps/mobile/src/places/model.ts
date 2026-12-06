@@ -96,7 +96,8 @@ export function placeFacts(
 ): PlaceFacts {
   return {
     id: place.id,
-    name: place.name,
+    // My name for the place, when I gave one (pins, rows and the search show it).
+    name: mySave && mySave.deletedAt === null && mySave.customName ? mySave.customName : place.name,
     lat: place.lat,
     lon: place.lon,
     category: place.category,

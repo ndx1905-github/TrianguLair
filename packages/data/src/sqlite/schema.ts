@@ -305,6 +305,15 @@ ALTER TABLE saves ADD COLUMN comment_lang TEXT;
 ALTER TABLE saves ADD COLUMN comment_tr TEXT;
 `;
 
+/**
+ * Version 6: my name for a place (`custom_name`, the display name override of
+ * an OSM place), on my saves. The projection is rebuilt after the upgrade
+ * (PROJECTION_VERSION 6).
+ */
+const V6 = `
+ALTER TABLE saves ADD COLUMN custom_name TEXT;
+`;
+
 const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -337,6 +346,12 @@ const MIGRATIONS: readonly Migration[] = [
     version: 5,
     up(db) {
       db.exec(V5);
+    },
+  },
+  {
+    version: 6,
+    up(db) {
+      db.exec(V6);
     },
   },
 ];
