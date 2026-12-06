@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.19] - 2026-12-06
+
+Link places to OpenStreetMap in bulk and review the rest, rename a place, cuisine sub-tags, suggested tag colours and new icons, and one simple way to open any link.
+
 ### Added
 
 - **One "I received a link" for every link.** Paste any TrianguLair link, or the whole message holding it, in
