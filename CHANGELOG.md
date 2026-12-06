@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.21] - 2026-12-06
+
+OpenStreetMap linking finds far more places, faster and progressively; busy servers are no longer reported as offline; cuisine sub-tags case by case.
+
 ### Changed
 
 - **Linking my places to OpenStreetMap finds many more of them.** Names are compared word by word over every name
