@@ -14,6 +14,7 @@ import { baseMapFr } from './baseMap.fr';
 import { viewerFr } from './viewer.fr';
 import { translationFr } from './translation.fr';
 import { searchFr } from './search.fr';
+import { linksFr } from './links.fr';
 
 /** Français. */
 export const fr: Messages = {
@@ -40,6 +41,8 @@ export const fr: Messages = {
   ...viewerFr,
   ...translationFr,
   ...searchFr,
+  // "Open a link" (any kind of TrianguLair link), kept in its own file.
+  ...linksFr,
 
   'common.back': 'Retour',
   'common.cancel': 'Annuler',

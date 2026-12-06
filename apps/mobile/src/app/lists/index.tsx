@@ -39,6 +39,7 @@ function ListsScreen() {
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               <Button kind="secondary" label={t('followed.open')} onPress={() => router.push('/lists/followed')} testID="lists-followed" />
               <Button kind="secondary" label={t('follow.title')} onPress={() => router.push('/lists/follow')} testID="lists-follow" />
+              <Button kind="secondary" label={t('open.received')} onPress={() => router.push('/open')} testID="lists-open-link" />
             </View>
           </View>
         }

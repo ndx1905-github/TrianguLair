@@ -7,6 +7,28 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **One "I received a link" for every link.** Paste any TrianguLair link, or the whole message holding it, in
+  "Open a link" (from the first launch, Friends, Devices and Lists): the app recognizes an invitation, a friend's
+  answer, a list, a link or code for adding a device, a public page, and the plain address of a public lists file
+  (`….geojson`), and opens the right screen. Every field that used to want one kind of link ("paste the invitation
+  link", "paste their answer", "follow a list by link", the device link) now does the same instead of answering
+  "another kind of link"; only text without any TrianguLair link gets an error, which says what such a link looks
+  like. Deep links opened under the wrong route (an invitation sent as `/r#…`) go where they belong, and adding a
+  device has a `/d#…` deep link too. On the web, your new device's answer opened in another tab reaches the "Add a
+  device" screen waiting for it.
+- **Open the link from the clipboard.** When the browser already allows reading the clipboard, a link found there
+  is offered at once ("Your clipboard holds a friend's answer"); elsewhere "Paste from the clipboard" reads it only
+  when tapped, so the system's own prompt shows. The app never offers back a link it copied itself.
+
+### Changed
+
+- **Inviting a friend is three plain steps**: share the link (share, copy or QR code), wait for their answer (what
+  happens next is explained, with the field for their answer right there), accept: "You're now friends", saying who
+  sees what. Receiving one says what accepting does, has one "Accept" button, then "Last step: send this answer to
+  …" with share, copy and QR code, and a clear "Done". The safety code and every check are unchanged.
+
 ## [0.9.0-beta.18] - 2026-12-01
 
 Security hardening adopted from a contribution by Phyks (Lucas Verney): import limits, visible web storage failures, no storage passwords in clear outside the local network.

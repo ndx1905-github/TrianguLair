@@ -21,6 +21,9 @@ import { useI18n } from '../../i18n';
 import { categoryIdOf } from '../../lists/listLogic';
 import { PreviewMap } from '../../lists/PreviewMap';
 import { authorLabel, goneKey, listFragmentOf } from '../../lists/sharing';
+import type { OpenNotice } from '../../links/notice';
+import { OpenNoticeView } from '../../links/OpenNoticeView';
+import { useOpenLink } from '../../links/useOpenLink';
 import { isBlocked } from '../../privacy/blocked';
 import { useContacts } from '../../contacts/ContactsProvider';
 import { categoryLabel } from '../../places/card';
@@ -45,12 +48,21 @@ function FollowScreen() {
   const [following, setFollowing] = useState(false);
   const engineReady = !!sync.snapshot?.ready && !!ctl;
 
+  const { open: openOther } = useOpenLink();
+  const [notice, setNotice] = useState<OpenNotice | null>(null);
   const open = async (value: string) => {
     const fragment = listFragmentOf(value);
     setPreview(null);
     setProblem(null);
+    setNotice(null);
     if (!fragment) {
-      setProblem('not-a-list');
+      // Not a list link: any other TrianguLair link opens where it belongs.
+      setBusy(true);
+      try {
+        setNotice(await openOther(value));
+      } finally {
+        setBusy(false);
+      }
       return;
     }
     if (!ctl) return;
@@ -112,7 +124,18 @@ function FollowScreen() {
     <StorageScreen title={t('follow.title')} testID="follow-list-screen">
       <Section title={t('follow.link')}>
         <Muted>{t('follow.lead')}</Muted>
-        <PasteField label={t('follow.link')} value={text} onChange={setText} onSubmit={() => void open(text)} action={t('follow.open')} busy={busy} disabled={!engineReady} testID="follow" />
+        <PasteField
+          label={t('follow.link')}
+          value={text}
+          onChange={setText}
+          onSubmit={() => void open(text)}
+          onPasteOpen={(v) => void open(v)}
+          action={t('follow.open')}
+          busy={busy}
+          disabled={!engineReady}
+          testID="follow"
+        />
+        {notice && <OpenNoticeView notice={notice} testID="follow-notice" />}
         {offered && !preview && !problem && (
           <Card testID="follow-offer">
             <Strong>{t('follow.offer')}</Strong>

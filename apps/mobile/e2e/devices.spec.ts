@@ -243,9 +243,13 @@ test('a second device by link + code, then declared lost: wiped at its next sync
   await t2.getByTestId('welcome-device').click();
   await expect(t2.getByTestId('welcome-device-screen')).toBeVisible();
   await shot(t2, 'phone-welcome-device.png');
-  await t2.getByTestId('device-link').click();
+  // "I received a link" recognizes the device link and opens the link + code form with it.
+  await t2.goto('/welcome/invitation');
+  await t2.getByTestId('welcome-invite-input').fill(`Here is my link: ${deviceLink}`);
+  await t2.getByTestId('welcome-invite-open').click();
+  await expect(t2.getByTestId('device-link-form')).toBeVisible({ timeout: 30_000 });
+  await expect(t2.getByTestId('device-link-input')).toHaveValue(deviceLink);
   await t2.getByTestId('device-name').fill('Anna’s tablet');
-  await t2.getByTestId('device-link-input').fill(`Here is my link: ${deviceLink}`);
   // A wrong code first: nothing is used up.
   await t2.getByTestId('device-code').fill('abandon ability able about above absent');
   await t2.getByTestId('device-link-open').click();
@@ -257,9 +261,20 @@ test('a second device by link + code, then declared lost: wiped at its next sync
   const requestLink = (await t2.getByTestId('device-request-link').textContent())!;
   await shot(t2, 'phone-device-waiting.png');
 
-  // The request link comes back to the first device: the name and the number's first 8 digits.
-  await a.getByTestId('add-link-reply').fill(`From my tablet: ${requestLink}`);
-  await a.getByTestId('add-link-reply-open').click();
+  // The request link comes back to the first device, opened from a mail in another tab: pasted in
+  // Friends › I received a link, it goes to the "Add a device" screen waiting for it.
+  const other = await anna.ctx.newPage();
+  await other.route(`${FRIENDS}/**`, async (route) => {
+    const r = await route.fetch({ url: route.request().url().replace(FRIENDS, DAV), headers: {} });
+    await route.fulfill({ response: r, headers: { ...r.headers(), 'access-control-allow-origin': '*', 'access-control-expose-headers': 'ETag' } });
+  });
+  await other.goto(autostart('/contacts'));
+  await other.getByTestId('contacts-open-link').click();
+  await other.getByTestId('open-input').fill(`From my tablet: ${requestLink}`);
+  await other.getByTestId('open-open').click();
+  await expect(other.getByTestId('open-notice-device-request-sent')).toBeVisible({ timeout: 30_000 });
+  await other.close();
+  // On the first device: the name and the number's first 8 digits.
   await expect(a.getByTestId('add-confirm')).toBeVisible({ timeout: 30_000 });
   await expect(a.getByTestId('add-confirm-name')).toHaveText('Add “Anna’s tablet”?');
   await expect(a.getByTestId('add-fingerprint')).toHaveText(`${fingerprint.slice(0, 9)} ····`);

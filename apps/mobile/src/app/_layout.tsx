@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ContactsProvider } from '../contacts/ContactsProvider';
 import { PendingInvitation } from '../contacts/PendingInvitation';
+import { ClipboardLinkPrompt } from '../links/ClipboardLinkPrompt';
 import { DataProvider } from '../data/DataProvider';
 import { ThemeProvider, useIsDark, useUiColors } from '../hooks/useUiColors';
 import { I18nProvider } from '../i18n';
@@ -70,6 +71,7 @@ export default function RootLayout() {
                   <LockProvider>
                     <ThemedStack />
                     <PendingInvitation />
+                    <ClipboardLinkPrompt />
                     <PwaUpdatePrompt />
                     <SaveFailedPrompt />
                   </LockProvider>

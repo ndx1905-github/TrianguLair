@@ -85,6 +85,12 @@ Protecting the invitation (decided after the crypto review, T-002):
 
 When meeting face to face, an exchange of QR codes replaces the two links: the keys are exchanged directly, without an invitation key, and the contact is marked as verified automatically.
 
+In the app, inviting is shown as three plain steps: (1) share the link (share sheet, copy, QR code); (2) wait for their answer, explained in plain words ("their app makes an answer link that they send back to you"), with the field for it right there; (3) accept it: "You're now friends", saying who sees what. Receiving an invitation says who invited me (when I already know them) and what accepting does, has a single "Accept" button, then "send this answer back" (share, copy, QR code) and a clear "done". The checks and the safety code are the ones above, only explained.
+
+### Opening any link
+
+Every link the app hands out is `https://<app address>/<kind>#<fragment>`: `i` invitation, `r` return link, `l` list link, `d` adding a device (the link to the new device, or its request back), `v` public page; the device QR codes are `TLDA1:` / `TLDB1:` texts, and a public lists file has a plain `https://…/….geojson` address. One "Open a link" field (reached from the first launch, Friends, Devices and Lists) accepts any of them, or a whole message holding one, recognizes its kind and opens the matching screen; every field that asks for a specific link does the same, so a link pasted in the wrong place is opened, not refused. The route says the kind, except that an invitation and a return link are recognized by their first bytes, so one opened under another route still goes where it belongs. Only text without any TrianguLair link gets an error, explaining what such a link looks like. A link that cannot be used on this device says why and where it goes (the device link belongs on the new device; a list or an answer needs the app set up first). Opening a link changes none of its checks: an invitation is verified on its screen, a list link still waits for a tap before anything is downloaded, adding a device still needs the 6-word code and the 4 digits; links travel in memory only, and the fragment is never sent to any server. The clipboard is read only where the platform allows it without asking (the web app with the permission already granted), to offer "Open the link from the clipboard"; elsewhere only on a tap of "Paste from the clipboard". Links the app copied itself are not offered back.
+
 ### Asymmetric relationships
 
 Each direction of the relationship is independent:
@@ -500,7 +506,7 @@ Principle: reach the map in under a minute. The key is created without asking an
 | Entry | When | What happens |
 | --- | --- | --- |
 | **Get started** | New user | Standard flow below |
-| **I received an invitation** | The app is opened from a friend's link (or the link is pasted after installation) | "Marie is sharing her places with you", then first name; her places shared with friends are displayed right away thanks to the temporary invitation key, without setting up any storage; the app prepares the return link to send back to her |
+| **I received a link** | The app is opened from a friend's link (or the link is pasted after installation; any kind of link is recognized, see Opening any link) | "Marie is sharing her places with you", then first name; her places shared with friends are displayed right away thanks to the temporary invitation key, without setting up any storage; the app prepares the return link to send back to her |
 | **I already have my places** | New device or reinstall | Add from another device by QR code, or restore with the recovery phrase and the storage address |
 
 ### Standard flow

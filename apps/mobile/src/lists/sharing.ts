@@ -9,7 +9,8 @@ import { representativePoint, type ListFilter, type PlaceRecord } from '@triangu
 import { looksLikeHome, type FollowedListInfo, type ListGone, type PlaceFeature } from '@triangulair/sync';
 
 import type { MapPin } from '../components/map/types';
-import { findLink, listPrefix } from '../contacts/links';
+import { listPrefix } from '../contacts/links';
+import { classifyLink } from '../links/classify';
 import { shortKey } from '../contacts/model';
 import { iconPath, isIconName, UNTAGGED_COLOR } from '../theme/tags';
 
@@ -21,7 +22,7 @@ export function buildListLink(fragment: string): string {
 
 /** The fragment of the first list link in `text` (a pasted message, a QR code, a deep link), or null. */
 export function listFragmentOf(text: string): string | null {
-  const f = findLink(text);
+  const f = classifyLink(text);
   return f && f.kind === 'list' ? f.fragment : null;
 }
 

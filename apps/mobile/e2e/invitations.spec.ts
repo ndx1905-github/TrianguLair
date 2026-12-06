@@ -156,21 +156,24 @@ async function answer(page: Page, link: string, inviter: string): Promise<string
 }
 
 test.describe('without a storage', () => {
-  test('inviting asks for a storage; bad links are explained; list links are coming', async ({ browser }) => {
+  test('inviting asks for a storage; text without a link is explained; other kinds of links open where they belong', async ({ browser }) => {
     const a = await person(browser);
     const { page } = a;
     await page.goto(autostart('/invite'));
     await expect(page.getByTestId('storage-needed')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('invite-create')).toHaveCount(0);
+    await expect(page.getByTestId('invite-steps-1')).toHaveAttribute('data-state', 'current');
     await shot(page, 'phone-invite-storage-needed');
 
-    // A pasted answer that is not a link, then an invitation where an answer goes.
+    // A pasted answer that is not a link: explained. An invitation where an answer goes: opened.
     await page.getByTestId('answer-input').fill('hello');
     await page.getByTestId('answer-open').click();
-    await expect(page.getByTestId('answer-problem')).toContainText('not a complete TrianguLair link');
+    await expect(page.getByTestId('answer-problem')).toContainText('No TrianguLair link found');
     await page.getByTestId('answer-input').fill('https://example.org/i#SQUAAAAA');
     await page.getByTestId('answer-open').click();
-    await expect(page.getByTestId('answer-problem')).toContainText('another kind of link');
+    await expect(page.getByTestId('received-screen')).toBeVisible();
+    // It is checked there (this one was cut when copied).
+    await expect(page.getByTestId('received-problem')).toContainText('not a complete');
 
     await page.goto('/invite/received');
     await page.getByTestId('received-input').fill('https://example.org/i#SQU');
@@ -180,12 +183,13 @@ test.describe('without a storage', () => {
 
     await page.goto('/contacts');
     await expect(page.getByTestId('contacts-empty')).toBeVisible();
-    await page.getByTestId('contacts-follow-list').click();
-    await expect(page.getByTestId('follow-list-screen')).toBeVisible();
-    // An invitation pasted where a list link goes is refused in plain words (T-212).
-    await page.getByTestId('follow-input').fill('https://example.org/i#SQU');
-    await page.getByTestId('follow-open').click();
-    await expect(page.getByTestId('follow-problem-not-a-list')).toBeVisible();
+    await page.getByTestId('contacts-open-link').click();
+    await expect(page.getByTestId('open-screen')).toBeVisible();
+    // An invitation pasted in "I received a link" opens the invitation.
+    await page.getByTestId('open-input').fill('Hi! https://example.org/i#SQU');
+    await page.getByTestId('open-open').click();
+    await expect(page.getByTestId('received-screen')).toBeVisible();
+    await expect(page.getByTestId('received-problem')).toContainText('not a complete');
 
     await page.goto('/settings');
     await page.getByTestId('settings-contacts').click();
@@ -193,7 +197,7 @@ test.describe('without a storage', () => {
     await done(a);
   });
 
-  test('first launch: "I received an invitation link" refuses a broken link', async ({ browser }) => {
+  test('first launch: "I received a link" refuses a broken invitation', async ({ browser }) => {
     const a = await person(browser);
     await a.page.goto('/welcome/invitation');
     await a.page.getByTestId('welcome-invite-input').fill('https://example.org/i#SQU');
@@ -217,6 +221,10 @@ test.describe('between people', () => {
     const link = await invite(alice.page, 'Bob');
     await shot(alice.page, 'phone-invite-link');
     await expect(alice.page.getByTestId('invite-none')).toHaveCount(0);
+    // Step 2: waiting for Bob's answer, explained, with the field for it right there.
+    await expect(alice.page.getByTestId('invite-steps-1')).toHaveAttribute('data-state', 'done');
+    await expect(alice.page.getByTestId('invite-steps-2')).toHaveAttribute('data-state', 'current');
+    await expect(alice.page.getByTestId('invite-waiting')).toContainText('Waiting for Bob’s answer');
     await expect(alice.page.locator('[data-testid^="invitation-"][data-testid$="-phase"]').first()).toContainText('Waiting for an answer');
 
     // Bob opens the link (deep link on the app's /i route: the fragment never reaches a server).
@@ -224,6 +232,9 @@ test.describe('between people', () => {
     await bob.page.goto(`${autostart('/i?name=Bob')}#${fragment}`);
     await expect(bob.page.getByTestId('received-verified')).toBeVisible({ timeout: 30_000 });
     expect(new URL(bob.page.url()).hash).toBe(''); // removed from the address bar
+    // What accepting does, in plain words; then one button.
+    await expect(bob.page.getByTestId('received-steps-2')).toHaveAttribute('data-state', 'current');
+    await expect(bob.page.getByTestId('received-what')).toContainText('the app makes an answer link');
     const bobCode = (await bob.page.getByTestId('received-code').getAttribute('aria-label'))!;
     expect(bobCode.split(' ')).toHaveLength(12);
     await bob.page.getByTestId('received-name').fill('Alice');
@@ -234,12 +245,19 @@ test.describe('between people', () => {
     await shot(bob.page, 'phone-received-answer');
     const returnLink = (await bob.page.getByTestId('received-return-link').textContent())!;
     expect(returnLink).toMatch(/^https?:\/\/[^/#]+(?:\/[^#]*)?\/r#/);
+    await expect(bob.page.getByTestId('received-steps-3')).toHaveAttribute('data-state', 'current');
+    await bob.page.getByTestId('received-sent').click();
+    await expect(bob.page.getByTestId('received-done')).toContainText('As soon as Alice opens your answer, you’re friends');
 
-    // Alice pastes it: one answer, Bob has no storage so it cannot be checked; same code as Bob's.
-    await alice.page.goto('/invite');
-    await alice.page.getByTestId('answer-input').fill(`Bob says: ${returnLink}`);
-    await alice.page.getByTestId('answer-open').click();
+    // Alice, still on step 2: the answer is in her clipboard (Bob's message), offered at once.
+    await alice.page.evaluate((t) => navigator.clipboard.writeText(`Bob says: ${t}`), returnLink);
+    await alice.page.getByTestId('answer-input').focus();
+    await expect(alice.page.getByTestId('answer-clipboard')).toContainText('a friend’s answer');
+    await alice.page.getByTestId('answer-clipboard-open').click();
+    await alice.page.evaluate(() => navigator.clipboard.writeText(''));
+    // One answer, Bob has no storage so it cannot be checked; same code as Bob's.
     await expect(alice.page.getByTestId('answers-screen')).toBeVisible();
+    await expect(alice.page.getByTestId('answers-steps-3')).toHaveAttribute('data-state', 'current');
     const card = alice.page.locator('[data-testid^="answer-"][data-testid$="-accept"]');
     await expect(card).toHaveCount(1);
     await expect(alice.page.locator('[data-testid^="answer-"][data-testid$="-uncheckable"]')).toBeVisible();
@@ -250,6 +268,10 @@ test.describe('between people', () => {
     await shot(alice.page, 'phone-answer-accept');
     await alice.page.locator('[data-testid^="answer-"][data-testid$="-confirm"]').click();
     await expect(alice.page.getByTestId('answers-contacts')).toBeVisible({ timeout: 30_000 });
+    // Step 3 done: "You're now friends", saying who sees what (Bob has no storage: nothing to read yet).
+    await expect(alice.page.getByTestId('answers-friends')).toContainText('You’re now friends with Bob');
+    await expect(alice.page.getByTestId('answers-friends')).toContainText('Bob sees the places you share with friends');
+    await expect(alice.page.getByTestId('answers-steps-3')).toHaveAttribute('data-state', 'done');
 
     // Contacts: Bob, cannot be checked; compare the safety code by QR (pasted payload).
     await alice.page.getByTestId('answers-contacts').click();

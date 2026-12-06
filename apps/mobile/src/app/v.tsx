@@ -32,6 +32,7 @@ import { fitCamera } from '../places/camera';
 import { categoryLabel } from '../places/card';
 import { directionsLink, webDevice, type DirectionsLink, type Os } from '../places/directions';
 import { decodeViewerFragment } from '../viewer/link';
+import { takePendingViewerFile } from '../viewer/pending';
 import { loadPublicFile, type ViewerLoad } from '../viewer/load';
 import { viewerPins, viewerShapes } from '../viewer/pins';
 import type { ViewerFile, ViewerList, ViewerPlace } from '../viewer/publicFile';
@@ -43,9 +44,13 @@ function webHash(): string {
   return WEB && typeof window !== 'undefined' ? window.location.hash : '';
 }
 
-/** The file address of the page: the address bar's fragment (web) or the link that opened the app. */
+/**
+ * The file address of the page: the address bar's fragment (web), or on a phone the one handed
+ * over by "Open a link", else the link that opened the app.
+ */
 function useFileUrl(): string | null {
   const native = ExpoLinking.useLinkingURL();
+  const [handed] = useState(() => (WEB ? null : takePendingViewerFile()));
   const [hash, setHash] = useState(webHash);
   useEffect(() => {
     if (!WEB || typeof window === 'undefined') return;
@@ -54,6 +59,7 @@ function useFileUrl(): string | null {
     return () => window.removeEventListener('hashchange', on);
   }, []);
   if (WEB) return decodeViewerFragment(hash);
+  if (handed) return handed;
   const i = native ? native.indexOf('#') : -1;
   return i >= 0 ? decodeViewerFragment(native!.slice(i)) : null;
 }
