@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.22] - 2026-12-07
+
+Names in the Latin alphabet; OpenStreetMap linking no longer matches on city names, every link is reviewable, and wrong links can be checked and undone.
+
 ### Fixed
 
 - **A city's name in common is no longer a match when linking to OpenStreetMap.** "Black Swan Budapest" was linked
