@@ -21,6 +21,9 @@ import { Banner, Button, Segmented } from '../../components/ui';
 import { useContacts } from '../../contacts/ContactsProvider';
 import { findLink } from '../../contacts/links';
 import { setPendingLink } from '../../contacts/pending';
+import type { OpenNotice } from '../../links/notice';
+import { OpenNoticeView } from '../../links/OpenNoticeView';
+import { useOpenLink } from '../../links/useOpenLink';
 import { linkProblemOf, type LinkProblem } from '../../contacts/problems';
 import { Scanner } from '../../contacts/Scanner';
 import { Card, PasteField, ProblemBanner, QrCode, Strong } from '../../contacts/ui';
@@ -40,6 +43,8 @@ function FaceScreen() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<LinkProblem | null>(null);
   const [text, setText] = useState('');
+  const [notice, setNotice] = useState<OpenNotice | null>(null);
+  const { open } = useOpenLink();
 
   const show = async () => {
     if (!svc) return;
@@ -59,6 +64,7 @@ function FaceScreen() {
   const handle = async (scanned: string) => {
     if (!svc) return;
     setProblem(null);
+    setNotice(null);
     const f = findLink(scanned);
     if (f?.kind === 'invitation') {
       setPendingLink(f.link, true);
@@ -77,7 +83,8 @@ function FaceScreen() {
       }
       return;
     }
-    setProblem(f ? 'wrong-kind' : 'malformed');
+    // Any other link (a list, a public page…) opens where it belongs.
+    setNotice(await open(scanned));
   };
 
   return (
@@ -118,6 +125,7 @@ function FaceScreen() {
         </Section>
       )}
       {problem && <ProblemBanner problem={problem} testID="face-problem" />}
+      {notice && <OpenNoticeView notice={notice} testID="face-problem" />}
       <View style={{ gap: 6 }}>
         <Banner>{t('face.note')}</Banner>
       </View>

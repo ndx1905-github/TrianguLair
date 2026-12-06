@@ -15,7 +15,7 @@ export const firstLaunchEn: Messages = {
   'welcome.keysMissing.lead': 'This device was probably restored from a backup, without the keys that protect your places: they never leave the phone’s secure vault.',
   'welcome.keysMissing.help': 'Nothing is sent or changed until you restore them. Enter the 12 words of your recovery kit, or add this device from another of yours.',
   'welcome.keysMissing.restore': 'Restore with my recovery kit',
-  'welcome.invited': 'I received an invitation link',
+  'welcome.invited': 'I received a link',
   'welcome.webTest': 'Web version: your keys stay in this browser, less protected than in the phone apps. Keep your recovery kit: it brings everything back if this browser loses its data.',
   'welcome.webMemory': 'This browser does not allow storage: your identity and your places last until the page is closed.',
 
@@ -84,10 +84,10 @@ export const firstLaunchEn: Messages = {
   'device.phrase': 'Type my 12-word recovery phrase',
   'device.phraseHelp': 'When the old device is gone. Your storage address is needed too.',
   'device.startInstead': 'Start on this device instead',
-  'invite.title': 'You received an invitation',
-  'invite.lead': 'Paste the link a friend sent you. The places they share with you will show right away, with nothing to set up.',
-  'invite.link': 'Invitation link',
-  'invite.open': 'Open the invitation',
+  'invite.title': 'You received a link',
+  'invite.lead': 'Paste the link someone sent you: an invitation from a friend, a link from your other device, a list or a public page. The app recognizes it. A friend’s places show right away, with nothing to set up.',
+  'invite.link': 'The link (the whole message is fine)',
+  'invite.open': 'Open',
 
   'kit.title': 'Recovery kit',
   'kit.lead': 'Two things bring everything back if you lose this device: your 12-word recovery phrase and your storage address. Keep them in a password manager or on paper.',

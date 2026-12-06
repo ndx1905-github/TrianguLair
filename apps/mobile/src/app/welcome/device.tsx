@@ -6,6 +6,7 @@ import { HttpsReadOnlyAdapter } from '@triangulair/storage';
 import * as Clipboard from 'expo-clipboard';
 
 import { Banner, Button, Segmented } from '../../components/ui';
+import { takePendingLink } from '../../contacts/pending';
 import { LinkActions, QrCode } from '../../contacts/ui';
 import { Scanner } from '../../contacts/Scanner';
 import { defaultDeviceName } from '../../devices/local';
@@ -17,6 +18,10 @@ import { useUiColors } from '../../hooks/useUiColors';
 import { useI18n } from '../../i18n';
 import { useIdentity } from '../../identity/IdentityProvider';
 import { parseKitText } from '../../identity/kit';
+import { classifyLink } from '../../links/classify';
+import type { OpenNotice } from '../../links/notice';
+import { OpenNoticeView } from '../../links/OpenNoticeView';
+import { useOpenLink } from '../../links/useOpenLink';
 import { writeAdapter } from '../../storage/adapters';
 import { ChoiceCard, Field } from '../../storage/components';
 
@@ -114,13 +119,27 @@ function LinkWay({ name, onJoined }: { name: string; onJoined: (j: Joined) => vo
   const c = useUiColors();
   const cryptoOk = useCryptoReady();
   const [receiver, setReceiver] = useState<LinkReceiver | null>(null);
-  const [link, setLink] = useState('');
+  // The device link opened from outside ("Open a link", the /d# deep link): in memory.
+  const [link, setLink] = useState(() => {
+    const p = takePendingLink();
+    return p && classifyLink(p.text)?.kind === 'device' ? p.text : '';
+  });
   const [code, setCode] = useState('');
   const [phrase, setPhrase] = useState('');
+  const [notice, setNotice] = useState<OpenNotice | null>(null);
+  const { open: openOther } = useOpenLink();
   const s = useMachine(receiver);
+  const linkKind = classifyLink(link)?.kind;
+  const other = !!linkKind && linkKind !== 'device';
 
   // The device keys are made once the name is typed and the link opened (a new receiver per try).
   const open = async () => {
+    setNotice(null);
+    // Another kind of link (an invitation…): it opens where it belongs.
+    if (other) {
+      setNotice(await openOther(link));
+      return;
+    }
     const r = receiver && receiver.state.phase === 'enter' ? receiver : new LinkReceiver(deps, name.trim());
     setReceiver(r);
     await r.open(link, code);
@@ -141,7 +160,8 @@ function LinkWay({ name, onJoined }: { name: string; onJoined: (j: Joined) => vo
         <WordsField label={t('device.link.code')} value={code} onChange={setCode} testID="device-code" lines={2} error={enterError === 'wrong-code'} />
         <Frame.Note>{t('device.link.codeHelp')}</Frame.Note>
         {enterError && <ErrorText testID="device-link-error">{t(`device.error.${enterError}`)}</ErrorText>}
-        <Button label={t('device.link.open')} onPress={() => void open()} disabled={!link.trim() || code.trim().split(/[\s-]+/).length !== 6} testID="device-link-open" />
+        {notice && <OpenNoticeView notice={notice} testID="device-link-notice" />}
+        <Button label={t('device.link.open')} onPress={() => void open()} disabled={!link.trim() || (!other && code.trim().split(/[\s-]+/).length !== 6)} testID="device-link-open" />
       </View>
     );
   }

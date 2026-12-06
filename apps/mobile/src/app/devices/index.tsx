@@ -154,6 +154,7 @@ function DevicesScreen() {
           </Section>
         </>
       )}
+      <Button kind="secondary" label={t('open.received')} onPress={() => router.push('/open')} testID="devices-open-link" />
     </StorageScreen>
   );
 }

@@ -1,26 +1,33 @@
 /**
- * Deep links `https://example.org/i#…` (invitation) and `/r#…` (return link), also
- * `triangulair://i#…`. The fragment is read from the URL that opened the app (web: the address
- * bar, then removed from it and from the history entry), handed to the screen in memory, never as
- * a query parameter. Before my identity exists (the app was installed from the link), the
- * invitation waits in the secret store and the first launch starts ("I received an invitation").
+ * Deep links `https://example.org/i#…` (invitation), `/r#…` (return link), `/l#…` (list) and
+ * `/d#…` (adding a device), also `triangulair://i#…`. The fragment is read from the URL that opened
+ * the app (web: the address bar, then removed from it and from the history entry), handed to the
+ * screen in memory, never as a query parameter. The link is recognized by what it is, not only by
+ * its route (links/classify.ts): an invitation opened as `/r#…` still opens as an invitation. Before
+ * my identity exists (the app was installed from the link), an invitation waits in the secret store
+ * and the first launch starts ("I received a link"). What cannot be opened right away goes to
+ * "Open a link", which says why.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import * as Linking from 'expo-linking';
-import { useRouter, type Href } from 'expo-router';
+import { useRouter } from 'expo-router';
 
 import { useUiColors } from '../hooks/useUiColors';
 import { useIdentity } from '../identity/IdentityProvider';
+import { classifyLink } from '../links/classify';
+import { linkOrigin } from '../links/origin';
+import { useOpenLink } from '../links/useOpenLink';
 import { useContacts } from './ContactsProvider';
-import { findLink, invitePrefix, returnPrefix } from './links';
 import { setPendingLink } from './pending';
+
+export type LinkRoute = 'i' | 'r' | 'l' | 'd';
 
 /**
  * The link that opened this route. On web the page may be served from another origin (test
- * builds), so the canonical link is rebuilt from the route and the fragment.
+ * builds), so the link is rebuilt from the route and the fragment.
  */
-function currentUrl(kind: 'invitation' | 'return', native: string | null): string | null {
+function currentUrl(route: LinkRoute, native: string | null): string | null {
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
     const hash = window.location.hash.slice(1);
     try {
@@ -29,48 +36,40 @@ function currentUrl(kind: 'invitation' | 'return', native: string | null): strin
     } catch {
       // Not allowed: harmless.
     }
-    return hash ? (kind === 'invitation' ? invitePrefix() : returnPrefix()) + hash : null;
+    return hash ? `${linkOrigin()}/${route}#${hash}` : null;
   }
   return native;
 }
 
-export function LinkOpener({ kind }: { kind: 'invitation' | 'return' }) {
+export function LinkOpener({ route }: { route: LinkRoute }) {
   const c = useUiColors();
   const router = useRouter();
   const identity = useIdentity();
   const svc = useContacts();
+  const { open, loading } = useOpenLink();
   const native = Linking.useLinkingURL();
-  const [url] = useState(() => currentUrl(kind, native));
-  const link = findLink(url ?? native ?? '');
+  const [url] = useState(() => currentUrl(route, native));
+  const started = useRef(false);
 
   useEffect(() => {
-    if (identity.state.kind === 'loading') return;
-    if (!link || link.kind !== kind) {
-      router.replace(kind === 'invitation' ? '/invite/received' : '/invite');
+    if (loading || started.current) return;
+    const text = url ?? native ?? '';
+    const found = classifyLink(text);
+    const ready = identity.state.kind === 'ready' && identity.state.onboarding === 'done';
+    // An answer is opened by the contacts service: wait until it is there.
+    if (found?.kind === 'return' && ready && !svc) return;
+    started.current = true;
+    if (!found) {
+      router.replace('/open');
       return;
     }
-    if (identity.state.kind !== 'ready' || identity.state.onboarding !== 'done') {
-      // First launch (or not finished): the invitation waits for my identity (PendingInvitation).
-      const next = identity.state.kind === 'ready' ? `/welcome/${identity.state.onboarding}` : kind === 'invitation' ? '/welcome/invitation' : '/welcome';
-      if (kind === 'invitation' && identity.secrets) void identity.secrets.set('pending-invitation', link.link).then(() => router.replace(next as Href));
-      else router.replace(next as Href);
-      return;
-    }
-    if (kind === 'invitation') {
-      setPendingLink(link.link);
-      router.replace('/invite/received');
-      return;
-    }
-    if (!svc) return;
-    svc.receiveAnswer(link.link).then(
-      (r) => router.replace(`/invite/answers?id=${encodeURIComponent(r.invitationId)}` as Href),
-      () => {
-        setPendingLink(link.link);
-        router.replace('/invite');
-      },
-    );
+    void open(text, { replace: true }).then((notice) => {
+      if (!notice) return;
+      setPendingLink(text, false, notice);
+      router.replace('/open');
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [identity.state.kind, svc]);
+  }, [loading, identity.state.kind, svc]);
 
   return (
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: c.background }} testID="link-opener">

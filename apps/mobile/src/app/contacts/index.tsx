@@ -1,7 +1,8 @@
 /**
  * Friends and access (T-209, spec "Asymmetric relationships"): every contact with what goes each
  * way and their verified badge, the key-change notices ("Marie changed her key"), and the ways to
- * add someone (invite by link, face to face, open a link received) or to follow a list by link.
+ * add someone (invite by link, face to face, "I received a link": any kind, see app/open.tsx) or to
+ * follow a list by link.
  * Reached from the list's "Friends" button and Settings. With nobody yet, it explains how to invite
  * and puts "Invite a friend" first; the example friend (src/data/demo.ts), when there, has a card
  * of its own saying it is an example.
@@ -91,8 +92,8 @@ function ContactsScreen() {
       </Section>
       <Section title={t('contacts.add')}>
         <Button label={t('inviting.title')} onPress={() => router.push('/invite')} testID="contacts-invite" />
+        <Button kind="secondary" label={t('open.received')} onPress={() => router.push('/open')} testID="contacts-open-link" />
         <Button kind="secondary" label={t('face.open')} onPress={() => router.push('/invite/face')} testID="contacts-face" />
-        <Button kind="secondary" label={t('received.title')} onPress={() => router.push('/invite/received')} testID="contacts-received" />
         <Button kind="secondary" label={t('follow.title')} onPress={() => router.push('/lists/follow')} testID="contacts-follow-list" />
       </Section>
     </StorageScreen>
