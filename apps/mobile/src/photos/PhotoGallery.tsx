@@ -4,18 +4,24 @@
  * remove), then each friend's, under their name. Thumbnails only; a tap opens the viewer, which
  * downloads a friend's full photo then (spec: "friends download the full photo only when opening
  * it").
+ *
+ * Adding a photo: where and when it was taken (its EXIF, read before re-encoding) is kept on the
+ * photo only when that is within AT_PLACE_M of this place; a photo taken elsewhere loses it, and a
+ * note says so. Device details and every other EXIF field are always removed.
  */
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { PhotoError, isFollowId, type PhotoItem, type Photos } from '@triangulair/sync';
 
 import { Banner, Button, SectionTitle } from '../components/ui';
+import { formatDistance, type Translator } from '../places/card';
 import { useData } from '../data/DataProvider';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { useMaybeSync } from '../sync/SyncProvider';
 import { QUALITY, photoQuality } from './model';
-import { pickImage, processImage } from './pick';
+import { decidePosition, takenHere } from './location';
+import { photoMeta, pickImage, processImage } from './pick';
 import { PhotoPermissionError, PhotoProcessError, type PickSource } from './pick.types';
 import { PhotoViewer } from './PhotoViewer';
 import { usePhotoImage, usePhotosService } from './usePhotos';
@@ -25,12 +31,14 @@ const THUMB = 96;
 /** `readOnly`: the card's read mode, the photos only (no add, nothing shown when there is none). */
 export function PhotoGallery({ placeId, mine, readOnly = false }: { placeId: string; mine: boolean; readOnly?: boolean }) {
   const c = useUiColors();
-  const { t } = useI18n();
+  const tr = useI18n();
+  const { t } = tr;
   const { repo, mutate, version } = useData();
   const svc = usePhotosService();
   const sync = useMaybeSync();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const items = useMemo(() => (svc ? svc.list(placeId) : []), [svc, placeId, version]); // eslint-disable-line react-hooks/exhaustive-deps
   const groups = useMemo(() => {
@@ -52,6 +60,7 @@ export function PhotoGallery({ placeId, mine, readOnly = false }: { placeId: str
 
   const add = async (from: PickSource) => {
     setError(null);
+    setNote(null);
     let picked;
     try {
       picked = await pickImage(from);
@@ -62,12 +71,17 @@ export function PhotoGallery({ placeId, mine, readOnly = false }: { placeId: str
     if (!picked) return;
     setBusy(true);
     try {
-      const input = await processImage(picked, QUALITY[photoQuality()]);
+      const [meta, input] = await Promise.all([photoMeta(picked), processImage(picked, QUALITY[photoQuality()])]);
+      // Its position only when it was taken at this place (an image never keeps it: re-encoded).
+      const at = decidePosition(meta, repo.getPlace(placeId)?.geometry);
+      const position = at.kind === 'kept' ? { lat: at.lat, lon: at.lon, ...(at.takenAt !== undefined && { takenAt: at.takenAt }) } : {};
       // Through mutate: the card redraws and the edit is published like any other.
-      mutate(() => svc.add(placeId, input));
+      mutate(() => svc.add(placeId, { ...input, ...position }));
+      if (at.kind === 'far') setNote(t('photos.positionDropped', { distance: formatDistance(at.distanceM, tr) ?? '' }));
     } catch (e) {
       // Never refused for its size (made to fit when processed): only a file that is not an image.
-      if (e instanceof PhotoProcessError || (e instanceof PhotoError && e.code !== 'no-save')) setError(t('photos.error.format'));
+      if (e instanceof PhotoProcessError && e.code === 'heic') setError(t('photos.error.heic'));
+      else if (e instanceof PhotoProcessError || (e instanceof PhotoError && e.code !== 'no-save')) setError(t('photos.error.format'));
       else setError(t('photos.error.other'));
     } finally {
       setBusy(false);
@@ -93,7 +107,7 @@ export function PhotoGallery({ placeId, mine, readOnly = false }: { placeId: str
                 key={it.id}
                 svc={svc}
                 item={it}
-                label={t('photos.thumb', { name: nameOf(it.ownerId), date: new Date(it.createdAt).toLocaleDateString() })}
+                label={photoLabel(tr, nameOf(it.ownerId), it)}
                 waiting={it.state === 'waiting' ? waitingText : null}
                 refreshKey={`${version}`}
                 onPress={() => setOpen(items.indexOf(it))}
@@ -121,6 +135,13 @@ export function PhotoGallery({ placeId, mine, readOnly = false }: { placeId: str
           </Text>
         </View>
       )}
+      {note && !error && (
+        <View style={{ marginTop: 8 }}>
+          <Banner tone="info" testID="photo-note">
+            {note}
+          </Banner>
+        </View>
+      )}
       {error && (
         <View style={{ marginTop: 8 }}>
           <Banner tone="warning" testID="photo-error">
@@ -144,6 +165,12 @@ export function PhotoGallery({ placeId, mine, readOnly = false }: { placeId: str
       )}
     </View>
   );
+}
+
+function photoLabel(tr: Translator, name: string, it: PhotoItem): string {
+  const base = tr.t('photos.thumb', { name, date: new Date(it.createdAt).toLocaleDateString(tr.locale) });
+  const here = takenHere(tr, it);
+  return here ? `${base}. ${here}` : base;
 }
 
 function Thumb({ svc, item, label, waiting, refreshKey, onPress }: { svc: Photos; item: PhotoItem; label: string; waiting: string | null; refreshKey: string; onPress: () => void }) {

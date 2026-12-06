@@ -140,7 +140,7 @@ describe('migration to schema 4 (rating)', () => {
     });
     // Back to what a version-3 app left: no column, an older projection.
     s.repo.db.exec(`ALTER TABLE saves DROP COLUMN rating; ALTER TABLE saves DROP COLUMN comment_lang;
-      ALTER TABLE saves DROP COLUMN comment_tr; ALTER TABLE saves DROP COLUMN custom_name; PRAGMA user_version = 3`);
+      ALTER TABLE saves DROP COLUMN comment_tr; ALTER TABLE saves DROP COLUMN custom_name; ALTER TABLE media DROP COLUMN lat; ALTER TABLE media DROP COLUMN lon; ALTER TABLE media DROP COLUMN taken_at; PRAGMA user_version = 3`);
     s.repo.db.run(`UPDATE meta SET value = '3' WHERE key = 'projection_version'`);
     s.close();
     const r = DataStore.open({ driver: new NodeSqliteDriver(file), meId: ME, actor: hexActor(7) });

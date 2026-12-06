@@ -69,6 +69,7 @@
  */
 import * as Y from 'yjs';
 import { canonicalJson } from '../filter.ts';
+import { photoPosition } from '../geo.ts';
 import { parseOsmPlaceId, randomId, type IdGenerator } from '../ids.ts';
 import { cleanCustomName, normalizeSnapshot, type PlaceSnapshotInput } from '../place.ts';
 import { MAX_COMMENT_TRANSLATIONS, MAX_TRANSLATION_CHARS, cleanCommentTr, normalizeLangTag } from '../lang.ts';
@@ -668,6 +669,11 @@ export interface MediaInput {
   height?: number | null;
   /** When the photo was added (a re-import keeps the exported date). Default: now. */
   createdAt?: number;
+  /** Where it was taken (WGS84; both or neither, see `photoPosition`). The app keeps it only when taken at the place. */
+  lat?: number | null;
+  lon?: number | null;
+  /** When it was taken (ms; kept only with a position). */
+  takenAt?: number | null;
 }
 
 /** Media metadata as stored (one atomic JSON value per photo). */
@@ -680,6 +686,10 @@ export interface DocMedia {
   width: number | null;
   height: number | null;
   createdAt: number;
+  /** Optional (absent on photos added before, and on photos taken elsewhere): older versions ignore them. */
+  lat?: number;
+  lon?: number;
+  takenAt?: number;
 }
 
 /**
@@ -992,6 +1002,7 @@ export class DocTx {
       width: m.width ?? null,
       height: m.height ?? null,
       createdAt: m.createdAt !== undefined && Number.isSafeInteger(m.createdAt) && m.createdAt >= 0 ? m.createdAt : this.ctx.now(),
+      ...photoPosition(m),
     };
     s.set(MEDIA + id, media);
     this.touch(s);

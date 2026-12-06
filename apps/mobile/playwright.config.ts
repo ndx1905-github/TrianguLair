@@ -15,6 +15,10 @@
  *   npm run export:web:pwa:fixtures      (writes dist-pwa/)
  *
  * That project runs when dist-pwa/ exists, and always with E2E_PWA=1 (CI), where a missing build fails.
+ *
+ * `E2E_WEBKIT=1` adds a `webkit` project for the photo format tests (e2e/photo-formats.spec.ts:
+ * iPhone photos as Safari reads them), when Playwright's WebKit is installed
+ * (`npx playwright install webkit`).
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -38,6 +42,7 @@ const CI = !!process.env['CI'];
 const PWA = process.env['E2E_PWA'] === '1' || existsSync('dist-pwa/sw.js');
 if (PWA) process.env['E2E_PWA_PORT'] ??= String(freePort());
 const PWA_PORT = Number(process.env['E2E_PWA_PORT'] ?? 0);
+const WEBKIT = process.env['E2E_WEBKIT'] === '1';
 /** Must match `TL_WEB_BASE` in the export:web:pwa:fixtures script. */
 const PWA_BASE = '/triangulair';
 
@@ -60,6 +65,7 @@ export default defineConfig({
   },
   projects: [
     { name: 'phone', testIgnore: /pwa\.spec\.ts$/, use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 } } },
+    ...(WEBKIT ? [{ name: 'webkit', testMatch: /photo-formats\.spec\.ts$/, use: { ...devices['Desktop Safari'], viewport: { width: 390, height: 844 } } }] : []),
     ...(PWA
       ? [
           {

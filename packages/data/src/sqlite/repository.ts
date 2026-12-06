@@ -25,6 +25,7 @@ import {
   geometryBBox,
   geometryIntersectsArea,
   haversineM,
+  photoPosition,
   pointInArea,
   representativePoint,
   splitBBox,
@@ -759,12 +760,13 @@ export class Repository {
   private writeMedia(saveId: string, media: readonly MediaRecord[]): void {
     this.db.run(`DELETE FROM media WHERE save_id = ?`, [saveId]);
     for (const m of media) {
+      const at = photoPosition(m);
       this.db.run(
-        `INSERT INTO media (id, save_id, file, thumb, mime, bytes, upload, blurhash, width, height, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO media (id, save_id, file, thumb, mime, bytes, upload, blurhash, width, height, created_at, lat, lon, taken_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           m.id, saveId, m.file, m.thumb ?? null, m.mime ?? null, m.bytes ?? null, m.upload ? JSON.stringify(m.upload) : null,
-          m.blurhash, m.width, m.height, m.createdAt,
+          m.blurhash, m.width, m.height, m.createdAt, at?.lat ?? null, at?.lon ?? null, at?.takenAt ?? null,
         ],
       );
     }
@@ -1327,5 +1329,6 @@ function rowToMedia(r: Record<string, unknown>): MediaRecord {
     width: r.width as number | null,
     height: r.height as number | null,
     createdAt: r.created_at as number,
+    ...(typeof r.lat === 'number' && typeof r.lon === 'number' && { lat: r.lat, lon: r.lon, takenAt: (r.taken_at as number | null) ?? null }),
   };
 }

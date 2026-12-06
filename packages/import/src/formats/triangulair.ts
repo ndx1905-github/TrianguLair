@@ -27,6 +27,7 @@ import {
   cleanCustomName,
   normalizeLangTag,
   parseOsmPlaceId,
+  photoPosition,
   type CommentVisibility,
   type DataStore,
   type ListFilter,
@@ -54,8 +55,10 @@ export const EXPORT_VERSION = 1;
  *    languages), present only when set. An earlier version reads such a file without them.
  * 4: `custom_name` (my name for an OSM place) with `osm_name`, present only when set; `name` is
  *    then my name, so other tools show it. An earlier version reads such a file with my name.
+ * 5: a photo's `lat`, `lon` and `taken_at` (where and when it was taken, kept only when that is at
+ *    the place), present only when set. An earlier version reads such a file without them.
  */
-export const EXPORT_MINOR = 4;
+export const EXPORT_MINOR = 5;
 /** Name of the GeoJSON document inside the archive. */
 export const ARCHIVE_DOCUMENT = 'triangulair.geojson';
 const IMAGE_PATH = /^photos\/[A-Za-z0-9_-]{1,64}\.(webp|avif|jpg)$/;
@@ -76,6 +79,11 @@ export interface ExportPhoto {
   created_at: string;
   /** Owner id of its author (the exporting account). */
   author: string;
+  /** Where it was taken (minor 5; only when that is at the place). */
+  lat?: number;
+  lon?: number;
+  /** When it was taken (minor 5; only with `lat` and `lon`). */
+  taken_at?: string;
   /** Path of the full image in the archive (absent from a plain GeoJSON export). */
   image?: string;
   /** Path of the thumbnail in the archive. */
@@ -213,6 +221,7 @@ export function buildExport(source: DataStore | Repository, opts: ExportOptions 
           height: m.height,
           created_at: iso(m.createdAt),
           author: s.ownerId,
+          ...(typeof m.lat === 'number' && typeof m.lon === 'number' && { lat: m.lat, lon: m.lon, ...(m.takenAt != null && { taken_at: iso(m.takenAt) }) }),
         })),
       }),
     };
@@ -383,8 +392,15 @@ function readPhoto(v: unknown, images: Readonly<Record<string, Uint8Array>> | un
     height: num(m.height),
     ...(created !== undefined && { createdAt: created }),
     ...(typeof m.author === 'string' && { author: m.author }),
+    ...readPosition(m),
     ...(full && thumb && { images: { full, thumb } }),
   };
+}
+
+/** Where and when an exported photo was taken (minor 5), when valid; else nothing. */
+function readPosition(m: Partial<ExportPhoto>): { lat: number; lon: number; takenAt?: number } | Record<string, never> {
+  const at = photoPosition({ lat: m.lat, lon: m.lon, takenAt: ms(m.taken_at) });
+  return at ?? {};
 }
 
 export function parseTriangulairExport(json: unknown, opts: { images?: Readonly<Record<string, Uint8Array>>; limits?: ImportLimits } = {}): ParseResult {

@@ -209,3 +209,17 @@ export function representativePoint(g: PlaceGeometry): LatLon {
   const first = positions(g)[0]!;
   return { lon: first[0]!, lat: first[1]! };
 }
+
+/**
+ * Where and when a photo was taken, as stored: a valid position (both
+ * coordinates, in range, rounded to 1e-6°, about 10 cm) and a date only with
+ * it. Anything else gives no position.
+ */
+export function photoPosition(m: { lat?: unknown; lon?: unknown; takenAt?: unknown }): { lat: number; lon: number; takenAt?: number } | null {
+  const { lat, lon, takenAt } = m;
+  if (typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  const r = (v: number) => Math.round(v * 1e6) / 1e6;
+  const ok = typeof takenAt === 'number' && Number.isSafeInteger(takenAt) && takenAt > 0;
+  return { lat: r(lat), lon: r(lon), ...(ok && { takenAt }) };
+}

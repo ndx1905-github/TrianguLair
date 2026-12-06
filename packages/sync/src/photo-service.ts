@@ -14,7 +14,7 @@
  * only if their verified index lists it (`openPhoto`), so a removed reader, whose old files are
  * deleted and whose new key they never get, fetches nothing.
  */
-import type { DataStore, MediaRecord } from '@triangulair/data';
+import { photoPosition, type DataStore, type MediaRecord } from '@triangulair/data';
 import type { StorageAdapter } from '@triangulair/storage';
 import { ImageFormatError, imageMetadata, sniffImage, stripImageMetadata } from './image-meta.ts';
 import type { SyncLimits } from './limits.ts';
@@ -33,6 +33,14 @@ export interface PhotoInput {
   thumb: Uint8Array;
   width: number;
   height: number;
+  /**
+   * Where and when it was taken, read by the app from the original before it was re-encoded, and
+   * given only when that is at the place (the app's rule): stored on the media record, never in
+   * the image. Both coordinates or neither; the date only with them.
+   */
+  lat?: number;
+  lon?: number;
+  takenAt?: number;
 }
 
 export interface PhotoImage {
@@ -111,7 +119,8 @@ export class Photos {
 
   /**
    * Adds a photo to my save on `placeId` (already recompressed by the app). Metadata (EXIF, GPS,
-   * XMP…) is removed again and the result checked; both images are stored on this device, the
+   * XMP…) is removed again and the result checked; where and when it was taken, when the app gives
+   * it (`input.lat`, `lon`, `takenAt`), goes to the media record; both images are stored on this device, the
    * document records the photo, and the next publication uploads it. Returns the photo id.
    * `createdAt`: the date it was first added (a re-imported export keeps it). `id`: the photo id to
    * use (an import gives the same id to the same source photo, so it is not added twice).
@@ -140,7 +149,8 @@ export class Photos {
     const th = imageHash(thumb);
     this.o.cache.put(file, full, { owner: this.me, kind: 'full', mine: true, mime });
     this.o.cache.put(th, thumb, { owner: this.me, kind: 'thumb', mine: true, mime });
-    return this.o.store.addMedia(placeId, { file, thumb: th, mime, bytes: full.length, width: input.width, height: input.height, ...(opts.createdAt !== undefined && { createdAt: opts.createdAt }), ...(opts.id !== undefined && { id: opts.id }) });
+    const at = photoPosition(input);
+    return this.o.store.addMedia(placeId, { file, thumb: th, mime, bytes: full.length, width: input.width, height: input.height, ...at, ...(opts.createdAt !== undefined && { createdAt: opts.createdAt }), ...(opts.id !== undefined && { id: opts.id }) });
   }
 
   /** Removes one of my photos (everywhere: my devices, then friends at their next read; its files are deleted at the next publication). */

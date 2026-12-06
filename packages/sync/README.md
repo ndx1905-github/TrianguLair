@@ -228,7 +228,9 @@ Places (kind 1), version 1, a GeoJSON FeatureCollection (so a decrypted pack is 
 `photos.ts`, `photo-service.ts`, `media-cache.ts`, `image-meta.ts`; `OwnSync.preparePhotos`. Spec: "recompressed
 on upload (about 1,600 px wide, WebP or AVIF) with a separate thumbnail; friends download the full photo only when
 opening it", "GPS metadata removed on upload", quota full: "photos wait, text goes first", the friends' cache cap
-("their photos are evicted first").
+("their photos are evicted first"). Images never carry metadata; where and when a photo was taken may be given to
+`Photos.add` (`PhotoInput.lat`, `lon`, `takenAt`, which the app keeps only for a photo taken at the place) and is
+stored on the media record of my document (my devices; not in friends' packs).
 
 - **Format caps** (the media format's rules; a reader refuses an image above them, so every client MUST stay
   within them; review photos F-03 and the product decision in docs/reviews/photos.md):

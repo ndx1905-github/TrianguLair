@@ -7,6 +7,31 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Photos from an iPhone in the web app.** Choosing a photo in Safari or the Home Screen web app said "This image
+  cannot be read": iOS Safari refuses an ImageBitmap (and a canvas) above 16.7 MP, and recent iPhones take 24 MP and
+  48 MP photos, so decoding them with `createImageBitmap` failed. The photo is now decoded by an `<img>` element when
+  it is that large or when ImageBitmap fails, and drawn down in halving steps, each canvas within the limit; its EXIF
+  orientation is still applied. The format is read from the file's bytes (iOS may give an empty type), HEIC / HEIF is
+  read where the browser can (Safari 17 and later), and only a HEIC photo the browser truly cannot read gets its own
+  message: "HEIC photos can't be read by this browser: in Settings › Camera › Formats choose Most Compatible, or share
+  the photo as JPEG." On the phone app, the picker hands over the most compatible representation (JPEG for a HEIC
+  photo).
+
+### Changed
+
+- **A photo keeps its position when it was taken at the place.** Its GPS position and the date it was taken are read
+  from the original before re-encoding and kept on the photo when it was taken within 300 m of the place (of a
+  zone's outline): the viewer shows "Taken here · 12 Mar 2025". A photo taken elsewhere loses its position, and the
+  card says why ("This photo was taken 2.4 km from this place: its position was not kept"). Device details (make,
+  model, serial, software) and every other EXIF field are still always removed, and the images still carry no
+  metadata. The card's note now reads "Device details are removed; the photo's position is kept when it was taken at
+  this place." Data: optional `lat`, `lon` and `takenAt` on a photo's value in my document (absent = none; older
+  versions ignore them and keep them), SQLite schema 7 (`media.lat`, `media.lon`, `media.taken_at`), projection
+  version 7; TrianguLair export minor 5 (`lat`, `lon`, `taken_at` on a photo, read back on import). Friends' packs
+  are unchanged: the position stays on my devices.
+
 ## [0.9.0-beta.19] - 2026-12-06
 
 Link places to OpenStreetMap in bulk and review the rest, rename a place, cuisine sub-tags, suggested tag colours and new icons, and one simple way to open any link.

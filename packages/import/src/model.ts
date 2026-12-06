@@ -144,6 +144,10 @@ export interface ImportedPhoto {
   createdAt?: number;
   /** Owner id of its author (always the exporting account: friends' photos are not exported). */
   author?: string;
+  /** Where and when it was taken (kept only when that is at the place). */
+  lat?: number;
+  lon?: number;
+  takenAt?: number;
   /** The images, from the archive (decrypted, without metadata). */
   images?: { full: Uint8Array; thumb: Uint8Array };
 }
