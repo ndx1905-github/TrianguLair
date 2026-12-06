@@ -81,6 +81,12 @@ export interface PlaceRecord extends PlaceSnapshot {
   status: PlaceStatus;
   closedSignals: unknown[] | null;
   osmSyncedAt: number | null;
+  /**
+   * My name for this place (`customName` of my save), set by
+   * `Repository.getPlace` when I gave one: show it instead of `name`
+   * (`shownName`). `name` stays the place's own (OSM) name.
+   */
+  myName?: string;
 }
 
 /**
@@ -114,6 +120,11 @@ export interface SaveRecord {
   priceLevel: PriceLevel | null;
   /** The owner's rating, 1 to 5 stars (null: none). */
   rating: Rating | null;
+  /**
+   * My name for the place (an OSM place's display name override): the app
+   * shows it instead of the OSM name. Null or absent: none. My saves only.
+   */
+  customName?: string | null;
   /** Language of the comment, a BCP-47 tag (null or absent: unknown). See lang.ts. */
   commentLang?: string | null;
   /** Versions of the comment in other languages, by language tag (absent: none). See lang.ts. */

@@ -757,7 +757,7 @@ photos with a placeholder image; pins, clusters, UI, data and credit lines are r
 | --- | --- |
 | `docs/phone-map-clusters.png` | Map zoomed out: clusters in the majority tag color, multi-tag pins, friends' places faded |
 | `docs/phone-map-filters.png` | Filters Bar + Terrace: only the matching places on the map |
-| `docs/phone-place-card.png` | Card of an OSM place: opening line, address, chips, Panoramax photos with credits |
+| `docs/phone-place-card.png` | Card of an OSM place: opening line, address, chips, photos with credits |
 | `docs/phone-add-nearby.png` | Add screen: nearby places by distance, "Already in my places" |
 | `docs/phone-add-search.png`, `docs/phone-add-form.png` | Search as you type, then the save form |
 | `docs/phone-list.png`, `docs/phone-list-search.png` | List (recent), text search in comments |

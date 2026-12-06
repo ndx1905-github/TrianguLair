@@ -24,6 +24,7 @@
  */
 import {
   cleanCommentTr,
+  cleanCustomName,
   normalizeLangTag,
   parseOsmPlaceId,
   type CommentVisibility,
@@ -51,8 +52,10 @@ export const EXPORT_VERSION = 1;
  * 2: `rating` (my rating, 1 to 5 stars, or null). An earlier version reads such a file without it.
  * 3: `comment_lang` and `comment_tr` (the comment's language and my versions of it in other
  *    languages), present only when set. An earlier version reads such a file without them.
+ * 4: `custom_name` (my name for an OSM place) with `osm_name`, present only when set; `name` is
+ *    then my name, so other tools show it. An earlier version reads such a file with my name.
  */
-export const EXPORT_MINOR = 3;
+export const EXPORT_MINOR = 4;
 /** Name of the GeoJSON document inside the archive. */
 export const ARCHIVE_DOCUMENT = 'triangulair.geojson';
 const IMAGE_PATH = /^photos\/[A-Za-z0-9_-]{1,64}\.(webp|avif|jpg)$/;
@@ -134,6 +137,10 @@ export interface ExportProperties {
   comment_lang?: string;
   /** My versions of the comment in other languages (minor 3, only when there are some). */
   comment_tr?: Record<string, string>;
+  /** My name for the place (minor 4, only when set; `name` is then this name). */
+  custom_name?: string;
+  /** The OpenStreetMap name of a place I renamed (minor 4, with `custom_name`). */
+  osm_name?: string;
   sharing: Sharing;
   created_at: string;
   updated_at: string;
@@ -172,7 +179,7 @@ export function buildExport(source: DataStore | Repository, opts: ExportOptions 
     if (!place) continue;
     const media = repo.getMedia(s.id);
     const props: ExportProperties = {
-      name: place.name,
+      name: s.customName ?? place.name,
       osm: place.osmType && place.osmId ? `${place.osmType}/${place.osmId}` : null,
       ...(place.osmType && place.osmId && { osm_url: `https://www.openstreetmap.org/${place.osmType}/${place.osmId}` }),
       category: place.category,
@@ -188,6 +195,7 @@ export function buildExport(source: DataStore | Repository, opts: ExportOptions 
       rating: s.rating,
       ...(s.commentLang && { comment_lang: s.commentLang }),
       ...(s.commentTr && Object.keys(s.commentTr).length > 0 && { comment_tr: { ...s.commentTr } }),
+      ...(s.customName && { custom_name: s.customName, osm_name: place.name }),
       sharing: s.sharing,
       created_at: iso(s.createdAt),
       updated_at: iso(s.updatedAt),
@@ -415,9 +423,11 @@ export function parseTriangulairExport(json: unknown, opts: { images?: Readonly<
     const createdAt = ms(p.created_at);
     const media = Array.isArray(p.media) ? p.media.map((m) => readPhoto(m, opts.images)).filter((m): m is ImportedPhoto => m !== null) : [];
     withoutImages += media.filter((m) => !m.images).length;
+    const customName = typeof p.custom_name === 'string' ? cleanCustomName(p.custom_name) : null;
     places.push({
       key,
-      name: p.name,
+      name: customName && typeof p.osm_name === 'string' && p.osm_name.trim() ? p.osm_name : p.name,
+      ...(customName && { customName }),
       lat: located.lat,
       lon: located.lon!,
       ...(located.shape && { shape: { geometry: located.shape.geometry, ...(p.edge && { edge: p.edge }) } }),

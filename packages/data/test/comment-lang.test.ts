@@ -165,15 +165,15 @@ describe('migration to schema 5 (comment language)', () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   it('adds the columns and projects what the document already holds (written by a newer device)', () => {
-    expect(SCHEMA_VERSION).toBe(5);
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(5);
     const file = join(dir, 'v4.db');
     const s = DataStore.open({ driver: new NodeSqliteDriver(file), meId: ME, actor: hexActor(7) });
     s.putSave({ place: osmPoint(1, 'Napoli', 48.85, 2.35), comment: 'Super', commentLang: 'fr', commentTr: { en: 'Great' } });
-    s.repo.db.exec(`ALTER TABLE saves DROP COLUMN comment_lang; ALTER TABLE saves DROP COLUMN comment_tr; PRAGMA user_version = 4`);
+    s.repo.db.exec(`ALTER TABLE saves DROP COLUMN comment_lang; ALTER TABLE saves DROP COLUMN comment_tr; ALTER TABLE saves DROP COLUMN custom_name; PRAGMA user_version = 4`);
     s.repo.db.run(`UPDATE meta SET value = '4' WHERE key = 'projection_version'`);
     s.close();
     const r = DataStore.open({ driver: new NodeSqliteDriver(file), meId: ME, actor: hexActor(7) });
-    expect(r.repo.db.get<{ user_version: number }>('PRAGMA user_version')!.user_version).toBe(5);
+    expect(r.repo.db.get<{ user_version: number }>('PRAGMA user_version')!.user_version).toBe(SCHEMA_VERSION);
     expect(r.repo.getSave(r.saveId(P1))).toMatchObject({ commentLang: 'fr', commentTr: { en: 'Great' } });
     r.close();
   });

@@ -245,7 +245,7 @@ the web test build) from meeting a v1 promise.
 | Card | Opening hours with opening_hours.js, holidays, "Open, closes at 10 pm" | done | `osm/opening-hours.ts`; `opening-hours.test.ts` | — |
 | Card | Accessibility, terrace, Wi-Fi, vegetarian as pictograms | partial | Terrace, Wi-Fi and diets are text chips; `wheelchair` is deliberately not read (`normalize.ts` header), which contradicts this row | Decide on accessibility; pictograms |
 | Card | Free photos from Commons and Wikidata, with credit | done | `osm/photos/commons.ts`; credit line linking to the source; `photos.test.ts` | — |
-| Card | Street photos from Panoramax; Mapillary as an option | partial | Panoramax done (`osm/photos/panoramax.ts`); no Mapillary | Mapillary option |
+| Card | Street photos from Panoramax; Mapillary as an option | dropped | Street-level imagery removed from the card (it shows the street, not the place): only Commons files tied to the OSM object | — |
 | Card | User photos (mine and friends', by visibility) | missing | See Prioritized gaps 1 | T-111b photos |
 | Card | Wikipedia description via Wikidata | missing | Only the attribution text in `osm/endpoints.ts`; nothing fetches it | Wikipedia excerpt |
 | Card | Info refreshed with the monthly check | done | Every OSM refresh counts as a check (README "Closed places") | — |
@@ -452,7 +452,7 @@ the web test build) from meeting a v1 promise.
 | Attributions | OpenFreeMap and OpenMapTiles in the same line | partial | "OpenFreeMap" present, "© OpenMapTiles" missing (`app/config.ts` `MAP_ATTRIBUTION`) | Fix the attribution line |
 | Attributions | "Report an error" link to OpenStreetMap | missing | Nothing | Fix the attribution line |
 | Attributions | OSM credit on the cards | done | `card.osmAttribution` "Info © OpenStreetMap contributors (ODbL)" (text, no link) | — |
-| Attributions | Commons and Panoramax: author, license and source link under each photo | done | `PlaceCard.tsx` credit line linking to `pageUrl`; `photos.test.ts` | — |
+| Attributions | Commons: author, license and source link under each photo | done | `PlaceCard.tsx` credit line linking to `pageUrl`; `photos.test.ts` | — |
 | Attributions | Wikipedia: "Source: Wikipedia" under the description | missing | No description shown (attribution string ready in `osm/endpoints.ts`) | Wikipedia excerpt |
 | Attributions | ODbL notice in the public GeoJSON | done | `ODBL_ATTRIBUTION` (`sync/public-lists.ts`); e2e `lists-sharing.spec.ts` | — |
 | Attributions | Photon search attribution | done | `add.photonAttribution` on the add screen | — |

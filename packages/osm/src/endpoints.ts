@@ -17,10 +17,6 @@ export interface Endpoints {
   commonsApi: string;
   /** Wikidata action API. */
   wikidataApi: string;
-  /** Panoramax instance (or meta-catalog) API base. */
-  panoramax: string;
-  /** Web page of a Panoramax picture; `{id}` is replaced by the picture id. */
-  panoramaxViewer: string;
 }
 
 export const DEFAULT_ENDPOINTS: Endpoints = {
@@ -35,8 +31,6 @@ export const DEFAULT_ENDPOINTS: Endpoints = {
   osmApi: 'https://api.openstreetmap.org',
   commonsApi: 'https://commons.wikimedia.org/w/api.php',
   wikidataApi: 'https://www.wikidata.org/w/api.php',
-  panoramax: 'https://api.panoramax.xyz/api',
-  panoramaxViewer: 'https://api.panoramax.xyz/#focus=pic&pic={id}',
 };
 
 export function resolveEndpoints(partial?: Partial<Endpoints>): Endpoints {
@@ -48,7 +42,6 @@ export function resolveEndpoints(partial?: Partial<Endpoints>): Endpoints {
     photon: strip(e.photon),
     nominatim: strip(e.nominatim),
     osmApi: strip(e.osmApi),
-    panoramax: strip(e.panoramax),
   };
 }
 

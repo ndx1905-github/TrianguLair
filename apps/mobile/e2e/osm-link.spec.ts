@@ -1,0 +1,216 @@
+/**
+ * Linking my places to OpenStreetMap in bulk (the list's selection, Settings › My places), the
+ * review of the places not linked (list and one by one, kept on the device), the cuisine sub-tags
+ * of the restaurants linked, and the card's photos of a linked museum: only the Wikimedia Commons
+ * image its Wikidata item gives, never a street-level picture. The OSM services are answered
+ * here (`triangulair:e2e.osmLive`, as local-search.spec.ts).
+ */
+import type { Page, Route } from '@playwright/test';
+
+import { autostart, expect, test } from './helpers';
+
+const CORS = { 'access-control-allow-origin': '*' };
+const OVERPASS = /^https:\/\/(overpass-api\.de|overpass\.private\.coffee|overpass\.kumi\.systems)\//;
+
+interface El {
+  type: 'node';
+  id: number;
+  lat: number;
+  lon: number;
+  tags: Record<string, string>;
+}
+
+/** OpenStreetMap around some of the sample places (src/data/demo.ts). */
+const ELEMENTS: El[] = [
+  // Du Pain et des Idées, Le Comptoir du Relais, Musée d’Orsay: one clear match each.
+  { type: 'node', id: 9_100_000_001, lat: 48.87131, lon: 2.36332, tags: { shop: 'bakery', name: 'Du Pain et des Idées' } },
+  { type: 'node', id: 9_100_000_002, lat: 48.85192, lon: 2.33882, tags: { amenity: 'restaurant', name: 'Le Comptoir du Relais', cuisine: 'french;regional' } },
+  {
+    type: 'node',
+    id: 9_100_000_003,
+    lat: 48.86002,
+    lon: 2.32662,
+    tags: {
+      tourism: 'museum',
+      name: 'Musée d’Orsay',
+      wikidata: 'Q23402',
+      // Street-level pictures and a category: never shown on the card.
+      image: 'https://images.mapillary.com/abc/thumb-2048.jpg',
+      mapillary: '123456',
+      wikimedia_commons: 'Category:Musée d’Orsay',
+    },
+  },
+  // Le Baron Rouge: two candidates, a choice to make.
+  { type: 'node', id: 9_100_000_006, lat: 48.84964, lon: 2.37824, tags: { amenity: 'bar', name: 'Le Baron Rouge' } },
+  { type: 'node', id: 9_100_000_016, lat: 48.84985, lon: 2.37848, tags: { amenity: 'bar', name: 'Baron Rouge' } },
+];
+
+interface Net {
+  bbox: string[];
+  all: string[];
+}
+
+async function prepare(page: Page): Promise<Net> {
+  const net: Net = { bbox: [], all: [] };
+  await page.addInitScript(() => localStorage.setItem('triangulair:e2e.osmLive', '1'));
+  page.on('request', (r) => net.all.push(r.url()));
+  await page.route(OVERPASS, async (r: Route) => {
+    const body = decodeURIComponent((r.request().postData() ?? '').replace(/\+/g, ' '));
+    const wanted = [...body.matchAll(/(node|way|rel)\(id:([\d,]+)\)/g)].flatMap((m) => m[2]!.split(',').map(Number));
+    if (wanted.length > 0) {
+      const els = ELEMENTS.filter((e) => wanted.includes(e.id));
+      // Not ours (the fixture places' monthly check): the server is busy.
+      if (els.length === 0) return r.fulfill({ status: 504, headers: CORS, body: 'busy' });
+      return r.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify({ elements: els }) });
+    }
+    net.bbox.push(body);
+    return r.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify({ elements: ELEMENTS }) });
+  });
+  await page.route('https://photon.komoot.io/**', (r) =>
+    r.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify({ type: 'FeatureCollection', features: [] }) }),
+  );
+  await page.route('https://www.wikidata.org/**', (r) =>
+    r.fulfill({
+      status: 200,
+      headers: CORS,
+      contentType: 'application/json',
+      body: JSON.stringify({ entities: { Q23402: { claims: { P18: [{ rank: 'normal', mainsnak: { snaktype: 'value', datavalue: { value: 'Orsay test hall.jpg' } } }] } } } }),
+    }),
+  );
+  await page.route('https://commons.wikimedia.org/**', (r) =>
+    r.fulfill({
+      status: 200,
+      headers: CORS,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        query: {
+          pages: [
+            {
+              title: 'File:Orsay test hall.jpg',
+              imageinfo: [
+                {
+                  url: 'https://upload.wikimedia.org/wikipedia/commons/a/ab/Orsay_test_hall.jpg',
+                  thumburl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Orsay_test_hall.jpg/480px-Orsay_test_hall.jpg',
+                  descriptionurl: 'https://commons.wikimedia.org/wiki/File:Orsay_test_hall.jpg',
+                  mime: 'image/jpeg',
+                  extmetadata: { Artist: { value: 'Jeanne Exemple' }, LicenseShortName: { value: 'CC BY-SA 4.0' } },
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    }),
+  );
+  return net;
+}
+
+async function openList(page: Page): Promise<void> {
+  await page.goto(autostart('/list'));
+  await expect(page.getByTestId('row-Le Baron Rouge')).toBeVisible({ timeout: 30_000 });
+}
+
+test('the list’s selection: link the confident matches in one action, undo, link again, add the cuisines', async ({ page }) => {
+  const net = await prepare(page);
+  await openList(page);
+  await page.getByTestId('list-select').click();
+  for (const name of ['Du Pain et des Idées', 'Le Comptoir du Relais', 'Le Baron Rouge', 'Jardin du Luxembourg']) await page.getByTestId(`row-${name}`).click();
+  await page.getByTestId('bulk-osm-link').click();
+
+  await expect(page.getByTestId('osm-link-count')).toHaveText('4 selected places are not linked to OpenStreetMap.');
+  await page.getByTestId('osm-link-start').click();
+  const summary = page.getByTestId('osm-link-summary');
+  await expect(summary).toBeVisible();
+  await expect(summary.getByTestId('osm-link-confident')).toHaveText('2 confident matches');
+  await expect(summary.getByTestId('osm-link-doubtful')).toHaveText('1 to check (several candidates)');
+  await expect(summary.getByTestId('osm-link-none')).toHaveText('1 not found');
+  await expect(summary.getByTestId('osm-link-match-Du Pain et des Idées')).toContainText('→ Du Pain et des Idées');
+  // The four places in one batched bbox query.
+  expect(net.bbox.length).toBe(1);
+
+  await page.getByTestId('osm-link-confirm').click();
+  await expect(page.getByTestId('osm-link-done')).toContainText('2 places linked to OpenStreetMap.');
+  await page.getByTestId('osm-link-undo').click();
+  await expect(page.getByTestId('osm-link-undone')).toContainText('Undone: 2 places are back to your own points.');
+
+  // Again, and this time it stays.
+  await page.getByTestId('osm-link-start').click();
+  await page.getByTestId('osm-link-confirm').click();
+  await expect(page.getByTestId('osm-link-done')).toContainText('2 places linked to OpenStreetMap.');
+  await expect(page.getByTestId('osm-link-count')).toHaveText('2 selected places are not linked to OpenStreetMap.');
+
+  // The restaurant linked has a cuisine on OpenStreetMap: offered, listed first, added on confirmation.
+  await page.getByTestId('cuisine-bulk-offer').click();
+  await expect(page.getByTestId('cuisine-bulk-row-Le Comptoir du Relais')).toHaveText('Le Comptoir du Relais: French (new), Regional (new) (under “Restaurant”)');
+  await page.getByTestId('cuisine-bulk-confirm').click();
+  await expect(page.getByTestId('cuisine-bulk-done')).toHaveText('Cuisines added to 1 restaurant.');
+
+  // Its card: the OpenStreetMap place, my tags kept, the new sub-tags there.
+  await page.waitForTimeout(1500); // the database file is written after a short debounce
+  await page.goto(autostart('/place/osm%3Anode%2F9100000002'));
+  const card = page.getByTestId('place-card');
+  await expect(card).toContainText('Le Comptoir du Relais');
+  await expect(card.getByTestId('card-tag-French')).toBeVisible();
+  await expect(card.getByTestId('card-tag-Regional')).toBeVisible();
+});
+
+test('review the places not linked: in a list, then one by one; kept on the device; the card shows no street-level picture', async ({ page }) => {
+  const net = await prepare(page);
+  await page.goto(autostart('/settings'));
+  await page.getByTestId('settings-osm-link').click();
+  await expect(page.getByTestId('osm-link-count')).toHaveText(/^\d+ of your places are not linked to OpenStreetMap\.$/);
+  await page.getByTestId('osm-link-start').click();
+  await expect(page.getByTestId('osm-link-confident')).toHaveText('3 confident matches');
+  await page.getByTestId('osm-link-review').click();
+
+  // The list: the place with a choice to make first, the others "Nothing found".
+  const list = page.getByTestId('osm-review-list');
+  await expect(list.getByTestId('osm-review-row-Le Baron Rouge')).toContainText('Baron Rouge');
+  await expect(list.getByTestId('osm-review-row-Jardin du Luxembourg')).toContainText('Nothing found on OpenStreetMap');
+  await list.getByTestId('osm-review-row-Jardin du Luxembourg').click();
+  await list.getByTestId('osm-review-row-Sacré-Cœur steps').click();
+  await page.getByTestId('osm-review-bulk-keep').click();
+  await expect(list.getByTestId('osm-review-row-Jardin du Luxembourg')).toHaveCount(0);
+  await expect(page.getByTestId('osm-review-progress')).toContainText('2 kept as your own points');
+  await list.getByTestId('osm-review-row-Musée d’Orsay').click();
+  await expect(page.getByTestId('osm-review-bulk-link')).toHaveText('Link to the suggestion (1)');
+  await page.getByTestId('osm-review-bulk-link').click();
+  await expect(page.getByTestId('osm-review-done')).toContainText('1 place linked to OpenStreetMap.');
+  await expect(list.getByTestId('osm-review-row-Musée d’Orsay')).toHaveCount(0);
+
+  // One by one: Le Baron Rouge and its two candidates on a small map.
+  await page.getByTestId('osm-review-mode').getByText('One by one').click();
+  const card = page.getByTestId('osm-review-card');
+  await expect(card.getByTestId('osm-review-name')).toHaveText('Le Baron Rouge');
+  await expect(card.getByTestId('osm-review-map')).toBeVisible();
+  const first = await card.getByTestId('osm-review-chosen').textContent();
+  await card.getByTestId('osm-review-another').click();
+  await expect(card.getByTestId('osm-review-chosen')).not.toHaveText(first!);
+  await expect(card.getByTestId('osm-review-chosen')).toContainText('% similar');
+  await card.getByTestId('osm-review-link').click();
+  await expect(page.getByTestId('osm-review-done')).toContainText('1 place linked to OpenStreetMap.');
+  await expect(card.getByTestId('osm-review-name')).not.toHaveText('Le Baron Rouge');
+  const next = await card.getByTestId('osm-review-name').textContent();
+  await card.getByTestId('osm-review-next').click();
+  await expect(card.getByTestId('osm-review-name')).not.toHaveText(next!);
+  await card.getByTestId('osm-review-keep').click();
+  await expect(page.getByTestId('osm-review-progress')).toContainText('3 kept as your own points');
+
+  // Kept on this device: after a reload, the same review.
+  await page.waitForTimeout(1500);
+  await page.goto(autostart('/osm-review'));
+  await expect(page.getByTestId('osm-review-progress')).toContainText('3 kept as your own points');
+  await expect(page.getByTestId('osm-review-row-Jardin du Luxembourg')).toHaveCount(0);
+  await expect(page.getByTestId('osm-review-row-Le Baron Rouge')).toHaveCount(0);
+
+  // The museum linked: its card shows the image of its Wikidata item, credited; no street-level
+  // picture (its image= is a Mapillary one), no category browsing.
+  await page.goto(autostart('/place/osm%3Anode%2F9100000003'));
+  const place = page.getByTestId('place-card');
+  await expect(place.getByTestId('photos')).toBeVisible();
+  await expect(place.getByTestId('photo-credit')).toHaveText('Photo: Jeanne Exemple, CC BY-SA 4.0, via Wikimedia Commons');
+  await expect(place.getByTestId('photo-origin')).toHaveText('Image of its Wikidata item');
+  expect(net.all.some((u) => /wikidata\.org/.test(u))).toBe(true);
+  expect(net.all.filter((u) => /mapillary|panoramax|kartaview|openstreetcam/i.test(u))).toEqual([]);
+  expect(net.all.filter((u) => u.includes('categorymembers'))).toEqual([]);
+});

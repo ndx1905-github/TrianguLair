@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { parseOsmPlaceId, type SavePatch } from '@triangulair/data';
+import { parseOsmPlaceId, shownName, type SavePatch } from '@triangulair/data';
 import type { Photo } from '@triangulair/osm';
 
 import { usePathname, useRouter } from 'expo-router';
@@ -26,6 +26,9 @@ import { SaveEditor, type SaveFields } from './SaveEditor';
 import { FriendsSection } from '../sync/FriendsSection';
 import { PhotoGallery } from '../photos/PhotoGallery';
 import { CommentsSection } from './CommentsSection';
+import { CuisineSection } from './CuisineSection';
+import { NameField } from './NameField';
+import { isKept } from '../osmLink/useReview';
 import { Banner, Button, Pill, SectionTitle } from './ui';
 import { RatingBadge } from './RatingStars';
 import { tagPath } from '../tags/tree';
@@ -219,6 +222,13 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
     showPlace(from.id);
   };
 
+  const name = shownName(place);
+  const rename = (next: string | null) => {
+    if (!save) return;
+    if (place.osmType) mutate((s) => s.updateSave(placeId, { customName: next }));
+    else if (next) mutate((s) => s.updateSave(placeId, { name: next }));
+  };
+
   const tagsById = new Map(tags.map((x) => [x.id, x]));
   const myTags = (fields?.tagIds ?? []).map((id) => tagsById.get(id)).filter((x): x is (typeof tags)[number] => !!x);
   const toneColor = card.opening?.tone === 'open' ? c.open : card.opening?.tone === 'closed' ? c.closed : c.textMuted;
@@ -228,7 +238,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
           <Text style={[styles.name, { color: c.text }]} accessibilityRole="header" maxFontSizeMultiplier={2}>
-            {place.name}
+            {name}
           </Text>
           <Text style={[styles.meta, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
             {card.category}
@@ -239,7 +249,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
           <Pressable
             onPress={() => setMode(manage ? 'read' : 'manage')}
             accessibilityRole="button"
-            accessibilityLabel={manage ? t('card.doneA11y') : t('card.manageA11y', { name: place.name })}
+            accessibilityLabel={manage ? t('card.doneA11y') : t('card.manageA11y', { name })}
             hitSlop={6}
             style={[styles.modeBtn, { backgroundColor: manage ? c.accent : c.surfaceAlt }]}
             testID={manage ? 'card-done' : 'card-manage'}
@@ -294,7 +304,11 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
 
       {manage ? (
         <>
-          {save && !place.osmType && place.kind !== 'zone' && <LinkOsmSection place={place} onLink={linkToOsm} />}
+          {save && place.kind !== 'zone' && (
+            <NameField placeName={place.name} customName={save.customName ?? null} osm={!!place.osmType} onCommit={rename} />
+          )}
+          {save && !place.osmType && place.kind !== 'zone' && !isKept(place.id) && <LinkOsmSection place={place} onLink={linkToOsm} />}
+          {save && place.osmType && <CuisineSection key={placeId} place={place} save={save} />}
           <ClosureSection place={place} mine={!!save} />
           {card.opening && (
             <Text style={[styles.opening, { color: toneColor }]} maxFontSizeMultiplier={2} testID="opening-line">
@@ -389,7 +403,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
                         label={t('card.delete')}
                         onPress={() => {
                           mutate((s) => s.deleteSave(placeId));
-                          setTrashed({ placeId, name: place.name });
+                          setTrashed({ placeId, name });
                           setConfirmDelete(false);
                           onDeleted?.();
                         }}
@@ -451,7 +465,11 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
   );
 }
 
-/** Free photos of the place (Wikimedia Commons, Panoramax), each with its credit line. */
+/**
+ * Photos of the place from Wikimedia Commons, only those its OpenStreetMap tags tie to it (a
+ * `wikimedia_commons` file, the image of its Wikidata item): never street-level imagery. Each
+ * with its credit line, and how it is tied to the place.
+ */
 function OsmPhotos({ photos }: { photos: readonly Photo[] }) {
   const c = useUiColors();
   const { t } = useI18n();
@@ -462,18 +480,13 @@ function OsmPhotos({ photos }: { photos: readonly Photo[] }) {
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photos} testID="photos">
         {photos.map((p) => (
           <View key={p.id} style={styles.photo}>
-            <Image
-              source={{ uri: p.thumbnailUrl || p.url }}
-              style={[styles.photoImg, { backgroundColor: c.surfaceAlt }]}
-              accessibilityLabel={p.streetLevel ? t('card.streetPhoto') : t('card.photo')}
-            />
+            <Image source={{ uri: p.thumbnailUrl || p.url }} style={[styles.photoImg, { backgroundColor: c.surfaceAlt }]} accessibilityLabel={t('card.photo')} />
             <Pressable onPress={() => void Linking.openURL(p.pageUrl)} accessibilityRole="link">
               <Text style={[styles.credit, { color: c.textMuted }]} maxFontSizeMultiplier={1.8} testID="photo-credit">
-                {t('card.photoCredit', {
-                  author: p.author ?? t('card.unknownAuthor'),
-                  license: p.license.name,
-                  source: p.source === 'panoramax' ? 'Panoramax' : 'Wikimedia Commons',
-                })}
+                {t('card.photoCredit', { author: p.author ?? t('card.unknownAuthor'), license: p.license.name, source: 'Wikimedia Commons' })}
+              </Text>
+              <Text style={[styles.credit, { color: c.textMuted }]} maxFontSizeMultiplier={1.8} testID="photo-origin">
+                {t(p.origin === 'wikidata' ? 'card.photoFromWikidata' : 'card.photoFromOsm')}
               </Text>
             </Pressable>
           </View>

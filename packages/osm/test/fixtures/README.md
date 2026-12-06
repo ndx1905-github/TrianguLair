@@ -3,8 +3,7 @@
 These responses are **synthetic**: they were written by hand from the
 documented response formats of each service (Overpass JSON output, Photon
 GeoJSON, Nominatim `jsonv2`, OSM API 0.6 JSON, MediaWiki/Commons
-`formatversion=2` with `extmetadata`, Wikidata `wbgetentities`, Panoramax
-STAC search), because the development sandbox had no access to the live
+`formatversion=2` with `extmetadata`, Wikidata `wbgetentities`), because the development sandbox had no access to the live
 services. Places, people, ids and photo files are fictional.
 
 Before relying on a format detail, re-record a real answer and compare:

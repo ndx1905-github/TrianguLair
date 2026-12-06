@@ -429,6 +429,7 @@ export async function applyImport(store: DataStore, plan: ImportPlan, opts: Appl
             ...(place.status && { status: place.status }),
             ...(place.priceLevel && { priceLevel: place.priceLevel }),
             ...(place.rating !== undefined && { rating: place.rating }),
+            ...(place.customName && 'osm' in snapshot && snapshot.osm && { customName: place.customName }),
             ...(place.comment && place.commentLang && { commentLang: place.commentLang }),
             ...(place.comment && place.commentTr && Object.keys(place.commentTr).length > 0 && { commentTr: place.commentTr }),
             ...(place.sharing && { sharing: place.sharing }),

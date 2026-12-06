@@ -1,6 +1,6 @@
 # @triangulair/osm
 
-OpenStreetMap client for TrianguLair (tasks T-106, and the pure parts of T-107 and T-113): nearby places and place details from Overpass, search with Photon and Nominatim, typed place cards, opening hours, free photos (Wikimedia Commons, Panoramax) and closed-place detection. Fetch-based, no DOM: it runs in React Native, browsers and Node.
+OpenStreetMap client for TrianguLair (tasks T-106, and the pure parts of T-107 and T-113): nearby places and place details from Overpass, search with Photon and Nominatim, typed place cards, opening hours, free photos of the place (Wikimedia Commons files its tags tie to it, never street-level imagery) and closed-place detection. Fetch-based, no DOM: it runs in React Native, browsers and Node.
 
 License: MPL-2.0. Dependency: [opening_hours](https://github.com/opening-hours/opening_hours.js) (LGPL-3.0-only, see Open questions).
 
@@ -33,7 +33,7 @@ describeOpening(openingStatus(card.openingHours, new Date(), openingContextOf(ca
 | `categories.ts` | Stable category ids (`CATEGORY_IDS`), groups and suggested Maki icons |
 | `normalize.ts` | `normalizeElement` → `PlaceInfo` (cuisine, `diet:*`, terrace, happy hours, reservation, fee/charge, contact, address…) |
 | `opening-hours.ts` | `openingStatus`, `isOpenAt`, `happyHourStatus`, `openIntervals`, English reference wording |
-| `photos/` | `CommonsClient` (image / wikimedia_commons / wikidata), `PanoramaxClient`, `Photo` with license and credit line |
+| `photos/` | `CommonsClient` (only `wikimedia_commons=File:…` and the Wikidata item's P18 image; never `image=` nor a category), `Photo` with license, credit line and how it is tied to the place |
 | `closure/` | `osmSignals`, `reportSignals`, `assessClosure`, monthly schedule, `ClosureChecker` |
 | `osmapi.ts` | OSM API lookups, only to confirm deletions |
 
@@ -49,7 +49,6 @@ describeOpening(openingStatus(card.openingHours, new Date(), openingContextOf(ca
 | Overpass | One query in flight per endpoint, 1 s between queries, 429/504 pause the endpoint (`Retry-After`), failover to the next endpoint, results cached, refreshes batched (100 ids per query), monthly at most per place. Bulk queries (`inBBoxes`, import): up to 50 bboxes per query, no retry on the same endpoint (a 429/5xx/timeout moves to the next at once and sets that endpoint aside for 30 s, doubling up to 5 min), a `lane` so two callers start on two endpoints, not cached. |
 | OSM API | Only for elements Overpass no longer returns, at most 10 per run, 1 request per second. |
 | Wikimedia | Serial requests, titles batched, metadata cached 30 days, `origin=*`. |
-| Panoramax | Two requests in flight at most, cached 7 days. |
 
 Attributions to show: `ATTRIBUTIONS` (OSM, search), and `photo.attribution` / `photo.license` / `photo.pageUrl` under every photo.
 
@@ -58,7 +57,7 @@ Attributions to show: `ATTRIBUTIONS` (OSM, search), and `photo.attribution` / `p
 - opening_hours.js is LGPL-3.0-only (the SPEC names it): check compatibility with App Store distribution of a bundled JS app (T-008), or isolate it so it can be replaced.
 - Opening hours are evaluated in the device's time zone; a place in another time zone shows the wrong state.
 - Holidays need the country (`addr:country`, or a fallback such as reverse geocoding); without it holiday rules are ignored and flagged.
-- The Panoramax viewer link template and the public Overpass failover instance are defaults to confirm.
+- The public Overpass failover instance is a default to confirm.
 - Fixtures were written from the documented formats; re-record real answers once network access is available.
 
 ## Tests

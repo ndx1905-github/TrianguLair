@@ -36,7 +36,7 @@ Settings › Friends. Hosting it next to Nextcloud on YunoHost: [docs/self-host-
 - **One key per person**: you decide which content each friend's key can open.
   Revoking a friend means they can no longer read new or re-encrypted content.
 - **Open data**: places come from OpenStreetMap (Overpass, Photon/Nominatim),
-  photos from Wikimedia Commons and Panoramax, base map from OpenFreeMap.
+  photos of the place from Wikimedia Commons (only those its OSM tags tie to it), base map from OpenFreeMap.
 - **Interoperable**: public lists are plain GeoJSON, viewable in uMap.
 
 ## Repository layout

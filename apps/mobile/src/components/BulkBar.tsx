@@ -1,6 +1,7 @@
 /**
  * The bottom bar of the list's "Select" mode (beta feedback: delete or edit many places at once):
- * "Delete (N)", "Add to a list", "Tag", "Status". Each runs one `DataStore.bulkEdit`, a single
+ * "Delete (N)", "Add to a list", "Tag", "Status", and "OpenStreetMap" (link the selection to
+ * OpenStreetMap: the bulk tool, osm-link.tsx). Each edit runs one `DataStore.bulkEdit`, a single
  * change of my document, so the sync publishes it once. Only my saves are edited: friends' places
  * in the selection are skipped, and every panel says so.
  *
@@ -9,6 +10,7 @@
  */
 import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import type { BulkEdit, SaveStatus } from '@triangulair/data';
 
 import { useData } from '../data/DataProvider';
@@ -44,6 +46,7 @@ export function BulkBar({
   const { t } = useI18n();
   const { repo, version, mutate } = useData();
   const { setTrashed } = useAppState();
+  const router = useRouter();
   const [panel, setPanel] = useState<Panel>('none');
   const [tagMode, setTagMode] = useState<'add' | 'remove'>('add');
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -165,6 +168,16 @@ export function BulkBar({
         <Button kind="secondary" label={t('bulk.toList')} onPress={() => toggle('list')} disabled={disabled} testID="bulk-to-list" />
         <Button kind="secondary" label={t('bulk.tag')} onPress={() => toggle('tag')} disabled={disabled} testID="bulk-tag" />
         <Button kind="secondary" label={t('bulk.status')} onPress={() => toggle('status')} disabled={disabled} testID="bulk-status" />
+        <Button
+          kind="secondary"
+          label={t('bulk.osmLink')}
+          onPress={() => {
+            router.push({ pathname: '/osm-link', params: { ids: mine.join(',') } });
+            onDone(null);
+          }}
+          disabled={disabled}
+          testID="bulk-osm-link"
+        />
       </View>
       {disabled && friends > 0 ? skippedNote : null}
     </View>
