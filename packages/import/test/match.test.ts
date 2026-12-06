@@ -13,6 +13,7 @@ import {
   placesBBox,
   type BBoxLike,
   type OsmLookup,
+  checkLink,
   classify,
   matchPlaces,
   osmLookupFromClient,
@@ -94,6 +95,74 @@ describe('classify (pure)', () => {
   it('the address helps when the name is generic', () => {
     const withAddress = classify(place('Trattoria', 48.8592, 2.3622, { address: '12 Rue de Bretagne, 75003 Paris' }), pois);
     expect(withAddress.candidates[0]?.name).toBe('Trattoria Da Lucia');
+  });
+});
+
+describe('place names of the area are no evidence (invented names)', () => {
+  // About 100 m east of my pin, in an invented corner of Lisbon.
+  const at = { lat: 38.7101, lon: -9.1402 };
+  const east = (m: number) => at.lon + m / (111_320 * Math.cos((at.lat * Math.PI) / 180));
+  const poi = (id: number, name: string, m: number, category: string, tags: Record<string, string> = {}): OsmCandidate => ({
+    ref: { type: 'node', id },
+    name,
+    lat: at.lat,
+    lon: east(m),
+    category,
+    tags: { name, ...tags },
+  });
+
+  it('"<Distinctive> <City>" next to "<City> <Generic>" (100 m): not found, the neighbour only as a place nearby', () => {
+    for (const tags of [{ 'addr:city': 'Lisbon' }, {}]) {
+      const m = classify(place('Red Heron Lisbon', at.lat, at.lon, tags['addr:city'] ? {} : { address: '12 Rua Nova, 1100-001 Lisbon' }), [
+        poi(1, 'Lisbon Burger', 100, 'amenity=fast_food', tags),
+      ]);
+      expect(m.kind).toBe('manual');
+      expect(m.candidates.map((c) => [c.name, c.nearby, c.shared])).toEqual([['Lisbon Burger', true, []]]);
+      expect(m.candidates[0]!.similarity).toBeLessThanOrEqual(0.3);
+    }
+    // Generic words in common are no evidence either ("Kebab", "Pizza").
+    const k = classify(place('Black Gull Kebab Lisbon', at.lat, at.lon), [poi(2, 'Lisbon Kebab', 40, 'amenity=fast_food', { 'addr:city': 'Lisbon' })]);
+    expect(k.kind).toBe('manual');
+  });
+
+  it('"<Distinctive> <City>" and OSM "<Distinctive>": matched, the shared words told; the city neighbour comes after', () => {
+    const m = classify(place('Red Heron Lisbon', at.lat, at.lon), [
+      poi(1, 'Lisbon Burger', 30, 'amenity=fast_food', { 'addr:city': 'Lisbon' }),
+      poi(3, 'Red Heron', 60, 'amenity=bar', { 'addr:city': 'Lisbon' }),
+    ]);
+    expect(m.kind).toBe('matched');
+    if (m.kind !== 'matched') return;
+    expect(m.best.ref.id).toBe(3);
+    expect(m.best.shared).toEqual(['red', 'heron']);
+    expect(m.candidates.map((c) => c.ref.id)).toEqual([3]);
+  });
+
+  it('the city name in the middle, or a district name, is set aside too', () => {
+    const m = classify(place('Red Lisbon Heron', at.lat, at.lon), [poi(1, 'Lisbon Grill', 20, 'amenity=restaurant'), poi(3, 'Red Heron', 50, 'amenity=bar', { 'addr:city': 'Lisbon' })]);
+    expect(m.kind).toBe('matched');
+    if (m.kind === 'matched') expect(m.best.ref.id).toBe(3);
+    const d = classify(place('Blue Tern Alverdia', at.lat, at.lon), [poi(4, 'Alverdia Pizza', 70, 'amenity=restaurant', { 'addr:suburb': 'Alverdia', 'addr:city': 'Lisbon' })]);
+    expect(d.kind).toBe('manual');
+    // From the text search's localities as well (a district Photon found).
+    const e = classify(place('Blue Tern Alverdia', at.lat, at.lon), [poi(4, 'Alverdia Pizza', 70, 'amenity=restaurant')], undefined, undefined, ['Alverdia', 'Lisbon, Portugal']);
+    expect(e.kind).toBe('manual');
+  });
+
+  it('a name made only of the city and a generic word matches only the very same words', () => {
+    const near = [poi(1, 'Lisbon Burger', 20, 'amenity=fast_food', { 'addr:city': 'Lisbon' }), poi(2, 'Lisbon Bistro', 30, 'amenity=restaurant', { 'addr:city': 'Lisbon' })];
+    const m = classify(place('Burger Lisbon', at.lat, at.lon), near);
+    expect(m.kind).toBe('matched');
+    if (m.kind === 'matched') expect(m.best.ref.id).toBe(1);
+    expect(classify(place('Lisbon Kebab', at.lat, at.lon), near).kind).toBe('manual');
+  });
+
+  it('confident only when the shared words cover most of the shorter name, within the category’s plausible distance', () => {
+    // One word of three in common: to check, never automatic.
+    const partial = classify(place('Red Heron Tavern Sintrana', at.lat, at.lon), [poi(5, 'Red Heron', 20, 'amenity=bar')]);
+    expect(partial.kind).not.toBe('manual');
+    // A café 450 m away with the very name: to check; a park as far: matched.
+    expect(classify(place('Velmora Quinteiro', at.lat, at.lon), [poi(6, 'Velmora Quinteiro', 450, 'amenity=cafe')]).kind).toBe('ambiguous');
+    expect(classify(place('Velmora Quinteiro', at.lat, at.lon), [poi(7, 'Velmora Quinteiro', 450, 'leisure=park')]).kind).toBe('matched');
   });
 });
 
@@ -363,5 +432,29 @@ describe('progressive results, second pass, cell cache', () => {
     expect(c.bbox.south).toBeLessThanOrEqual(48.8501);
     expect(c.bbox.north).toBeGreaterThanOrEqual(48.8539);
     expect(c.bbox.north - c.bbox.south).toBeCloseTo(2 * CELL_DEG, 6);
+  });
+});
+
+describe('checkLink (a link already made, today’s rules)', () => {
+  const at = { lat: 38.7101, lon: -9.1402 };
+  const c = (name: string, dLon = 0, category = 'amenity=fast_food', tags: Record<string, string> = {}): OsmCandidate => ({
+    ref: { type: 'node', id: 1 },
+    name,
+    lat: at.lat,
+    lon: at.lon + dLon,
+    category,
+    tags: { name, ...tags },
+  });
+
+  it('only the city in common: suspicious; the distinctive words in common: ok; far for its category: suspicious', () => {
+    const wrong = checkLink(place('Red Heron Lisbon', at.lat, at.lon), c('Lisbon Burger', 0.001, 'amenity=fast_food', { 'addr:city': 'Lisbon' }));
+    expect(wrong).toMatchObject({ verdict: 'suspicious', concerns: ['no-shared-words'], shared: [] });
+    const right = checkLink(place('Red Heron Lisbon', at.lat, at.lon), c('Red Heron', 0.0005, 'amenity=bar', { 'addr:city': 'Lisbon' }));
+    expect(right).toMatchObject({ verdict: 'ok', concerns: [], shared: ['red', 'heron'] });
+    const far = checkLink(place('Red Heron', at.lat, at.lon), c('Red Heron', 0.008, 'amenity=bar'));
+    expect(far.concerns).toEqual(['far']);
+    // Position unknown: the name only.
+    expect(checkLink(place('Red Heron'), c('Red Heron', 0.008, 'amenity=bar')).verdict).toBe('ok');
+    expect(checkLink(place('Red Heron Sintrana'), c('Heron Marvila', 0, 'amenity=bar')).concerns).toEqual(['partial-name']);
   });
 });

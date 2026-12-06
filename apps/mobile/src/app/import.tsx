@@ -66,6 +66,9 @@ import { ColumnMappingEditor, PreviewRow, ProgressBar, TagMappingRow } from '../
 import { pickImportFile, saveExportFile } from '../importExport/files';
 import { firstGroup, GROUP_ORDER, itemsByGroup, LAST_IMPORT_KEY, previewWarnings, serializeReport, toWrite, undoableReport, UNDO_DAYS } from '../importExport/logic';
 import { osmClient } from '../osm/client';
+import { importLinkRecords } from '../osmLink/match';
+import { recordLinks } from '../osmLink/review';
+import { updateReview } from '../osmLink/useReview';
 import { usePhotosService } from '../photos/usePhotos';
 import { processDownloaded } from '../photos/pick';
 import { photoQuality, QUALITY } from '../photos/model';
@@ -241,6 +244,8 @@ function ImportScreen() {
       });
       // Places written "maybe closed": one grouped What's new entry ("N imported places may no longer exist…").
       recordDetections(store, importedMaybeClosed(store.repo, report), 'import');
+      // The links to OpenStreetMap the import made, remembered on this device (to check them later).
+      updateReview((s) => recordLinks(s, importLinkRecords(store.repo, report)));
       setSetting(LAST_IMPORT_KEY, serializeReport(report));
       setLastImport(undoableReport(serializeReport(report), Date.now()));
       setStep({ kind: 'done', report });

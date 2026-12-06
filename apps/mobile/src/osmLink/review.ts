@@ -2,7 +2,12 @@
  * Reviewing my places not linked to OpenStreetMap, in bulk or one by one: what I decided and the
  * candidates found, kept on this device (the review resumes where I left it, without asking the
  * servers again). A place I keep as my own point ("not on OpenStreetMap") is never proposed again
- * (bulk tool, review, card); "Skip" only moves it to the end of the queue.
+ * (bulk tool, review, card); "Skip" only moves it to the end of the queue; a candidate I refused
+ * ("Not this one") is never proposed again for that place.
+ *
+ * The links made here (bulk tool, review, card, import) are remembered on this device too: my name
+ * and position before the link, so a wrong link can be checked and undone later (audit.ts). Only on
+ * this device: my former names and positions are not written to my document (nor shared).
  *
  * Pure state functions, unit-tested; `loadReview` / `saveReview` read and write the device value.
  */
@@ -14,6 +19,23 @@ export const REVIEW_KEY = 'osmLink:review';
 const MAX_CANDIDATES = 4;
 /** Places whose candidates are kept (the oldest found are dropped past it). */
 const MAX_PLACES = 2000;
+/** Links remembered (the oldest are dropped past it). */
+const MAX_LINKS = 5000;
+
+/** A link to OpenStreetMap made on this device: what my place was before it. */
+export interface LinkRecord {
+  /** My place before the link: its id, my name for it, its position and category. */
+  from: { id: string; name: string; lat?: number; lon?: number; category?: string | null };
+  /** The OSM place's name when linked. */
+  osmName: string;
+  /** When (ms). */
+  at: number;
+  /** Linked without my choosing the candidate (a confident match linked in bulk, or by the import). */
+  auto: boolean;
+  via: 'bulk' | 'review' | 'card' | 'import';
+  /** The localities the OSM place told when linked (its tags may not be on this device). */
+  localities?: string[];
+}
 
 /** A match as kept on the device: no OSM tags (fetched again by the card after a link). */
 export interface StoredMatch {
@@ -33,9 +55,15 @@ export interface ReviewState {
   matches: Record<string, StoredMatch>;
   /** The place shown last in the one-by-one queue. */
   current: string | null;
+  /** Candidates refused ("Not this one"), by place id: OSM references `type/id`. */
+  refused: Record<string, string[]>;
+  /** Links made on this device, by the OSM place id my save is on now. */
+  links: Record<string, LinkRecord>;
+  /** Links checked and kept (audit): OSM place ids. */
+  linksKept: string[];
 }
 
-export const emptyReview = (): ReviewState => ({ v: 1, kept: [], skipped: [], matches: {}, current: null });
+export const emptyReview = (): ReviewState => ({ v: 1, kept: [], skipped: [], matches: {}, current: null, refused: {}, links: {}, linksKept: [] });
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string'))] : []);
 
@@ -50,7 +78,36 @@ export function parseReview(text: string | null): ReviewState {
       if (!m || !Array.isArray(m.candidates) || typeof m.kind !== 'string') continue;
       matches[id] = { kind: m.kind, candidates: m.candidates.filter((c) => c && c.ref && typeof c.name === 'string'), at: Number(m.at) || 0 };
     }
-    return { v: 1, kept: strings(o.kept), skipped: strings(o.skipped), matches, current: typeof o.current === 'string' ? o.current : null };
+    const refused: Record<string, string[]> = {};
+    for (const [id, refs] of Object.entries(o.refused ?? {})) {
+      const list = strings(refs);
+      if (list.length > 0) refused[id] = list;
+    }
+    const links: Record<string, LinkRecord> = {};
+    for (const [id, l] of Object.entries(o.links ?? {})) {
+      if (!l || !l.from || typeof l.from.id !== 'string' || typeof l.from.name !== 'string') continue;
+      const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : undefined);
+      const lat = num(l.from.lat);
+      const lon = num(l.from.lon);
+      links[id] = {
+        from: { id: l.from.id, name: l.from.name, ...(lat !== undefined && lon !== undefined && { lat, lon }), ...((typeof l.from.category === 'string' || l.from.category === null) && { category: l.from.category }) },
+        osmName: typeof l.osmName === 'string' ? l.osmName : '',
+        at: Number(l.at) || 0,
+        auto: l.auto === true,
+        via: (['bulk', 'review', 'card', 'import'] as const).includes(l.via) ? l.via : 'bulk',
+        ...(strings(l.localities).length > 0 && { localities: strings(l.localities) }),
+      };
+    }
+    return {
+      v: 1,
+      kept: strings(o.kept),
+      skipped: strings(o.skipped),
+      matches,
+      current: typeof o.current === 'string' ? o.current : null,
+      refused,
+      links,
+      linksKept: strings(o.linksKept),
+    };
   } catch {
     return emptyReview();
   }
@@ -152,4 +209,49 @@ export function progressOf(s: ReviewState, placeIds: readonly string[]): { kept:
   const kept = new Set(s.kept);
   const k = placeIds.filter((id) => kept.has(id)).length;
   return { kept: k, open: placeIds.length - k };
+}
+
+/** "Not this one": this candidate is never proposed again for this place. */
+export function refuse(s: ReviewState, placeId: string, ref: { type: string; id: number }): ReviewState {
+  const key = `${ref.type}/${ref.id}`;
+  const cur = s.refused[placeId] ?? [];
+  const stored = s.matches[placeId];
+  const matches = { ...s.matches };
+  if (stored) {
+    const candidates = stored.candidates.filter((c) => `${c.ref.type}/${c.ref.id}` !== key);
+    matches[placeId] = { ...stored, candidates, kind: candidates.some((c) => !c.nearby) ? 'doubtful' : 'none' };
+  }
+  return { ...s, matches, refused: { ...s.refused, [placeId]: cur.includes(key) ? cur : [...cur, key] } };
+}
+
+/** The candidates refused for a place (`type/id`). */
+export function refusedOf(s: ReviewState, placeId: string): ReadonlySet<string> {
+  return new Set(s.refused[placeId] ?? []);
+}
+
+/** Remembers links just made (by the OSM place id my save is on now). */
+export function recordLinks(s: ReviewState, links: readonly (LinkRecord & { to: string })[]): ReviewState {
+  if (links.length === 0) return s;
+  const all = { ...s.links };
+  for (const { to, ...l } of links) all[to] = l;
+  const ids = Object.keys(all);
+  if (ids.length > MAX_LINKS) {
+    ids.sort((a, b) => all[a]!.at - all[b]!.at);
+    for (const id of ids.slice(0, ids.length - MAX_LINKS)) delete all[id];
+  }
+  const done = new Set(links.map((l) => l.to));
+  return { ...s, links: all, linksKept: s.linksKept.filter((id) => !done.has(id)) };
+}
+
+/** These links are undone (my saves are back on their own points): nothing to remember. */
+export function forgetLinks(s: ReviewState, osmPlaceIds: readonly string[]): ReviewState {
+  const gone = new Set(osmPlaceIds);
+  const links = { ...s.links };
+  for (const id of gone) delete links[id];
+  return { ...s, links, linksKept: s.linksKept.filter((id) => !gone.has(id)) };
+}
+
+/** These links were checked and are right: not listed as suspicious again. */
+export function keepLinks(s: ReviewState, osmPlaceIds: readonly string[]): ReviewState {
+  return { ...s, linksKept: [...new Set([...s.linksKept, ...osmPlaceIds])] };
 }

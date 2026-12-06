@@ -13,7 +13,7 @@
  * one the longer one holds (with a little tolerance per word), and how much the longer adds. Every
  * name variant of the OSM object is compared and the best counts. Pure, unit-tested.
  */
-import { normalizeText } from '@triangulair/data';
+import { latinForms, normalizeText } from '@triangulair/data';
 
 const GREEK: [RegExp, string][] = [
   [/αι/g, 'ai'],
@@ -251,6 +251,8 @@ const NAME_KEYS: [RegExp, number][] = [
 /** Every name of an OSM object (each once), with its weight. */
 export function namesOf(c: { name: string; tags?: Record<string, string> }): { name: string; weight: number }[] {
   const out = new Map<string, number>([[c.name, 1]]);
+  // A name in another script: its Latin forms too (`int_name`, `name:xx-Latn`, the transliteration; data/latin.ts).
+  for (const n of latinForms(c.name, c.tags)) if (!out.has(n)) out.set(n, 1);
   for (const [k, v] of Object.entries(c.tags ?? {})) {
     const w = NAME_KEYS.find(([re]) => re.test(k))?.[1];
     if (!w || !v) continue;
@@ -269,17 +271,117 @@ export function headOf(name: string): string {
   return nameForm(head).core.length > 0 && !nameForm(head).genericOnly ? head : name;
 }
 
-/** Best similarity of my name to any of the object's names (my name whole, or without its tail). */
-export function bestNameSimilarity(mine: string, c: { name: string; tags?: Record<string, string> }): number {
-  if (looksUnnamed(mine)) return 0;
+/**
+ * Words common in names that do not tell one place from another: food, cuisines, kinds of venue
+ * (several languages), beside the category words. Sharing one of them is no evidence.
+ */
+const WEAK_WORDS = new Set([
+  'pizza', 'pizzas', 'pizze', 'burger', 'burgers', 'sushi', 'grill', 'grillbar', 'steak', 'steakhouse', 'diner', 'deli', 'kitchen',
+  'cuisine', 'cucina', 'cocina', 'kuche', 'food', 'foods', 'eatery', 'sandwich', 'sandwiches', 'tacos', 'taco', 'ramen', 'noodle',
+  'noodles', 'wok', 'tapas', 'pasta', 'gelato', 'gelateria', 'glacier', 'ice', 'cream', 'juice', 'tea', 'bagel', 'bagels', 'donut',
+  'donuts', 'crepe', 'crepes', 'kebabs', 'gyros', 'falafel', 'shawarma', 'pide', 'lahmacun', 'cig', 'kofte', 'pierogi', 'souvlaki',
+  'thai', 'chinese', 'indian', 'italian', 'japanese', 'vietnamese', 'mexican', 'greek', 'turkish', 'lebanese', 'korean', 'french',
+  'asian', 'american', 'spanish', 'portuguese', 'hungarian', 'polish', 'oriental',
+  'lounge', 'club', 'inn', 'lodge', 'motel', 'guesthouse', 'apartments', 'apartment', 'suites', 'rooms', 'resort', 'spa',
+  'gasthaus', 'gasthof', 'kneipe', 'imbiss', 'baeckerei', 'backerei', 'konditorei', 'wirtshaus', 'birreria', 'enoteca', 'cerveceria',
+  'pasteleria', 'panaderia', 'padaria', 'pastelaria', 'cervejaria', 'tasca', 'churrascaria', 'etterem', 'kavezo', 'cukraszda',
+  'pekseg', 'bistrobar', 'pizzaria', 'bierstube', 'kawiarenka', 'bar', 'house', 'haus', 'maison', 'casa', 'chez',
+]);
+
+/** The words of a locality's name ("1051 Budapest", "Saint-Germain"), for a stop-list: no numbers, no articles. */
+export function localityWords(name: string | undefined | null): string[] {
+  if (!name) return [];
+  return matchText(name)
+    .split(' ')
+    .filter((w) => w.length >= 3 && !/\d/.test(w) && !ARTICLES.has(w));
+}
+
+/** How alike two names are, and the distinctive words they share (what tells it is the same place). */
+export interface NameEvidence {
+  similarity: number;
+  /**
+   * Distinctive words in common: not a place name of the area (a city, a district…), not a generic
+   * word ("restaurant", "kebab", "pizza"). Empty: the names only share such words, or nothing.
+   */
+  shared: string[];
+  /** How much of the shorter name's distinctive words the other holds, 0 to 1 (by word length). */
+  coverage: number;
+}
+
+/**
+ * A candidate whose names share no distinctive word with mine is at most this similar: a place
+ * nearby, never a name match ("Red Heron Lisbon" / "Lisbon Burger").
+ */
+export const NEARBY_SIMILARITY = 0.3;
+
+const NO_STOP: ReadonlySet<string> = new Set();
+
+const wordsOf = (name: string) => matchText(name).split(' ').filter(Boolean);
+const withoutStop = (name: string, stop: ReadonlySet<string>) => (stop.size === 0 ? name : wordsOf(name).filter((w) => !stop.has(w)).join(' '));
+
+/** The distinctive words of a name: significant, not generic, not a place name of the area. */
+export function distinctiveWords(name: string, stop: ReadonlySet<string> = NO_STOP): string[] {
+  const f = nameForm(name);
+  if (f.genericOnly) return [];
+  return f.core.filter((w) => !stop.has(w) && !WEAK_WORDS.has(w) && !/^\d+$/.test(w));
+}
+
+/** One of my names against one of the object's. */
+function evidence(mine: string, theirs: string, stop: ReadonlySet<string>): NameEvidence {
+  const mineD = distinctiveWords(mine, stop);
+  if (mineD.length === 0) {
+    // My name says nothing beyond place names and generic words ("Kebab Budapest"): only the same words.
+    const a = wordsOf(mine).filter((w) => !ARTICLES.has(w)).sort();
+    const b = wordsOf(theirs).filter((w) => !ARTICLES.has(w)).sort();
+    const sim = namesSimilarity(mine, theirs);
+    return a.length > 0 && a.join(' ') === b.join(' ') ? { similarity: sim, shared: a, coverage: 1 } : { similarity: Math.min(sim, NEARBY_SIMILARITY), shared: [], coverage: 0 };
+  }
+  const a = withoutStop(mine, stop);
+  const b = withoutStop(theirs, stop);
+  const theirWords = nameForm(b).genericOnly ? [] : nameForm(b).core;
+  const theirD = theirWords.filter((w) => !WEAK_WORDS.has(w) && !/^\d+$/.test(w));
+  let shared = mineD.filter((w) => theirWords.some((y) => wordSimilarity(w, y) > 0));
+  const [s, l] = mineD.join('').length <= theirD.join('').length ? [mineD, theirD] : [theirD, mineD];
+  let coverage = s.length > 0 ? cover(s, l) : 0;
+  if (theirWords.length > 0) {
+    // Across word boundaries ("Monbelsol" / "Mon Bel Sol"), or a typo between words.
+    const jm = mineD.join('');
+    const jt = theirD.join('');
+    const whole = (jm.length >= 4 && jt.includes(jm)) || (jt.length >= 4 && jm.includes(jt)) ? 1 : bigramDice(jm, jt);
+    if (whole >= 0.75) {
+      if (shared.length === 0) shared = [jm];
+      coverage = Math.max(coverage, whole);
+    }
+  }
+  const sim = b.trim() ? namesSimilarity(a, b) : 0;
+  return shared.length > 0 ? { similarity: sim, shared, coverage } : { similarity: Math.min(sim, NEARBY_SIMILARITY), shared: [], coverage: 0 };
+}
+
+/**
+ * Best evidence that the object is my place, over its names (my name whole, or without its tail).
+ * `stop`: the words of the place names around (city, district, region…, as `localityWords` gives
+ * them): set aside on both sides, so "Red Heron Lisbon" is compared with "Red Heron", and a shared
+ * city name alone is no match. Without a distinctive word in common the similarity stays at most
+ * `NEARBY_SIMILARITY`.
+ */
+export function nameEvidence(mine: string, c: { name: string; tags?: Record<string, string> }, stop: ReadonlySet<string> = NO_STOP): NameEvidence {
+  if (looksUnnamed(mine)) return { similarity: 0, shared: [], coverage: 0 };
   const head = headOf(mine);
-  let best = 0;
+  let best: NameEvidence = { similarity: 0, shared: [], coverage: 0 };
   for (const { name, weight } of namesOf(c)) {
-    const s = Math.max(namesSimilarity(mine, name), head !== mine ? namesSimilarity(head, name) * 0.97 : 0) * weight;
-    if (s > best) best = s;
-    if (best >= 1) break;
+    const whole = evidence(mine, name, stop);
+    const short = head !== mine ? evidence(head, name, stop) : null;
+    const e = short && short.similarity * 0.97 > whole.similarity ? { ...short, similarity: short.similarity * 0.97 } : whole;
+    const s = e.similarity * weight;
+    if (s > best.similarity || (s === best.similarity && best.shared.length === 0 && e.shared.length > 0)) best = { ...e, similarity: s };
+    if (best.similarity >= 1) break;
   }
   return best;
+}
+
+/** Best similarity of my name to any of the object's names (my name whole, or without its tail). */
+export function bestNameSimilarity(mine: string, c: { name: string; tags?: Record<string, string> }, stop: ReadonlySet<string> = NO_STOP): number {
+  return nameEvidence(mine, c, stop).similarity;
 }
 
 /** The category hints of my place: from its name's category words, and its own OSM category. */

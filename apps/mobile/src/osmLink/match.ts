@@ -11,19 +11,25 @@
  * - failed: the servers could not be asked (offline): try again later.
  *
  * Linking is `relinkSave` (my tags, comment, status, rating, photos and lists stay; the position and
- * the name become OSM's), for every chosen place in one change of my document, undone in one too.
+ * the name become OSM's), for every chosen place in one change of my document, undone in one too
+ * (or place by place). A link can be undone later too (`unlinkPlaces`): my save goes back to its
+ * own point, at its former position and with my name when this device remembers them.
  * Pure, unit-tested; the screen passes the lookup and the tiles in.
  */
 import {
   haversineM,
+  isLocalPlaceId,
+  newLocalPlaceId,
+  shownName,
   type DataStore,
   type OsmType,
   type PlaceRecord,
   type PlaceSnapshotInput,
 } from '@triangulair/data';
-import { MATCH_RULES, classify, matchPlaces, type BBoxLike, type CellCache, type ImportedPlace, type MatchOptions, type MatchOutcome, type OsmCandidate, type OsmLookup, type ScoredCandidate } from '@triangulair/import';
+import { MATCH_RULES, classify, localityNamesOf, matchPlaces, type BBoxLike, type CellCache, type ImportedPlace, type MatchOptions, type MatchOutcome, type OsmCandidate, type OsmLookup, type ScoredCandidate } from '@triangulair/import';
 
 import type { BasePoi } from '../places/basePoi';
+import type { LinkRecord } from './review';
 
 export type MatchKind = 'confident' | 'doubtful' | 'none' | 'failed';
 
@@ -44,6 +50,12 @@ export interface LinkCandidate {
   distanceM: number;
   /** This OSM place is already in my places: linking would merge the two saves. */
   alreadyMine?: boolean;
+  /** The distinctive words both names hold (the reason it is proposed). */
+  shared?: string[];
+  /** No distinctive word in common: only a place nearby, not a name match. */
+  nearby?: true;
+  /** The localities it tells (`addr:city`, `addr:suburb`…): kept without its tags, to check a link later. */
+  localities?: string[];
 }
 
 /** One of my places and what OpenStreetMap has for it; `candidates[0]` is the suggestion. */
@@ -134,14 +146,28 @@ function lite(c: ScoredCandidate, isMine: (placeId: string) => boolean): LinkCan
     similarity: Math.round(c.similarity * 100) / 100,
     distanceM: Math.round(c.distanceM ?? 0),
     ...(isMine(`osm:${c.ref.type}/${c.ref.id}`) && { alreadyMine: true }),
+    ...(c.shared && c.shared.length > 0 && { shared: c.shared }),
+    ...(c.nearby && { nearby: true as const }),
+    ...(localityNamesOf(c).length > 0 && { localities: localityNamesOf(c) }),
   };
 }
 
-/** What the engine said about one place, in the tool's terms. */
-export function matchOf(p: Pick<PlaceRecord, 'id' | 'name' | 'lat' | 'lon'>, o: MatchOutcome | undefined, isMine: (placeId: string) => boolean = () => false): PlaceMatch {
+/**
+ * What the engine said about one place, in the tool's terms. Candidates I refused for this place
+ * ("Not this one") are left out: a refused confident match leaves the others to check.
+ */
+export function matchOf(
+  p: Pick<PlaceRecord, 'id' | 'name' | 'lat' | 'lon'>,
+  o: MatchOutcome | undefined,
+  isMine: (placeId: string) => boolean = () => false,
+  refused: ReadonlySet<string> = new Set(),
+): PlaceMatch {
   const base = { placeId: p.id, name: p.name, lat: p.lat, lon: p.lon };
   if (!o) return { ...base, kind: 'failed', candidates: [] };
-  const candidates = o.candidates.map((c) => lite(c, isMine));
+  const candidates = o.candidates.filter((c) => !refused.has(refKey(c.ref))).map((c) => lite(c, isMine));
+  if (o.kind === 'matched' && refused.has(refKey(o.best.ref))) {
+    return { ...base, kind: candidates.some((c) => !c.nearby) ? 'doubtful' : 'none', candidates };
+  }
   switch (o.kind) {
     case 'matched': {
       const best = lite(o.best, isMine);
@@ -168,6 +194,8 @@ export interface FindOptions {
   onLookupOk?: (what: 'bbox' | 'search') => void;
   /** Is this place id one of my saves? (an OSM place already mine is never linked automatically) */
   isMine?: (placeId: string) => boolean;
+  /** The candidates I refused for a place (`type/id`): never proposed again. */
+  refused?: (placeId: string) => ReadonlySet<string>;
   /** The base map's places loaded on the device. */
   tiles?: readonly BasePoi[];
   /** Search radius, meters (default: the import's). */
@@ -193,7 +221,7 @@ export async function findMatches(places: readonly PlaceRecord[], lookup: OsmLoo
       const local = classify(toImported(p), tiles, radius);
       if (local.kind !== 'manual') o = local;
     }
-    return matchOf(p, o, opts.isMine);
+    return matchOf(p, o, opts.isMine, opts.refused?.(p.id));
   };
   const outcomes = await matchPlaces(places.map(toImported), withTiles(lookup, tiles), {
     ...opts.batching,
@@ -237,7 +265,8 @@ export interface LinkChoice {
 
 /** What `applyLinks` did, for its undo. */
 export interface LinkBatch {
-  links: { from: PlaceRecord; to: string; name: string }[];
+  /** `localities`: those the OSM place tells (to check the link later). */
+  links: { from: PlaceRecord; to: string; name: string; localities?: string[] }[];
 }
 
 /**
@@ -251,7 +280,13 @@ export function applyLinks(store: DataStore, choices: readonly LinkChoice[], now
     return !!s && s.deletedAt === null && !c.from.osmType;
   });
   const links = store.change(
-    (tx) => live.map((c) => ({ from: c.from, to: tx.relinkSave(c.from.id, snapshotFor(c.from, c.to)), name: c.to.name })),
+    (tx) =>
+      live.map((c) => ({
+        from: c.from,
+        to: tx.relinkSave(c.from.id, snapshotFor(c.from, c.to)),
+        name: c.to.name,
+        ...(c.to.localities && c.to.localities.length > 0 && { localities: c.to.localities }),
+      })),
     'link to OpenStreetMap',
   );
   live.forEach((c, i) => {
@@ -280,15 +315,110 @@ export function undoLinks(store: DataStore, batch: LinkBatch): number {
   return back.length;
 }
 
-/** The confident matches as links to make. */
-export function confidentChoices(matches: readonly PlaceMatch[], placeOf: (id: string) => PlaceRecord | null): LinkChoice[] {
+/** The match once this candidate is refused ("Not this one"): the others to check, or none. */
+export function withoutCandidate(m: PlaceMatch, ref: { type: string; id: number }): PlaceMatch {
+  const candidates = m.candidates.filter((c) => refKey(c.ref) !== refKey(ref));
+  if (m.kind === 'failed') return { ...m, candidates };
+  return { ...m, kind: candidates.some((c) => !c.nearby) ? 'doubtful' : 'none', candidates };
+}
+
+/** The confident matches as links to make (only the place ids given, when given: the ticked ones). */
+export function confidentChoices(matches: readonly PlaceMatch[], placeOf: (id: string) => PlaceRecord | null, only?: ReadonlySet<string>): LinkChoice[] {
   const out: LinkChoice[] = [];
   for (const m of matches) {
+    if (only && !only.has(m.placeId)) continue;
     const from = placeOf(m.placeId);
     const to = m.candidates[0];
     if (m.kind === 'confident' && from && to) out.push({ from, to });
   }
   return out;
+}
+
+/** The links of a batch as this device remembers them (review.ts `recordLinks`). */
+export function linkRecordsOf(
+  batch: LinkBatch,
+  o: { auto: boolean; via: LinkRecord['via']; at: number },
+): (LinkRecord & { to: string })[] {
+  return batch.links.map((l) => ({
+    to: l.to,
+    from: { id: l.from.id, name: shownName(l.from), lat: l.from.lat, lon: l.from.lon, category: l.from.category },
+    osmName: l.name,
+    at: o.at,
+    auto: o.auto,
+    via: o.via,
+    ...(l.localities && { localities: l.localities }),
+  }));
+}
+
+/** The links an import made (its report), as this device remembers them. */
+export function importLinkRecords(
+  repo: { getPlace(id: string): PlaceRecord | null },
+  report: { at: number; osmLinks?: { placeId: string; name: string; lat?: number; lon?: number; auto: boolean }[] },
+): (LinkRecord & { to: string })[] {
+  return (report.osmLinks ?? []).map((l) => {
+    const p = repo.getPlace(l.placeId);
+    return {
+      to: l.placeId,
+      from: { id: '', name: l.name, ...(l.lat !== undefined && l.lon !== undefined && { lat: l.lat, lon: l.lon }), ...(p && { category: p.category }) },
+      osmName: p?.osmTags?.name ?? p?.name ?? l.name,
+      at: report.at,
+      auto: l.auto,
+      via: 'import' as const,
+    };
+  });
+}
+
+/** One link to undo after the fact: my save on an OSM place, and what this device remembers of it. */
+export interface UnlinkChoice {
+  placeId: string;
+  /** My place before the link, when this device remembers it. */
+  before?: LinkRecord['from'];
+}
+
+/** What `unlinkPlaces` did, for its undo: the OSM place each save was on, and its own point now. */
+export interface UnlinkBatch {
+  unlinks: { from: PlaceRecord; to: string }[];
+}
+
+/**
+ * Undoes links after the fact, in one change: each save leaves its OSM place for its own point (my
+ * tags, comment, status, rating, photos and lists stay), at its former position and with my name
+ * for it when known, else where the OSM place is, with my name for it or the place's.
+ */
+export function unlinkPlaces(store: DataStore, choices: readonly UnlinkChoice[], newId: () => string = newLocalPlaceId): UnlinkBatch {
+  const live = choices
+    .map((c) => ({ c, place: store.repo.getPlace(c.placeId), save: store.repo.getMySaveForPlace(c.placeId) }))
+    .filter((x): x is typeof x & { place: PlaceRecord } => !!x.place && !!x.place.osmType && !!x.save && x.save.deletedAt === null);
+  const unlinks = store.change(
+    (tx) =>
+      live.map(({ c, place }) => {
+        const b = c.before;
+        // The former point's id again, unless it is in use (a save of mine is on it).
+        const free = (id: string) => isLocalPlaceId(id) && !store.repo.getMySaveForPlace(id);
+        const id = b && free(b.id) ? b.id : newId();
+        const at = b && b.lat !== undefined && b.lon !== undefined ? { lat: b.lat, lon: b.lon } : { lat: place.lat, lon: place.lon };
+        const to = tx.relinkSave(place.id, {
+          id,
+          name: b?.name || shownName(place),
+          category: b?.category ?? place.category,
+          kind: 'place',
+          geometry: { type: 'Point', coordinates: [at.lon, at.lat] },
+        });
+        return { from: place, to };
+      }),
+    'unlink from OpenStreetMap',
+  );
+  return { unlinks };
+}
+
+/** Undoes `unlinkPlaces`: each save back on its OSM place. */
+export function undoUnlinks(store: DataStore, batch: UnlinkBatch): number {
+  const back = batch.unlinks.filter((u) => {
+    const s = store.repo.getMySaveForPlace(u.to);
+    return !!s && s.deletedAt === null;
+  });
+  store.change((tx) => back.forEach((u) => tx.relinkSave(u.to, u.from)), 'undo unlink from OpenStreetMap');
+  return back.length;
 }
 
 /** Distance between my place and a candidate, meters (when not given). */

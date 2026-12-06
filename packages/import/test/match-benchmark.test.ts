@@ -9,7 +9,15 @@
  * chain's other branch). Found / offered / wrong:
  *
  * - 0.9.0-beta.19 engine: 41.1 % / 87.7 % / 0.3 % (with look-alikes everywhere: 36.6 / 83.7 / 0.3)
- * - this engine:          95.4 % / 98.9 % / 0.8 % (with look-alikes everywhere: 91.1 / 99.1 / 0.5)
+ * - 0.9.0-beta.21 engine: 95.4 % / 98.9 % / 0.8 % (with look-alikes everywhere: 91.1 / 99.1 / 0.5)
+ * - this engine:          92.3 % / 99.4 % / 0.5 % (with look-alikes everywhere: 89.4 / 99.1 / 0.5): never
+ *   automatic beyond the plausible distance of the category (350 m for a café or a shop), so fewer
+ *   far matches; with the 40 cases below (440): 92.7 / 99.5 / 0.5 (90.0 / 99.2 / 0.5)
+ *
+ * Plus 40 cases where a place name of the area is the only word my name shares with a neighbour
+ * within 100 m ("Red Heron Lisbon" / "Lisbon Burger", a district's name too): the 0.9.0-beta.21
+ * engine matched 11 (8 with look-alikes) of the 20 without a true match; this one none, and it
+ * still finds the true one ("Red Heron Lisbon" / "Red Heron"), city name at the end or in the middle.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -22,7 +30,7 @@ describe('matching benchmark (invented places)', () => {
     { lookAlikes: 0.25, found: 0.9 },
     { lookAlikes: 1, found: 0.85 },
   ])('finds most places, offers the right one for nearly all, and is rarely wrong (look-alikes $lookAlikes)', async ({ lookAlikes, found }) => {
-    const world = buildWorld(400, 2026, { lookAlikes });
+    const world = buildWorld(400, 2026, { lookAlikes, localityCases: 40 });
     const { lookup, stats } = simulatedLookup(world);
     const out = await matchPlaces(
       world.cases.map((c) => c.place),
@@ -37,5 +45,13 @@ describe('matching benchmark (invented places)', () => {
     // Pins without a name are never matched on their own, nor places missing from OpenStreetMap.
     expect(r.byKind.get('unnamed pin')!.wrong).toBe(0);
     expect(r.byKind.get('not on OSM')!.wrong).toBe(0);
+    // A city's or a district's name in common is no match; the true place is still found.
+    expect(r.byKind.get('city word only in common')!.wrong).toBe(0);
+    expect(r.byKind.get('district word only in common')!.wrong).toBe(0);
+    for (const k of ['city appended, true one there', 'city in the middle'] as const) {
+      const s = r.byKind.get(k)!;
+      expect(s.wrong).toBe(0);
+      expect(s.found / s.positives).toBeGreaterThanOrEqual(0.9);
+    }
   });
 });

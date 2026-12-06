@@ -5,6 +5,10 @@ import { describe, expect, it } from 'vitest';
 import {
   bestNameSimilarity,
   categoryFit,
+  distinctiveWords,
+  localityWords,
+  nameEvidence,
+  NEARBY_SIMILARITY,
   categoryHints,
   headOf,
   looksUnnamed,
@@ -138,5 +142,36 @@ describe('pins without a name, descriptions, categories, addresses', () => {
     expect(sameStreetAndNumber('12 rue de la Paix, 34000 Montpellier', tags)).toBe(true);
     expect(sameStreetAndNumber('14 rue de la Paix, 34000 Montpellier', tags)).toBe(false);
     expect(sameStreetAndNumber(undefined, tags)).toBe(false);
+  });
+});
+
+describe('nameEvidence: place names of the area and generic words are no evidence', () => {
+  const stop = new Set(localityWords('1100-001 Lisbon'));
+
+  it('a city name or a generic word alone in common: at most a place nearby', () => {
+    expect([...stop]).toEqual(['lisbon']);
+    expect(nameEvidence('Red Heron Lisbon', { name: 'Lisbon Burger' }, stop)).toEqual({ similarity: expect.any(Number), shared: [], coverage: 0 });
+    expect(nameEvidence('Red Heron Lisbon', { name: 'Lisbon Burger' }, stop).similarity).toBeLessThanOrEqual(NEARBY_SIMILARITY);
+    expect(nameEvidence('Red Heron Pizza', { name: 'Pizza Bistro' }).shared).toEqual([]);
+  });
+
+  it('the distinctive words in common, the city set aside on both sides', () => {
+    expect(nameEvidence('Red Heron Lisbon', { name: 'Red Heron' }, stop)).toMatchObject({ similarity: 1, shared: ['red', 'heron'], coverage: 1 });
+    expect(nameEvidence('Red Lisbon Heron', { name: 'Lisbon Red Heron' }, stop)).toMatchObject({ similarity: 1, shared: ['red', 'heron'] });
+    // Across word boundaries.
+    expect(nameEvidence('Redheron', { name: 'Red Heron' }).shared).toEqual(['redheron']);
+    expect(distinctiveWords('Le Kebab de Lisbon', stop)).toEqual([]);
+  });
+
+  it('a name of the city and generic words only: the very same words, nothing else', () => {
+    expect(nameEvidence('Burger Lisbon', { name: 'Lisbon Burger' }, stop).similarity).toBe(1);
+    expect(nameEvidence('Kebab Lisbon', { name: 'Lisbon Bistro' }, stop).shared).toEqual([]);
+  });
+});
+
+describe('names in another script', () => {
+  it('their Latin forms count too (data/latin.ts: int_name, name:xx-Latn, the transliteration)', () => {
+    expect(namesOf({ name: 'Μιρμιτζέλι' }).map((n) => n.name)).toContain('Mirmitzeli');
+    expect(bestNameSimilarity('Velto Kirani', { name: 'Βέλτο', tags: { 'name:el-Latn': 'Velto Kirani' } })).toBe(1);
   });
 });
