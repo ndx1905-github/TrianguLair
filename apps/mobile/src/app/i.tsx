@@ -1,6 +1,6 @@
 import { LinkOpener } from '../contacts/LinkOpener';
 
-/** Deep link https://example.org/i#… (an invitation). */
+/** Deep link https://example.org/i#… (an invitation; any other kind of link goes where it belongs). */
 export default function InvitationLinkRoute() {
-  return <LinkOpener kind="invitation" />;
+  return <LinkOpener route="i" />;
 }

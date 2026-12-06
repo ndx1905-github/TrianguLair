@@ -5,15 +5,21 @@ import { Banner, Button } from '../../components/ui';
 import { linkProblemOf, type LinkProblem } from '../../contacts/problems';
 import { PasteField, ProblemBanner } from '../../contacts/ui';
 import { checkInvitationText, type CheckedLink } from '../../contacts/verify';
+import { classifyLink } from '../../links/classify';
+import type { OpenNotice } from '../../links/notice';
+import { OpenNoticeView } from '../../links/OpenNoticeView';
+import { useOpenLink } from '../../links/useOpenLink';
 import { Frame } from '../../firstLaunch/Frame';
 import { useI18n } from '../../i18n';
 import { useIdentity } from '../../identity/IdentityProvider';
 
 /**
- * "I received an invitation link" (spec "Three entry points"): paste the link (it does not always
- * survive the installation) or come from it. It is checked against the inviter's index right away
- * (no key of mine is needed for that); then the first name, and the answer is made once my keys
- * exist (PendingInvitation opens it after the first launch).
+ * "I received a link" (spec "Three entry points", "Opening any link"): paste the link (it does not
+ * always survive the installation) or come from it. An invitation is checked against the inviter's
+ * index right away (no key of mine is needed for that); then the first name, and the answer is made
+ * once my keys exist (PendingInvitation opens it after the first launch). Any other link is
+ * recognized too: a link from my other device opens "I already have TrianguLair", a public page
+ * opens, and a list or an answer says to set the app up first.
  */
 export default function InvitationEntry() {
   const { state, secrets } = useIdentity();
@@ -23,12 +29,20 @@ export default function InvitationEntry() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<LinkProblem | null>(null);
   const [ok, setOk] = useState<CheckedLink | null>(null);
+  const [notice, setNotice] = useState<OpenNotice | null>(null);
+  const { open } = useOpenLink();
 
   const check = async (value: string) => {
     setBusy(true);
     setProblem(null);
     setOk(null);
+    setNotice(null);
     try {
+      const kind = classifyLink(value)?.kind;
+      if (kind !== 'invitation') {
+        setNotice(await open(value));
+        return;
+      }
       const r = await checkInvitationText(value);
       await secrets?.set('pending-invitation', r.link);
       setOk(r);
@@ -64,8 +78,18 @@ export default function InvitationEntry() {
         </>
       }
     >
-      <PasteField label={t('invite.link')} value={text} onChange={setText} onSubmit={() => void check(text)} action={t('invite.open')} busy={busy} testID="welcome-invite" />
+      <PasteField
+        label={t('invite.link')}
+        value={text}
+        onChange={setText}
+        onSubmit={() => void check(text)}
+        onPasteOpen={(v) => void check(v)}
+        action={t('invite.open')}
+        busy={busy}
+        testID="welcome-invite"
+      />
       {problem && <ProblemBanner problem={problem} testID="welcome-invite-problem" />}
+      {notice && <OpenNoticeView notice={notice} testID="welcome-invite-problem" />}
       {ok && <Banner testID="welcome-invite-ok">{t('welcomeInvite.ok')}</Banner>}
       <Frame.Note>{t('welcomeInvite.note')}</Frame.Note>
     </Frame>

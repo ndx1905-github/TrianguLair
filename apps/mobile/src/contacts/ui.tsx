@@ -1,5 +1,5 @@
 /** Pieces shared by the invitation and contacts screens. */
-import { useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Platform, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import Svg, { Path, Rect } from 'react-native-svg';
@@ -8,6 +8,8 @@ import { Banner, Button, Segmented } from '../components/ui';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { ToggleRow } from '../firstLaunch/ToggleRow';
+import { classifyLink } from '../links/classify';
+import { copyLink, mayPaste, readClipboard, rememberCopied, rememberLink, silentClipboardLink } from '../links/clipboard';
 import { safetyRows, type AnswerWarning, type ShareScope } from './model';
 import { isRetryable, type LinkProblem } from './problems';
 import { qrMatrix, qrPath, type Ecc } from './qr';
@@ -38,6 +40,7 @@ export async function shareOrCopy(message: string): Promise<'shared' | 'copied'>
         // Cancelled or refused: copy instead.
       }
     }
+    rememberCopied(message);
     await Clipboard.setStringAsync(message);
     return 'copied';
   }
@@ -60,7 +63,7 @@ export function LinkActions({ link, message, testID }: { link: string; message: 
         <Button
           kind="secondary"
           label={done === 'copied' ? t('contacts.copied') : t('contacts.copy')}
-          onPress={() => void Clipboard.setStringAsync(link).then(() => setDone('copied'), () => {})}
+          onPress={() => void copyLink(link).then(() => setDone('copied'), () => {})}
           testID={`${testID}-copy`}
         />
       </View>
@@ -73,12 +76,33 @@ export function LinkActions({ link, message, testID }: { link: string; message: 
   );
 }
 
-/** A multi-line paste field with its button. */
+/**
+ * The clipboard part of a paste field (links/clipboard.ts): a link found silently (web, permission
+ * already granted) is offered as "Open the link from the clipboard"; otherwise "Paste from the
+ * clipboard" reads it on a tap only. Checked when the field shows and each time it gets the focus.
+ */
+function useClipboardOffer(enabled: boolean) {
+  const [offer, setOffer] = useState<string | null>(null);
+  const [canPaste, setCanPaste] = useState(false);
+  const check = useCallback(() => {
+    if (!enabled) return;
+    void silentClipboardLink().then(setOffer, () => setOffer(null));
+    void mayPaste().then(setCanPaste, () => setCanPaste(false));
+  }, [enabled]);
+  useEffect(check, [check]);
+  return { offer, canPaste, check, clear: () => setOffer(null) };
+}
+
+/**
+ * A multi-line paste field with its button. With `onPasteOpen`, it also offers the link in the
+ * clipboard (see useClipboardOffer): the text is put in the field and opened at once.
+ */
 export function PasteField({
   label,
   value,
   onChange,
   onSubmit,
+  onPasteOpen,
   action,
   busy,
   disabled,
@@ -88,6 +112,8 @@ export function PasteField({
   value: string;
   onChange: (v: string) => void;
   onSubmit: () => void;
+  /** Opens a text taken from the clipboard (it is also put in the field). */
+  onPasteOpen?: (text: string) => void;
   action: string;
   busy?: boolean;
   /** Not ready yet (the contacts are opening). */
@@ -95,14 +121,49 @@ export function PasteField({
   testID: string;
 }) {
   const c = useUiColors();
+  const { t } = useI18n();
+  const clip = useClipboardOffer(!!onPasteOpen);
+  const [pasteEmpty, setPasteEmpty] = useState(false);
+  const take = (text: string) => {
+    rememberLink(text);
+    onChange(text);
+    clip.clear();
+    onPasteOpen?.(text);
+  };
+  const paste = async () => {
+    const text = await readClipboard();
+    setPasteEmpty(!text);
+    if (text) take(text);
+  };
+  const offered = clip.offer ? classifyLink(clip.offer) : null;
   return (
     <View style={{ gap: 6 }}>
       <Text style={{ color: c.textMuted, fontSize: 15, fontWeight: '600' }} maxFontSizeMultiplier={2}>
         {label}
       </Text>
+      {offered && clip.offer !== value && !busy && (
+        <View style={[styles.offer, { borderColor: c.accent, backgroundColor: c.selectedBg }]} testID={`${testID}-clipboard`}>
+          <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2}>
+            {t('open.clipboard.found', { kind: t(`open.kind.${offered.kind}`) })}
+          </Text>
+          <View style={styles.row}>
+            <Button label={t('open.clipboard.open')} onPress={() => take(clip.offer!)} disabled={disabled} testID={`${testID}-clipboard-open`} />
+            <Button
+              kind="secondary"
+              label={t('open.clipboard.ignore')}
+              onPress={() => {
+                rememberLink(clip.offer!);
+                clip.clear();
+              }}
+              testID={`${testID}-clipboard-ignore`}
+            />
+          </View>
+        </View>
+      )}
       <TextInput
         value={value}
         onChangeText={onChange}
+        onFocus={clip.check}
         placeholder="https://example.org/…"
         placeholderTextColor={c.textMuted}
         autoCapitalize="none"
@@ -115,8 +176,12 @@ export function PasteField({
       />
       <View style={styles.row}>
         <Button label={action} onPress={onSubmit} disabled={busy || disabled || !value.trim()} testID={`${testID}-open`} />
+        {onPasteOpen && clip.canPaste && !offered && (
+          <Button kind="secondary" label={t('open.clipboard.paste')} onPress={() => void paste()} disabled={busy || disabled} testID={`${testID}-paste`} />
+        )}
         {busy && <ActivityIndicator color={c.accent} />}
       </View>
+      {pasteEmpty && <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2} testID={`${testID}-paste-empty`}>{t('open.clipboard.empty')}</Text>}
     </View>
   );
 }
@@ -247,6 +312,35 @@ export function WarningBanner({ warning, name, testID }: { warning: AnswerWarnin
   );
 }
 
+/**
+ * Where I am in a flow ("1 Share the link · 2 Wait for the answer · 3 Accept"): numbered, the
+ * current step in bold, the done ones ticked. `current` counts from 1; past the last one, all done.
+ */
+export function Steps({ labels, current, testID }: { labels: string[]; current: number; testID: string }) {
+  const c = useUiColors();
+  const { t } = useI18n();
+  return (
+    <View style={styles.steps} testID={testID} accessibilityRole="summary" accessibilityLabel={t('steps.a11y', { current: Math.min(current, labels.length), count: labels.length })}>
+      {labels.map((label, i) => {
+        const n = i + 1;
+        const state = n < current ? 'done' : n === current ? 'current' : 'next';
+        return (
+          <View key={label} style={styles.step} testID={`${testID}-${n}`} {...(Platform.OS === 'web' && { dataSet: { state } })}>
+            <View style={[styles.stepDot, { borderColor: state === 'next' ? c.border : c.accent, backgroundColor: state === 'next' ? c.surface : c.accent }]}>
+              <Text style={{ color: state === 'next' ? c.textMuted : '#FFFFFF', fontWeight: '700', fontSize: 13 }} maxFontSizeMultiplier={1.4}>
+                {state === 'done' ? '✓' : String(n)}
+              </Text>
+            </View>
+            <Text style={{ flexShrink: 1, color: state === 'next' ? c.textMuted : c.text, fontSize: 14, fontWeight: state === 'current' ? '700' : '400' }} maxFontSizeMultiplier={2}>
+              {label}
+            </Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 export function Card({ children, testID }: { children: ReactNode; testID?: string }) {
   const c = useUiColors();
   return (
@@ -269,6 +363,10 @@ export function Strong({ children, testID }: { children: ReactNode; testID?: str
 export { shortKey } from './model';
 
 const styles = StyleSheet.create({
+  steps: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'center' },
+  step: { flexDirection: 'row', gap: 6, alignItems: 'center', flexShrink: 1 },
+  stepDot: { width: 24, height: 24, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  offer: { borderWidth: 1, borderRadius: 12, padding: 10, gap: 8 },
   qr: { alignSelf: 'center', backgroundColor: '#FFFFFF', borderRadius: 8, overflow: 'hidden' },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
   mono: { fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }), fontSize: 12, borderWidth: 1, borderRadius: 10, padding: 10 },

@@ -15,7 +15,7 @@ export const firstLaunchFr: Messages = {
   'welcome.keysMissing.lead': 'Cet appareil a sans doute été restauré depuis une sauvegarde, sans les clés qui protègent vos lieux : elles ne quittent jamais le coffre sécurisé du téléphone.',
   'welcome.keysMissing.help': 'Rien n’est envoyé ni modifié tant que vous ne les avez pas restaurées. Saisissez les 12 mots de votre kit de secours, ou ajoutez cet appareil depuis un autre des vôtres.',
   'welcome.keysMissing.restore': 'Restaurer avec mon kit de secours',
-  'welcome.invited': 'J’ai reçu un lien d’invitation',
+  'welcome.invited': 'J’ai reçu un lien',
   'welcome.webTest': 'Version web : vos clés restent dans ce navigateur, moins protégées que dans les apps pour téléphone. Gardez votre kit de récupération : il ramène tout si ce navigateur perd ses données.',
   'welcome.webMemory': 'Ce navigateur n’autorise pas le stockage : votre identité et vos lieux durent jusqu’à la fermeture de la page.',
 
@@ -84,10 +84,10 @@ export const firstLaunchFr: Messages = {
   'device.phrase': 'Taper ma phrase de récupération de 12 mots',
   'device.phraseHelp': 'Quand l’ancien appareil n’est plus là. L’adresse de votre stockage est aussi nécessaire.',
   'device.startInstead': 'Commencer plutôt sur cet appareil',
-  'invite.title': 'Vous avez reçu une invitation',
-  'invite.lead': 'Collez le lien qu’un ami vous a envoyé. Les lieux qu’il partage avec vous s’afficheront tout de suite, sans rien configurer.',
-  'invite.link': 'Lien d’invitation',
-  'invite.open': 'Ouvrir l’invitation',
+  'invite.title': 'Vous avez reçu un lien',
+  'invite.lead': 'Collez le lien qu’on vous a envoyé : une invitation d’un ami, un lien de votre autre appareil, une liste ou une page publique. L’app le reconnaît. Les lieux d’un ami s’affichent tout de suite, sans rien configurer.',
+  'invite.link': 'Le lien (le message entier convient)',
+  'invite.open': 'Ouvrir',
 
   'kit.title': 'Kit de récupération',
   'kit.lead': 'Deux éléments suffisent pour tout retrouver si vous perdez cet appareil : votre phrase de récupération de 12 mots et l’adresse de votre stockage. Gardez-les dans un gestionnaire de mots de passe ou sur papier.',

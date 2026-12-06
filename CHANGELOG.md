@@ -9,6 +9,18 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ### Added
 
+- **One "I received a link" for every link.** Paste any TrianguLair link, or the whole message holding it, in
+  "Open a link" (from the first launch, Friends, Devices and Lists): the app recognizes an invitation, a friend's
+  answer, a list, a link or code for adding a device, a public page, and the plain address of a public lists file
+  (`….geojson`), and opens the right screen. Every field that used to want one kind of link ("paste the invitation
+  link", "paste their answer", "follow a list by link", the device link) now does the same instead of answering
+  "another kind of link"; only text without any TrianguLair link gets an error, which says what such a link looks
+  like. Deep links opened under the wrong route (an invitation sent as `/r#…`) go where they belong, and adding a
+  device has a `/d#…` deep link too. On the web, your new device's answer opened in another tab reaches the "Add a
+  device" screen waiting for it.
+- **Open the link from the clipboard.** When the browser already allows reading the clipboard, a link found there
+  is offered at once ("Your clipboard holds a friend's answer"); elsewhere "Paste from the clipboard" reads it only
+  when tapped, so the system's own prompt shows. The app never offers back a link it copied itself.
 - **Link to OpenStreetMap in bulk.** From the list's selection ("OpenStreetMap") or Settings › My places, my places
   not linked to OpenStreetMap are matched with the import's engine (batched Overpass queries on raced servers, name
   similarity and distance, completed by the base map's places already loaded). A summary (confident, to check, not
@@ -29,6 +41,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ### Changed
 
+- **Inviting a friend is three plain steps**: share the link (share, copy or QR code), wait for their answer (what
+  happens next is explained, with the field for their answer right there), accept: "You're now friends", saying who
+  sees what. Receiving one says what accepting does, has one "Accept" button, then "Last step: send this answer to
+  …" with share, copy and QR code, and a clear "Done". The safety code and every check are unchanged.
 - **Place photos no longer show the street.** The card's photos are mine and my friends' first, then only Wikimedia
   Commons files explicitly tied to the OpenStreetMap object (`wikimedia_commons=File:…`, or the image of its Wikidata
   item), each credited with how it is tied to the place. Panoramax street views are gone, and `image=` links

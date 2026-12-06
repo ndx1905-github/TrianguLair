@@ -2,7 +2,8 @@
  * The answers to one invitation (spec "One answer per invitation", "Late answers"): every answer
  * with its warnings (several people, a second person after acceptance, opened after expiry, no
  * storage to check them against), the safety code to compare, then "Accept" → what they can see
- * (by default everything I share with friends) → re-encryption at the publication that follows.
+ * (by default everything I share with friends) → re-encryption at the publication that follows →
+ * "You're now friends", in plain words saying who sees what (step 3 of "Invite a friend").
  */
 import { useState } from 'react';
 import { Text, View } from 'react-native';
@@ -14,7 +15,7 @@ import { useContacts } from '../../contacts/ContactsProvider';
 import { DEFAULT_SCOPE, type AnswerRow, type ShareScope } from '../../contacts/model';
 import { linkProblemOf, type LinkProblem } from '../../contacts/problems';
 import type { AnswerDetail } from '../../contacts/service';
-import { Card, NameField, ProblemBanner, SafetyCodeGrid, ShareChoice, Strong, TrustBadge, WarningBanner, shortKey } from '../../contacts/ui';
+import { Card, NameField, ProblemBanner, SafetyCodeGrid, ShareChoice, Steps, Strong, TrustBadge, WarningBanner, shortKey } from '../../contacts/ui';
 import { useData } from '../../data/DataProvider';
 import { ToggleRow } from '../../firstLaunch/ToggleRow';
 import { useLayout } from '../../hooks/useLayout';
@@ -37,6 +38,7 @@ function AnswerCard({ row, detail, invitationId }: { row: AnswerRow; detail: Ans
   const [verified, setVerified] = useState(faceToFace);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<LinkProblem | null>(null);
+  const [accepted, setAccepted] = useState<{ follow: boolean; shares: boolean } | null>(null);
   const lists = repo.lists().map((l) => ({ id: l.id, name: l.name }));
   const label = name || detail.names[row.owner] || shortKey(row.owner);
   const testID = `answer-${row.owner.slice(8, 16)}`;
@@ -47,6 +49,7 @@ function AnswerCard({ row, detail, invitationId }: { row: AnswerRow; detail: Ans
     setProblem(null);
     try {
       await svc.acceptAnswer(invitationId, row.owner, { name: name || detail.names[row.owner] || '', share: scope, follow, verified });
+      setAccepted({ follow, shares: scope.kind !== 'none' });
       setOpen(false);
     } catch (e) {
       setProblem(linkProblemOf(e));
@@ -75,6 +78,12 @@ function AnswerCard({ row, detail, invitationId }: { row: AnswerRow; detail: Ans
         <Button kind="secondary" label={t('answers.showCode')} onPress={() => setShowCode(true)} testID={`${testID}-show-code`} />
       )}
 
+      {row.accepted && accepted && (
+        <View style={{ gap: 4 }} testID="answers-friends">
+          <Strong>{t('answers.friendsTitle', { name: label })}</Strong>
+          <Muted>{t(`answers.friends.${accepted.follow ? (accepted.shares ? 'both' : 'iSee') : accepted.shares ? 'theySee' : 'none'}`, { name: label })}</Muted>
+        </View>
+      )}
       {row.accepted ? null : open ? (
         <View style={{ gap: 10 }}>
           <NameField label={t('answers.name')} value={name} onChange={setName} testID={`${testID}-name`} />
@@ -122,6 +131,7 @@ function AnswersScreen() {
   const acceptedName = accepted ? detail.names[accepted] || shortKey(accepted) : '';
   return (
     <StorageScreen title={t('answers.title')} testID="answers-screen">
+      <Steps labels={[t('inviting.step.share'), t('inviting.step.wait'), t('inviting.step.accept')]} current={accepted ? 4 : 3} testID="answers-steps" />
       <Section title={detail.invitation.name ? t('answers.for', { name: detail.invitation.name }) : t('answers.forUnnamed')}>
         {detail.warnings.map((w) => (
           <WarningBanner key={w} warning={w} name={w === 'late-after-accept' ? acceptedName : ''} />

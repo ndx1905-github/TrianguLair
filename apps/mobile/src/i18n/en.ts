@@ -14,6 +14,7 @@ import { baseMapEn } from './baseMap.en';
 import { viewerEn } from './viewer.en';
 import { translationEn } from './translation.en';
 import { searchEn } from './search.en';
+import { linksEn } from './links.en';
 import { osmLinkEn } from './osmLink.en';
 
 /** English (reference dictionary: every key exists here). */
@@ -41,6 +42,8 @@ export const en: Messages = {
   ...viewerEn,
   ...translationEn,
   ...searchEn,
+  // "Open a link" (any kind of TrianguLair link), kept in its own file.
+  ...linksEn,
 
   'common.back': 'Back',
   'common.cancel': 'Cancel',
