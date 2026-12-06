@@ -1,8 +1,9 @@
 /**
  * Link to OpenStreetMap (bulk): my selected places (the list's "Select" mode) or all of them, those
- * not linked to an OSM object, matched with the import's engine. A summary (confident, doubtful,
- * not found), "Link the N confident matches" in one change with "Undo", the review of the others,
- * and the cuisine sub-tags of the restaurants linked.
+ * not linked to an OSM object, matched with the import's engine. The summary (confident, doubtful,
+ * not found) fills in as the batches answer; "Link the N confident matches" (in one change, with
+ * "Undo") works meanwhile, and so does the review of the others. A status line says when the
+ * servers are busy (retrying) rather than offline. Then the cuisine sub-tags of the restaurants.
  */
 import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -18,7 +19,7 @@ import { formatDistance } from '../places/card';
 import { CuisineBulk } from '../osmLink/CuisineBulk';
 import { applyLinks, confidentChoices, placesInScope, summarize, undoLinks, type LinkBatch, type PlaceMatch } from '../osmLink/match';
 import { forget } from '../osmLink/review';
-import { useBulkMatch } from '../osmLink/useBulkMatch';
+import { dropFromRun, networkKey, useBulkMatch } from '../osmLink/useBulkMatch';
 import { updateReview, useReview } from '../osmLink/useReview';
 import { Muted, StorageScreen } from '../storage/components';
 
@@ -52,8 +53,11 @@ function OsmLinkScreen() {
   const [batch, setBatch] = useState<LinkBatch | null>(null);
   const [undone, setUndone] = useState<number | null>(null);
 
-  const matches = run.status === 'done' ? run.matches : [];
+  const running = run.status === 'running';
+  const matches = run.status === 'done' || run.status === 'running' ? run.matches : [];
+  const network = run.status === 'idle' ? 'ok' : run.network;
   const summary = summarize(matches);
+  const netKey = running || summary.failed > 0 ? networkKey(network, running) : null;
   const choices = useMemo(() => confidentChoices(matches, (id) => repo.getPlace(id)), [matches, repo]);
   const confident = matches.filter((m) => m.kind === 'confident');
   // The cuisines: of the places linked here, or of the selection, or of all my places.
@@ -68,7 +72,9 @@ function OsmLinkScreen() {
     updateReview((s) => forget(s, b.links.map((l) => l.from.id)));
     setBatch(b);
     setUndone(null);
-    reset();
+    // While matching goes on, only the linked places leave its list.
+    if (running) dropFromRun(b.links.map((l) => l.from.id));
+    else reset();
   };
   const undo = () => {
     if (!batch) return;
@@ -108,12 +114,17 @@ function OsmLinkScreen() {
             </View>
           )
         )}
+        {netKey && (
+          <Banner tone="warning" testID="osm-link-network">
+            {t(netKey)}
+          </Banner>
+        )}
         {run.status === 'error' && <Banner tone="warning">{t('osmLink.error')}</Banner>}
       </Card>
 
-      {run.status === 'done' && (
+      {(run.status === 'done' || (running && matches.length > 0)) && (
         <Card testID="osm-link-summary">
-          <Strong>{t('osmLink.summaryTitle', { count: summary.total })}</Strong>
+          <Strong>{t(running ? 'osmLink.summarySoFar' : 'osmLink.summaryTitle', { count: summary.total })}</Strong>
           <Text style={[styles.line, { color: c.text }]} maxFontSizeMultiplier={2} testID="osm-link-confident">
             {t('osmLink.confident', { count: summary.confident })}
           </Text>
@@ -133,7 +144,7 @@ function OsmLinkScreen() {
           )}
           <View style={styles.wrap}>
             {choices.length > 0 && <Button label={t('osmLink.linkConfident', { count: choices.length })} onPress={link} testID="osm-link-confirm" />}
-            <Button kind="secondary" label={t('osmLink.again')} onPress={() => void start(places)} testID="osm-link-again" />
+            {!running && <Button kind="secondary" label={t('osmLink.again')} onPress={() => void start(places)} testID="osm-link-again" />}
           </View>
           <Muted>{t('osmLink.keeps')}</Muted>
         </Card>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { AbortError, InvalidArgumentError, RateLimitedError } from '../src/errors.ts';
+import { AbortError, HttpError, InvalidArgumentError, NetworkError, RateLimitedError } from '../src/errors.ts';
 import { MemoryCache } from '../src/http/cache.ts';
-import { OverpassClient, OverpassRuntimeError, buildAroundQuery, buildBBoxesQuery, buildElementsQuery } from '../src/overpass.ts';
+import { OverpassClient, OverpassRuntimeError, buildAroundQuery, buildBBoxesQuery, buildElementsQuery, parseOverpassStatus } from '../src/overpass.ts';
 import { fakeClock, fakeFetch, fixture, json, testHttp } from './support/fake.ts';
 
 const A = 'https://overpass-a.test/api/interpreter';
@@ -101,14 +101,22 @@ describe('OverpassClient against recorded responses', () => {
     const clock = fakeClock();
     const cache = new MemoryCache({ now: clock.now });
     const client = new OverpassClient({ http: testHttp(ff, { clock, cache }), endpoints: [A, B] });
+    const interpreter = () => ff.calls.map((c) => c.url).filter((u) => u.endsWith('/interpreter'));
     expect((await client.nearby(center)).length).toBeGreaterThan(0);
-    expect(ff.calls.map((c) => c.url)).toEqual([A, B]);
+    expect(interpreter()).toEqual([A, B]);
+    // The 429 had no Retry-After: A's /api/status is asked when its next slot frees.
+    expect(ff.calls.map((c) => c.url)).toContain('https://overpass-a.test/api/status');
     // Cached under an endpoint-independent key: served from cache next time.
     await client.nearby(center);
-    expect(ff.calls).toHaveLength(2);
+    expect(interpreter()).toHaveLength(2);
 
+    // A failed lately: B is asked first, A only when B fails.
     await client.nearby({ lat: 48.86, lon: 2.36 });
-    expect(ff.calls.map((c) => c.url)).toEqual([A, B, A, B]);
+    expect(interpreter()).toEqual([A, B, B]);
+    // After its cooldown, A first again.
+    clock.advance(120_000);
+    await client.nearby({ lat: 48.861, lon: 2.361 });
+    expect(interpreter()).toEqual([A, B, B, A, B]);
   });
 
   it('throws OverpassRuntimeError on a timed-out query when no endpoint is left', async () => {
@@ -154,15 +162,16 @@ describe('inBBoxes (bulk, fail fast)', () => {
   const box1 = { south: 48.858, west: 2.36, north: 48.861, east: 2.365 };
   const box2 = { south: 45.76, west: 4.83, north: 45.765, east: 4.836 };
 
-  it('one query for several bboxes: a union of named-POI statements, capped output', () => {
+  it('one query for several bboxes: their named elements, then one clause per kind of place (no natural=*), capped output', () => {
     expect(buildBBoxesQuery([box1, box2], 25, 3000)).toBe(
       [
         '[out:json][timeout:25];',
         '(',
-        'nwr(48.858,2.36,48.861,2.365)[name][~"^(amenity|shop|tourism|leisure|historic|craft|office|natural)$"~"."];',
-        'nwr(45.76,4.83,45.765,4.836)[name][~"^(amenity|shop|tourism|leisure|historic|craft|office|natural)$"~"."];',
-        ');',
-        'out tags center qt 3000;',
+        'nwr(48.858,2.36,48.861,2.365)[name];',
+        'nwr(45.76,4.83,45.765,4.836)[name];',
+        ')->.n;',
+        '(nwr.n[amenity];nwr.n[shop];nwr.n[tourism];nwr.n[leisure];nwr.n[historic];nwr.n[craft];nwr.n[office];);',
+        'out center tags qt 3000;',
       ].join('\n'),
     );
   });
@@ -232,5 +241,78 @@ describe('inBBoxes (bulk, fail fast)', () => {
     const c2 = new OverpassClient({ http: testHttp(bad), endpoints: [A, B] });
     await expect(c2.inBBoxes([box1])).rejects.toMatchObject({ status: 400 });
     expect(bad.calls).toHaveLength(1);
+  });
+});
+
+describe('busy servers, CORS, /api/status', () => {
+  const box = { south: 48.858, west: 2.36, north: 48.861, east: 2.365 };
+
+  it('reads /api/status: slots now, or seconds until the next one', () => {
+    expect(parseOverpassStatus('Connected as: 1\nRate limit: 2\n2 slots available now.\nCurrently running queries')).toEqual({ slotsNow: 2, waitMs: 0 });
+    expect(
+      parseOverpassStatus('Rate limit: 2\nSlot available after: 2026-12-06T10:00:12Z, in 12 seconds.\nSlot available after: 2026-12-06T10:00:40Z, in 40 seconds.\n'),
+    ).toEqual({ slotsNow: 0, waitMs: 12_000 });
+    expect(parseOverpassStatus('<html>oops</html>')).toBeNull();
+  });
+
+  it('a 429 without Retry-After: the endpoint is paused until /api/status says a slot frees', async () => {
+    const clock = fakeClock();
+    const ff = fakeFetch()
+      .on((c) => c.url === A, new Response('Too Many Requests', { status: 429 }), 1)
+      .on((c) => c.url.endsWith('/api/status'), () => new Response('Rate limit: 2\nSlot available after: 2026-12-06T10:00:12Z, in 12 seconds.\n', { status: 200 }))
+      .on('interpreter', fixture('overpass/empty.json'));
+    const client = new OverpassClient({ http: testHttp(ff, { clock }), endpoints: [A, B] });
+    await client.inBBoxes([box]);
+    await client.waitForSlot(A);
+    expect(client['http'].limiter('overpass', A).pausedUntilMs).toBeGreaterThanOrEqual(clock.now() + 11_000);
+  });
+
+  it('a 429 with Retry-After pauses that endpoint for that long', async () => {
+    const clock = fakeClock();
+    const ff = fakeFetch()
+      .on((c) => c.url === A, new Response('busy', { status: 429, headers: { 'Retry-After': '20' } }), 1)
+      .on('interpreter', fixture('overpass/empty.json'));
+    const client = new OverpassClient({ http: testHttp(ff, { clock }), endpoints: [A, B] });
+    await client.inBBoxes([box]);
+    expect(client['http'].limiter('overpass', A).pausedUntilMs).toBeGreaterThanOrEqual(clock.now() + 14_000);
+    expect(ff.calls.map((c) => c.url)).toEqual([A, B]);
+  });
+
+  it('an endpoint paused by a 429 is skipped, never waited for, while another can answer', async () => {
+    const clock = fakeClock();
+    const ff = fakeFetch()
+      .on((c) => c.url === A, new Response('busy', { status: 429, headers: { 'Retry-After': '30' } }), 1)
+      .on('interpreter', fixture('overpass/empty.json'));
+    const client = new OverpassClient({ http: testHttp(ff, { clock }), endpoints: [A, B] });
+    await client.inBBoxes([box]);
+    clock.advance(5_000);
+    await client.inBBoxes([box], { cache: 'no-store', limit: 9 });
+    await client.nearbyFast(center, { cache: 'no-store' });
+    expect(ff.calls.map((c) => c.url)).toEqual([A, B, B, B]);
+    expect(clock.sleeps.filter((ms) => ms > 2000)).toEqual([]);
+  });
+
+  it('an endpoint the browser cannot reach (CORS refused) while another answers is set aside for long', async () => {
+    const clock = fakeClock();
+    const ff = fakeFetch()
+      .on((c) => c.url === A, () => Promise.reject(new TypeError('Failed to fetch')))
+      .on('interpreter', fixture('overpass/empty.json'));
+    const client = new OverpassClient({ http: testHttp(ff, { clock }), endpoints: [A, B] });
+    // B answers first (the network works), then A fails with a network error.
+    await client.inBBoxes([box], { lane: 1 });
+    await client.inBBoxes([box], { lane: 0, cache: 'no-store', limit: 9 });
+    expect(ff.calls.map((c) => c.url)).toEqual([B, A, B]);
+    // Ten minutes later A is still set aside (a busy server would be tried again after minutes).
+    clock.advance(10 * 60_000);
+    await client.inBBoxes([box], { lane: 0, cache: 'no-store', limit: 8 });
+    expect(ff.calls.map((c) => c.url)).toEqual([B, A, B, B]);
+  });
+
+  it('a 504 from every endpoint is a server failure (HttpError), not a network one', async () => {
+    const ff = fakeFetch().on('interpreter', new Response('Gateway Timeout', { status: 504 }));
+    const client = new OverpassClient({ http: testHttp(ff), endpoints: [A, B] });
+    const e = await client.inBBoxes([box]).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(HttpError);
+    expect(e).not.toBeInstanceOf(NetworkError);
   });
 });

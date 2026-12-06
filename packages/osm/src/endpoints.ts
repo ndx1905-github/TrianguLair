@@ -20,11 +20,14 @@ export interface Endpoints {
 }
 
 export const DEFAULT_ENDPOINTS: Endpoints = {
-  // Public instances, tried in order: the main one is often overloaded (502/504), so two others follow.
+  // Public instances without a key listed on the OSM wiki (Overpass API, "Public Overpass API
+  // instances", December 2026), tried in order: the main one is often busy (429/504), so others
+  // follow. overpass.kumi.systems is no longer listed there. An endpoint that the browser cannot
+  // reach (CORS, down) while another one answers is set aside for a long while (overpass.ts).
   overpass: [
     'https://overpass-api.de/api/interpreter',
     'https://overpass.private.coffee/api/interpreter',
-    'https://overpass.kumi.systems/api/interpreter',
+    'https://ovp.dresel.systems/api/interpreter',
   ],
   photon: 'https://photon.komoot.io',
   nominatim: 'https://nominatim.openstreetmap.org',

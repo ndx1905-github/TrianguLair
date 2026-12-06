@@ -69,6 +69,7 @@ export {
 } from './formats/triangulair.ts';
 export { readImportFile, readCsvWithMapping, type ReadOutcome } from './detect.ts';
 export * from './match.ts';
+export * from './names.ts';
 export * from './plan.ts';
 export * from './apply.ts';
 export { suggestTag, tagKey, tagRole, editDistance, TAG_SYNONYMS, TAG_ROLE_NAMES, type TagSuggestion, type TagMatchReason, type MatchableTag, type TagRole } from './tagMatch.ts';

@@ -82,17 +82,17 @@ function fakeLookup(pois: OsmCandidate[], o: FakeOptions = {}) {
 describe('matching speed: 1,000 places over 300 towns', () => {
   const { places, pois } = scattered(1000, 300);
 
-  it('takes at most 60 requests, two at a time, and every place is matched', async () => {
+  it('takes at most 80 requests, three at a time, and every place is matched', async () => {
     const { lookup, stats } = fakeLookup(pois, { latencyMs: 40 });
     const progress: number[] = [];
     const t0 = Date.now();
     const m = await matchPlaces(places, lookup, { onProgress: (d) => progress.push(d) });
     const elapsed = Date.now() - t0;
-    expect(stats.requests).toBeLessThanOrEqual(60);
+    expect(stats.requests).toBeLessThanOrEqual(80);
     expect(stats.maxInFlight).toBe(FETCH_RULES.concurrency);
-    expect([...stats.lanes].sort()).toEqual([0, 1]);
-    // Two at a time: about half the sequential time (plus the classification work).
-    expect(elapsed).toBeLessThan(stats.requests * 40 * 0.75 + 1500);
+    expect([...stats.lanes].sort()).toEqual([0, 1, 2]);
+    // Three at a time: about a third of the sequential time (plus the classification work).
+    expect(elapsed).toBeLessThan(stats.requests * 40 * 0.6 + 1500);
     expect([...m.values()].filter((x) => x.kind === 'matched')).toHaveLength(1000);
     expect(progress.at(-1)).toBe(1000);
     for (let i = 1; i < progress.length; i++) expect(progress[i]).toBeGreaterThanOrEqual(progress[i - 1]!);

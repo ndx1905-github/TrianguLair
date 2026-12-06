@@ -24,7 +24,7 @@ const FEATURES: MockFeature[] = [
 ];
 
 const CORS = { 'access-control-allow-origin': '*' };
-const OVERPASS = /^https:\/\/(overpass-api\.de|overpass\.private\.coffee|overpass\.kumi\.systems)\//;
+const OVERPASS = /^https:\/\/(overpass-api\.de|overpass\.private\.coffee|ovp\.dresel\.systems)\//;
 
 interface Net {
   overpass: string[];

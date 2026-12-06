@@ -22,7 +22,7 @@ import { formatDistance } from '../places/card';
 import { fitCamera } from '../places/camera';
 import { applyLinks, placesInScope, undoLinks, type LinkBatch, type LinkCandidate } from '../osmLink/match';
 import { currentOf, forget, keep, nextOf, progressOf, reconsider, reviewQueue, skip, type StoredMatch } from '../osmLink/review';
-import { useBulkMatch } from '../osmLink/useBulkMatch';
+import { networkKey, useBulkMatch } from '../osmLink/useBulkMatch';
 import { updateReview, useReview } from '../osmLink/useReview';
 import { Muted, StorageScreen } from '../storage/components';
 import { iconPath } from '../theme/tags';
@@ -283,6 +283,14 @@ function OsmReviewScreen() {
             />
           )}
         </View>
+      )}
+      {run.status === 'running' && notSearched.length === 0 && (
+        <Muted testID="osm-review-searching">{t('osmLink.progress', { done: run.done, total: run.total })}</Muted>
+      )}
+      {run.status === 'running' && networkKey(run.network, true) && (
+        <Banner tone="warning" testID="osm-review-network">
+          {t(networkKey(run.network, true)!)}
+        </Banner>
       )}
       {run.status === 'error' && <Banner tone="warning">{t('osmLink.error')}</Banner>}
       {review.kept.length > 0 && (

@@ -5,19 +5,27 @@
  * no coordinates. Confident matches are automatic, doubtful ones are offered
  * for a choice, and with no match the place becomes a manual point.
  *
+ * Names are compared word by word over every OSM name variant (names.ts);
+ * ways and relations count by their edge (roughly), a strong name is still
+ * considered up to 600 m, the category breaks ties.
+ *
  * Network use is kept low and fast: places are grouped into tiles of about
  * 1 km; each tile asks for the named POIs of a small bbox around its places
- * only (their extent widened by the search radius), and up to 40 such bboxes
- * go in one Overpass query. Two queries run at a time, on two different
+ * only (their extent widened by the search radius), and up to 25 such bboxes
+ * go in one Overpass query. Three queries run at a time, on three different
  * servers; a server that fails is skipped at once, a failed batch is tried
- * again (split) at the end, then its places become manual points to check.
+ * again (split) at the end. Outcomes come per batch (`onOutcome`); a place not
+ * matched confidently (or whose batch failed) gets a second pass at once, a
+ * Photon search of its name near its position, beside the other batches. The
+ * POIs of each grid cell can be kept (`cache`) so a second run is instant.
  * Text searches (places without coordinates) run two at a time. The lookup
  * is an interface: the app adapts its OSM client (`osmLookupFromClient`),
  * tests use fixtures.
  */
-import { haversineM, nameSimilarity, normalizeText, type LatLon, type OsmType } from '@triangulair/data';
+import { haversineM, normalizeText, type LatLon, type OsmType } from '@triangulair/data';
 
 import type { ClosureSignalLike, ImportedPlace } from './model.ts';
+import { bestNameSimilarity, categoryFit, categoryHints, headOf, looksUnnamed, nameForm, namesSimilarity, sameStreetAndNumber } from './names.ts';
 import { sameAddressLine } from './util.ts';
 
 export interface OsmCandidate {
@@ -94,44 +102,93 @@ export interface MatchOptions {
   signal?: AbortSignal;
   /** Places looked up so far, out of the places to look up (those with coordinates or a name to search). */
   onProgress?: (done: number, total: number) => void;
+  /**
+   * Each outcome as soon as it is known (by batch of the bbox queries, or from the cache at once).
+   * A place may be told twice: after the bbox query, then after its second pass (`final`).
+   */
+  onOutcome?: (key: string, outcome: MatchOutcome, final: boolean) => void;
   /** Tile size in degrees (default 0.01, about 1.1 km north–south). */
   tileDeg?: number;
   /** Search radius around an imported point, meters (default 250). */
   radiusM?: number;
-  /** Requests in flight at a time, bbox queries and text searches each (default 2). */
+  /** Wider radius for a strong name match (second pass and ways), meters (default 600). */
+  wideRadiusM?: number;
+  /** Bbox requests in flight at a time, one per server (default 3). */
   concurrency?: number;
-  /** Most bboxes in one request (default 40). */
+  /** Text searches in flight at a time (default 2). */
+  searchConcurrency?: number;
+  /** Most bboxes in one request (default 25). */
   maxBBoxesPerRequest?: number;
-  /** Most total bbox area in one request, km² (default 12). */
+  /** Most total bbox area in one request, km² (default 6). */
   maxAreaPerRequestKm2?: number;
+  /**
+   * The second pass: a place not matched confidently by the bbox query is searched by name near
+   * its position (Photon: fast, no Overpass). Default true when the lookup can search.
+   */
+  secondPass?: boolean;
+  /** POIs per grid cell kept from earlier runs (the app keeps them on the device a few days). */
+  cache?: CellCache;
+  /** A request failed (it is retried or the place falls back on the text search): for the status line. */
+  onLookupError?: (error: unknown, what: 'bbox' | 'search') => void;
+  /** A request succeeded: the status line can say "busy" no more. */
+  onLookupOk?: (what: 'bbox' | 'search') => void;
 }
+
+/**
+ * Candidates by grid cell (`CELL_DEG` degrees), from earlier runs. `get` gives undefined for a cell
+ * not cached (or too old); an empty list is a cell known to hold no named place.
+ */
+export interface CellCache {
+  get(cell: string): OsmCandidate[] | undefined;
+  set(cells: ReadonlyMap<string, OsmCandidate[]>): void;
+}
+
+/** Grid of the cell cache, degrees (about 220 m north–south). */
+export const CELL_DEG = 0.002;
 
 /** Defaults of the batching, exported for the tests and the README. */
 export const FETCH_RULES = {
-  concurrency: 2,
-  maxBBoxesPerRequest: 40,
-  maxAreaPerRequestKm2: 12,
+  concurrency: 3,
+  searchConcurrency: 2,
+  maxBBoxesPerRequest: 25,
+  maxAreaPerRequestKm2: 6,
 } as const;
 
 /** Thresholds, exported for the tests and the README. */
 export const MATCH_RULES = {
-  /** Beyond this, a candidate is not considered. */
-  maxDistanceM: 250,
-  /** Automatic match: name similarity and distance. */
-  confidentSimilarity: 0.8,
-  confidentDistanceM: 80,
-  /** …and the runner-up must be clearly worse. */
-  confidentMargin: 0.2,
+  /** The bbox query's radius around my point. */
+  maxDistanceM: 200,
+  /** A strong name match is still considered this far (second pass, ways' centers). */
+  wideDistanceM: 600,
+  /** A way's or relation's center may be this far from my pin (at its entrance) at no cost. */
+  waySlackM: 120,
+  relationSlackM: 250,
+  /** Automatic match: a name this similar within this distance… */
+  confident: [
+    { similarity: 0.8, distanceM: 100 },
+    { similarity: 0.9, distanceM: 250 },
+  ],
+  /** …or a near-certain name, unique in the area, not a chain's, farther. */
+  farSimilarity: 0.95,
+  /** A chain's branch (my name is its brand) only this close. */
+  chainDistanceM: 80,
+  /** …and the runner-up must be clearly less similar (or a branch much farther away). */
+  confidentMargin: 0.15,
   /** Very close (same building) with a fairly similar name is also automatic. */
-  closeDistanceM: 25,
-  closeSimilarity: 0.6,
+  closeDistanceM: 30,
+  closeSimilarity: 0.65,
+  closeMargin: 0.2,
   /** Below this similarity a candidate is not offered at all. */
   minSimilarity: 0.45,
+  /** A pin without a name: the places this close are offered to check. */
+  unnamedDistanceM: 60,
   maxOffered: 4,
 } as const;
 
-function addressBonus(p: ImportedPlace, c: Pick<OsmCandidate, 'address'>): number {
-  if (!p.address || !c.address) return 0;
+function addressBonus(p: ImportedPlace, c: Pick<OsmCandidate, 'address' | 'tags'>): number {
+  if (!p.address) return 0;
+  if (sameStreetAndNumber(p.address, c.tags)) return 0.15;
+  if (!c.address) return 0;
   const a = normalizeText(p.address);
   const b = normalizeText(c.address);
   // The candidate's "12 rue de bretagne" inside the imported address, or the reverse.
@@ -146,37 +203,94 @@ function addressBonus(p: ImportedPlace, c: Pick<OsmCandidate, 'address'>): numbe
  */
 export const ADDRESS_ONLY_SIMILARITY = 0.85;
 
-export function scoreCandidate(p: ImportedPlace, c: OsmCandidate): ScoredCandidate {
+/** The distance that counts: a way's or relation's center may be far from my pin at its edge. */
+export function effectiveDistance(c: Pick<OsmCandidate, 'ref'>, d: number): number {
+  const slack = c.ref.type === 'way' ? MATCH_RULES.waySlackM : c.ref.type === 'relation' ? MATCH_RULES.relationSlackM : 0;
+  return Math.max(0, d - slack);
+}
+
+export function scoreCandidate(p: ImportedPlace, c: OsmCandidate, hints: readonly string[] = categoryHints(p.name, p.category)): ScoredCandidate {
   const similarity = p.nameFromAddress
     ? sameAddressLine(p.address ?? p.name, c.address) && !sameAddressLine(c.name, c.address)
       ? ADDRESS_ONLY_SIMILARITY
       : 0
-    : Math.min(1, nameSimilarity(p.name, c.name) + addressBonus(p, c));
+    : Math.min(1, bestNameSimilarity(p.name, c) + (looksUnnamed(p.name) ? 0 : addressBonus(p, c)));
   const distanceM = p.lat !== undefined && p.lon !== undefined ? haversineM({ lat: p.lat, lon: p.lon }, c) : null;
-  // Distance costs up to 0.3 at the edge of the search radius.
-  const score = similarity - (distanceM === null ? 0 : (0.3 * Math.min(distanceM, MATCH_RULES.maxDistanceM)) / MATCH_RULES.maxDistanceM);
+  const eff = distanceM === null ? 0 : effectiveDistance(c, distanceM);
+  const wide = MATCH_RULES.wideDistanceM;
+  // Distance costs up to 0.25 at the edge of the wide radius; the category is a tie-breaker.
+  const score = similarity - (0.25 * Math.min(eff, wide)) / wide + 0.03 * categoryFit(hints, c.category);
   return { ...c, similarity, distanceM, score };
 }
 
 const byScore = (a: ScoredCandidate, b: ScoredCandidate) =>
   b.score - a.score || (a.distanceM ?? 0) - (b.distanceM ?? 0) || (a.ref.type + a.ref.id < b.ref.type + b.ref.id ? -1 : 1);
 
-/** Classifies one place with coordinates against the POIs around it (pure). */
-export function classify(p: ImportedPlace, pois: readonly OsmCandidate[], radiusM: number = MATCH_RULES.maxDistanceM): MatchOutcome {
+const eff = (c: ScoredCandidate) => effectiveDistance(c, c.distanceM ?? Infinity);
+
+/** A chain's branch: my name is its brand (another branch may be the one I mean). */
+function isChain(p: ImportedPlace, c: ScoredCandidate): boolean {
+  const brand = c.tags?.brand;
+  return !!brand && namesSimilarity(headOf(p.name), brand) >= 0.85;
+}
+
+/**
+ * Classifies one place with coordinates against the POIs around it (pure). Candidates within
+ * `radiusM` (their effective distance: ways by their edge, roughly) are offered from a fair name
+ * similarity; up to `wideRadiusM` only with a strong one. Automatic only when the name is strong
+ * and the distance plausible, and no other candidate is nearly as good.
+ */
+export function classify(
+  p: ImportedPlace,
+  pois: readonly OsmCandidate[],
+  radiusM: number = MATCH_RULES.maxDistanceM,
+  wideRadiusM: number = Math.max(radiusM, MATCH_RULES.wideDistanceM),
+): MatchOutcome {
+  const hints = categoryHints(p.name, p.category);
+  const seen = new Set<string>();
   const scored = pois
-    .map((c) => scoreCandidate(p, c))
-    .filter((c) => c.distanceM !== null && c.distanceM <= radiusM)
+    .filter((c) => {
+      const k = `${c.ref.type}/${c.ref.id}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    })
+    .map((c) => scoreCandidate(p, c, hints))
+    .filter((c) => c.distanceM !== null && eff(c) <= wideRadiusM)
     .sort(byScore);
-  const offered = scored.filter((c) => c.similarity >= MATCH_RULES.minSimilarity).slice(0, MATCH_RULES.maxOffered);
-  const best = offered[0];
-  if (!best) return { kind: 'manual', candidates: scored.slice(0, MATCH_RULES.maxOffered) };
-  const second = offered[1];
-  const d = best.distanceM ?? Infinity;
-  const clear = !second || best.similarity - second.similarity >= MATCH_RULES.confidentMargin;
-  if (clear && best.similarity >= MATCH_RULES.confidentSimilarity && d <= MATCH_RULES.confidentDistanceM) {
-    return { kind: 'matched', best, candidates: offered };
+  if (!p.nameFromAddress && looksUnnamed(p.name)) {
+    // No name to tell which: the places at my pin, nearest first, to check.
+    const near = scored
+      .filter((c) => (c.distanceM ?? Infinity) <= MATCH_RULES.unnamedDistanceM)
+      .sort((a, b) => (a.distanceM ?? 0) - (b.distanceM ?? 0))
+      .slice(0, 3);
+    return near.length > 0 ? { kind: 'ambiguous', candidates: near } : { kind: 'manual', candidates: [] };
   }
-  if (clear && best.similarity >= MATCH_RULES.closeSimilarity && d <= MATCH_RULES.closeDistanceM) {
+  const offered = scored
+    .filter((c) => (eff(c) <= radiusM ? c.similarity >= MATCH_RULES.minSimilarity : c.similarity >= 0.85))
+    .slice(0, MATCH_RULES.maxOffered);
+  const best = offered[0];
+  if (!best) return { kind: 'manual', candidates: scored.filter((c) => eff(c) <= radiusM).slice(0, MATCH_RULES.maxOffered) };
+  const d = eff(best);
+  const s = best.similarity;
+  const others = scored.filter((c) => c !== best);
+  const close = (margin: number) =>
+    others.every((o) => {
+      if (o.similarity <= s - margin) return true;
+      // My very name, next to a longer one holding it ("Monbelsol" / "Monbelsol Nardpé"), no farther.
+      if (s >= 0.98 && o.similarity <= s - 0.05 && d <= eff(o) + 50) return true;
+      // Another branch of the same name, much farther: mine is the near one.
+      return s >= 0.85 && d <= 60 && eff(o) >= 2 * d + 150;
+    });
+  // A chain's branch only when it is right there: my own branch may be missing from OpenStreetMap.
+  const chain = isChain(p, best);
+  const tier = MATCH_RULES.confident.some((t) => s >= t.similarity && d <= t.distanceM) && (!chain || d <= MATCH_RULES.chainDistanceM);
+  // Far: a distinctive name only (two words, or a long one), not a short brand-like one.
+  const core = nameForm(headOf(p.name)).core;
+  const distinctive = core.length >= 2 || core.join('').length >= 8;
+  const far = s >= MATCH_RULES.farSimilarity && d <= wideRadiusM && !chain && distinctive && others.every((o) => o.similarity < Math.min(0.75, s - 0.2));
+  if ((tier && close(MATCH_RULES.confidentMargin)) || far) return { kind: 'matched', best, candidates: offered };
+  if (s >= MATCH_RULES.closeSimilarity && d <= MATCH_RULES.closeDistanceM && close(MATCH_RULES.closeMargin)) {
     return { kind: 'matched', best, candidates: offered };
   }
   return { kind: 'ambiguous', candidates: offered };
@@ -186,7 +300,7 @@ export function classify(p: ImportedPlace, pois: readonly OsmCandidate[], radius
 export function classifySearch(p: ImportedPlace, hits: readonly SearchHit[]): MatchOutcome {
   const pois = hits.filter((h): h is SearchHit & { ref: NonNullable<SearchHit['ref']> } => h.kind === 'poi' && h.ref !== null);
   const scored = pois
-    .map((h) => scoreCandidate(p, { ref: h.ref, name: h.name, lat: h.lat, lon: h.lon, category: h.category, ...(h.address && { address: h.address }) }))
+    .map((h) => scoreCandidate(p, hitCandidate(h)))
     .filter((c) => c.similarity >= MATCH_RULES.minSimilarity)
     .sort(byScore)
     .slice(0, MATCH_RULES.maxOffered);
@@ -195,6 +309,10 @@ export function classifySearch(p: ImportedPlace, hits: readonly SearchHit[]): Ma
   if (scored.length > 0) return { kind: 'ambiguous', candidates: scored, ...(geocoded && { geocoded }) };
   if (geocoded) return { kind: 'manual', candidates: [], geocoded };
   return { kind: 'unlocated', candidates: [] };
+}
+
+function hitCandidate(h: SearchHit & { ref: NonNullable<SearchHit['ref']> }): OsmCandidate {
+  return { ref: h.ref, name: h.name, lat: h.lat, lon: h.lon, category: h.category, ...(h.address && { address: h.address }) };
 }
 
 export function tileKey(lat: number, lon: number, deg: number): string {
@@ -258,10 +376,27 @@ export function bboxAreaKm2(b: BBoxLike): number {
 
 const inBox = (b: BBoxLike, c: { lat: number; lon: number }) => c.lat >= b.south && c.lat <= b.north && c.lon >= b.west && c.lon <= b.east;
 
+/** The cell keys a bbox touches, and the bbox of those cells. */
+export function cellsOf(b: BBoxLike, deg: number = CELL_DEG): { keys: string[]; bbox: BBoxLike } {
+  const y0 = Math.floor(b.south / deg);
+  const y1 = Math.floor(b.north / deg);
+  const x0 = Math.floor(b.west / deg);
+  const x1 = Math.floor(b.east / deg);
+  const keys: string[] = [];
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) keys.push(`${y}:${x}`);
+  const r = (n: number) => Math.round(n * 1e7) / 1e7;
+  return {
+    keys,
+    bbox: { south: r(Math.max(-90, y0 * deg)), north: r(Math.min(90, (y1 + 1) * deg)), west: r(Math.max(-180, x0 * deg)), east: r(Math.min(180, (x1 + 1) * deg)) },
+  };
+}
+
 /** One bbox of a request and the places it serves. */
 interface Area {
   bbox: BBoxLike;
   places: ImportedPlace[];
+  /** Its grid cells, when the cell cache is used. */
+  cells?: string[];
 }
 
 /**
@@ -278,7 +413,9 @@ function tileAreas(ps: ImportedPlace[], radius: number): Area[] {
 }
 
 /** Under the osm client's cap on one bulk query (0.006 deg²; it matters near the poles). */
-const MAX_REQUEST_DEG2 = 0.005;
+const MAX_REQUEST_DEG2 = 0.003;
+/** Under the osm client's cap on one bbox (0.0006 deg²). */
+const MAX_AREA_DEG2 = 0.0005;
 
 /** Packs areas, in spatial order, into requests under the bbox count and area caps. */
 function packRequests(areas: Area[], maxBoxes: number, maxKm2: number): Area[][] {
@@ -323,15 +460,57 @@ async function runQueue<T>(queue: T[], n: number, work: (item: T, lane: number) 
   await Promise.all(Array.from({ length: Math.max(1, n) }, (_, i) => worker(i)));
 }
 
+/** A queue fed while its workers run: they wait for items until it is closed. */
+class Feed<T> {
+  private items: T[] = [];
+  private waiting: (() => void)[] = [];
+  private closed = false;
+  push(x: T): void {
+    this.items.push(x);
+    this.waiting.shift()?.();
+  }
+  close(): void {
+    this.closed = true;
+    for (const w of this.waiting.splice(0)) w();
+  }
+  async next(): Promise<T | undefined> {
+    for (;;) {
+      const x = this.items.shift();
+      if (x !== undefined) return x;
+      if (this.closed) return undefined;
+      await new Promise<void>((r) => this.waiting.push(r));
+    }
+  }
+}
+
+/** The words my place is searched by in the second pass (no appended description). */
+export function searchTextOf(p: ImportedPlace): string | null {
+  if (p.nameFromAddress || looksUnnamed(p.name)) return null;
+  const head = headOf(p.name);
+  const words = head.split(/\s+/).filter(Boolean);
+  const text = words.slice(0, 6).join(' ');
+  return nameForm(text).genericOnly ? null : text;
+}
+
 /**
  * Matches every place. Returns outcomes keyed by place key. Places the
  * source already ties to OSM, and zones, are not looked up.
+ *
+ * Places with coordinates: the named POIs of small bboxes around them (cells already in the cache
+ * at once, the others batched in a few Overpass queries on three servers), each place classified as
+ * soon as its batch answers (`onOutcome`). A place not matched confidently, or whose query failed,
+ * then gets a second pass while the other batches run: a text search of its name near its
+ * position (Photon), whose hits up to `wideRadiusM` join its candidates.
  */
 export async function matchPlaces(places: readonly ImportedPlace[], lookup: OsmLookup | null, opts: MatchOptions = {}): Promise<Map<string, MatchOutcome>> {
   const out = new Map<string, MatchOutcome>();
   const deg = opts.tileDeg ?? 0.01;
   const radius = opts.radiusM ?? MATCH_RULES.maxDistanceM;
+  const wide = Math.max(radius, opts.wideRadiusM ?? MATCH_RULES.wideDistanceM);
   const concurrency = Math.max(1, opts.concurrency ?? FETCH_RULES.concurrency);
+  const searchConcurrency = Math.max(1, opts.searchConcurrency ?? FETCH_RULES.searchConcurrency);
+  const secondPass = (opts.secondPass ?? true) && !!lookup?.search;
+  const cache = opts.cache;
   const tiles = new Map<string, ImportedPlace[]>();
   const toSearch: ImportedPlace[] = [];
   for (const p of places) {
@@ -357,6 +536,15 @@ export async function matchPlaces(places: readonly ImportedPlace[], lookup: OsmL
   opts.onProgress?.(0, total);
   aborted(opts.signal);
 
+  /** Candidates of the first pass, kept for the second. */
+  const firstCandidates = new Map<string, OsmCandidate[]>();
+  const second = new Feed<ImportedPlace>();
+  const emit = (p: ImportedPlace, o: MatchOutcome, final: boolean) => {
+    out.set(p.key, o);
+    opts.onOutcome?.(p.key, o, final);
+    if (final) progress(1);
+  };
+
   const fetchAreas = async (areas: Area[], lane: number): Promise<BBoxesAnswer> => {
     const boxes = areas.map((a) => a.bbox);
     const signal = opts.signal;
@@ -366,20 +554,27 @@ export async function matchPlaces(places: readonly ImportedPlace[], lookup: OsmL
     return { candidates, truncated: false };
   };
   const settle = (areas: Area[], candidates: OsmCandidate[] | null) => {
-    let n = 0;
     for (const a of areas) {
       for (const p of a.places) {
         if (!candidates) {
-          out.set(p.key, { kind: 'manual', candidates: [], lookupFailed: true });
+          firstCandidates.set(p.key, []);
+          if (secondPass && searchTextOf(p)) {
+            second.push(p);
+            continue;
+          }
+          emit(p, { kind: 'manual', candidates: [], lookupFailed: true }, true);
         } else {
-          // Only the candidates in the place's own bbox: the request also holds other regions.
-          const b = a.places.length === 1 ? a.bbox : placesBBox([p], radius);
-          out.set(p.key, classify(p, candidates.filter((c) => inBox(b, c)), radius));
+          // Only the candidates around this place: the request also holds other regions.
+          const b = placesBBox([p], wide);
+          const mine = candidates.filter((c) => inBox(b, c));
+          const o = classify(p, mine, radius, wide);
+          const again = secondPass && o.kind !== 'matched' && searchTextOf(p) !== null;
+          if (again) firstCandidates.set(p.key, mine);
+          emit(p, o, !again);
+          if (again) second.push(p);
         }
-        n++;
       }
     }
-    progress(n);
   };
 
   const bboxPhase = async () => {
@@ -389,14 +584,45 @@ export async function matchPlaces(places: readonly ImportedPlace[], lookup: OsmL
       settle(areas, null);
       return;
     }
+    // The cell cache: areas snapped to the grid; those wholly cached settle at once.
+    let toFetch = areas;
+    if (cache) {
+      toFetch = [];
+      for (const a of areas) {
+        const c = cellsOf(a.bbox);
+        const snapped = (c.bbox.north - c.bbox.south) * (c.bbox.east - c.bbox.west) <= MAX_AREA_DEG2 ? c : null;
+        const cached = c.keys.map((k) => cache.get(k));
+        if (cached.every((x) => x !== undefined)) {
+          settle([a], cached.flat() as OsmCandidate[]);
+        } else if (snapped) {
+          toFetch.push({ ...a, bbox: snapped.bbox, cells: snapped.keys });
+        } else {
+          toFetch.push(a);
+        }
+      }
+    }
+    const remember = (req: Area[], candidates: OsmCandidate[]) => {
+      if (!cache) return;
+      const cells = new Map<string, OsmCandidate[]>();
+      for (const a of req) for (const k of a.cells ?? []) cells.set(k, []);
+      if (cells.size === 0) return;
+      for (const c of candidates) cells.get(tileKey(c.lat, c.lon, CELL_DEG))?.push(c);
+      try {
+        cache.set(cells);
+      } catch {
+        // a full storage: no cache this time
+      }
+    };
     const failed: Area[][] = [];
     const attempt = (retry: boolean) => async (req: Area[], lane: number) => {
       aborted(opts.signal);
       let answer: BBoxesAnswer;
       try {
         answer = await fetchAreas(req, lane);
-      } catch {
+        opts.onLookupOk?.('bbox');
+      } catch (e) {
         aborted(opts.signal);
+        opts.onLookupError?.(e, 'bbox');
         if (retry) settle(req, null);
         // Tried again at the end, in halves (a smaller query is likelier to pass a busy server).
         else failed.push(...(req.length > 1 ? halves(req) : [req]));
@@ -407,37 +633,74 @@ export async function matchPlaces(places: readonly ImportedPlace[], lookup: OsmL
         queue.unshift(...halves(req));
         return;
       }
+      if (!answer.truncated) remember(req, answer.candidates);
       settle(req, answer.candidates);
     };
-    const queue = packRequests(areas, opts.maxBBoxesPerRequest ?? FETCH_RULES.maxBBoxesPerRequest, opts.maxAreaPerRequestKm2 ?? FETCH_RULES.maxAreaPerRequestKm2);
+    const queue = packRequests(toFetch, opts.maxBBoxesPerRequest ?? FETCH_RULES.maxBBoxesPerRequest, opts.maxAreaPerRequestKm2 ?? FETCH_RULES.maxAreaPerRequestKm2);
     await runQueue(queue, concurrency, attempt(false));
     queue.push(...failed);
     await runQueue(queue, concurrency, attempt(true));
   };
 
+  const secondPhase = async () => {
+    const worker = async () => {
+      for (let p = await second.next(); p !== undefined; p = await second.next()) {
+        if (opts.signal?.aborted) continue;
+        const first = firstCandidates.get(p.key) ?? [];
+        firstCandidates.delete(p.key);
+        const before = out.get(p.key);
+        let hits: SearchHit[] | null = null;
+        try {
+          hits = await lookup!.search!(searchTextOf(p)!, { near: { lat: p.lat!, lon: p.lon! }, ...(opts.signal && { signal: opts.signal }) });
+          opts.onLookupOk?.('search');
+        } catch (e) {
+          hits = null;
+          if (!opts.signal?.aborted) opts.onLookupError?.(e, 'search');
+        }
+        if (opts.signal?.aborted) continue;
+        if (hits === null) {
+          emit(p, before ?? { kind: 'manual', candidates: [], lookupFailed: true }, true);
+          continue;
+        }
+        const extra = hits.filter((h): h is SearchHit & { ref: NonNullable<SearchHit['ref']> } => h.kind === 'poi' && h.ref !== null).map(hitCandidate);
+        const o = classify(p, [...first, ...extra], radius, wide);
+        // The first pass failed and the search found nothing either: still a failure to retry.
+        if (before?.kind === 'manual' && before.lookupFailed && o.kind === 'manual' && o.candidates.length === 0) emit(p, before, true);
+        else emit(p, o, true);
+      }
+    };
+    await Promise.all(Array.from({ length: searchConcurrency }, () => worker()));
+  };
+
   const searchPhase = async () => {
     const searchOpts = opts.signal ? { signal: opts.signal } : {};
-    await runQueue([...toSearch], concurrency, async (p) => {
+    await runQueue([...toSearch], searchConcurrency, async (p) => {
       aborted(opts.signal);
       if (!lookup?.search) {
-        out.set(p.key, { kind: 'unlocated', candidates: [], lookupFailed: !lookup });
+        emit(p, { kind: 'unlocated', candidates: [], lookupFailed: !lookup }, true);
       } else {
         try {
           const q = p.address && !p.nameFromAddress ? `${p.name}, ${p.address}` : (p.address ?? p.name);
           let hits = await lookup.search(q, searchOpts);
           if (hits.length === 0 && p.address && q !== p.address) hits = await lookup.search(p.address, searchOpts);
-          out.set(p.key, classifySearch(p, hits));
+          emit(p, classifySearch(p, hits), true);
         } catch {
           aborted(opts.signal);
-          out.set(p.key, { kind: 'unlocated', candidates: [], lookupFailed: true });
+          emit(p, { kind: 'unlocated', candidates: [], lookupFailed: true }, true);
         }
       }
-      progress(1);
     });
   };
 
-  // Overpass and Photon are different services: both phases run side by side.
-  await Promise.all([bboxPhase(), searchPhase()]);
+  // Overpass and Photon are different services: the phases run side by side; the second pass
+  // takes each place as soon as its bbox query has answered.
+  const secondDone = secondPass ? secondPhase() : Promise.resolve();
+  try {
+    await Promise.all([bboxPhase(), searchPhase()]);
+  } finally {
+    second.close();
+    await secondDone;
+  }
   aborted(opts.signal);
   // Same order as the input, whatever order the answers came in.
   return new Map(places.filter((p) => out.has(p.key)).map((p) => [p.key, out.get(p.key)!]));
@@ -468,7 +731,7 @@ export interface OsmClientLike {
   search?: {
     search(
       q: string,
-      opts?: { signal?: AbortSignal; mode?: 'autocomplete' | 'submit'; near?: LatLon; limit?: number },
+      opts?: { signal?: AbortSignal; mode?: 'autocomplete' | 'submit'; near?: LatLon; limit?: number; zoom?: number; locationBiasScale?: number },
     ): Promise<
       {
         ref?: { type: OsmType; id: number };
@@ -483,8 +746,11 @@ export interface OsmClientLike {
   };
 }
 
-/** Per-request timeout of the import's bulk queries (the Overpass query itself has `[timeout:25]`). */
-export const IMPORT_QUERY_TIMEOUT_MS = 30_000;
+/**
+ * Per-request timeout of the bulk queries: short, so a busy server is left for another one soon
+ * (the failed batch is retried in halves; its places meanwhile get the text search).
+ */
+export const IMPORT_QUERY_TIMEOUT_MS = 15_000;
 
 const toCandidates = (r: OsmPlaceLike[]): OsmCandidate[] =>
   r
@@ -515,7 +781,13 @@ export function osmLookupFromClient(client: OsmClientLike): OsmLookup {
     ...(search && {
       async search(q: string, o: { near?: LatLon; signal?: AbortSignal }) {
         // Photon only ("autocomplete" mode): Nominatim's policy discourages bulk geocoding.
-        const r = await search.search(q, { mode: 'autocomplete', limit: 8, ...(o.near && { near: o.near }), ...(o.signal && { signal: o.signal }) });
+        // Near a point: biased to it (zoom 16), distance counting more than fame.
+        const r = await search.search(q, {
+          mode: 'autocomplete',
+          limit: 8,
+          ...(o.near && { near: o.near, zoom: 16, locationBiasScale: 0.2 }),
+          ...(o.signal && { signal: o.signal }),
+        });
         return r.map((h) => ({
           ref: h.ref ?? null,
           name: h.name,
