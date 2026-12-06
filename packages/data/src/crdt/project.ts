@@ -8,6 +8,7 @@
  * incremental projection equals a full one (both property-tested).
  */
 import * as Y from 'yjs';
+import { photoPosition } from '../geo.ts';
 import { saveIdFor } from '../ids.ts';
 import type { Repository } from '../sqlite/repository.ts';
 import type {
@@ -68,6 +69,7 @@ export function readSave(doc: DataDoc, placeId: string, meId: string): Projected
   const uploads = saveMediaUploads(s);
   const media: MediaRecord[] = saveMedia(s).map(([mid, m]) => {
     const u = uploads.get(mid);
+    const at = photoPosition(m);
     return {
       id: mid,
       saveId: id,
@@ -80,6 +82,7 @@ export function readSave(doc: DataDoc, placeId: string, meId: string): Projected
       width: m.width ?? null,
       height: m.height ?? null,
       createdAt: m.createdAt ?? 0,
+      ...(at && { lat: at.lat, lon: at.lon, takenAt: at.takenAt ?? null }),
     };
   });
   return {

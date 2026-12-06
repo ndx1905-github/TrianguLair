@@ -168,6 +168,11 @@ jobs:
         env:
           E2E_PWA: '1'
         run: npm run e2e
+      # iPhone photos as Safari's engine reads them (large photos, HEIC, an empty MIME type).
+      - name: Photo formats on WebKit
+        run: |
+          npx playwright install --with-deps webkit
+          E2E_WEBKIT=1 npx playwright test --project=webkit
       - name: Upload the Playwright report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

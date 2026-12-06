@@ -37,7 +37,7 @@ const imagesOf = (s: DataStore) => images.get(s) ?? images.set(s, new Map()).get
 const img = (seed: number, n: number) => new Uint8Array(n).map((_, i) => (i * 31 + seed) & 255);
 function addPhotoTo(s: DataStore): NonNullable<ApplyOptions['addPhoto']> {
   return (placeId, p) => {
-    const id = s.addMedia(placeId, { file: p.file, thumb: p.thumb ?? null, mime: p.mime ?? null, blurhash: p.blurhash ?? null, width: p.width ?? null, height: p.height ?? null, ...(p.createdAt !== undefined && { createdAt: p.createdAt }) });
+    const id = s.addMedia(placeId, { file: p.file, thumb: p.thumb ?? null, mime: p.mime ?? null, blurhash: p.blurhash ?? null, width: p.width ?? null, height: p.height ?? null, ...(p.createdAt !== undefined && { createdAt: p.createdAt }), ...(p.lat !== undefined && { lat: p.lat, lon: p.lon, takenAt: p.takenAt }) });
     imagesOf(s).set(id, { ...p.images, mime: p.mime ?? 'image/webp' });
     return id;
   };
@@ -71,7 +71,7 @@ function richStore(): DataStore {
     commentLang: 'it',
     commentTr: { en: 'Carbonara!\nSecond line, in English' },
   });
-  const m1 = s.addMedia('osm:node/9123456702', { id: 'm1', file: 'b2b256:full1', thumb: 'b2b256:thumb1', mime: 'image/webp', blurhash: 'LEHV6n', width: 1600, height: 1200 });
+  const m1 = s.addMedia('osm:node/9123456702', { id: 'm1', file: 'b2b256:full1', thumb: 'b2b256:thumb1', mime: 'image/webp', blurhash: 'LEHV6n', width: 1600, height: 1200, lat: 48.86012, lon: 2.34711, takenAt: Date.UTC(2025, 2, 12, 18, 30) });
   imagesOf(s).set(m1, { full: img(1, 3000), thumb: img(2, 300), mime: 'image/webp' });
   const manual = newLocalPlaceId(() => 'abcdefghijklmnopqrstuvwxyz');
   s.putSave({ place: { id: manual, name: 'Chez Mamie Rose', geometry: pt(2.3555, 48.8648) }, tagIds: [dPizza], sharing: 'private', status: 'to_try' });
@@ -144,7 +144,7 @@ describe('full GeoJSON export and lossless re-import (T-115)', () => {
   it('is valid GeoJSON, readable by other tools (names, plain tags, OSM links)', () => {
     const doc = buildExport(richStore(), { now: () => Date.UTC(2026, 10, 2), app: 'TrianguLair test' });
     expect(doc.type).toBe('FeatureCollection');
-    expect(doc.triangulair).toMatchObject({ format: 'triangulair-export', version: 1, minor: 4, exported_at: '2026-11-02T00:00:00.000Z' });
+    expect(doc.triangulair).toMatchObject({ format: 'triangulair-export', version: 1, minor: 5, exported_at: '2026-11-02T00:00:00.000Z' });
     const t = doc.features.find((f) => f.id === 'osm:node/9123456702')!;
     expect(t.geometry).toEqual({ type: 'Point', coordinates: [2.3621507, 48.8591004] });
     expect(t.properties).toMatchObject({ name: 'Trattoria Da Lucia', osm: 'node/9123456702', osm_url: 'https://www.openstreetmap.org/node/9123456702', tags: ['Pizza', 'Food'], status: 'favorite', price_level: 2, rating: 5, comment_lang: 'it', comment_tr: { en: 'Carbonara!\nSecond line, in English' } });
@@ -171,6 +171,8 @@ describe('full GeoJSON export and lossless re-import (T-115)', () => {
     // The images came back, decrypted, on the same place, with their date and author.
     const [m] = b.repo.mediaForPlace('osm:node/9123456702');
     expect(m).toMatchObject({ mine: true, file: 'b2b256:full1', thumb: 'b2b256:thumb1', mime: 'image/webp', width: 1600, height: 1200, createdAt: a.repo.mediaById('m1')!.createdAt });
+    // Where and when it was taken (minor 5).
+    expect(m).toMatchObject({ lat: 48.86012, lon: 2.34711, takenAt: Date.UTC(2025, 2, 12, 18, 30) });
     expect(imagesOf(b).get(m!.id)).toEqual(imagesOf(a).get('m1'));
     // And a second generation is still the same.
     const c = openStore('c');
@@ -190,7 +192,7 @@ describe('full GeoJSON export and lossless re-import (T-115)', () => {
     expect(media).toEqual([
       {
         id: 'm1', file: 'b2b256:full1', thumb: 'b2b256:thumb1', mime: 'image/webp', blurhash: 'LEHV6n', width: 1600, height: 1200,
-        created_at: new Date(a.repo.mediaById('m1')!.createdAt).toISOString(), author: a.repo.meId, image: 'photos/0001.webp', thumb_image: 'photos/0001-thumb.webp',
+        created_at: new Date(a.repo.mediaById('m1')!.createdAt).toISOString(), author: a.repo.meId, lat: 48.86012, lon: 2.34711, taken_at: '2025-03-12T18:30:00.000Z', image: 'photos/0001.webp', thumb_image: 'photos/0001-thumb.webp',
       },
     ]);
     // Without photos: the plain GeoJSON file, as before.

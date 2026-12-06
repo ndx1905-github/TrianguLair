@@ -7,22 +7,41 @@
  * the app's cache folder, outside the encrypted database) is deleted once processed, as are the
  * manipulator's output files (review photos F-04). AVIF: expo-image-manipulator cannot encode it,
  * so WebP is used.
+ *
+ * HEIC (the iPhone's default format): the picker hands over the most compatible representation
+ * (`preferredAssetRepresentationMode: Compatible`, a JPEG), and the manipulator reads HEIC anyway
+ * (ImageIO on iOS, Android 9+). Where and when the photo was taken comes from the picker's EXIF
+ * (`exif: true`, read here only: the re-encoded image has none) and is kept by the card only when
+ * that is at the place (location.ts). iOS gives no GPS for a photo just taken with the camera.
  */
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { File, Paths } from 'expo-file-system';
 import { MAX_PHOTO_BYTES, MAX_PHOTO_SIDE, MAX_THUMB_BYTES, MAX_THUMB_SIDE, type PhotoInput } from '@triangulair/sync';
 
+import { metaFromPickerExif, type PhotoMeta } from './location';
 import { encodeToFit, fitSize, fromBase64, type QualitySpec } from './model';
 import { PhotoPermissionError, PhotoProcessError, type Picked, type PickSource } from './pick.types';
 
 export async function pickImage(from: PickSource): Promise<Picked | null> {
   const perm = from === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!perm.granted) throw new PhotoPermissionError();
-  const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 1, exif: false, base64: false, allowsEditing: false };
+  const opts: ImagePicker.ImagePickerOptions = {
+    mediaTypes: ['images'],
+    quality: 1,
+    exif: true,
+    base64: false,
+    allowsEditing: false,
+    preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+  };
   const res = from === 'camera' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
   const a = res.canceled ? null : res.assets[0];
-  return a ? { uri: a.uri, width: a.width, height: a.height } : null;
+  return a ? { uri: a.uri, width: a.width, height: a.height, meta: metaFromPickerExif(a.exif) } : null;
+}
+
+/** Where and when the picked photo was taken (the picker's EXIF), null when it does not say. */
+export async function photoMeta(p: Picked): Promise<PhotoMeta | null> {
+  return p.meta ?? null;
 }
 
 /** Deletes a temporary file of ours (only in the app's cache folder; best effort). */
@@ -44,7 +63,7 @@ async function encode(uri: string, w: number, h: number, side: number, quality: 
   const ref = await ctx.renderAsync();
   const out = await ref.saveAsync({ format: SaveFormat.WEBP, compress: quality, base64: true });
   discard(out.uri);
-  if (!out.base64) throw new PhotoProcessError('no image data');
+  if (!out.base64) throw new PhotoProcessError('encode', 'no image data');
   return { bytes: fromBase64(out.base64), width: out.width, height: out.height };
 }
 
@@ -56,7 +75,7 @@ export async function processImage(p: Picked, q: QualitySpec): Promise<PhotoInpu
     return { full: full.bytes, thumb: thumb.bytes, width: full.width, height: full.height };
   } catch (e) {
     if (e instanceof PhotoProcessError) throw e;
-    throw new PhotoProcessError(e instanceof Error ? e.message : String(e));
+    throw new PhotoProcessError('format', e instanceof Error ? e.message : String(e));
   } finally {
     discard(p.uri);
   }
@@ -76,6 +95,6 @@ export async function processDownloaded(bytes: Uint8Array, _mime: string | undef
   } catch (e) {
     discard(f.uri);
     if (e instanceof PhotoProcessError) throw e;
-    throw new PhotoProcessError(e instanceof Error ? e.message : String(e));
+    throw new PhotoProcessError('format', e instanceof Error ? e.message : String(e));
   }
 }

@@ -108,6 +108,16 @@ export interface MediaRecord {
   width: number | null;
   height: number | null;
   createdAt: number;
+  /**
+   * Where the photo was taken (WGS84), kept only when that is at the place
+   * (the app's rule: within about 300 m of it; see docs/SPEC.md "Protections").
+   * Absent or null: unknown, or taken elsewhere and dropped. Never read from
+   * the image itself (the stored images carry no metadata).
+   */
+  lat?: number | null;
+  lon?: number | null;
+  /** When it was taken (ms), kept with the position only. */
+  takenAt?: number | null;
 }
 
 export interface SaveRecord {

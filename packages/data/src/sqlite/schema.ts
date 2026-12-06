@@ -314,6 +314,17 @@ const V6 = `
 ALTER TABLE saves ADD COLUMN custom_name TEXT;
 `;
 
+/**
+ * Version 7: where and when a photo was taken (`lat`, `lon`, `taken_at`),
+ * kept only when that is at the place (MediaRecord). The projection is
+ * rebuilt after the upgrade (PROJECTION_VERSION 7).
+ */
+const V7 = `
+ALTER TABLE media ADD COLUMN lat REAL;
+ALTER TABLE media ADD COLUMN lon REAL;
+ALTER TABLE media ADD COLUMN taken_at INTEGER;
+`;
+
 const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -352,6 +363,12 @@ const MIGRATIONS: readonly Migration[] = [
     version: 6,
     up(db) {
       db.exec(V6);
+    },
+  },
+  {
+    version: 7,
+    up(db) {
+      db.exec(V7);
     },
   },
 ];
