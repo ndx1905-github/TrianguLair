@@ -431,7 +431,7 @@ Of the 25 features identified in existing place-saving apps, 13 are carried over
 | Save a place: search, around me, point on the map | Yes, v1 | With the list of nearby places sorted by distance |
 | Custom, colored tags, filter by tag | Yes, v1 | Extended to combinable filters |
 | Personal comments on a place | Yes, v1 | Visibility chosen for each comment: private, friends or public |
-| Personal photos | Yes, v1 | GPS metadata removed on upload |
+| Personal photos | Yes, v1 | Metadata removed on upload; the photo's position kept only when it was taken at the place |
 | Practical card: address, opening hours, phone, website, photos | Yes, v1 | Via OpenStreetMap; fewer photos |
 | See friends' addresses and comments | Yes, v1 | "Also at my friends'" filter, choice of which friends are displayed, details and comments in the place card |
 | Private or public map, selective sharing | Yes, v1 | Finer-grained: visibility per place and per list |
@@ -732,7 +732,7 @@ On the phone, a local SQLite database; on the storage, only encrypted packs. The
 | tags, save\_tags | id, owner\_id, parent\_id (sub-tags), name, color, icon, osm\_categories ; save\_id, tag\_id ; tag\_mappings: person\_id, their\_tag, my\_tag\_id | Personal tags |
 | lists, list\_items | id, owner\_id, name, description, visibility (link / public), link\_key, kind (filter / manual), filter (JSON: tags, categories, statuses, zones by OSM identifier or polygon, exceptions) ; list\_id, save\_id | Sharing lists |
 | access | save\_id or list\_id, person\_id | Who can open what: used to compute key wraps |
-| media | id, save\_id, file, blurhash, width, height | Personal photos, encrypted on the storage |
+| media | id, save\_id, file, blurhash, width, height, lat, lon, taken\_at (only for a photo taken at the place) | Personal photos, encrypted on the storage |
 
 On the storage, a signed index describes the packs:
 
@@ -867,7 +867,7 @@ Privacy:
 - Default sharing = friends, adjustable to "private" in the preferences; never public by default: public sharing goes only through a public list, an explicit choice.
 - End-to-end encryption: the storage and its host only see encrypted packs; only public lists are in plaintext.
 - No continuous geolocation, no location history: position is used only to center the map.
-- Photos: automatic removal of EXIF metadata (GPS, device) before encryption.
+- Photos: automatic removal of EXIF metadata (device make, model, serial, software, and every other field) before encryption; the stored images carry none. The photo's GPS position and the date it was taken are kept, as fields of the photo's record (not in the image), only when it was taken within 300 m of the place it is added to (of a zone's outline), so the photo matches the place ("Taken here · 12 Mar 2025"); a photo taken elsewhere (at home, another place) loses its position and the app says why. That position stays in my own document (my devices, my exports); friends' packs do not carry it.
 - Warning when a place looks like a home (residential address) before adding it to a public list.
 - Translation, what runs where: the language of a comment is detected on the device (browser API or local word list). "Translate" for a reader and "Suggest a translation" for the author use the browser's built-in on-device Translator (the browser downloads its language model once from its vendor; the text stays on the device). The only other translator is the user's own Ollama server (address and model in Settings › Translation, kept on that device only, never synced or published), called only when the author taps "Suggest a translation" or "Test", with that comment only. No comment is ever sent to a translation service, and nothing is translated in the background. Phones and browsers without the on-device API show no "Translate": the comment's `lang` lets the reader's own browser or system translate it, under their control. For the web app, Ollama must allow the app's origin (`OLLAMA_ORIGINS`), and an app served over https can only call an https address.
 - Acknowledged weak point: removing access erases the content from the friend's app at their next synchronization, but not copies made deliberately (screenshots, export, modified app). To be explained clearly in the app.

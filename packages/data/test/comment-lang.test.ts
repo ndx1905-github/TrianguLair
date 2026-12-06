@@ -169,7 +169,7 @@ describe('migration to schema 5 (comment language)', () => {
     const file = join(dir, 'v4.db');
     const s = DataStore.open({ driver: new NodeSqliteDriver(file), meId: ME, actor: hexActor(7) });
     s.putSave({ place: osmPoint(1, 'Napoli', 48.85, 2.35), comment: 'Super', commentLang: 'fr', commentTr: { en: 'Great' } });
-    s.repo.db.exec(`ALTER TABLE saves DROP COLUMN comment_lang; ALTER TABLE saves DROP COLUMN comment_tr; ALTER TABLE saves DROP COLUMN custom_name; PRAGMA user_version = 4`);
+    s.repo.db.exec(`ALTER TABLE saves DROP COLUMN comment_lang; ALTER TABLE saves DROP COLUMN comment_tr; ALTER TABLE saves DROP COLUMN custom_name; ALTER TABLE media DROP COLUMN lat; ALTER TABLE media DROP COLUMN lon; ALTER TABLE media DROP COLUMN taken_at; PRAGMA user_version = 4`);
     s.repo.db.run(`UPDATE meta SET value = '4' WHERE key = 'projection_version'`);
     s.close();
     const r = DataStore.open({ driver: new NodeSqliteDriver(file), meId: ME, actor: hexActor(7) });

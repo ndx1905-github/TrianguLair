@@ -22,13 +22,23 @@ Wired to the workspace packages `@triangulair/data` (local SQLite + document) an
   comment/sharing (saved immediately), move to trash (with "Undo" on the map and the list for 15 s). OSM data is refreshed when stale.
 - **Personal photos** (T-111b, `src/photos/`; logic in `@triangulair/sync`, see its README "Personal photos"): on
   the card, "Photos of friends and me": mine first, then each friend's under their name (a place's photos follow the
-  save's visibility). "Take a photo" / "Choose a photo": on the phone expo-image-picker (no EXIF requested) then
-  expo-image-manipulator (about 1,600 px WebP, quality 0.8, and a 400 px thumbnail; "Smaller" in Settings: 1,200 px);
-  on the web a file input and a canvas (EXIF orientation applied, AVIF when the browser encodes it, else WebP, else
-  JPEG). A photo is never refused for its size: when an image is over the format caps (2,048 px / 1.5 MiB, thumbnail
-  512 px / 128 KiB) the quality, then the size, is lowered until it fits (`encodeToFit` in `model.ts`); only a file
-  that is not an image is refused. The sync package removes and checks metadata again and keeps both images in the
-  database (`media_cache`).
+  save's visibility). "Take a photo" / "Choose a photo": on the phone expo-image-picker (the most compatible
+  representation, so a HEIC photo comes as JPEG; its EXIF read for the position only) then expo-image-manipulator
+  (about 1,600 px WebP, quality 0.8, and a 400 px thumbnail; "Smaller" in Settings: 1,200 px); on the web a file
+  input (`accept="image/*"`, so iOS converts HEIC when it can) and a canvas (`decode.ts`: `createImageBitmap` with
+  the EXIF orientation, or an `<img>` element for photos above iOS Safari's 16.7 MP canvas limit and wherever
+  ImageBitmap fails; drawn down in halving steps, each canvas within that limit; the format sniffed from the bytes,
+  as iOS may give an empty type; AVIF when the browser encodes it, else WebP, else JPEG). HEIC is read where the
+  browser can (Safari 17+); elsewhere the card says how to get a JPEG. A photo is never refused for its size: when an
+  image is over the format caps (2,048 px / 1.5 MiB, thumbnail 512 px / 128 KiB) the quality, then the size, is
+  lowered until it fits (`encodeToFit` in `model.ts`); only a file that is not an image is refused. The sync package
+  removes and checks metadata again and keeps both images in the database (`media_cache`).
+  **Position** (`location.ts`): the photo's GPS position and date are read from the original's EXIF (JPEG, HEIC /
+  HEIF / AVIF, WebP, PNG; the picker's `exif` on the phone) and kept on the photo's record (`lat`, `lon`, `takenAt`,
+  never in the image) only when it was taken within 300 m of the place (of a zone's outline); the viewer then shows
+  "Taken here · 12 Mar 2025". A photo taken elsewhere loses its position and the card says so ("This photo was
+  taken 2.4 km from this place: its position was not kept"). Device details (make, model, serial, software) and every
+  other EXIF field are always removed. iOS gives no GPS for a photo just taken with the camera in the native app.
   A photo not on my storage yet says so ("Not uploaded yet", "Waiting: your storage is full", "On this device only").
   Tapping a photo opens the full-screen viewer (`PhotoViewer.tsx`): author, date, previous / next, "Remove" on mine; a
   friend's full photo is downloaded only then, their thumbnails come with their places. What's new: "Anna added a
@@ -961,6 +971,12 @@ media files holds the image, "Exif" or the camera model in clear; Ben gets exact
 (the thumbnail), the full photo only when he opens it, and from the cache the second time; a second photo is "new
 photo" in his What's new; Anna removes the first from the viewer and it leaves Ben's card; Settings › Photos; her
 space used counts photos.
+
+`e2e/photo-formats.spec.ts` (no storage needed; Chromium, and WebKit with `E2E_WEBKIT=1`): an 8,000 × 6,000 JPEG
+is added while `createImageBitmap` refuses it (as iOS Safari does above its canvas limit); a JPEG with an empty type
+and a `.heic` name is read from its bytes; real HEIC bytes are read where the browser can, else the HEIC message
+shows (never the generic one); a photo taken at the place shows "Taken here · Mar 12, 2025" in the viewer, one taken
+about 800 m away is added without its position and the card says why.
 
 Devices, loss and theft (`SHOTS=1 npm run e2e -- devices.spec.ts --workers=1`, same Apache setup, three browser
 contexts: Anna, Ben and Anna's new device):

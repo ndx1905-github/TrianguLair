@@ -1,6 +1,7 @@
 /**
  * Full-screen photo viewer (T-111b): the full photo (a friend's is downloaded now, then kept in the
- * friends' cache), its author and date, previous / next, and "Remove" on my own photos.
+ * friends' cache), its author and date, "Taken here · date" when its position was kept (taken at
+ * the place), previous / next, and "Remove" on my own photos.
  */
 import { useState } from 'react';
 import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -9,6 +10,7 @@ import type { PhotoItem, Photos } from '@triangulair/sync';
 
 import { Button } from '../components/ui';
 import { useI18n } from '../i18n';
+import { takenHere } from './location';
 import { usePhotoImage } from './usePhotos';
 
 interface Props {
@@ -27,7 +29,8 @@ const BG = '#000000';
 const BTN = 'rgba(255,255,255,0.16)';
 
 export function PhotoViewer({ svc, items, index, nameOf, onIndex, onClose, onRemove }: Props) {
-  const { t, locale } = useI18n();
+  const tr = useI18n();
+  const { t, locale } = tr;
   const insets = useSafeAreaInsets();
   const item = items[index]!;
   const full = usePhotoImage(svc, item.id, 'full');
@@ -35,6 +38,7 @@ export function PhotoViewer({ svc, items, index, nameOf, onIndex, onClose, onRem
   const [confirm, setConfirm] = useState(false);
   const shown = full.kind === 'ready' ? full : thumb.kind === 'ready' ? thumb : null;
   const date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(item.createdAt));
+  const here = takenHere(tr, item);
   const go = (d: number) => {
     setConfirm(false);
     onIndex((index + d + items.length) % items.length);
@@ -51,6 +55,11 @@ export function PhotoViewer({ svc, items, index, nameOf, onIndex, onClose, onRem
             <Text style={styles.meta} maxFontSizeMultiplier={2}>
               {items.length > 1 ? `${date} · ${t('photos.of', { n: index + 1, count: items.length })}` : date}
             </Text>
+            {here && (
+              <Text style={styles.meta} maxFontSizeMultiplier={2} testID="photo-taken-here">
+                {here}
+              </Text>
+            )}
           </View>
           <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t('common.close')} hitSlop={10} style={styles.round} testID="photo-viewer-close">
             <Text style={{ color: FG, fontSize: 18 }} maxFontSizeMultiplier={1.5}>

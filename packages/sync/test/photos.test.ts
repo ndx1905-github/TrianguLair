@@ -119,6 +119,27 @@ describe('photos: owner adds, friend sees the thumbnail and opens the full photo
     expect(() => alice.engine.photos.add('osm:node/99', photo(1))).toThrow(/save the place/);
   });
 
+  it('where and when it was taken goes to the media record: my other devices get it, friends do not', async () => {
+    const { w, alice, bob } = await pair();
+    const taken = Date.UTC(2025, 2, 12, 18, 30);
+    const id = alice.engine.photos.add(P1, { ...photo(7, { exif: true }), lat: 48.8501234567, lon: 2.3502, takenAt: taken });
+    const other = alice.engine.photos.add(P1, { ...photo(8), lat: 48.85 }); // half a position: none
+    expect(alice.store.repo.mediaById(id)).toMatchObject({ lat: 48.850123, lon: 2.3502, takenAt: taken });
+    expect(alice.store.repo.mediaById(other)!.lat ?? null).toBeNull();
+    // Not in the image.
+    expect(imageMetadata((await alice.engine.photos.full(id))!.bytes)).toEqual([]);
+    await alice.engine.sync();
+    const alice2 = addDevice(w, alice.user);
+    expect((await alice2.engine.sync()).ok).toBe(true);
+    expect(alice2.store.repo.mediaById(id)).toMatchObject({ lat: 48.850123, lon: 2.3502, takenAt: taken });
+    // Friends' packs are unchanged (places minor 3): no position, no date taken.
+    await bob.engine.sync();
+    const theirs = bob.store.repo.mediaById(fid(alice, id))!;
+    expect(theirs).not.toBeNull();
+    expect(theirs.lat ?? null).toBeNull();
+    expect(theirs.takenAt ?? null).toBeNull();
+  });
+
   it('an import may give the photo id (the same source photo keeps the same id)', async () => {
     const { alice } = await pair();
     expect(alice.engine.photos.add(P1, photo(5), { id: 'rp0abc123def4567' })).toBe('rp0abc123def4567');
