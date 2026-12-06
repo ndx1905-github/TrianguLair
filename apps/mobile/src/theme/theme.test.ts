@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { computeLayout, sizeClassOf } from './layout';
-import { PALETTE, TAGS, TAG_IDS } from './tags';
+import { ICON_PATHS } from './icons';
+import { iconForCategory, PALETTE, TAGS, TAG_IDS } from './tags';
 import { nextThemeMode, resolveDark } from './themeMode';
 
 describe('theme mode', () => {
@@ -76,5 +77,33 @@ describe('tag palette', () => {
     expect(new Set(colors).size).toBe(colors.length);
     const palette = new Set<string>(Object.values(PALETTE));
     for (const c of colors) expect(palette.has(c)).toBe(true);
+  });
+});
+
+describe('category icons', () => {
+  it('spa and massage get the lotus, laundries the washing machine', () => {
+    for (const c of ['leisure=spa', 'amenity=spa', 'leisure=sauna', 'shop=massage', 'shop=beauty', 'amenity=public_bath']) expect(iconForCategory(c)).toBe('lotus');
+    for (const c of ['shop=laundry', 'shop=dry_cleaning']) expect(iconForCategory(c)).toBe('laundry');
+  });
+
+  it('maps the common categories, with the old ones unchanged', () => {
+    expect(iconForCategory('amenity=restaurant')).toBe('restaurant');
+    expect(iconForCategory('amenity=cafe')).toBe('cafe');
+    expect(iconForCategory('amenity=bar')).toBe('bar');
+    expect(iconForCategory('shop=bakery')).toBe('bakery');
+    expect(iconForCategory('tourism=museum')).toBe('museum');
+    expect(iconForCategory('leisure=park')).toBe('park');
+    expect(iconForCategory('tourism=hotel')).toBe('hotel');
+    expect(iconForCategory('amenity=pharmacy')).toBe('pharmacy');
+    expect(iconForCategory('aeroway=aerodrome')).toBe('airplane');
+    expect(iconForCategory('natural=peak')).toBe('mountain');
+    expect(iconForCategory('shop=whatever')).toBe('shop');
+    expect(iconForCategory('historic=wayside_shrine')).toBe('museum');
+    expect(iconForCategory('office=company')).toBe('fallback');
+    expect(iconForCategory(null)).toBe('fallback');
+  });
+
+  it('every icon is a single 24x24 path', () => {
+    for (const d of Object.values(ICON_PATHS)) expect(d).toMatch(/^M[\d\s.,MLHVCSQTAZmlhvcsqtaz-]+$/);
   });
 });

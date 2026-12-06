@@ -1,28 +1,15 @@
+import { TAG_PALETTE } from '@triangulair/data';
+
 import { ICON_PATHS, type IconName } from './icons';
 
 /**
  * Vivid palette from the spec ("Interface" > "Colors and categories"):
- * saturated colors that all carry a WHITE icon with a dark outline.
+ * saturated colors that all carry a WHITE icon with a dark outline. 24 hues
+ * around the color wheel; the logic that picks one by default (families,
+ * tags often on the same places kept apart, sub-tag shades) is in
+ * packages/data src/tagPalette.ts.
  */
-export const PALETTE = {
-  red: '#EF4444',
-  pink: '#EC4899',
-  fuchsia: '#C026D3',
-  violet: '#8B5CF6',
-  indigo: '#6366F1',
-  blue: '#3B82F6',
-  sky: '#0284C7',
-  cyan: '#0891B2',
-  turquoise: '#0D9488',
-  green: '#16A34A',
-  lime: '#65A30D',
-  yellow: '#FACC15',
-  amber: '#D97706',
-  orange: '#EA580C',
-  earth: '#A16207',
-  slate: '#475569',
-  ink: '#1E293B',
-} as const;
+export const PALETTE = TAG_PALETTE;
 
 /**
  * Starter tags, created on first launch (src/data/demo.ts `seedStarterTags`); the import's tag
@@ -91,24 +78,47 @@ export function iconPath(name: IconName | string | null | undefined): string {
 export function iconForCategory(category: string | null | undefined): IconName {
   if (!category) return 'fallback';
   const [key, value = ''] = category.split('=');
-  if (key === 'amenity') {
-    if (value === 'restaurant' || value === 'fast_food' || value === 'food_court') return 'restaurant';
-    if (value === 'cafe' || value === 'ice_cream') return 'cafe';
-    if (value === 'bar' || value === 'pub' || value === 'biergarten' || value === 'nightclub') return 'bar';
-    if (value === 'music_venue' || value === 'concert_hall') return 'music';
-    if (value === 'marketplace') return 'shop';
-  }
-  if (key === 'shop') {
-    if (value === 'bakery' || value === 'pastry') return 'bakery';
-    if (value === 'wine' || value === 'alcohol') return 'wine';
-    return 'shop';
-  }
-  if (key === 'tourism') {
-    if (value === 'museum' || value === 'gallery') return 'museum';
-    if (value === 'viewpoint') return 'view';
-    if (value === 'hotel' || value === 'guest_house' || value === 'hostel') return 'hotel';
-  }
-  if (key === 'leisure' && (value === 'park' || value === 'garden')) return 'park';
+  const v = CATEGORY_ICONS[key ?? '']?.[value];
+  if (v) return v;
+  if (key === 'shop') return 'shop';
   if (key === 'historic') return 'museum';
   return 'fallback';
 }
+
+/** OSM `key` → `value` → icon. */
+const CATEGORY_ICONS: Readonly<Record<string, Readonly<Record<string, IconName>>>> = {
+  amenity: {
+    restaurant: 'restaurant', fast_food: 'restaurant', food_court: 'restaurant',
+    cafe: 'cafe', ice_cream: 'iceCream',
+    bar: 'bar', pub: 'beer', biergarten: 'beer', nightclub: 'dance',
+    music_venue: 'music', concert_hall: 'music', theatre: 'theatre', cinema: 'cinema', arts_centre: 'palette', library: 'book',
+    marketplace: 'storefront', spa: 'lotus', public_bath: 'lotus',
+    pharmacy: 'pharmacy', hospital: 'hospital', clinic: 'hospital', doctors: 'hospital', veterinary: 'paw',
+    school: 'school', university: 'school', college: 'school', kindergarten: 'kids',
+    parking: 'parking', fuel: 'gasStation', bus_station: 'bus', ferry_terminal: 'boat', car_rental: 'car', bicycle_rental: 'bike',
+    bank: 'cash', atm: 'cash', bureau_de_change: 'cash', coworking_space: 'briefcase',
+  },
+  shop: {
+    bakery: 'bakery', pastry: 'cupcake', confectionery: 'cupcake', chocolate: 'cupcake', ice_cream: 'iceCream',
+    wine: 'wine', alcohol: 'wine', beverages: 'bottleWine', coffee: 'cafe', tea: 'tea', cheese: 'cheese', butcher: 'steak', seafood: 'fish', greengrocer: 'carrot',
+    supermarket: 'cart', convenience: 'cart', clothes: 'tshirt', boutique: 'tshirt', fashion: 'tshirt', second_hand: 'tshirt', books: 'book', gift: 'gift', furniture: 'sofa', interior_decoration: 'sofa',
+    massage: 'lotus', beauty: 'lotus', cosmetics: 'lipstick', perfumery: 'lipstick', hairdresser: 'scissors', barber: 'scissors',
+    laundry: 'laundry', dry_cleaning: 'laundry', hardware: 'wrench', doityourself: 'wrench', car_repair: 'wrench', bicycle: 'bike', pet: 'paw', toys: 'kids', chemist: 'pharmacy', sports: 'sport', outdoor: 'hiking',
+  },
+  tourism: {
+    museum: 'museum', gallery: 'palette', artwork: 'palette', viewpoint: 'view', attraction: 'star', theme_park: 'ferrisWheel', zoo: 'paw',
+    hotel: 'hotel', guest_house: 'hotel', hostel: 'hotel', motel: 'hotel', apartment: 'hotel', chalet: 'hotel', camp_site: 'tent', caravan_site: 'tent', picnic_site: 'park',
+  },
+  leisure: {
+    park: 'park', garden: 'flower', nature_reserve: 'pine', spa: 'lotus', sauna: 'lotus', beach_resort: 'beach',
+    swimming_pool: 'swim', water_park: 'swim', sports_centre: 'sport', pitch: 'sport', stadium: 'sport', fitness_centre: 'dumbbell', golf_course: 'sport',
+    dance: 'dance', amusement_arcade: 'ticket', marina: 'boat', playground: 'kids',
+  },
+  natural: { beach: 'beach', peak: 'mountain', volcano: 'mountain', wood: 'pine', water: 'kayak' },
+  historic: { monument: 'monument', memorial: 'monument', castle: 'castle', fort: 'castle', church: 'church', ruins: 'monument' },
+  man_made: { lighthouse: 'lighthouse' },
+  craft: { winery: 'wine', brewery: 'beer' },
+  aeroway: { aerodrome: 'airplane', terminal: 'airplane' },
+  railway: { station: 'train', halt: 'train' },
+  sport: { skiing: 'ski' },
+};

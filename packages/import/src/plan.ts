@@ -16,6 +16,12 @@ import {
   nameSimilarity,
   normalizeText,
   placeIdFromOsm,
+  association,
+  AUTO_PALETTE_KEYS,
+  coOccurrence,
+  pickNewTagColor,
+  TAG_PALETTE,
+  type PaletteTag,
   type LatLon,
   type Repository,
   type SaveStatus,
@@ -123,8 +129,11 @@ export interface PlanOptions {
   limits?: import('./budgets.ts').ImportLimits;
 }
 
-/** Colors for new tags without a source color: the app's vivid palette (spec "Colors and categories"). */
-export const DEFAULT_TAG_COLORS = ['#EF4444', '#3B82F6', '#16A34A', '#D97706', '#8B5CF6', '#0891B2', '#EC4899', '#65A30D', '#EA580C', '#6366F1', '#0D9488', '#A16207'];
+/**
+ * Colors for new tags without a source color: the app's vivid palette (spec "Colors and categories";
+ * packages/data tagPalette.ts), the least used among my tags first.
+ */
+export const DEFAULT_TAG_COLORS: readonly string[] = AUTO_PALETTE_KEYS.map((k) => TAG_PALETTE[k]);
 
 /** Which section of the preview an item belongs to (by how it was matched, not by the user's choice). */
 export function groupOf(item: PlanItem): ItemGroup {
@@ -229,21 +238,8 @@ export function proposeTagActions(
   const trashedByPath = new Map<string, string>();
   for (const t of myTags) if (t.deletedAt !== null && !trashedByPath.has(tagPath(t, allById))) trashedByPath.set(tagPath(t, allById), t.id);
   const srcById = new Map([...defs.values()].map((t) => [t.key, { id: t.key, name: t.name, parentId: t.parentKey ?? null }]));
-  let color = 0;
-  const usedColors = new Set(live.map((t) => t.color?.toUpperCase()));
-  const nextColor = () => {
-    for (let i = 0; i < DEFAULT_TAG_COLORS.length; i++) {
-      const c = DEFAULT_TAG_COLORS[(color + i) % DEFAULT_TAG_COLORS.length]!;
-      if (!usedColors.has(c)) {
-        color += i + 1;
-        usedColors.add(c);
-        return c;
-      }
-    }
-    return DEFAULT_TAG_COLORS[color++ % DEFAULT_TAG_COLORS.length]!;
-  };
   const matchable = live.map((t) => ({ id: t.id, name: t.name, parentId: t.parentId }));
-  return [...defs.values()].map((source) => {
+  const entries: TagPlanEntry[] = [...defs.values()].map((source) => {
     const path = tagPath(srcById.get(source.key)!, srcById);
     const existing = myByPath.get(path) ?? (source.deleted ? trashedByPath.get(path) : undefined);
     // Sub-tags of an export keep the path rule only; a deleted tag only meets my trashed one.
@@ -256,9 +252,50 @@ export function proposeTagActions(
         ? { kind: 'status', status: role.status }
         : mapTo
           ? { kind: 'map', tagId: mapTo }
-          : { kind: 'create', name: source.name, color: source.color ?? (palette ? nextColor() : null) };
+          : { kind: 'create', name: source.name, color: source.color ?? null };
     return { source, count: counts.get(source.key) ?? 0, action, suggestion, role };
   });
+  if (palette) fillNewTagColors(entries, places, live);
+  return entries;
+}
+
+/**
+ * New tags without a source color get the palette color least used among my tags and the ones
+ * created before them, preferring their family (name, OSM categories), away from the colors of the
+ * tags they share places with in the file; a new sub-tag, a shade of its parent's color
+ * (tagPalette.ts `pickNewTagColor`). Parents first, then by number of places.
+ */
+function fillNewTagColors(entries: TagPlanEntry[], places: readonly ImportedPlace[], live: readonly TagRecord[]): void {
+  const byKey = new Map(entries.map((e) => [e.source.key, e]));
+  const idOf = (key: string): string | null => {
+    const e = byKey.get(key);
+    if (!e) return null;
+    return e.action.kind === 'map' ? e.action.tagId : e.action.kind === 'create' ? `import:${key}` : null;
+  };
+  const known: PaletteTag[] = live.map((t) => ({ id: t.id, parentId: t.parentId, color: t.color }));
+  for (const e of entries) if (e.action.kind === 'create' && e.action.color) known.push({ id: `import:${e.source.key}`, parentId: e.source.parentKey ? idOf(e.source.parentKey) : null, color: e.action.color });
+  const co = coOccurrence(places.map((p) => p.tags));
+  const depth = (e: TagPlanEntry) => {
+    let d = 0;
+    for (let k = e.source.parentKey; k && d < 32; k = byKey.get(k)?.source.parentKey) d++;
+    return d;
+  };
+  const todo = entries.filter((e) => e.action.kind === 'create' && !e.action.color).sort((a, b) => depth(a) - depth(b) || b.count - a.count);
+  for (const e of todo) {
+    const action = e.action as Extract<TagAction, { kind: 'create' }>;
+    const withTagIds = [...(co.count.keys())]
+      .filter((k) => k !== e.source.key && association(co, e.source.key, k) > 0.2)
+      .map(idOf)
+      .filter((x): x is string => !!x);
+    const color = pickNewTagColor(known, {
+      parentId: e.source.parentKey ? idOf(e.source.parentKey) : null,
+      name: e.source.name,
+      osmCategories: e.source.osmCategories ?? [],
+      withTagIds,
+    });
+    action.color = color;
+    known.push({ id: `import:${e.source.key}`, parentId: e.source.parentKey ? idOf(e.source.parentKey) : null, color });
+  }
 }
 
 // ------------------------------------------------------------------ duplicates

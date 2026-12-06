@@ -10,12 +10,13 @@ import { getSetting, setSetting } from '../data/deviceSettings';
 import { PALETTE } from '../theme/tags';
 
 /**
- * The palette without slate (the colour of untagged places) and ink (too close to the icon's
- * outline to tell apart as a small dot): 15 colours.
+ * The first 15 colours of the tag palette, without slate (the colour of untagged places) and ink (too
+ * close to the icon's outline to tell apart as a small dot). Frozen: a friend's default colour comes
+ * from their id modulo this list, so the list must never change (the tag palette grew to 24 colours).
  */
-export const FRIEND_COLORS: readonly string[] = Object.entries(PALETTE)
-  .filter(([name]) => name !== 'slate' && name !== 'ink')
-  .map(([, hex]) => hex);
+export const FRIEND_COLORS: readonly string[] = (
+  ['red', 'pink', 'fuchsia', 'violet', 'indigo', 'blue', 'sky', 'cyan', 'turquoise', 'green', 'lime', 'yellow', 'amber', 'orange', 'earth'] as const
+).map((k) => PALETTE[k]);
 
 export const COLORS_SETTING_KEY = 'friend-colors';
 const FORMAT = 1;
