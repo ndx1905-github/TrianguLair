@@ -181,7 +181,7 @@ All building blocks use an existing standard; the only project-specific format i
 | Signature | Ed25519 | Content authenticity |
 | Multi-device synchronization | CRDT (Yjs) | Automatic merging of modifications; pure JavaScript, so it runs in React Native's engine (Hermes) |
 | Sharing links | URL with key in the fragment (#) | The fragment is never sent to the server |
-| Place data | OpenStreetMap (ODbL license) | Name, category, hours, cuisine, diets, terrace, reservation, entry price, website, phone; free photos via Wikimedia Commons and Panoramax; boundaries of areas by name (city, region, country) for lists filtered by zone |
+| Place data | OpenStreetMap (ODbL license) | Name, category, hours, cuisine, diets, terrace, reservation, entry price, website, phone; free photos of the place via Wikimedia Commons (only files its OSM tags tie to it); boundaries of areas by name (city, region, country) for lists filtered by zone |
 | Place identifiers | OpenStreetMap (node/123, way/456) | Name and coordinates copied locally |
 | Base maps | Vector tiles (MVT), PMTiles, MapLibre style | A single file, hostable statically |
 | Address search | Nominatim / Photon API | Public or self-hosted services |
@@ -270,6 +270,8 @@ In v2, if encrypted sharing outside the app is missing: a custom static web page
 Editing:
 
 - Everything is edited from the card (tags, comment, status, price, photos, sharing, geometry of a zone); the change goes out at the next sync.
+- **My name for a place**: in Edit, the name field. A place linked to OpenStreetMap keeps its OSM name; mine (`customName` of my save) is shown instead wherever I see the place (card, pins, list, search, my lists, export) and is the name my friends and my lists receive for my save; "Use the OpenStreetMap name" removes it. My own point (not linked to OSM) is renamed itself.
+- **Cuisine as sub-tags**: when OpenStreetMap gives a place's `cuisine` (a `;` list such as `italian;pizza`), Edit offers to add it as sub-tags of my tag for its category (the tag mapped to its OSM category, else my "Restaurant" tag for an eating place): names in my language from a table of the common values ("Italian" / "Italienne"), else the value made readable; an existing sub-tag of that name (in either language) is reused, one already on the place is left out; nothing is added without my tap. The bulk tool below offers "Add cuisines to N restaurants" the same way, listing them first.
 - At friends', only meaningful changes appear in What's new (new comment, switch to "tried" or "favorite", new photo), not minor touch-ups (color of a tag, fixing a typo).
 - Two devices editing the same place are merged automatically (CRDT); if one deletes while the other edits, the deletion wins, and the place remains recoverable from the trash.
 
@@ -350,12 +352,11 @@ When a place is added, the app fetches everything available from free sources an
 | Phone, website, e-mail, social networks | OpenStreetMap | Direct action buttons (call, open the website) |
 | Opening hours | OpenStreetMap (`opening_hours`) | Interpreted with the opening\_hours.js library: "Open, closes at 10 pm", public holidays, and the "open now" filter |
 | Accessibility, terrace, Wi-Fi, vegetarian | OpenStreetMap | Shown as pictograms |
-| Photos of the place | Wikimedia Commons and Wikidata (`image`, `wikimedia_commons`, `wikidata` links in OSM) | Free photos, with the author's credit displayed |
-| Street photos | Panoramax (free), Mapillary as an option | View of the façade when no photo exists |
-| User photos | You and your friends | Visible according to the place's visibility |
+| User photos | You and your friends | Shown first; visible according to the place's visibility |
+| Photos of the place | Wikimedia Commons, only files explicitly tied to the OSM object: a `wikimedia_commons=File:…` tag, or the image (P18) of the Wikidata item its `wikidata` tag names | Free photos, with the author's credit, the license, a link to the file page and how the file is tied to the place; no request for a place without such a tag |
 | Description | Wikipedia via Wikidata, if the article exists | Mainly for monuments and museums |
 
-No photos are fetched from Google or from the businesses' websites: they are protected by copyright. Opening hours and info are refreshed at the same time as the monthly closure check.
+No photos are fetched from Google or from the businesses' websites: they are protected by copyright. No street-level imagery either (Panoramax, Mapillary, KartaView, an `image=` link to one of them): it shows the street, not the place. `image=` values and Commons categories are never read, as they often point to such pictures or to unrelated files. Opening hours and info are refreshed at the same time as the monthly closure check.
 
 ### Filters based on source data
 
@@ -725,8 +726,8 @@ On the phone, a local SQLite database; on the storage, only encrypted packs. The
 | --- | --- | --- |
 | people | id, display\_name, avatar, public\_key, read\_url (HTTPS read address, the one certified in their sharing certificate), is\_me, i\_follow, follows\_me, request\_state (received / sent / accepted request), last\_etag, last\_sync | Me and my friends; one key per person |
 | groups, group\_members | id, name ; group\_id, person\_id | Local shortcuts ("friends", "family"), never shared |
-| places | id, osm\_type, osm\_id, name, category, geom (point, line or polygon), kind (place / zone), edge (sharp / blurred), address, opening\_hours, website, phone, osm\_tags (JSON: cuisine, diet:\*, outdoor\_seating, happy\_hours, reservation, fee, charge, museum, shop…), photos (Commons, Panoramax links), osm\_synced\_at, status (open / maybe closed / closed), closed\_signals | Shared place card, cache of OSM data |
-| saves | id, owner\_id, place\_id, comment, comment\_visibility (private / friends / public), comment\_lang (BCP-47), comment\_tr (JSON, language → my version of the comment), status, price\_level (1 to 4), rating (1 to 5, my rating), sharing (private / friends, friends by default), main\_tag\_id, created\_at, updated\_at | "I saved this place"; also contains friends' decrypted saves |
+| places | id, osm\_type, osm\_id, name, category, geom (point, line or polygon), kind (place / zone), edge (sharp / blurred), address, opening\_hours, website, phone, osm\_tags (JSON: cuisine, diet:\*, outdoor\_seating, happy\_hours, reservation, fee, charge, museum, shop…), photos (Commons links), osm\_synced\_at, status (open / maybe closed / closed), closed\_signals | Shared place card, cache of OSM data |
+| saves | id, owner\_id, place\_id, comment, comment\_visibility (private / friends / public), comment\_lang (BCP-47), comment\_tr (JSON, language → my version of the comment), status, price\_level (1 to 4), rating (1 to 5, my rating), custom\_name (my name for an OSM place), sharing (private / friends, friends by default), main\_tag\_id, created\_at, updated\_at | "I saved this place"; also contains friends' decrypted saves |
 | tags, save\_tags | id, owner\_id, parent\_id (sub-tags), name, color, icon, osm\_categories ; save\_id, tag\_id ; tag\_mappings: person\_id, their\_tag, my\_tag\_id | Personal tags |
 | lists, list\_items | id, owner\_id, name, description, visibility (link / public), link\_key, kind (filter / manual), filter (JSON: tags, categories, statuses, zones by OSM identifier or polygon, exceptions) ; list\_id, save\_id | Sharing lists |
 | access | save\_id or list\_id, person\_id | Who can open what: used to compute key wraps |
@@ -781,7 +782,7 @@ flowchart LR
   end
   Sto[("My storage\nWebDAV · S3 · SFTP\nencrypted packs + signed index")]
   Ami["A friend's app"]
-  OSM["OSM services\nOpenFreeMap · Photon/Nominatim\nOverpass · Commons · Panoramax"]
+  OSM["OSM services\nOpenFreeMap · Photon/Nominatim\nOverpass · Commons"]
   uMap["uMap\n(public lists)"]
   App -- "writes (encrypted)" --> Sto
   Ami -- "reads over HTTPS" --> Sto
@@ -840,6 +841,8 @@ Over the base map, under the zones and pins (Settings › Map):
 - **Fast local search**: the base map's places already loaded on the device (the `poi` layer of the tiles held by the map; web: `querySourceFeatures` on the OpenMapTiles source, phones: the places layers drawn) give instant results, with no network: "places around this spot" (within 150 m, nearest first), the names matching on the add screen and in the map's search, and "Link to this OpenStreetMap place". The network completes them in parallel, never blocking the list: Overpass with a minimal query (named places within the radius, one clause per key, `out tags center 50`) raced on two endpoints (first answer wins, the other aborted, 9 s at most), and Photon (`/reverse` with `radius` in km and `limit` for the places around; `/api` biased to the point or the visible area with `lat`, `lon`, `zoom` and `bbox`, that area first then more broadly). Results are merged as they arrive, the same OSM object once (Overpass's details over Photon's over the tile's); errors are shown only when nothing at all was found. The network's answers for a spot are kept for the session per ~100 m cell. Photon's public instance is used within its fair-use terms (a few requests per user action, no request under 3 letters, 300 ms debounce, superseded requests cancelled).
 - **Map search**: one field (⌕ next to the filters) with two groups, "My places" (local search over names, tags and comments, mine and my friends') and "Around here" (matching names near the visible area: tiles first, then Photon, then Overpass's name search in the visible area when zoomed in, 6 s). A place of mine opens its card; a place around here opens its add form (as tap to add).
 - **Link to this OpenStreetMap place** (place card, Edit, my places not linked to OSM): a place of a similar name (poiDuplicates' rule) within 40 m with an OSM reference, from the tiles, else from Overpass and Photon, is offered; after a confirmation my save is relinked to it (`relinkSave`: tags, comment, status, rating, photos, lists kept; position and OSM data from OSM), with Undo for 20 s.
+- **Link to OpenStreetMap in bulk** (the list's "Select" mode, "OpenStreetMap"; Settings › My places): my places not linked to OSM (the selection, or all of them; those kept as my points left out) go through the import's matching engine (POIs of small bboxes batched into a few Overpass queries, fail-fast across the raced servers; name similarity and distance), completed by the base map's places already loaded on the device. A summary: confident matches, doubtful ones (several candidates, or an OSM place already in my places, never merged automatically), not found, not checked (offline). "Link the N confident matches" relinks them all in one change of my document (one undo: "Undo" puts each back on its own point as it was), with `relinkSave`'s semantics (tags, comment, status, rating, photos, lists kept; position and name from OSM).
+- **Review of the places not linked** (from the tool or Settings): a list (checkboxes; link to the suggestion, skip, keep as my point) and a one-by-one queue (my place and its candidates on a small map, with the distance and the name similarity; Link, Another candidate, Keep as my point, Next). A place kept as my point is never proposed again (tool, review, card's "Link to…"), until "Propose again". The decisions and the candidates found are kept on this device only (not synced), so the review resumes without asking the servers again.
 - "Show public toilets" (on by default): a small "WC" badge from zoom 16.
 - "Show drinking water" (on by default): a small water-drop badge from zoom 16. OpenFreeMap's tiles (OpenMapTiles schema) carry amenity=toilets and amenity=drinking_water in their `poi` layer (class and subclass "toilets", "drinking_water"); man_made=water_tap and amenity=fountain with drinking_water=yes are not in the tiles, so with OpenFreeMap only amenity=drinking_water is shown. For a custom style in another schema, toilets and drinking water (all three kinds) of the visible area are asked from Overpass in one query (the app's OSM client, from zoom 15, debounced, per zoom-15 tile, kept in memory for the session).
 - "Show metro and tram lines" (off by default): the `transportation` tracks of class rail or transit with subclass subway, light_rail, tram, monorail or funicular, as a solid semi-transparent blue-violet line that reads as a metro (about 3 px at zoom 12 to 5.5 px from 16, trams a little thinner; never dashed, a little lighter where `brunnel` = tunnel), under the style's names, and the stations of the `poi` layer (class railway: station, halt, subway, tram_stop…) as a small marker with their name, from zoom 14. Future: line colours and numbers, and bus routes, from OSM route relations (`type=route`, `route=subway|tram|bus`, with `colour` and `ref`) via Overpass.
@@ -954,7 +957,7 @@ No project does exactly "a local-first, encrypted place-saving app", but several
 | --- | --- | --- |
 | OpenStreetMap (ODbL) | Visible credit to OSM contributors | "© OpenStreetMap contributors" on the map, with a link to the license page; same on the cards |
 | OpenFreeMap and OpenMapTiles | Credit appreciated (OpenFreeMap) and schema license (OpenMapTiles) | In the same attribution line |
-| Wikimedia Commons and Panoramax photos | Author and license of each photo (often CC BY or CC BY-SA) | Credit and license under each photo, with a link to the source |
+| Wikimedia Commons photos | Author and license of each photo (often CC BY or CC BY-SA) | Credit and license under each photo, with a link to the source |
 | Wikipedia excerpts | CC BY-SA: credit and link | "Source: Wikipedia" under the description |
 | Public lists | A public list contains data derived from OSM; the ODbL then requires distributing it under the same license | Automatic ODbL notice in the public GeoJSON; legal analysis to be confirmed |
 
@@ -975,7 +978,7 @@ The GPL-3.0 originally considered poses a known problem with the App Store, whos
 
 - The project processes no personal data: no server, no account, no audience measurement.
 - Each user stores their data on the storage they choose; use between friends falls under the private sphere.
-- The privacy policy lists the third-party services contacted directly by the app and what they see (IP address, area viewed, search): OpenFreeMap, Nominatim or Photon, Overpass, Wikimedia, Panoramax, uMap, and the storage of each person followed.
+- The privacy policy lists the third-party services contacted directly by the app and what they see (IP address, area viewed, search): OpenFreeMap, Nominatim or Photon, Overpass, Wikimedia, uMap, and the storage of each person followed.
 
 ### Crash reports
 

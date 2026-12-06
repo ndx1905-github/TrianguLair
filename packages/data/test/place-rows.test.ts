@@ -79,12 +79,12 @@ describe('place rows and per-save descriptions', () => {
   it('migration 2 keeps the old "OSM wins" rule for rows synced before it', () => {
     const db = new NodeSqliteDriver();
     migrate(db);
-    expect(SCHEMA_VERSION).toBe(5);
+    expect(SCHEMA_VERSION).toBe(6);
     // Back to a version-1 database with one OSM-synced row and one that is not.
     db.exec(`ALTER TABLE saves DROP COLUMN place_snapshot; ALTER TABLE places DROP COLUMN osm_fields;
       ALTER TABLE media DROP COLUMN thumb; ALTER TABLE media DROP COLUMN mime; ALTER TABLE media DROP COLUMN bytes;
       ALTER TABLE media DROP COLUMN upload; ALTER TABLE saves DROP COLUMN rating;
-      ALTER TABLE saves DROP COLUMN comment_lang; ALTER TABLE saves DROP COLUMN comment_tr; PRAGMA user_version = 1`);
+      ALTER TABLE saves DROP COLUMN comment_lang; ALTER TABLE saves DROP COLUMN comment_tr; ALTER TABLE saves DROP COLUMN custom_name; PRAGMA user_version = 1`);
     const ins = `INSERT INTO places (id, osm_type, osm_id, name, geom, lat, lon, min_lon, min_lat, max_lon, max_lat, osm_synced_at)
       VALUES (?, 'node', ?, 'x', '{"type":"Point","coordinates":[0,0]}', 0, 0, 0, 0, 0, 0, ?)`;
     db.run(ins, ['osm:node/1', 1, 123]);

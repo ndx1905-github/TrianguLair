@@ -30,7 +30,7 @@ import {
   splitBBox,
 } from '../geo.ts';
 import { foreignMediaId } from '../ids.ts';
-import { normalizeSnapshot } from '../place.ts';
+import { cleanCustomName, normalizeSnapshot } from '../place.ts';
 import { cleanCommentTr, normalizeLangTag } from '../lang.ts';
 import { ftsMatchQuery, normalizeText, tokenize } from '../text.ts';
 import type {
@@ -87,6 +87,8 @@ export interface MySaveSummary {
   sharing: Sharing;
   priceLevel: PriceLevel | null;
   rating: Rating | null;
+  /** My name for the place (null: none; `PlaceHit.name` already shows it). */
+  customName: string | null;
   mainTagId: string | null;
   /** Active tags, main first. */
   tagIds: string[];
@@ -223,6 +225,7 @@ type SaveRow = {
   status: string | null;
   price_level: number | null;
   rating: number | null;
+  custom_name: string | null;
   comment_lang: string | null;
   comment_tr: string | null;
   sharing: string;
@@ -302,6 +305,7 @@ function rowToSave(r: SaveRow): SaveRecord {
     status: r.status as SaveStatus | null,
     priceLevel: r.price_level as PriceLevel | null,
     rating: r.rating as Rating | null,
+    customName: r.custom_name,
     commentLang: r.comment_lang,
     commentTr: trFromColumn(r.comment_tr),
     sharing: r.sharing as Sharing,
@@ -313,7 +317,7 @@ function rowToSave(r: SaveRow): SaveRecord {
   };
 }
 
-const SAVE_COLUMNS = `s.id, s.owner_id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.rating, s.comment_lang, s.comment_tr,
+const SAVE_COLUMNS = `s.id, s.owner_id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.rating, s.custom_name, s.comment_lang, s.comment_tr,
   s.sharing, s.main_tag_id, s.created_at, s.updated_at, s.deleted_at,
   (SELECT group_concat(tag_id) FROM (SELECT st.tag_id FROM save_tags st JOIN tags t ON t.id = st.tag_id
      WHERE st.save_id = s.id AND t.active = 1 ORDER BY st.position, t.name, t.id)) AS tag_ids`;
@@ -522,8 +526,14 @@ export class Repository {
   }
 
   getPlace(id: string): PlaceRecord | null {
-    const r = this.db.get<PlaceRow>(`SELECT * FROM places WHERE id = ?`, [id]);
-    return r ? rowToPlace(r) : null;
+    const r = this.db.get<PlaceRow & { my_name: string | null }>(
+      `SELECT p.*, (SELECT s.custom_name FROM saves s WHERE s.place_id = p.id AND s.owner_id = ?) AS my_name FROM places p WHERE p.id = ?`,
+      [this.meId, id],
+    );
+    if (!r) return null;
+    const place = rowToPlace(r);
+    if (r.my_name) place.myName = r.my_name;
+    return place;
   }
 
   /** Deletes cached places that nobody's save refers to any more. */
@@ -542,6 +552,10 @@ export class Repository {
         [id],
       );
       if (!p) continue;
+      const myName = this.db.get<{ n: string | null }>(
+        `SELECT custom_name AS n FROM saves WHERE place_id = ? AND owner_id = ? AND deleted_at IS NULL`,
+        [id, this.meId],
+      )?.n;
       const comments = this.db.all<{ comment: string }>(
         `SELECT comment FROM saves WHERE place_id = ? AND deleted_at IS NULL AND comment <> ''
            AND (owner_id = ? OR comment_visibility <> 'private') ORDER BY owner_id`,
@@ -554,7 +568,7 @@ export class Repository {
       );
       const category = p.category ? (p.category.split('=')[1] ?? p.category).replace(/_/g, ' ') : '';
       const text = normalizeText(
-        [p.name, category, p.address ?? '', ...comments.map((c) => c.comment), ...tags.map((t) => t.name)].join(' '),
+        [p.name, myName ?? '', category, p.address ?? '', ...comments.map((c) => c.comment), ...tags.map((t) => t.name)].join(' '),
       );
       if (text !== p.search_text) this.db.run(`UPDATE places SET search_text = ? WHERE id = ?`, [text, id]);
     }
@@ -569,16 +583,16 @@ export class Repository {
     this.upsertPlaceSnapshot(place);
     const prevPlace = this.db.get<{ place_id: string }>(`SELECT place_id FROM saves WHERE id = ?`, [save.id]);
     this.db.run(
-      `INSERT INTO saves (id, owner_id, place_id, comment, comment_visibility, status, price_level, rating, comment_lang, comment_tr,
+      `INSERT INTO saves (id, owner_id, place_id, comment, comment_visibility, status, price_level, rating, custom_name, comment_lang, comment_tr,
          sharing, main_tag_id, their_tags, created_at, updated_at, deleted_at, place_snapshot)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET place_id = excluded.place_id, comment = excluded.comment,
          comment_visibility = excluded.comment_visibility, status = excluded.status, price_level = excluded.price_level,
-         rating = excluded.rating, comment_lang = excluded.comment_lang, comment_tr = excluded.comment_tr, sharing = excluded.sharing, main_tag_id = excluded.main_tag_id, created_at = excluded.created_at,
+         rating = excluded.rating, custom_name = excluded.custom_name, comment_lang = excluded.comment_lang, comment_tr = excluded.comment_tr, sharing = excluded.sharing, main_tag_id = excluded.main_tag_id, created_at = excluded.created_at,
          updated_at = excluded.updated_at, deleted_at = excluded.deleted_at, place_snapshot = excluded.place_snapshot`,
       [
         save.id, save.ownerId, save.placeId, save.comment, save.commentVisibility, save.status, save.priceLevel,
-        save.rating ?? null, normalizeLangTag(save.commentLang), trColumn(save.commentTr), save.sharing, save.mainTagId, save.createdAt, save.updatedAt, save.deletedAt, snapshotJson(place),
+        save.rating ?? null, cleanCustomName(save.customName), normalizeLangTag(save.commentLang), trColumn(save.commentTr), save.sharing, save.mainTagId, save.createdAt, save.updatedAt, save.deletedAt, snapshotJson(place),
       ],
     );
     this.db.run(`DELETE FROM save_tags WHERE save_id = ?`, [save.id]);
@@ -1120,9 +1134,9 @@ export class Repository {
     const limit = q.within ? -1 : (q.limit ?? -1);
     const offset = q.within ? 0 : (q.offset ?? 0);
     const sql = `
-      SELECT p.id, p.name, p.lat, p.lon, p.kind, p.edge, p.category, p.status, p.osm_type, p.osm_id,
+      SELECT p.id, COALESCE(ms.custom_name, p.name) AS name, p.lat, p.lon, p.kind, p.edge, p.category, p.status, p.osm_type, p.osm_id,
         ${q.within ? 'p.geom,' : ''}
-        ms.id AS my_id, ms.status AS my_status, ms.sharing AS my_sharing, ms.price_level AS my_price, ms.rating AS my_rating,
+        ms.id AS my_id, ms.status AS my_status, ms.sharing AS my_sharing, ms.price_level AS my_price, ms.rating AS my_rating, ms.custom_name AS my_custom,
         ms.main_tag_id AS my_main, ms.updated_at AS my_updated,
         (SELECT group_concat(tag_id) FROM (SELECT st.tag_id FROM save_tags st JOIN tags t ON t.id = st.tag_id
            WHERE st.save_id = ms.id AND t.active = 1 ORDER BY st.position, t.name, t.id)) AS my_tags,
@@ -1175,6 +1189,7 @@ export class Repository {
               sharing: r.my_sharing as Sharing,
               priceLevel: r.my_price as PriceLevel | null,
               rating: r.my_rating as Rating | null,
+              customName: (r.my_custom as string | null) ?? null,
               mainTagId: r.my_main as string | null,
               tagIds: r.my_tags ? String(r.my_tags).split(',') : [],
               updatedAt: r.my_updated as number,
@@ -1255,7 +1270,7 @@ export class Repository {
     const q = (sql: string, params: SqlValue[] = []) => this.db.all(sql, params);
     return canonicalJson({
       saves: q(
-        `SELECT s.id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.rating, s.comment_lang, s.comment_tr,
+        `SELECT s.id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.rating, s.custom_name, s.comment_lang, s.comment_tr,
            s.sharing, s.main_tag_id, s.created_at, s.updated_at, s.deleted_at FROM saves s WHERE s.owner_id = ? ORDER BY s.id`,
         [this.meId],
       ),

@@ -1,5 +1,6 @@
 /**
- * Free photos of a place. Every photo carries what the card must show under
+ * Free photos of a place (Wikimedia Commons files tied to the OSM object,
+ * never street-level imagery). Every photo carries what the card must show under
  * it: author, license (with link) and a link to the source page (SPEC: Data
  * attributions and licenses). A photo without license information is never
  * returned.
@@ -14,10 +15,10 @@ export interface PhotoLicense {
 }
 
 export interface Photo {
-  source: 'wikimedia_commons' | 'panoramax';
-  /** Commons file title ("File:…") or Panoramax picture id. */
+  source: 'wikimedia_commons';
+  /** Commons file title ("File:…"). */
   id: string;
-  /** Image to display (Commons thumbnail at the requested width, Panoramax SD). */
+  /** Image to display (Commons thumbnail at the requested width). */
   url: string;
   /** Full-size / HD image. */
   fullUrl: string;
@@ -34,11 +35,11 @@ export interface Photo {
   attribution: string;
   /** ISO date the photo was taken, when known. */
   capturedAt?: string;
-  /** Panoramax: meters from the place, and the camera heading in degrees. */
-  distance?: number;
-  heading?: number;
-  /** Street-level picture (façade view) rather than a photo of the place. */
-  streetLevel: boolean;
+  /**
+   * How the file is tied to the place: its OSM `wikimedia_commons` tag, or the
+   * image (P18) of the Wikidata item its `wikidata` tag names.
+   */
+  origin: 'osm' | 'wikidata';
 }
 
 export function attributionLine(p: { author?: string; license: PhotoLicense }, via: string): string {

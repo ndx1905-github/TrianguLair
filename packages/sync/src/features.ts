@@ -184,11 +184,11 @@ export function readOwnItems(repo: Repository): OwnItem[] {
   return repo.db
     .all<{
       id: string; place_id: string; comment: string; comment_visibility: CommentVisibility; status: SaveStatus | null;
-      price_level: PriceLevel | null; rating: Rating | null; comment_lang: string | null; comment_tr: string | null; sharing: 'private' | 'friends'; created_at: number; updated_at: number;
+      price_level: PriceLevel | null; rating: Rating | null; comment_lang: string | null; comment_tr: string | null; custom_name: string | null; sharing: 'private' | 'friends'; created_at: number; updated_at: number;
       snap: string | null; osm_fields: string; name: string; category: string | null; kind: 'place' | 'zone';
       edge: 'sharp' | 'blurred'; geom: string; pstatus: string; address: string | null;
     }>(
-      `SELECT s.id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.rating, s.comment_lang, s.comment_tr, s.sharing, s.created_at,
+      `SELECT s.id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.rating, s.comment_lang, s.comment_tr, s.custom_name, s.sharing, s.created_at,
          s.updated_at, s.place_snapshot AS snap, p.osm_fields, p.name, p.category, p.kind, p.edge, p.geom, p.status AS pstatus, p.address
        FROM saves s JOIN places p ON p.id = s.place_id
        WHERE s.owner_id = ? AND s.deleted_at IS NULL ORDER BY s.place_id`,
@@ -213,7 +213,9 @@ export function readOwnItems(repo: Repository): OwnItem[] {
         commentTr: r.comment_tr ? cleanCommentTr(JSON.parse(r.comment_tr)) : {},
         createdAt: r.created_at,
         updatedAt: r.updated_at,
-        name: osm.has('name') ? r.name : mine.name,
+        // My name for the place, when I gave one, is the name my friends and lists see (a plain
+        // `name`: no format change, every reader shows it).
+        name: r.custom_name ?? (osm.has('name') ? r.name : mine.name),
         category: osm.has('category') ? r.category : mine.category,
         kind: mine.kind,
         edge: mine.edge,

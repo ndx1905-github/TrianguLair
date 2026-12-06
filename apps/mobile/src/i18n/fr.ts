@@ -15,6 +15,7 @@ import { viewerFr } from './viewer.fr';
 import { translationFr } from './translation.fr';
 import { searchFr } from './search.fr';
 import { linksFr } from './links.fr';
+import { osmLinkFr } from './osmLink.fr';
 
 /** Français. */
 export const fr: Messages = {
@@ -139,7 +140,8 @@ export const fr: Messages = {
   'card.call': 'Appeler',
   'card.photos': 'Photos',
   'card.photo': 'Photo du lieu',
-  'card.streetPhoto': 'Vue de la rue',
+  'card.photoFromOsm': 'Lié depuis OpenStreetMap (wikimedia_commons)',
+  'card.photoFromWikidata': 'Image de son élément Wikidata',
   'card.photoCredit': 'Photo : {author}, {license}, via {source}',
   'card.unknownAuthor': 'auteur inconnu',
   'card.offline': 'Impossible de mettre à jour les infos depuis OpenStreetMap ; affichage de ce qui est enregistré sur cet appareil.',
@@ -475,4 +477,6 @@ export const fr: Messages = {
   'import.done.map': 'Les voir sur la carte',
   'import.again': 'Importer un autre fichier',
   ...frFiltersTags,
+  // Linking to OpenStreetMap in bulk, the review, my name for a place, cuisine sub-tags.
+  ...osmLinkFr,
 };

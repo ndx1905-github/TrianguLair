@@ -99,6 +99,7 @@ export function useFactsLookup(): (placeId: string, friends?: boolean) => PlaceF
         }
         const words = [
           place.name,
+          place.myName ?? '',
           place.address ?? '',
           live?.comment ?? '',
           ...others.map((s) => (s.commentVisibility !== 'private' ? s.comment : '')),

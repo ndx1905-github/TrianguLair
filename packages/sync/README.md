@@ -178,6 +178,8 @@ Places (kind 1), version 1, a GeoJSON FeatureCollection (so a decrypted pack is 
 
 - `id` is the place id (OSM `osm:<type>/<id>` or `local:…`); optional properties are omitted when empty
   (`kind` only for `"zone"`, `edge` only for `"blurred"`). Personal data only, never the OSM record.
+- `name` is my name for the place when I gave one (`customName` of my save, an OpenStreetMap place's display name
+  override), else the place's own name: no new field, so every reader, earlier ones included, shows it.
 - `rating` (places payload minor 2, declared only by packs where a place has one): the owner's rating, an integer
   from 1 to 5. A reader of minor 0 or 1 reads such a pack leniently, without the ratings. Friends' packs only:
   lists packs and the public lists file never carry it, because every earlier reader parses their features

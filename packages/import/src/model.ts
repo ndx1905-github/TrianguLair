@@ -108,6 +108,8 @@ export interface ImportedPlace {
   rating?: Rating;
   /** The comment's language (BCP-47) and my versions of it in other languages (TrianguLair export). */
   commentLang?: string;
+  /** My name for the place, shown instead of the OSM name (TrianguLair export, minor 4). */
+  customName?: string;
   commentTr?: Record<string, string>;
   /**
    * Photos the source keeps on its own server (Mapstr, Pin Drop). Counted in the preview; downloaded
