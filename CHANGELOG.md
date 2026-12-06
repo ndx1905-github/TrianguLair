@@ -38,6 +38,7 @@ All notable changes to TrianguLair are listed here. The format follows
 - **Cuisine sub-tags case by case.** In the bulk tool each restaurant has a check box, and so does each of its
   cuisines ("italian;pizza": tick only Pizza); on the card, a check box per cuisine. Nothing is ticked until you tick
   it; "Select all" ticks everything.
+
 ## [0.9.0-beta.20] - 2026-12-06
 
 iPhone photos can be added from the web app; a photo taken at the place keeps its position.
