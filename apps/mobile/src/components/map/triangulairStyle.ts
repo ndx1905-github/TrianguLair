@@ -13,6 +13,7 @@
  * Attribution: © OpenFreeMap © OpenMapTiles © OpenStreetMap contributors (MapAttribution).
  */
 import { OWN_STYLE_GLYPHS_URL, OWN_STYLE_TILES_URL } from '../../config';
+import { DEFAULT_LABELS, nameLabel, type LabelOptions } from './latinLabels';
 import type { StyleObject } from './baseMap';
 
 export const OWN_STYLE_SOURCE = 'openmaptiles';
@@ -131,7 +132,6 @@ const cls = (...values: string[]): Expr => ['match', ['get', 'class'], values, t
 const width = (...stops: number[]): Expr => ['interpolate', ['exponential', 1.5], ['zoom'], ...stops];
 const notTunnel: Expr = ['!=', ['get', 'brunnel'], 'tunnel'];
 const tunnelOpacity: Expr = ['case', ['==', ['get', 'brunnel'], 'tunnel'], 0.55, 1];
-const NAME: Expr = ['coalesce', ['get', 'name'], ['get', 'name:latin']];
 
 function fill(id: string, sourceLayer: string, color: string, filter?: Expr, extra: Layer = {}): Layer {
   return {
@@ -250,9 +250,17 @@ function roadLayers(p: StylePalette): Layer[] {
   ];
 }
 
-/** The app's own style for one theme (a style object: nothing to download but tiles and glyphs). */
-export function triangulairStyle(dark: boolean, urls = { tiles: OWN_STYLE_TILES_URL, glyphs: OWN_STYLE_GLYPHS_URL }): StyleObject {
+/**
+ * The app's own style for one theme (a style object: nothing to download but tiles and glyphs).
+ * Its names follow the app's language, else the Latin alphabet (latinLabels.ts).
+ */
+export function triangulairStyle(
+  dark: boolean,
+  urls = { tiles: OWN_STYLE_TILES_URL, glyphs: OWN_STYLE_GLYPHS_URL },
+  labels: LabelOptions = DEFAULT_LABELS,
+): StyleObject {
   const p = dark ? DARK_PALETTE : LIGHT_PALETTE;
+  const NAME = nameLabel(labels);
   const layers: Layer[] = [
     { id: 'background', type: 'background', paint: { 'background-color': p.land } },
     fill('landuse-residential', 'landuse', p.residential, cls('residential', 'suburb', 'neighbourhood'), { minzoom: 10 }),

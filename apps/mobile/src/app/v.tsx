@@ -19,7 +19,7 @@ import * as ExpoLinking from 'expo-linking';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Map from '../components/map/Map';
-import { useBaseMap } from '../components/map/baseMapChoice';
+import { useBaseMap } from '../components/map/useBaseMap';
 import type { CameraTarget } from '../components/map/types';
 import { MapAttribution } from '../components/MapAttribution';
 import { Banner, Button, Pill, Segmented } from '../components/ui';

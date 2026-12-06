@@ -32,4 +32,6 @@ export const baseMapFr: Messages = {
   'settings.map.waterHelp': 'Fontaines et robinets d’eau potable publics, en petite goutte d’eau en zoomant (données OpenStreetMap).',
   'settings.map.transit': 'Afficher les lignes de métro et de tram',
   'settings.map.transitHelp': 'Les voies en traits fins (en pointillés sous terre) et les stations avec leur nom (données OpenStreetMap). Les couleurs et numéros de ligne ne sont pas encore affichés.',
+  'settings.map.latin': 'Afficher les noms en alphabet latin',
+  'settings.map.latinHelp': 'Les noms écrits dans un autre alphabet (grec, cyrillique, arabe, chinois…) sont affichés en alphabet latin quand un nom latin est connu, sur la carte et dans l’app. Désactivez pour les voir dans leur propre écriture.',
 };

@@ -14,6 +14,8 @@ import { useData } from '../data/DataProvider';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { formatDistance } from '../places/card';
+import { shownOsmName, withOriginal } from '../places/names';
+import { useNameDisplay } from '../places/useNames';
 import { auditLinks, linkedPlaces, type AuditRow } from '../osmLink/audit';
 import { undoUnlinks, unlinkPlaces, type UnlinkBatch } from '../osmLink/match';
 import { forgetLinks, keepLinks, recordLinks, type LinkRecord } from '../osmLink/review';
@@ -40,6 +42,7 @@ function AuditScreen() {
   const { t } = tr;
   const { repo, version, mutate } = useData();
   const review = useReview();
+  const nameDisplay = useNameDisplay();
   const [filter, setFilter] = useState<Filter>('all');
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [last, setLast] = useState<{ batch: UnlinkBatch; records: (LinkRecord & { to: string })[] } | null>(null);
@@ -110,6 +113,8 @@ function AuditScreen() {
       <View style={{ gap: 8 }} testID="osm-audit-list">
         {rows.map((r) => {
           const ticked = picked.has(r.placeId);
+          // The OSM name in the Latin alphabet, with the original (places/names.ts).
+          const osm = withOriginal(shownOsmName(r.osmName, repo.getPlace(r.placeId)?.osmTags, nameDisplay));
           const tone = r.verdict === 'suspicious' && !r.kept ? c.closed : c.textMuted;
           return (
             <View key={r.placeId} style={[styles.row, { borderColor: c.border, backgroundColor: c.surface }]} testID={`osm-audit-row-${r.mine ?? r.osmName}`}>
@@ -123,7 +128,7 @@ function AuditScreen() {
                 </View>
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text style={{ color: c.text, fontSize: 15, fontWeight: '600' }} maxFontSizeMultiplier={2}>
-                    {r.mine ? t('osmAudit.row', { mine: r.mine, osm: r.osmName }) : r.osmName}
+                    {r.mine ? t('osmAudit.row', { mine: r.mine, osm }) : osm}
                   </Text>
                   <Text style={{ color: tone, fontSize: 13 }} maxFontSizeMultiplier={2} testID={`osm-audit-reason-${r.mine ?? r.osmName}`}>
                     {rowDetail(r, tr)}

@@ -6,6 +6,7 @@
 import type { PlaceRecord, SaveRecord, TagRecord } from '@triangulair/data';
 import { normalizeElement, type PlaceInfo } from '@triangulair/osm';
 
+import { LATIN_DISPLAY, shownPlaceName, type NameDisplay } from './names';
 import type { IconName } from '../theme/icons';
 import { UNTAGGED_COLOR, iconForCategory, isIconName } from '../theme/tags';
 
@@ -33,7 +34,10 @@ export function toAppTag(t: TagRecord): AppTag {
 /** Facts about one place used by filters, pins and rows. */
 export interface PlaceFacts {
   id: string;
+  /** My name for it, else its OSM name (in the Latin alphabet with the setting on: names.ts). */
   name: string;
+  /** The OSM name when `name` is its Latin form (shown under it). */
+  originalName?: string | null;
   lat: number;
   lon: number;
   /** `key=value`. */
@@ -93,11 +97,15 @@ export function placeFacts(
   mySave: SaveRecord | null,
   friends: boolean,
   activeTagIds: ReadonlySet<string>,
+  display: NameDisplay = LATIN_DISPLAY,
 ): PlaceFacts {
+  // My name for the place, when I gave one (pins, rows and the search show it).
+  const myName = mySave && mySave.deletedAt === null && mySave.customName ? mySave.customName : null;
+  const shown = shownPlaceName({ ...place, myName }, display);
   return {
     id: place.id,
-    // My name for the place, when I gave one (pins, rows and the search show it).
-    name: mySave && mySave.deletedAt === null && mySave.customName ? mySave.customName : place.name,
+    name: shown.name,
+    originalName: shown.original,
     lat: place.lat,
     lon: place.lon,
     category: place.category,

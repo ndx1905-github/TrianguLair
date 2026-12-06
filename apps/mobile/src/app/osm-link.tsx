@@ -21,6 +21,8 @@ import { useData } from '../data/DataProvider';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { formatDistance } from '../places/card';
+import { shownOsmName, withOriginal } from '../places/names';
+import { useNameDisplay } from '../places/useNames';
 import { CuisineBulk } from '../osmLink/CuisineBulk';
 import { applyLinks, confidentChoices, linkRecordsOf, placesInScope, summarize, undoLinks, withoutCandidate, type LinkBatch, type PlaceMatch } from '../osmLink/match';
 import { forget, forgetLinks, keep, recordLinks, refuse } from '../osmLink/review';
@@ -33,7 +35,10 @@ function MatchRow({ m, ticked, onToggle, onRefuse, onKeep }: { m: PlaceMatch; ti
   const c = useUiColors();
   const tr = useI18n();
   const { t } = tr;
+  const nameDisplay = useNameDisplay();
   const best = m.candidates[0];
+  // In the Latin alphabet, with the original (places/names.ts).
+  const osm = best ? withOriginal(shownOsmName(best.name, best.tags, nameDisplay)) : '';
   return (
     <View style={[styles.row, { borderColor: c.border }]} testID={`osm-link-row-${m.name}`}>
       <Pressable onPress={onToggle} accessibilityRole="checkbox" aria-checked={ticked} accessibilityLabel={m.name} style={styles.rowMain} testID={`osm-link-check-${m.name}`}>
@@ -46,7 +51,7 @@ function MatchRow({ m, ticked, onToggle, onRefuse, onKeep }: { m: PlaceMatch; ti
         </View>
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2} testID={`osm-link-match-${m.name}`}>
-            {best ? t('osmLink.matchRow', { mine: m.name, osm: best.name, distance: formatDistance(best.distanceM, tr) ?? '' }) : m.name}
+            {best ? t('osmLink.matchRow', { mine: m.name, osm, distance: formatDistance(best.distanceM, tr) ?? '' }) : m.name}
           </Text>
           {best?.shared && best.shared.length > 0 && (
             <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2} testID={`osm-link-shared-${m.name}`}>
@@ -66,6 +71,7 @@ function MatchRow({ m, ticked, onToggle, onRefuse, onKeep }: { m: PlaceMatch; ti
 function OsmLinkScreen() {
   const c = useUiColors();
   const tr = useI18n();
+  const nameDisplay = useNameDisplay();
   const { t } = tr;
   const router = useRouter();
   const params = useLocalSearchParams<{ ids?: string }>();
@@ -158,7 +164,7 @@ function OsmLinkScreen() {
           {batch.links.map((l) => (
             <View key={l.to} style={styles.wrap} testID={`osm-link-linked-${l.from.name}`}>
               <Text style={{ color: c.text, fontSize: 14, flexShrink: 1 }} maxFontSizeMultiplier={2}>
-                {t('osmLink.matchRow', { mine: l.from.name, osm: l.name, distance: formatDistance(Math.round(haversineM(l.from, repo.getPlace(l.to) ?? l.from)), tr) ?? '' })}
+                {t('osmLink.matchRow', { mine: l.from.name, osm: withOriginal(shownOsmName(l.name, repo.getPlace(l.to)?.osmTags, nameDisplay)), distance: formatDistance(Math.round(haversineM(l.from, repo.getPlace(l.to) ?? l.from)), tr) ?? '' })}
               </Text>
               <Button kind="secondary" label={t('osmLink.undoRow')} onPress={() => undoOne(l.to)} testID={`osm-link-undo-${l.from.name}`} />
             </View>

@@ -13,7 +13,7 @@
  * one the longer one holds (with a little tolerance per word), and how much the longer adds. Every
  * name variant of the OSM object is compared and the best counts. Pure, unit-tested.
  */
-import { normalizeText } from '@triangulair/data';
+import { latinForms, normalizeText } from '@triangulair/data';
 
 const GREEK: [RegExp, string][] = [
   [/αι/g, 'ai'],
@@ -251,6 +251,8 @@ const NAME_KEYS: [RegExp, number][] = [
 /** Every name of an OSM object (each once), with its weight. */
 export function namesOf(c: { name: string; tags?: Record<string, string> }): { name: string; weight: number }[] {
   const out = new Map<string, number>([[c.name, 1]]);
+  // A name in another script: its Latin forms too (`int_name`, `name:xx-Latn`, the transliteration; data/latin.ts).
+  for (const n of latinForms(c.name, c.tags)) if (!out.has(n)) out.set(n, 1);
   for (const [k, v] of Object.entries(c.tags ?? {})) {
     const w = NAME_KEYS.find(([re]) => re.test(k))?.[1];
     if (!w || !v) continue;

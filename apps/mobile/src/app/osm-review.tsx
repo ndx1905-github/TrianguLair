@@ -10,7 +10,7 @@ import type { PlaceRecord } from '@triangulair/data';
 
 import { DataGate } from '../components/DataGate';
 import Map from '../components/map/Map';
-import { useBaseMap } from '../components/map/baseMapChoice';
+import { useBaseMap } from '../components/map/useBaseMap';
 import type { MapPin } from '../components/map/types';
 import { MapAttribution } from '../components/MapAttribution';
 import { Banner, Button, Segmented } from '../components/ui';
@@ -26,6 +26,8 @@ import { networkKey, useBulkMatch } from '../osmLink/useBulkMatch';
 import { updateReview, useReview } from '../osmLink/useReview';
 import { Muted, StorageScreen } from '../storage/components';
 import { iconPath } from '../theme/tags';
+import { shownOsmName, withOriginal, type NameDisplay } from '../places/names';
+import { useNameDisplay } from '../places/useNames';
 
 type Mode = 'list' | 'queue';
 
@@ -33,11 +35,12 @@ const MINE_COLOR = '#2563EB';
 const CANDIDATE_COLOR = '#9CA3AF';
 const CHOSEN_COLOR = '#16A34A';
 
-/** A candidate: its name, distance, similarity and the words in common; or only a place nearby. */
-function candidateLine(c: LinkCandidate | Omit<LinkCandidate, 'tags'>, tr: ReturnType<typeof useI18n>): string {
+/** A candidate: its name (in the Latin alphabet, with the original: places/names.ts), distance, similarity and the words in common; or only a place nearby. */
+function candidateLine(c: LinkCandidate | Omit<LinkCandidate, 'tags'>, tr: ReturnType<typeof useI18n>, d: NameDisplay): string {
+  const name = withOriginal(shownOsmName(c.name, 'tags' in c ? c.tags : null, d));
   const distance = formatDistance(c.distanceM, tr) ?? '';
-  if (c.nearby) return tr.t('osmReview.nearbyCandidate', { name: c.name, distance });
-  const line = tr.t('osmReview.candidate', { name: c.name, distance, similarity: Math.round(c.similarity * 100) });
+  if (c.nearby) return tr.t('osmReview.nearbyCandidate', { name, distance });
+  const line = tr.t('osmReview.candidate', { name, distance, similarity: Math.round(c.similarity * 100) });
   return c.shared && c.shared.length > 0 ? `${line} · ${tr.t('osmLink.shared', { words: c.shared.join(', ') })}` : line;
 }
 
@@ -49,6 +52,7 @@ function CandidatesMap({ place, candidates, chosen }: { place: PlaceRecord; cand
   const c = useUiColors();
   const dark = useIsDark();
   const baseMap = useBaseMap(dark);
+  const nameDisplay = useNameDisplay();
   const [width, setWidth] = useState(0);
   const pins = useMemo<MapPin[]>(
     () => [
@@ -57,14 +61,14 @@ function CandidatesMap({ place, candidates, chosen }: { place: PlaceRecord; cand
         id: `cand-${i}`,
         lat: x.lat,
         lon: x.lon,
-        label: x.name,
+        label: shownOsmName(x.name, null, nameDisplay).name,
         colors: [i === chosen ? CHOSEN_COLOR : CANDIDATE_COLOR],
         iconPath: iconPath('fallback'),
         faded: i !== chosen,
         greyed: false,
       })),
     ],
-    [place, candidates, chosen],
+    [place, candidates, chosen, nameDisplay],
   );
   const camera = useMemo(() => {
     if (width === 0) return null;
@@ -96,6 +100,7 @@ function ReviewList({
 }) {
   const c = useUiColors();
   const tr = useI18n();
+  const nameDisplay = useNameDisplay();
   const { t } = tr;
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const ids = queue.filter((id) => picked.has(id));
@@ -146,12 +151,12 @@ function ReviewList({
                 {p.name}
               </Text>
               <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2}>
-                {best ? candidateLine(best, tr) : m ? t('osmReview.noCandidate') : t('osmReview.notSearched')}
+                {best ? candidateLine(best, tr, nameDisplay) : m ? t('osmReview.noCandidate') : t('osmReview.notSearched')}
                 {best?.alreadyMine ? ` · ${t('osmReview.alreadyMine')}` : ''}
               </Text>
               {!best && nearby.length > 0 && (
                 <Text style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={2} testID={`osm-review-nearby-${p.name}`}>
-                  {t('osmReview.nearby', { names: nearby.map((x) => `${x.name} (${formatDistance(x.distanceM, tr) ?? ''})`).join(', ') })}
+                  {t('osmReview.nearby', { names: nearby.map((x) => `${withOriginal(shownOsmName(x.name, null, nameDisplay))} (${formatDistance(x.distanceM, tr) ?? ''})`).join(', ') })}
                 </Text>
               )}
             </View>
@@ -188,6 +193,7 @@ function ReviewQueue({
 }) {
   const c = useUiColors();
   const tr = useI18n();
+  const nameDisplay = useNameDisplay();
   const { t } = tr;
   const [chosen, setChosen] = useState<{ id: string | null; i: number }>({ id: null, i: 0 });
   const place = current ? placeOf(current) : null;
@@ -209,7 +215,7 @@ function ReviewQueue({
               maxFontSizeMultiplier={2}
               testID={k === i ? 'osm-review-chosen' : undefined}
             >
-              {`${k === i ? '● ' : '○ '}${candidateLine(x, tr)}${x.alreadyMine ? ` · ${t('osmReview.alreadyMine')}` : ''}`}
+              {`${k === i ? '● ' : '○ '}${candidateLine(x, tr, nameDisplay)}${x.alreadyMine ? ` · ${t('osmReview.alreadyMine')}` : ''}`}
             </Text>
           ))}
         </>
@@ -217,7 +223,7 @@ function ReviewQueue({
         <Muted testID="osm-review-no-candidate">{matches[current] ? t('osmReview.noCandidate') : t('osmReview.notSearched')}</Muted>
       )}
       <View style={styles.wrap}>
-        {cand && <Button label={t('osmReview.link', { name: cand.name })} onPress={() => onLink(current, cand)} testID="osm-review-link" />}
+        {cand && <Button label={t('osmReview.link', { name: shownOsmName(cand.name, null, nameDisplay).name })} onPress={() => onLink(current, cand)} testID="osm-review-link" />}
         {candidates.length > 1 && (
           <Button kind="secondary" label={t('osmReview.another')} onPress={() => setChosen({ id: current, i: (i + 1) % candidates.length })} testID="osm-review-another" />
         )}

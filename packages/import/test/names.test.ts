@@ -168,3 +168,10 @@ describe('nameEvidence: place names of the area and generic words are no evidenc
     expect(nameEvidence('Kebab Lisbon', { name: 'Lisbon Bistro' }, stop).shared).toEqual([]);
   });
 });
+
+describe('names in another script', () => {
+  it('their Latin forms count too (data/latin.ts: int_name, name:xx-Latn, the transliteration)', () => {
+    expect(namesOf({ name: 'Μιρμιτζέλι' }).map((n) => n.name)).toContain('Mirmitzeli');
+    expect(bestNameSimilarity('Velto Kirani', { name: 'Βέλτο', tags: { 'name:el-Latn': 'Velto Kirani' } })).toBe(1);
+  });
+});

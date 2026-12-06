@@ -199,13 +199,17 @@ export function nameRegex(text: string): string {
 }
 
 /** Named places whose name contains `text` (case-insensitive) in a bbox. */
+/** The keys searched by name: `name`, `int_name`, `name:en`, `name:latin`, `name:xx-Latn…`. */
+const NAME_KEYS = '^(name|int_name|name:en|name:latin|name:[a-z]{2,3}-Latn.*)$';
+
 export function buildNameInBBoxQuery(text: string, b: BBox, limit = 30, timeoutSec = 8): string {
   assertBBox(b);
   const re = nameRegex(text);
   if (!re.trim()) throw new InvalidArgumentError('Empty search text');
   const bb = [b.south, b.west, b.north, b.east].map((n) => fmtCoord(n)).join(',');
   const n = Math.max(1, Math.floor(limit));
-  return [`[out:json][timeout:${timeoutSec}];`, `(${POI_KEYS.map((k) => `nwr(${bb})["name"~"${re}",i][${k}];`).join('')});`, `out tags center ${n};`].join('\n');
+  // The name, or one of its Latin forms (a place named in Greek is found as "Mirmitzeli" when OSM has it).
+  return [`[out:json][timeout:${timeoutSec}];`, `(${POI_KEYS.map((k) => `nwr(${bb})[~"${NAME_KEYS}"~"${re}",i][${k}];`).join('')});`, `out tags center ${n};`].join('\n');
 }
 
 export interface RacedQueryOptions extends RequestOptions {

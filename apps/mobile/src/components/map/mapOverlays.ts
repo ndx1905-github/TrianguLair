@@ -25,6 +25,7 @@
  * overlayBeforeId).
  */
 import { GLYPH_PIXEL_RATIO, glyphImageId, type GlyphName } from './poiGlyphs';
+import { DEFAULT_LABELS, nameLabel, type LabelOptions } from './latinLabels';
 import { isOwnStyleName } from './triangulairStyle';
 
 /** The GeoJSON source of the toilets and drinking water fetched from Overpass. */
@@ -306,10 +307,17 @@ export function hideTileIds(filter: unknown, ids: readonly number[]): unknown {
 
 /**
  * The overlay layers for a plan, in drawing order (all to be placed under OVERLAY_BEFORE); the
- * places of `hidden` (tile feature ids) are left out.
+ * places of `hidden` (tile feature ids) are left out. Names follow `labels` (latinLabels.ts).
  */
-export function overlayLayers(info: StyleInfo, plan: OverlayPlan, dark: boolean, hidden: readonly number[] = []): Layer[] {
+export function overlayLayers(
+  info: StyleInfo,
+  plan: OverlayPlan,
+  dark: boolean,
+  hidden: readonly number[] = [],
+  labels: LabelOptions = DEFAULT_LABELS,
+): Layer[] {
   const out: Layer[] = [];
+  const name: unknown[] = ['coalesce', nameLabel(labels), ''];
   const font = info.textFont ?? ['Noto Sans Regular'];
   const canText = info.glyphs;
   const halo = dark ? '#1D2430' : '#FFFFFF';
@@ -361,7 +369,7 @@ export function overlayLayers(info: StyleInfo, plan: OverlayPlan, dark: boolean,
         'icon-ignore-placement': true,
         ...(canText
           ? {
-              'text-field': ['step', ['zoom'], '', POI_LABEL_MIN_ZOOM, ['coalesce', ['get', 'name'], '']],
+              'text-field': ['step', ['zoom'], '', POI_LABEL_MIN_ZOOM, name],
               'text-font': font,
               'text-size': ['interpolate', ['linear'], ['zoom'], 16, 9.5, 18, 11],
               'text-anchor': 'top',
@@ -471,7 +479,7 @@ export function overlayLayers(info: StyleInfo, plan: OverlayPlan, dark: boolean,
         type: 'symbol',
         ...src,
         layout: {
-          'text-field': ['coalesce', ['get', 'name'], ''],
+          'text-field': name,
           'text-font': font,
           'text-size': ['interpolate', ['linear'], ['zoom'], 14, 9.5, 18, 11],
           'text-anchor': 'left',

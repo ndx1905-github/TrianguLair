@@ -2,6 +2,7 @@ import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import { describe, expect, it } from 'vitest';
 
 import { blankStyle } from './baseMap';
+import { nameLabel } from './latinLabels';
 import {
   AMENITIES_SOURCE,
   OVERLAY_LAYER_IDS,
@@ -118,7 +119,7 @@ describe('overlays: shops and places, toilets, drinking water, metro and tram ov
     expect((byId[POI_DOT]!.paint as Record<string, unknown>)['circle-radius']).toEqual(['interpolate', ['linear'], ['zoom'], 15, 6, 18, 7]);
     const label = byId[POI_LABEL]!.layout as Record<string, unknown>;
     expect(byId[POI_LABEL]).toMatchObject({ minzoom: 15, type: 'symbol' });
-    expect(label['text-field']).toEqual(['step', ['zoom'], '', 16, ['coalesce', ['get', 'name'], '']]);
+    expect(label['text-field']).toEqual(['step', ['zoom'], '', 16, ['coalesce', nameLabel(), '']]);
     expect(label).toMatchObject({ 'text-optional': true, 'text-padding': 1, 'icon-allow-overlap': true, 'icon-ignore-placement': true });
     expect(label['text-allow-overlap']).toBeUndefined();
     // Every glyph the layers name is one we draw.

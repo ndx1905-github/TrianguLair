@@ -43,6 +43,8 @@ import {
   type Candidate,
   type SaveForm,
 } from '../places/add';
+import { shownCandidateName } from '../places/names';
+import { useNameDisplay } from '../places/useNames';
 import { basePoiCandidate, basePoiFromParams, matchPlace, sameplace, withDetails } from '../places/basePoi';
 import { categoryLabel, formatDistance } from '../places/card';
 import { categoryCounts } from '../places/nearbyCategories';
@@ -80,13 +82,14 @@ function AddScreen() {
   const { gutter, wide } = useLayout();
   const { repo, mutate } = useData();
   const { tags } = useTags();
+  const nameDisplay = useNameDisplay();
   const { region, focusPlace } = useAppState();
-  const params = useLocalSearchParams<{ lat?: string; lon?: string; manual?: string; poi?: string; name?: string; cat?: string; osm?: string }>();
+  const params = useLocalSearchParams<{ lat?: string; lon?: string; manual?: string; poi?: string; name?: string; cat?: string; osm?: string; names?: string }>();
   // A place of the base map tapped on the map: its form, at once.
   const basePoi = useMemo(
     () => basePoiFromParams(params),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [params.poi, params.name, params.lat, params.lon, params.cat, params.osm],
+    [params.poi, params.name, params.lat, params.lon, params.cat, params.osm, params.names],
   );
 
   const center = useMemo(() => {
@@ -266,6 +269,8 @@ function AddScreen() {
   const renderCandidate = (cand: Candidate) => {
     const dist = formatDistance(cand.distance, tr);
     const cat = cand.category ? categoryLabel(cand.category, tr) : cand.source === 'local' ? t('add.onDevice') : null;
+    // In the Latin alphabet, the original first in the line under it (places/names.ts).
+    const shown = shownCandidateName(cand, nameDisplay, (id) => repo.getPlace(id));
     return (
       <Pressable
         key={cand.key}
@@ -276,10 +281,10 @@ function AddScreen() {
       >
         <View style={{ flex: 1 }}>
           <Text style={[styles.rowName, { color: c.text }]} maxFontSizeMultiplier={2}>
-            {cand.name || t('add.unnamed')}
+            {shown.name || t('add.unnamed')}
           </Text>
           <Text style={[styles.rowMeta, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
-            {[cat, cand.address].filter(Boolean).join(' · ')}
+            {[shown.original, cat, cand.address].filter(Boolean).join(' · ')}
           </Text>
           {(cand.alreadyMine || cand.friendsCount > 0) && (
             <View style={styles.badges}>
@@ -309,6 +314,7 @@ function AddScreen() {
   if (picked && form) {
     // A tapped place of the base map keeps its name while its OSM reference is being matched.
     const manual = picked.source === 'manual' || (!picked.ref && picked.source !== 'basemap');
+    const pickedName = shownCandidateName(picked, nameDisplay, (id) => repo.getPlace(id));
     return (
       <View style={[styles.root, { backgroundColor: c.background }]}>
         <ScreenHeader title={manual ? t('add.manualTitle') : t('add.formTitle')} onBack={() => (basePoi ? leave() : setPicked(null))} />
@@ -335,9 +341,14 @@ function AddScreen() {
             </>
           ) : (
             <>
-              <Text style={[styles.title, { color: c.text }]} maxFontSizeMultiplier={2}>
-                {picked.name}
+              <Text style={[styles.title, { color: c.text }]} maxFontSizeMultiplier={2} testID="add-picked-name">
+                {pickedName.name}
               </Text>
+              {pickedName.original ? (
+                <Text style={[styles.rowMeta, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="add-picked-original">
+                  {pickedName.original}
+                </Text>
+              ) : null}
               <Text style={[styles.rowMeta, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
                 {[picked.category ? categoryLabel(picked.category, tr) : null, picked.address].filter(Boolean).join(' · ')}
               </Text>

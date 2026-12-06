@@ -17,6 +17,7 @@ import {
   MAP_STYLE_URL,
   MAP_STYLE_URL_DARK,
 } from '../../config';
+import type { LabelOptions } from './latinLabels';
 
 /** A style given as JSON (the app's own style, the built-in blank one) rather than an address. */
 export interface StyleObject {
@@ -56,6 +57,8 @@ export interface BaseMapSpec {
   dark: boolean;
   /** Default: nothing drawn over the base map. Not part of `specKey` (no style reload when they change). */
   overlays?: BaseMapOverlays;
+  /** The language and script of the map's names (latinLabels.ts; default: the app's language, else Latin). Not part of `specKey`. */
+  labels?: LabelOptions;
 }
 
 /** Consecutive tile failures (nothing loaded in between) that mean the tile host is down. */
