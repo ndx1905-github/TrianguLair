@@ -104,6 +104,7 @@ export function BaseMapSettings() {
       <ToggleRow label={t('settings.map.toilets')} help={t('settings.map.toiletsHelp')} value={choice.toilets} onChange={(toilets) => updateBaseMapChoice({ toilets })} testID="settings-map-toilets" />
       <ToggleRow label={t('settings.map.water')} help={t('settings.map.waterHelp')} value={choice.water} onChange={(water) => updateBaseMapChoice({ water })} testID="settings-map-water" />
       <ToggleRow label={t('settings.map.transit')} help={t('settings.map.transitHelp')} value={choice.transit} onChange={(transit) => updateBaseMapChoice({ transit })} testID="settings-map-transit" />
+      <ToggleRow label={t('settings.map.latin')} help={t('settings.map.latinHelp')} value={choice.latin} onChange={(latin) => updateBaseMapChoice({ latin })} testID="settings-map-latin" />
     </View>
   );
 }

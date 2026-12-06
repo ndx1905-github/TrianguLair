@@ -75,7 +75,7 @@ describe('Overpass: fast queries raced on two endpoints', () => {
   it('name search: the text cannot inject QL or regular expressions', () => {
     expect(nameRegex('Café "x"];out;')).toBe('Café .x...out.');
     const q = buildNameInBBoxQuery('Le "Bar"', { south: 48.85, west: 2.35, north: 48.86, east: 2.36 });
-    expect(q).toContain('nwr(48.85,2.35,48.86,2.36)["name"~"Le .Bar.",i][amenity];');
+    expect(q).toContain('nwr(48.85,2.35,48.86,2.36)[~"^(name|int_name|name:en|name:latin|name:[a-z]{2,3}-Latn.*)$"~"Le .Bar.",i][amenity];');
     expect(() => buildNameInBBoxQuery('  ', { south: 48.85, west: 2.35, north: 48.86, east: 2.36 })).toThrow(InvalidArgumentError);
   });
 
@@ -133,7 +133,7 @@ describe('Overpass: fast queries raced on two endpoints', () => {
     const bbox = { south: 48.855, west: 2.355, north: 48.863, east: 2.369 };
     const r = await client.searchNameInBBox('café', bbox, { center });
     expect(r.length).toBeGreaterThan(0);
-    expect(decode(ff.calls[0]!.body)).toContain('["name"~"café",i]');
+    expect(decode(ff.calls[0]!.body)).toContain('~"café",i]');
     await expect(client.searchNameInBBox('café', { south: 48, west: 2, north: 49, east: 3 })).rejects.toBeInstanceOf(InvalidArgumentError);
   });
 });

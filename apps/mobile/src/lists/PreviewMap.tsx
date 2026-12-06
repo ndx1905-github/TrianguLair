@@ -4,7 +4,7 @@ import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import type { PlaceFeature } from '@triangulair/sync';
 
 import Map from '../components/map/Map';
-import { useBaseMap } from '../components/map/baseMapChoice';
+import { useBaseMap } from '../components/map/useBaseMap';
 import type { CameraTarget } from '../components/map/types';
 import { MapAttribution } from '../components/MapAttribution';
 import { INITIAL_CENTER, INITIAL_ZOOM } from '../config';

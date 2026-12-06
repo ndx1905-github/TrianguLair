@@ -9,6 +9,8 @@ import { useI18n } from '../i18n';
 import { osmClient } from '../osm/client';
 import { annotate, fromNearby, type Candidate } from '../places/add';
 import { formatDistance } from '../places/card';
+import { shownCandidateName, withOriginal } from '../places/names';
+import { useNameDisplay } from '../places/useNames';
 import { LINK_RADIUS_M, candidateOfPhoton, candidateOfPoi, linkTarget, nearbyCache, searchNearby, tilePoisNear } from '../places/localSearch';
 import { Button } from './ui';
 
@@ -27,6 +29,7 @@ interface Props {
 export function LinkOsmSection({ place, onLink }: Props) {
   const c = useUiColors();
   const tr = useI18n();
+  const nameDisplay = useNameDisplay();
   const { t } = tr;
   const { repo } = useData();
   const [target, setTarget] = useState<Candidate | null>(null);
@@ -75,7 +78,8 @@ export function LinkOsmSection({ place, onLink }: Props) {
   }, [place.id, place.lat, place.lon, place.name]);
 
   if (!target) return null;
-  const name = target.name;
+  // In the Latin alphabet, with the original (places/names.ts).
+  const name = withOriginal(shownCandidateName(target, nameDisplay));
   return (
     <View style={[styles.box, { borderColor: c.border, backgroundColor: c.surfaceAlt }]} testID="link-osm">
       <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2}>

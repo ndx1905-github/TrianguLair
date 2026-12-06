@@ -3,10 +3,11 @@
  * recomputed when the data version changes (after an edit).
  */
 import { useMemo } from 'react';
-import type { BBox, PlaceSource } from '@triangulair/data';
+import { latinForms, type BBox, type PlaceSource } from '@triangulair/data';
 
 import { tagsByCategory } from '../pins/build';
 import { placeFacts, toAppTag, type AppTag, type PlaceFacts } from '../places/model';
+import { useNameDisplay } from '../places/useNames';
 import { buildFriendTagIndex, type FriendTagIndex } from '../tags/friendTags';
 import { foldText } from '../tags/text';
 import { isShown, useFriendsSelection } from '../sync/friendsSelection';
@@ -52,6 +53,7 @@ export function useFactsLookup(): (placeId: string, friends?: boolean) => PlaceF
   const { tags, byId } = useTags();
   const friendTags = useFriendTags();
   const selection = useFriendsSelection();
+  const nameDisplay = useNameDisplay();
   return useMemo(() => {
     const cache = new Map<string, PlaceFacts | null>();
     const active = new Set(byId.keys());
@@ -85,7 +87,7 @@ export function useFactsLookup(): (placeId: string, friends?: boolean) => PlaceF
           return null;
         }
         const hasFriends = others.length > 0;
-        facts = placeFacts(place, live, hasFriends, active);
+        facts = placeFacts(place, live, hasFriends, active, nameDisplay);
         facts.friendCount = others.length;
         facts.friendIds = [...new Set(others.map((s) => s.ownerId))].sort(byName);
         if (!facts.mine) {
@@ -99,6 +101,9 @@ export function useFactsLookup(): (placeId: string, friends?: boolean) => PlaceF
         }
         const words = [
           place.name,
+          // Its Latin forms too (search finds "Mirmitzeli" and "Μιρμιτζέλι").
+          facts.name,
+          ...latinForms(place.name, place.osmTags),
           place.myName ?? '',
           place.address ?? '',
           live?.comment ?? '',
@@ -113,7 +118,7 @@ export function useFactsLookup(): (placeId: string, friends?: boolean) => PlaceF
       return facts;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, version, tags, byId, friendTags, selection]);
+  }, [repo, version, tags, byId, friendTags, selection, nameDisplay]);
 }
 
 /** Places in a viewport (Repository.mapPins), with their facts. */

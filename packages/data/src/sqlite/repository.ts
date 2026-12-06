@@ -34,6 +34,7 @@ import { foreignMediaId } from '../ids.ts';
 import { cleanCustomName, normalizeSnapshot } from '../place.ts';
 import { cleanCommentTr, normalizeLangTag } from '../lang.ts';
 import { ftsMatchQuery, normalizeText, tokenize } from '../text.ts';
+import { latinForms, needsLatin } from '../latin.ts';
 import type {
   AreaGeometry,
   BBox,
@@ -257,6 +258,16 @@ function trFromColumn(s: string | null): Record<string, string> {
 
 const json = <T>(s: string | null): T | null => (s == null ? null : (JSON.parse(s) as T));
 
+/** Cached OSM tags (null when absent or not an object). */
+function parseTags(s: string | null): Record<string, string> | null {
+  try {
+    const v = json<unknown>(s);
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, string>) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The description a save's owner gives of its place (`saves.place_snapshot`). */
 export interface SavePlaceSnapshot {
   name: string;
@@ -368,6 +379,7 @@ export class Repository {
     const caps = migrate(db, options);
     const repo = new Repository(db, options.meId, caps);
     repo.ensureMe(options.meDisplayName ?? '');
+    repo.addLatinSearchText();
     return repo;
   }
 
@@ -543,13 +555,31 @@ export class Repository {
   }
 
   /**
+   * Once per database: the search text of the places whose name is not in the Latin alphabet gets
+   * their Latin forms (`latinForms`), written by versions that did not add them.
+   */
+  private addLatinSearchText(): void {
+    const KEY = 'search_text_latin';
+    if (this.db.get<{ value: string }>(`SELECT value FROM meta WHERE key = ?`, [KEY])) return;
+    this.transaction(() => {
+      const ids = this.db
+        .all<{ id: string; name: string }>(`SELECT id, name FROM places`)
+        .filter((r) => needsLatin(r.name))
+        .map((r) => r.id);
+      this.refreshSearchText(ids);
+      this.db.run(`INSERT INTO meta (key, value) VALUES (?, '1') ON CONFLICT (key) DO UPDATE SET value = '1'`, [KEY]);
+    });
+  }
+
+  /**
    * Rebuilds `search_text` (what full-text search sees) for these places:
-   * name, category value, address, the comments of live saves, my active tags.
+   * name (and its Latin forms when it is in another script: `latinForms`), category value,
+   * address, the comments of live saves, my active tags.
    */
   refreshSearchText(placeIds: Iterable<string>): void {
     for (const id of new Set(placeIds)) {
-      const p = this.db.get<{ name: string; category: string | null; address: string | null; search_text: string }>(
-        `SELECT name, category, address, search_text FROM places WHERE id = ?`,
+      const p = this.db.get<{ name: string; category: string | null; address: string | null; search_text: string; osm_tags: string | null }>(
+        `SELECT name, category, address, search_text, osm_tags FROM places WHERE id = ?`,
         [id],
       );
       if (!p) continue;
@@ -569,7 +599,7 @@ export class Repository {
       );
       const category = p.category ? (p.category.split('=')[1] ?? p.category).replace(/_/g, ' ') : '';
       const text = normalizeText(
-        [p.name, myName ?? '', category, p.address ?? '', ...comments.map((c) => c.comment), ...tags.map((t) => t.name)].join(' '),
+        [p.name, ...latinForms(p.name, parseTags(p.osm_tags)), myName ?? '', category, p.address ?? '', ...comments.map((c) => c.comment), ...tags.map((t) => t.name)].join(' '),
       );
       if (text !== p.search_text) this.db.run(`UPDATE places SET search_text = ? WHERE id = ?`, [text, id]);
     }

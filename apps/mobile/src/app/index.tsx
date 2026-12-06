@@ -8,7 +8,7 @@ import { ClosureNotice } from '../components/ClosureNotice';
 import { FilterBar } from '../components/FilterBar';
 import { MapSearch } from '../components/MapSearch';
 import Map from '../components/map/Map';
-import { useBaseMap } from '../components/map/baseMapChoice';
+import { useBaseMap } from '../components/map/useBaseMap';
 import { BaseMapNote } from '../components/map/BaseMapNote';
 import type { CameraTarget, LatLon, MapRegion } from '../components/map/types';
 import { MapAttribution } from '../components/MapAttribution';
@@ -42,7 +42,7 @@ import { useFriendColors } from '../sync/friendColors';
 import { joinNames, usePersonName } from '../sync/FriendsPicker';
 import { LocateButton, useLocate } from '../location/LocateButton';
 import { zoomForFix, type Fix } from '../location';
-import { basePoiParams, type BasePoi } from '../places/basePoi';
+import { basePoiParams, tileNames, type BasePoi } from '../places/basePoi';
 import type { Candidate } from '../places/add';
 
 /** Places are loaded for the visible area plus this margin on each side. */
@@ -207,7 +207,8 @@ function MapScreen() {
   const onSearchAround = (cand: Candidate) => {
     setSearchOpen(false);
     setCamera({ center: { lat: cand.lat, lon: cand.lon }, zoom: Math.max(region?.zoom ?? 0, 17), key: Date.now() });
-    onBasePoiPress({ name: cand.name, lat: cand.lat, lon: cand.lon, osmCategory: cand.osmCategory, ref: cand.ref });
+    const names = cand.names ?? tileNames(cand.tags ?? {}, cand.name);
+    onBasePoiPress({ name: cand.name, lat: cand.lat, lon: cand.lon, osmCategory: cand.osmCategory, ref: cand.ref, ...(names ? { names } : {}) });
   };
 
   const myPlaces = useMemo(() => repo.queryPlaces({ source: 'mine', limit: 5000 }).length, [repo, version]);

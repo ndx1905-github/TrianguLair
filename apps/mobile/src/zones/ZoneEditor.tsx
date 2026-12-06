@@ -17,7 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { newLocalPlaceId, type FilterZone, type PlaceGeometry } from '@triangulair/data';
 
 import Map from '../components/map/Map';
-import { useBaseMap } from '../components/map/baseMapChoice';
+import { useBaseMap } from '../components/map/useBaseMap';
 import type { LatLon, MapRegion } from '../components/map/types';
 import { MapAttribution } from '../components/MapAttribution';
 import type { SaveFields } from '../components/SaveEditor';

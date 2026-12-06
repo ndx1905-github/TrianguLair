@@ -7,6 +7,20 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Names in the Latin alphabet** (Settings › Map, "Show names in the Latin alphabet", on by default). On every base
+  map (ours, OpenFreeMap Positron, Liberty and Bright, a custom style, and our shops, places and stations), a name
+  is shown in the app's language when the tiles have it, else in the Latin alphabet (`name:latin`, `name_int`,
+  `name:en`): in Greece, Russia, Japan… the map reads in Latin letters. A label that showed both forms shows one;
+  country and city names follow the app's language too ("Espagne" in French). In the app (the card, the add form,
+  the places around, search results, the OpenStreetMap linking tools, my linked and imported places), an OSM name
+  in another script is shown by its `name:<language>`, `int_name`, `name:en`, `name:latin` or `name:xx-Latn` tag,
+  else transliterated (Greek and Cyrillic), with the original under it on the card ("Mirmitzeli" over
+  "Μιρμιτζέλι"). Names already in Latin letters (Polish, Czech, Vietnamese…) and my own names are shown as they
+  are; nothing stored changes. Search finds a place by either form. Off: every name in its own script, and the
+  styles' own labels.
+
 ## [0.9.0-beta.21] - 2026-12-06
 
 OpenStreetMap linking finds far more places, faster and progressively; busy servers are no longer reported as offline; cuisine sub-tags case by case.

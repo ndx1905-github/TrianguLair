@@ -40,6 +40,8 @@ export interface Candidate {
   address: string | null;
   /** Raw OSM tags when the source returned them (Overpass), cached on save. */
   tags: OsmTags | null;
+  /** A base map place's other names (basePoi.ts): its Latin forms, for display and search only. */
+  names?: Record<string, string>;
   alreadyMine: boolean;
   friendsCount: number;
 }

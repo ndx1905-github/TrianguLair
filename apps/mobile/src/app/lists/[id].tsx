@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { shownName } from '@triangulair/data';
+
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,6 +15,8 @@ import { useI18n } from '../../i18n';
 import { ListMap } from '../../lists/ListMap';
 import { useListPlaceIds } from '../../lists/useListData';
 import { categoryLabel } from '../../places/card';
+import { shownPlaceName } from '../../places/names';
+import { useNameDisplay } from '../../places/useNames';
 import { categoryIdOf } from '../../lists/listLogic';
 import { useAppState } from '../../state/AppState';
 import { PlaceOrZoneCard } from '../../zones/ZoneCard';
@@ -33,15 +35,16 @@ function ListScreen() {
   const { focusPlace } = useAppState();
   const list = useMemo(() => repo.getList(String(id)), [repo, id, version]);
   const placeIds = useListPlaceIds(list ? list.id : null);
+  // My name for a place when I gave one, else its OSM name (in the Latin alphabet: places/names.ts).
+  const nameDisplay = useNameDisplay();
   const places = useMemo(
     () =>
       placeIds
         .map((pid) => repo.getPlace(pid))
         .filter((p): p is NonNullable<typeof p> => !!p)
-        // My name for a place, when I gave one, is the one the list shows.
-        .map((p) => ({ ...p, name: shownName(p) }))
+        .map((p) => ({ ...p, name: shownPlaceName(p, nameDisplay).name }))
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [placeIds, repo, version],
+    [placeIds, repo, version, nameDisplay],
   );
   const inIds = useMemo(() => new Set(places.map((p) => p.id)), [places]);
   const [selected, setSelected] = useState<string | null>(null);

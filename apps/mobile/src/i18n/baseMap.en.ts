@@ -32,4 +32,6 @@ export const baseMapEn: Messages = {
   'settings.map.waterHelp': 'Public drinking water fountains and taps, as a small water drop when zoomed in (OpenStreetMap data).',
   'settings.map.transit': 'Show metro and tram lines',
   'settings.map.transitHelp': 'The tracks as thin lines (dashed underground) and the stations with their names (OpenStreetMap data). Line colours and numbers are not shown yet.',
+  'settings.map.latin': 'Show names in the Latin alphabet',
+  'settings.map.latinHelp': 'Names written in another alphabet (Greek, Cyrillic, Arabic, Chinese…) are shown in the Latin alphabet when a Latin name is known, on the map and in the app. Turn it off to see them in their own script.',
 };
