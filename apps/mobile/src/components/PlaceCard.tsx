@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { parseOsmPlaceId, shownName, type SavePatch } from '@triangulair/data';
+import { localityNamesOf } from '@triangulair/import';
 import type { Photo } from '@triangulair/osm';
 
 import { usePathname, useRouter } from 'expo-router';
@@ -28,7 +29,9 @@ import { PhotoGallery } from '../photos/PhotoGallery';
 import { CommentsSection } from './CommentsSection';
 import { CuisineSection } from './CuisineSection';
 import { NameField } from './NameField';
-import { isKept } from '../osmLink/useReview';
+import { isKept, reviewState, updateReview } from '../osmLink/useReview';
+import { forgetLinks, recordLinks } from '../osmLink/review';
+import { unlinkPlaces } from '../osmLink/match';
 import { Banner, Button, Pill, SectionTitle } from './ui';
 import { RatingBadge } from './RatingStars';
 import { tagPath } from '../tags/tree';
@@ -212,14 +215,30 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
       return id;
     });
     setLinked({ from, to, name: target.name });
+    // Remembered on this device: my name and position before the link (to check it later).
+    updateReview((s) =>
+      recordLinks(s, [{ to, from: { id: from.id, name: shownName(from), lat: from.lat, lon: from.lon, category: from.category }, osmName: target.name, at: Date.now(), auto: false, via: 'card', localities: localityNamesOf({ name: target.name, category: target.osmCategory ?? null, ...(target.tags && { tags: target.tags }), ...(target.address && { address: target.address }) }) }]),
+    );
     showPlace(to);
   };
   const undoLink = () => {
     if (!linked) return;
     const { from, to } = linked;
     mutate((s) => s.relinkSave(to, from));
+    updateReview((s) => forgetLinks(s, [to]));
     setLinked(null);
     showPlace(from.id);
+  };
+  // A wrong link, after the fact: back to my own point (where it was before the link when this
+  // device remembers it); my tags, comment, status, rating, photos and lists stay.
+  const unlink = () => {
+    const before = reviewState().links[placeId]?.from;
+    const b = mutate((s) => unlinkPlaces(s, [{ placeId, ...(before && { before }) }]));
+    const u = b.unlinks[0];
+    if (!u) return;
+    updateReview((s) => forgetLinks(s, [placeId]));
+    setLinked(null);
+    showPlace(u.to);
   };
 
   const name = shownName(place);
@@ -309,6 +328,16 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
           )}
           {save && !place.osmType && place.kind !== 'zone' && !isKept(place.id) && <LinkOsmSection place={place} onLink={linkToOsm} />}
           {save && place.osmType && <CuisineSection key={placeId} place={place} save={save} />}
+          {save && place.osmType && place.kind === 'place' && (
+            <View style={{ gap: 6, marginTop: 10 }} testID="card-unlink-section">
+              <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2}>
+                {t('card.unlinkHelp')}
+              </Text>
+              <View style={styles.wrap}>
+                <Button kind="secondary" label={t('card.unlink')} onPress={unlink} testID="card-unlink" />
+              </View>
+            </View>
+          )}
           <ClosureSection place={place} mine={!!save} />
           {card.opening && (
             <Text style={[styles.opening, { color: toneColor }]} maxFontSizeMultiplier={2} testID="opening-line">

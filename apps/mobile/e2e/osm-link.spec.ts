@@ -43,6 +43,9 @@ const ELEMENTS: El[] = [
   // Le Baron Rouge: two candidates, a choice to make.
   { type: 'node', id: 9_100_000_006, lat: 48.84964, lon: 2.37824, tags: { amenity: 'bar', name: 'Le Baron Rouge' } },
   { type: 'node', id: 9_100_000_016, lat: 48.84985, lon: 2.37848, tags: { amenity: 'bar', name: 'Baron Rouge' } },
+  // Philharmonie de Paris: only the city's name in common with a kebab 60 m away. Never a match
+  // (it was a confident one before), only a place nearby.
+  { type: 'node', id: 9_100_000_021, lat: 48.8918, lon: 2.39472, tags: { amenity: 'fast_food', name: 'Paris Kebab', 'addr:city': 'Paris' } },
 ];
 
 interface Net {
@@ -125,8 +128,17 @@ test('the list’s selection: link the confident matches in one action, undo, li
   await expect(summary.getByTestId('osm-link-doubtful')).toHaveText('1 to check (several candidates)');
   await expect(summary.getByTestId('osm-link-none')).toHaveText('1 not found');
   await expect(summary.getByTestId('osm-link-match-Du Pain et des Idées')).toContainText('→ Du Pain et des Idées');
+  await expect(summary.getByTestId('osm-link-shared-Du Pain et des Idées')).toHaveText('shared words: pain, idees');
   // Done (the second pass, a Photon search by name for the places not found, has run too).
   await expect(page.getByTestId('osm-link-again')).toBeVisible();
+  // Each confident match is ticked; an unticked one is not linked.
+  await expect(page.getByTestId('osm-link-confirm')).toHaveText('Link the 2 selected matches');
+  const relais = page.getByTestId('osm-link-check-Le Comptoir du Relais');
+  await expect(relais).toHaveAttribute('aria-checked', 'true');
+  await relais.click();
+  await expect(relais).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByTestId('osm-link-confirm')).toHaveText('Link the 1 selected match');
+  await relais.click();
   // The four places in one batched bbox query: named elements, then only the kinds of places.
   expect(net.bbox.length).toBe(1);
   expect(net.bbox[0]).toContain(')->.n;');
@@ -134,8 +146,15 @@ test('the list’s selection: link the confident matches in one action, undo, li
 
   await page.getByTestId('osm-link-confirm').click();
   await expect(page.getByTestId('osm-link-done')).toContainText('2 places linked to OpenStreetMap.');
+  // The links just made, each with its own "Undo", and "Undo all".
+  await expect(page.getByTestId('osm-link-linked-Le Comptoir du Relais')).toContainText('Le Comptoir du Relais → Le Comptoir du Relais');
+  await page.getByTestId('osm-link-undo-Du Pain et des Idées').click();
+  await expect(page.getByTestId('osm-link-undone')).toContainText('Undone: 1 place is back to your own point.');
+  await expect(page.getByTestId('osm-link-done')).toContainText('1 place linked to OpenStreetMap.');
+  await expect(page.getByTestId('osm-link-linked-Du Pain et des Idées')).toHaveCount(0);
   await page.getByTestId('osm-link-undo').click();
-  await expect(page.getByTestId('osm-link-undone')).toContainText('Undone: 2 places are back to your own points.');
+  await expect(page.getByTestId('osm-link-undone')).toContainText('Undone: 1 place is back to your own point.');
+  await expect(page.getByTestId('osm-link-count')).toHaveText('4 selected places are not linked to OpenStreetMap.');
 
   // Again, and this time it stays: the cells answered before are kept on the device, so the
   // servers are not asked again.
@@ -275,4 +294,78 @@ test('review the places not linked: in a list, then one by one; kept on the devi
   expect(net.all.some((u) => /wikidata\.org/.test(u))).toBe(true);
   expect(net.all.filter((u) => /mapillary|panoramax|kartaview|openstreetcam/i.test(u))).toEqual([]);
   expect(net.all.filter((u) => u.includes('categorymembers'))).toEqual([]);
+});
+
+test('a city name in common is no match; "Not this one", "Keep as my point"; check the links made and unlink a wrong one, also from the card', async ({ page }) => {
+  await prepare(page);
+  await openList(page);
+  await page.getByTestId('list-select').click();
+  for (const name of ['Du Pain et des Idées', 'Le Comptoir du Relais', 'Le Baron Rouge', 'Philharmonie de Paris']) await page.getByTestId(`row-${name}`).click();
+  await page.getByTestId('bulk-osm-link').click();
+  await page.getByTestId('osm-link-start').click();
+  await expect(page.getByTestId('osm-link-again')).toBeVisible();
+  const summary = page.getByTestId('osm-link-summary');
+  // "Philharmonie de Paris" / "Paris Kebab" (60 m): not a match, not even one to check.
+  await expect(summary.getByTestId('osm-link-confident')).toHaveText('2 confident matches');
+  await expect(summary.getByTestId('osm-link-none')).toHaveText('1 not found');
+  await expect(summary.getByTestId('osm-link-row-Philharmonie de Paris')).toHaveCount(0);
+
+  // "Not this one": that candidate is never proposed again for that place.
+  await summary.getByTestId('osm-link-refuse-Le Comptoir du Relais').click();
+  await expect(summary.getByTestId('osm-link-confident')).toHaveText('1 confident match');
+  await expect(summary.getByTestId('osm-link-none')).toHaveText('2 not found');
+  // "Keep as my point": out of the list, left out of the next runs.
+  await summary.getByTestId('osm-link-keep-Du Pain et des Idées').click();
+  await expect(summary.getByTestId('osm-link-row-Du Pain et des Idées')).toHaveCount(0);
+  await expect(page.getByTestId('osm-link-confirm')).toHaveCount(0);
+  await page.getByTestId('osm-link-again').click();
+  await expect(page.getByTestId('osm-link-again')).toBeVisible();
+  await expect(summary.getByTestId('osm-link-confident')).toHaveText('0 confident matches');
+  await expect(page.getByTestId('osm-link-count')).toHaveText('3 selected places are not linked to OpenStreetMap.');
+
+  // The review: the kebab only as a place nearby, never a suggestion to link in bulk.
+  await page.getByTestId('osm-link-review').click();
+  const list = page.getByTestId('osm-review-list');
+  const phil = list.getByTestId('osm-review-row-Philharmonie de Paris');
+  await expect(phil).toContainText('Nothing found on OpenStreetMap');
+  await expect(list.getByTestId('osm-review-nearby-Philharmonie de Paris')).toContainText('Places nearby, no name in common: Paris Kebab');
+  await phil.click();
+  await expect(page.getByTestId('osm-review-bulk-link')).toHaveText('Link to the suggestions (0)');
+  await phil.click();
+  // Linked by hand all the same (one by one: "Link to Paris Kebab"): a wrong link, to check later.
+  await page.getByTestId('osm-review-mode').getByText('One by one').click();
+  const card = page.getByTestId('osm-review-card');
+  for (let i = 0; i < 6 && (await card.getByTestId('osm-review-name').textContent()) !== 'Philharmonie de Paris'; i++) await card.getByTestId('osm-review-next').click();
+  await expect(card.getByTestId('osm-review-name')).toHaveText('Philharmonie de Paris');
+  await expect(card.getByTestId('osm-review-chosen')).toContainText('Paris Kebab');
+  await expect(card.getByTestId('osm-review-chosen')).toContainText('nearby, no name in common');
+  await card.getByTestId('osm-review-link').click();
+  await expect(page.getByTestId('osm-review-done')).toContainText('1 place linked to OpenStreetMap.');
+
+  // Check my links: the wrong one first, my name → the OSM name, the distance and the reason.
+  await page.waitForTimeout(1500); // the database file is written after a short debounce
+  await page.goto(autostart('/osm-audit'));
+  const audit = page.getByTestId('osm-audit-list');
+  const wrong = audit.getByTestId('osm-audit-row-Philharmonie de Paris');
+  await expect(wrong).toContainText('Philharmonie de Paris → Paris Kebab');
+  await expect(audit.getByTestId('osm-audit-reason-Philharmonie de Paris')).toContainText('no word in common but a place name or a generic word');
+  await expect(audit.getByTestId('osm-audit-reason-Philharmonie de Paris')).toContainText('from your point');
+  await expect(audit.locator('[data-testid^="osm-audit-row-"]').first()).toHaveAttribute('data-testid', 'osm-audit-row-Philharmonie de Paris');
+  await expect(page.getByTestId('osm-audit-counts')).toContainText('1 suspicious');
+  // Unlink: back to my own point (its name and position before the link); undo; unlink again from its card.
+  await page.getByTestId('osm-audit-unlink-Philharmonie de Paris').click();
+  await expect(page.getByTestId('osm-audit-done')).toContainText('1 place is back to its own point.');
+  await expect(wrong).toHaveCount(0);
+  await page.getByTestId('osm-audit-undo').click();
+  await expect(wrong).toBeVisible();
+  await page.waitForTimeout(1500);
+  await page.goto(autostart('/place/osm%3Anode%2F9100000021'));
+  const place = page.getByTestId('place-card');
+  await place.getByTestId('card-manage').click();
+  await place.getByTestId('card-unlink').click();
+  await expect(place).toContainText('Philharmonie de Paris');
+  await expect(place.getByTestId('card-unlink')).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  await page.goto(autostart('/osm-audit'));
+  await expect(page.getByTestId('osm-audit-list').getByTestId('osm-audit-row-Philharmonie de Paris')).toHaveCount(0);
 });

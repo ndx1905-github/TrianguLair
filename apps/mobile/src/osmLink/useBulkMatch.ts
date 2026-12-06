@@ -13,8 +13,10 @@ import { basePoiFromFeature, type BasePoi } from '../places/basePoi';
 import { bulkRun, cancelBulkMatch, resetBulkMatch, runListeners, startBulkMatch, type MatchRun } from './bulkRun';
 import { deviceCellCache } from './cellCache';
 import type { PlaceMatch } from './match';
+import { refusedOf } from './review';
+import { reviewState } from './useReview';
 
-export { dropFromRun, networkKey, type MatchRun, type NetState } from './bulkRun';
+export { dropFromRun, networkKey, updateInRun, type MatchRun, type NetState } from './bulkRun';
 
 /** The base map's named places with an OSM reference, each once. */
 async function tilePlaces(): Promise<BasePoi[]> {
@@ -47,6 +49,7 @@ export function useBulkMatch(): {
         lookup: osmLookupFromClient(osmClient()),
         tiles: tilePlaces,
         cache: deviceCellCache(),
+        refused: (id) => refusedOf(reviewState(), id),
         isMine: (id) => {
           const s = repo.getMySaveForPlace(id);
           return !!s && s.deletedAt === null;

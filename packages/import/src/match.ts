@@ -25,7 +25,7 @@
 import { haversineM, normalizeText, type LatLon, type OsmType } from '@triangulair/data';
 
 import type { ClosureSignalLike, ImportedPlace } from './model.ts';
-import { bestNameSimilarity, categoryFit, categoryHints, headOf, looksUnnamed, nameForm, namesSimilarity, sameStreetAndNumber } from './names.ts';
+import { NEARBY_SIMILARITY, categoryFit, categoryHints, headOf, localityWords, looksUnnamed, nameEvidence, nameForm, namesSimilarity, sameStreetAndNumber } from './names.ts';
 import { sameAddressLine } from './util.ts';
 
 export interface OsmCandidate {
@@ -84,6 +84,15 @@ export interface ScoredCandidate extends OsmCandidate {
   /** Meters from the imported point; null when the import had no coordinates. */
   distanceM: number | null;
   score: number;
+  /**
+   * The distinctive words both names hold (not a place name of the area, not a generic word):
+   * the reason it is offered. Absent for an address-only or unnamed place.
+   */
+  shared?: string[];
+  /** How much of the shorter name's distinctive words the other holds (0 to 1). */
+  coverage?: number;
+  /** No distinctive word in common: only a place nearby, never a name match. */
+  nearby?: true;
 }
 
 export type MatchOutcome =
@@ -183,7 +192,56 @@ export const MATCH_RULES = {
   /** A pin without a name: the places this close are offered to check. */
   unnamedDistanceM: 60,
   maxOffered: 4,
+  /** Automatic only when the distinctive words in common cover this much of the shorter name. */
+  confidentCoverage: 0.6,
+  /**
+   * Automatic only within the plausible range of the candidate's category (its effective distance):
+   * a café or a shop is where my pin is, a park or a museum may be large.
+   */
+  plausibleDistanceM: { small: 350, hotel: 400, large: 600 },
 } as const;
+
+const LARGE_CATEGORY = /^(tourism=(museum|attraction|zoo|theme_park|gallery|viewpoint|camp_site)|leisure=|historic=|natural=|boundary=|landuse=|amenity=(university|college|hospital|marketplace|place_of_worship|theatre|arts_centre)|building=|railway=|aeroway=|public_transport=)/;
+
+/** The farthest an automatic match of this category may be (effective distance, meters). */
+export function plausibleDistance(category: string | null): number {
+  const r = MATCH_RULES.plausibleDistanceM;
+  if (!category) return r.small;
+  if (/^tourism=(hotel|hostel|guest_house|motel|apartment)$/.test(category)) return r.hotel;
+  return LARGE_CATEGORY.test(category) ? r.large : r.small;
+}
+
+/** OSM tags naming the locality of a place: their words are no evidence of a name match. */
+const LOCALITY_TAGS = /^(addr:(city|town|village|hamlet|suburb|district|subdistrict|quarter|neighbourhood|borough|municipality|county|province|state|region|place)|is_in(:.*)?)$/;
+const LOCALITY_CATEGORY = /^(place|boundary)=/;
+
+/** The names of the localities an OSM object tells (`addr:city`, `addr:suburb`, `is_in`…, its address's locality). */
+export function localityNamesOf(c: Pick<OsmCandidate, 'tags' | 'address' | 'category' | 'name'>): string[] {
+  const out = new Set<string>();
+  for (const [k, v] of Object.entries(c.tags ?? {})) if (LOCALITY_TAGS.test(k)) for (const part of v.split(/[,;]/)) if (part.trim()) out.add(part.trim());
+  if (c.address) {
+    const parts = c.address.split(',');
+    if (parts.length >= 2 && parts.at(-1)!.trim()) out.add(parts.at(-1)!.trim());
+  }
+  if (c.category && LOCALITY_CATEGORY.test(c.category)) out.add(c.name);
+  return [...out];
+}
+
+/**
+ * The stop-list of a place: the words of the place names of its area, from its own address (after
+ * the street), the OSM objects around it (`addr:city`, `addr:suburb`, `is_in`…, the locality of
+ * their address, the places such as a suburb among them), and any locality the text search found.
+ */
+export function localityStopList(p: Pick<ImportedPlace, 'address'>, pois: readonly OsmCandidate[], extra: Iterable<string> = []): Set<string> {
+  const out = new Set<string>();
+  const add = (s: string | undefined | null) => {
+    for (const w of localityWords(s)) out.add(w);
+  };
+  if (p.address) for (const part of p.address.split(',').slice(1)) add(part);
+  for (const c of pois) for (const n of localityNamesOf(c)) add(n);
+  for (const x of extra) add(x);
+  return out;
+}
 
 function addressBonus(p: ImportedPlace, c: Pick<OsmCandidate, 'address' | 'tags'>): number {
   if (!p.address) return 0;
@@ -209,18 +267,35 @@ export function effectiveDistance(c: Pick<OsmCandidate, 'ref'>, d: number): numb
   return Math.max(0, d - slack);
 }
 
-export function scoreCandidate(p: ImportedPlace, c: OsmCandidate, hints: readonly string[] = categoryHints(p.name, p.category)): ScoredCandidate {
-  const similarity = p.nameFromAddress
-    ? sameAddressLine(p.address ?? p.name, c.address) && !sameAddressLine(c.name, c.address)
-      ? ADDRESS_ONLY_SIMILARITY
-      : 0
-    : Math.min(1, bestNameSimilarity(p.name, c) + (looksUnnamed(p.name) ? 0 : addressBonus(p, c)));
+export function scoreCandidate(
+  p: ImportedPlace,
+  c: OsmCandidate,
+  hints: readonly string[] = categoryHints(p.name, p.category),
+  stop: ReadonlySet<string> = localityStopList(p, [c]),
+): ScoredCandidate {
+  let similarity: number;
+  let why: Pick<ScoredCandidate, 'shared' | 'coverage' | 'nearby'> = {};
+  if (p.nameFromAddress) {
+    similarity = sameAddressLine(p.address ?? p.name, c.address) && !sameAddressLine(c.name, c.address) ? ADDRESS_ONLY_SIMILARITY : 0;
+  } else if (looksUnnamed(p.name)) {
+    similarity = 0;
+  } else {
+    const e = nameEvidence(p.name, c, stop);
+    similarity = Math.min(1, e.similarity + addressBonus(p, c));
+    // Only a place name or generic words in common ("Red Heron Lisbon" / "Lisbon Burger"): a place nearby.
+    if (e.shared.length === 0) {
+      similarity = Math.min(similarity, NEARBY_SIMILARITY);
+      why = { shared: [], coverage: 0, nearby: true };
+    } else {
+      why = { shared: e.shared, coverage: e.coverage };
+    }
+  }
   const distanceM = p.lat !== undefined && p.lon !== undefined ? haversineM({ lat: p.lat, lon: p.lon }, c) : null;
   const eff = distanceM === null ? 0 : effectiveDistance(c, distanceM);
   const wide = MATCH_RULES.wideDistanceM;
   // Distance costs up to 0.25 at the edge of the wide radius; the category is a tie-breaker.
   const score = similarity - (0.25 * Math.min(eff, wide)) / wide + 0.03 * categoryFit(hints, c.category);
-  return { ...c, similarity, distanceM, score };
+  return { ...c, similarity, distanceM, score, ...why };
 }
 
 const byScore = (a: ScoredCandidate, b: ScoredCandidate) =>
@@ -245,8 +320,10 @@ export function classify(
   pois: readonly OsmCandidate[],
   radiusM: number = MATCH_RULES.maxDistanceM,
   wideRadiusM: number = Math.max(radiusM, MATCH_RULES.wideDistanceM),
+  localities: Iterable<string> = [],
 ): MatchOutcome {
   const hints = categoryHints(p.name, p.category);
+  const stop = localityStopList(p, pois, localities);
   const seen = new Set<string>();
   const scored = pois
     .filter((c) => {
@@ -255,7 +332,7 @@ export function classify(
       seen.add(k);
       return true;
     })
-    .map((c) => scoreCandidate(p, c, hints))
+    .map((c) => scoreCandidate(p, c, hints, stop))
     .filter((c) => c.distanceM !== null && eff(c) <= wideRadiusM)
     .sort(byScore);
   if (!p.nameFromAddress && looksUnnamed(p.name)) {
@@ -267,10 +344,14 @@ export function classify(
     return near.length > 0 ? { kind: 'ambiguous', candidates: near } : { kind: 'manual', candidates: [] };
   }
   const offered = scored
-    .filter((c) => (eff(c) <= radiusM ? c.similarity >= MATCH_RULES.minSimilarity : c.similarity >= 0.85))
+    .filter((c) => !c.nearby && (eff(c) <= radiusM ? c.similarity >= MATCH_RULES.minSimilarity : c.similarity >= 0.85))
     .slice(0, MATCH_RULES.maxOffered);
   const best = offered[0];
-  if (!best) return { kind: 'manual', candidates: scored.filter((c) => eff(c) <= radiusM).slice(0, MATCH_RULES.maxOffered) };
+  if (!best) {
+    // Not found. The places around, to choose from by hand: those sharing a word first.
+    const around = scored.filter((c) => eff(c) <= radiusM);
+    return { kind: 'manual', candidates: [...around.filter((c) => !c.nearby), ...around.filter((c) => c.nearby)].slice(0, MATCH_RULES.maxOffered) };
+  }
   const d = eff(best);
   const s = best.similarity;
   const others = scored.filter((c) => c !== best);
@@ -289,6 +370,10 @@ export function classify(
   const core = nameForm(headOf(p.name)).core;
   const distinctive = core.length >= 2 || core.join('').length >= 8;
   const far = s >= MATCH_RULES.farSimilarity && d <= wideRadiusM && !chain && distinctive && others.every((o) => o.similarity < Math.min(0.75, s - 0.2));
+  // Never automatic unless the distinctive words in common cover most of the shorter name, within
+  // the plausible distance of its category.
+  const evidence = (best.coverage ?? 1) >= MATCH_RULES.confidentCoverage && d <= plausibleDistance(best.category);
+  if (!evidence) return { kind: 'ambiguous', candidates: offered };
   if ((tier && close(MATCH_RULES.confidentMargin)) || far) return { kind: 'matched', best, candidates: offered };
   if (s >= MATCH_RULES.closeSimilarity && d <= MATCH_RULES.closeDistanceM && close(MATCH_RULES.closeMargin)) {
     return { kind: 'matched', best, candidates: offered };
@@ -296,12 +381,43 @@ export function classify(
   return { kind: 'ambiguous', candidates: offered };
 }
 
+/** Why a link already made looks wrong (`checkLink`). */
+export type LinkConcern = 'no-shared-words' | 'partial-name' | 'far';
+
+export interface LinkCheck {
+  /** Suspicious: a concern at least; ok: the matching would link it automatically today. */
+  verdict: 'ok' | 'suspicious';
+  concerns: LinkConcern[];
+  /** The distinctive words both names hold. */
+  shared: string[];
+  similarity: number;
+  /** Meters from my position, when known. */
+  distanceM: number | null;
+}
+
+/**
+ * Checks a link already made with today's rules: my name for the place (and my position, when
+ * known) against the OSM place. No distinctive word in common (only a place name of the area, or a
+ * generic word), a name covered only in part, or farther than its category allows: suspicious.
+ */
+export function checkLink(p: ImportedPlace, c: OsmCandidate, localities: Iterable<string> = []): LinkCheck {
+  const stop = localityStopList(p, [c], localities);
+  const sc = scoreCandidate(p, c, categoryHints(p.name, p.category), stop);
+  const concerns: LinkConcern[] = [];
+  if (sc.nearby) concerns.push('no-shared-words');
+  else if (!p.nameFromAddress && (sc.similarity < MATCH_RULES.confident[0]!.similarity || (sc.coverage ?? 1) < MATCH_RULES.confidentCoverage)) concerns.push('partial-name');
+  if (sc.distanceM !== null && effectiveDistance(c, sc.distanceM) > plausibleDistance(c.category)) concerns.push('far');
+  return { verdict: concerns.length > 0 ? 'suspicious' : 'ok', concerns, shared: sc.shared ?? [], similarity: sc.similarity, distanceM: sc.distanceM };
+}
+
 /** Places without coordinates: search by name (and address); never automatic. */
 export function classifySearch(p: ImportedPlace, hits: readonly SearchHit[]): MatchOutcome {
   const pois = hits.filter((h): h is SearchHit & { ref: NonNullable<SearchHit['ref']> } => h.kind === 'poi' && h.ref !== null);
-  const scored = pois
-    .map((h) => scoreCandidate(p, hitCandidate(h)))
-    .filter((c) => c.similarity >= MATCH_RULES.minSimilarity)
+  const cands = pois.map(hitCandidate);
+  const stop = localityStopList(p, cands, localitiesOfHits(hits));
+  const scored = cands
+    .map((c) => scoreCandidate(p, c, undefined, stop))
+    .filter((c) => !c.nearby && c.similarity >= MATCH_RULES.minSimilarity)
     .sort(byScore)
     .slice(0, MATCH_RULES.maxOffered);
   const place = hits.find((h) => h.kind !== 'poi') ?? hits[0];
@@ -309,6 +425,11 @@ export function classifySearch(p: ImportedPlace, hits: readonly SearchHit[]): Ma
   if (scored.length > 0) return { kind: 'ambiguous', candidates: scored, ...(geocoded && { geocoded }) };
   if (geocoded) return { kind: 'manual', candidates: [], geocoded };
   return { kind: 'unlocated', candidates: [] };
+}
+
+/** The localities a text search found (a city, a district, a region: their name and label). */
+export function localitiesOfHits(hits: readonly SearchHit[]): string[] {
+  return hits.filter((h) => h.kind === 'locality' || h.kind === 'region').flatMap((h) => [h.name, ...(h.address ? h.address.split(',') : [])]);
 }
 
 function hitCandidate(h: SearchHit & { ref: NonNullable<SearchHit['ref']> }): OsmCandidate {
@@ -663,7 +784,7 @@ export async function matchPlaces(places: readonly ImportedPlace[], lookup: OsmL
           continue;
         }
         const extra = hits.filter((h): h is SearchHit & { ref: NonNullable<SearchHit['ref']> } => h.kind === 'poi' && h.ref !== null).map(hitCandidate);
-        const o = classify(p, [...first, ...extra], radius, wide);
+        const o = classify(p, [...first, ...extra], radius, wide, localitiesOfHits(hits));
         // The first pass failed and the search found nothing either: still a failure to retry.
         if (before?.kind === 'manual' && before.lookupFailed && o.kind === 'manual' && o.candidates.length === 0) emit(p, before, true);
         else emit(p, o, true);

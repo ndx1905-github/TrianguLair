@@ -208,7 +208,18 @@ No tag is ever preselected as "Don't import".
   `old_name` and `brand` slightly less). +0.15 when the street and house
   number (or the address line) match. Ways and relations count by their
   edge, roughly (their center may be 120 m, 250 m for relations, from my
-  pin at no cost). Distance costs up to 0.25 at 600 m; a fitting category
+  pin at no cost). **Place names and generic words are no evidence**: the
+  words of the localities around (my address after the street; `addr:city`,
+  `addr:suburb`, `addr:district`, `is_in`… and the address locality of the
+  OSM places nearby; the localities the text search finds) are set aside on
+  both sides, and generic words (pizza, burger, kebab, grill, cuisines,
+  lounge, inn… beside the category words) do not count. Without a
+  distinctive word in common a candidate is only a place nearby
+  (`nearby`, similarity at most 0.3: never offered as the match), so
+  "Black Swan Budapest" is not "Budapest Kebab"; a name made only of such
+  words matches only the very same words. The shared distinctive words are
+  given (`shared`), and how much of the shorter name they cover
+  (`coverage`). Distance costs up to 0.25 at 600 m; a fitting category
   adds 0.03, a clashing one takes 0.03 (tie-breaker). A pin without a name
   ("Dropped pin", "Untitled", coordinates) is never matched: the places within
   60 m are offered to check.
@@ -225,15 +236,22 @@ No tag is ever preselected as "Don't import".
   candidate close to it, or ≥ 0.65 within 30 m; and every other candidate at
   least 0.15 less similar (0.2 for the 30 m rule), or my very name next to a
   longer one holding it, or another branch of the same name much farther. A
-  chain's branch (my name is its `brand`) only within 80 m. Otherwise, any
+  chain's branch (my name is its `brand`) only within 80 m. Never automatic
+  unless the shared distinctive words cover 60 % of the shorter name, within
+  the category's plausible distance (350 m for a café, a bar or a shop, 400 m
+  for a hotel, 600 m for a park, a museum or a large place). Otherwise, any
   candidate with similarity ≥ 0.45 within 200 m, or ≥ 0.85 within 600 m →
   "to check" (up to 4 offered; the best is pre-selected when its similarity
   ≥ 0.6). Else a manual point. On the invented benchmark
   (`test/match-benchmark.test.ts`, 400 places: offsets up to 600 m, name
   variants, Greek, Polish, Turkish, ways, unnamed pins, places missing from
-  OSM, chains) 95 % are found automatically (41 % before), the right place is
-  offered for 99 % (88 %), and 0.8 % of the places get a wrong automatic
-  match (0.3 %).
+  OSM, chains) 92 % are found automatically (41 % in 0.9.0-beta.19, 95 % in
+  beta.21 with farther automatic matches), the right place is offered for
+  99 % (88 %), and 0.5 % of the places get a wrong automatic match; 40 more
+  cases where only a city's or a district's name is in common with a
+  neighbour: none matched wrongly (11 of 20 in beta.21).
+  `checkLink` checks a link already made with the same rules (the app's
+  "Check my OpenStreetMap links").
   A place found by name only is never automatic. Places the source already ties
   to OSM (`@id`, TrianguLair export) and zones are not looked up.
 - **Duplicates** (spec "No duplicates"). In the file: same target OSM place, or

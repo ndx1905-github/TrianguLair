@@ -20,8 +20,8 @@ import { useIsDark, useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { formatDistance } from '../places/card';
 import { fitCamera } from '../places/camera';
-import { applyLinks, placesInScope, undoLinks, type LinkBatch, type LinkCandidate } from '../osmLink/match';
-import { currentOf, forget, keep, nextOf, progressOf, reconsider, reviewQueue, skip, type StoredMatch } from '../osmLink/review';
+import { applyLinks, linkRecordsOf, placesInScope, undoLinks, type LinkBatch, type LinkCandidate } from '../osmLink/match';
+import { currentOf, forget, forgetLinks, keep, nextOf, progressOf, reconsider, recordLinks, reviewQueue, skip, type StoredMatch } from '../osmLink/review';
 import { networkKey, useBulkMatch } from '../osmLink/useBulkMatch';
 import { updateReview, useReview } from '../osmLink/useReview';
 import { Muted, StorageScreen } from '../storage/components';
@@ -33,13 +33,16 @@ const MINE_COLOR = '#2563EB';
 const CANDIDATE_COLOR = '#9CA3AF';
 const CHOSEN_COLOR = '#16A34A';
 
+/** A candidate: its name, distance, similarity and the words in common; or only a place nearby. */
 function candidateLine(c: LinkCandidate | Omit<LinkCandidate, 'tags'>, tr: ReturnType<typeof useI18n>): string {
-  return tr.t('osmReview.candidate', {
-    name: c.name,
-    distance: formatDistance(c.distanceM, tr) ?? '',
-    similarity: Math.round(c.similarity * 100),
-  });
+  const distance = formatDistance(c.distanceM, tr) ?? '';
+  if (c.nearby) return tr.t('osmReview.nearbyCandidate', { name: c.name, distance });
+  const line = tr.t('osmReview.candidate', { name: c.name, distance, similarity: Math.round(c.similarity * 100) });
+  return c.shared && c.shared.length > 0 ? `${line} · ${tr.t('osmLink.shared', { words: c.shared.join(', ') })}` : line;
 }
+
+/** The suggestion of a stored match: its first candidate, unless it is only a place nearby. */
+const suggestionOf = (m: StoredMatch | undefined) => (m?.candidates[0] && !m.candidates[0].nearby ? m.candidates[0] : undefined);
 
 /** My place and its candidates, the chosen one highlighted. */
 function CandidatesMap({ place, candidates, chosen }: { place: PlaceRecord; candidates: readonly Omit<LinkCandidate, 'tags'>[]; chosen: number }) {
@@ -96,7 +99,7 @@ function ReviewList({
   const { t } = tr;
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const ids = queue.filter((id) => picked.has(id));
-  const linkable = ids.filter((id) => matches[id]?.candidates[0] && !matches[id]!.candidates[0]!.alreadyMine);
+  const linkable = ids.filter((id) => suggestionOf(matches[id]) && !suggestionOf(matches[id])!.alreadyMine);
   const all = queue.length > 0 && queue.every((id) => picked.has(id));
   const done = (fn: (ids: string[]) => void, list: string[]) => {
     fn(list);
@@ -111,7 +114,8 @@ function ReviewList({
         const p = placeOf(id);
         if (!p) return null;
         const m = matches[id];
-        const best = m?.candidates[0];
+        const best = suggestionOf(m);
+        const nearby = m?.candidates.filter((x) => x.nearby) ?? [];
         const ticked = picked.has(id);
         return (
           <Pressable
@@ -145,6 +149,11 @@ function ReviewList({
                 {best ? candidateLine(best, tr) : m ? t('osmReview.noCandidate') : t('osmReview.notSearched')}
                 {best?.alreadyMine ? ` · ${t('osmReview.alreadyMine')}` : ''}
               </Text>
+              {!best && nearby.length > 0 && (
+                <Text style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={2} testID={`osm-review-nearby-${p.name}`}>
+                  {t('osmReview.nearby', { names: nearby.map((x) => `${x.name} (${formatDistance(x.distanceM, tr) ?? ''})`).join(', ') })}
+                </Text>
+              )}
             </View>
           </Pressable>
         );
@@ -247,7 +256,7 @@ function OsmReviewScreen() {
     const after = current ? nextOf(queue, current) : null;
     const b = mutate((s) => applyLinks(s, choices));
     updateReview((s) => {
-      const next = forget(s, b.links.map((l) => l.from.id));
+      const next = recordLinks(forget(s, b.links.map((l) => l.from.id)), linkRecordsOf(b, { auto: false, via: 'review', at: Date.now() }));
       return pairs.some((p) => p.id === current) ? { ...next, current: after } : next;
     });
     setBatch(b);
@@ -255,6 +264,7 @@ function OsmReviewScreen() {
   const undo = () => {
     if (!batch) return;
     mutate((s) => undoLinks(s, batch));
+    updateReview((s) => forgetLinks(s, batch.links.map((l) => l.to)));
     setBatch(null);
   };
 
@@ -312,7 +322,7 @@ function OsmReviewScreen() {
           queue={queue}
           placeOf={placeOf}
           matches={review.matches}
-          onLink={(list) => link(list.map((id) => ({ id, candidate: review.matches[id]!.candidates[0]! })))}
+          onLink={(list) => link(list.map((id) => ({ id, candidate: suggestionOf(review.matches[id])! })).filter((x) => !!x.candidate))}
           onSkip={(list) => updateReview((s) => skip(s, list))}
           onKeep={(list) => updateReview((s) => keep(s, list))}
         />

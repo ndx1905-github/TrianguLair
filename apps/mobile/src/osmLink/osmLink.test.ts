@@ -9,8 +9,40 @@ import type { MatchOutcome, OsmCandidate, OsmLookup, ScoredCandidate } from '@tr
 
 import { SqlJsDriver } from '../data/sqljsDriver';
 import { applyCuisinePlans, cuisinePlan, cuisinePlansFor, cuisineTagName, parseCuisine, prettifyCuisine, type TagLike } from '../tags/cuisine';
-import { applyLinks, confidentChoices, findMatches, matchOf, placesInScope, summarize, undoLinks, withTiles, type PlaceMatch } from './match';
-import { currentOf, emptyReview, forget, keep, nextOf, parseReview, progressOf, reconsider, reviewQueue, skip, withMatches } from './review';
+import { auditLinks, linkedPlaces } from './audit';
+import {
+  applyLinks,
+  confidentChoices,
+  findMatches,
+  linkRecordsOf,
+  matchOf,
+  placesInScope,
+  summarize,
+  undoLinks,
+  undoUnlinks,
+  unlinkPlaces,
+  withoutCandidate,
+  withTiles,
+  type PlaceMatch,
+} from './match';
+import {
+  currentOf,
+  emptyReview,
+  forget,
+  forgetLinks,
+  keep,
+  keepLinks,
+  nextOf,
+  parseReview,
+  progressOf,
+  reconsider,
+  recordLinks,
+  refuse,
+  refusedOf,
+  reviewQueue,
+  skip,
+  withMatches,
+} from './review';
 
 async function store(): Promise<DataStore> {
   const SQL = await initSqlJs();
@@ -117,6 +149,87 @@ describe('bulk matching summary', () => {
     expect(s.repo.listItems(list)).toEqual([s.saveId('local:aaaa0001')]);
     // A place linked meanwhile is skipped.
     expect(applyLinks(s, [{ from: { ...choices[0]!.from, osmType: 'node' }, to: choices[0]!.to }]).links).toEqual([]);
+  });
+});
+
+describe('a city name in common is no match (invented names)', () => {
+  const asRecord = (p: { id: string; name: string; lat: number; lon: number }) =>
+    ({ ...p, osmType: null, osmId: null, kind: 'place', category: null, address: null, geometry: pt(p.lat, p.lon) }) as unknown as PlaceRecord;
+
+  it('"Red Heron Lisbon" is not linked to "Lisbon Burger" 100 m away: not found, the burger only as a place nearby', async () => {
+    const me = asRecord({ id: 'local:a', name: 'Red Heron Lisbon', lat: 38.7101, lon: -9.1402 });
+    const burger = cand(1, 'Lisbon Burger', 38.7101, -9.13905, { category: 'amenity=fast_food', tags: { name: 'Lisbon Burger', 'addr:city': 'Lisbon' } });
+    const [r] = await findMatches([me], lookupOf([burger]));
+    expect(r).toMatchObject({ kind: 'none', candidates: [{ name: 'Lisbon Burger', nearby: true }] });
+    // The right one there too: confident, with the words in common.
+    const heron = cand(2, 'Red Heron', 38.71012, -9.14015, { category: 'amenity=bar', tags: { name: 'Red Heron', 'addr:city': 'Lisbon' } });
+    const [r2] = await findMatches([me], lookupOf([burger, heron]));
+    expect(r2).toMatchObject({ kind: 'confident', candidates: [{ name: 'Red Heron', shared: ['red', 'heron'] }] });
+  });
+
+  it('"Not this one": the candidate is never proposed again for that place; the match becomes one to check', async () => {
+    const me = asRecord({ id: 'local:a', name: 'Red Heron', lat: 38.7101, lon: -9.1402 });
+    const heron = cand(2, 'Red Heron', 38.71012, -9.14015, { category: 'amenity=bar' });
+    const heron2 = cand(3, 'Red Heron Annex', 38.7102, -9.1401, { category: 'amenity=bar' });
+    const [first] = await findMatches([me], lookupOf([heron, heron2]));
+    expect(first!.kind).toBe('confident');
+    const s = refuse(withMatches(emptyReview(), [first!], 1), 'local:a', heron.ref);
+    expect([...refusedOf(s, 'local:a')]).toEqual(['node/2']);
+    expect(s.matches['local:a']!.candidates.map((c) => c.name)).toEqual(['Red Heron Annex']);
+    const [again] = await findMatches([me], lookupOf([heron, heron2]), { refused: (id) => refusedOf(s, id) });
+    expect(again).toMatchObject({ kind: 'doubtful', candidates: [{ name: 'Red Heron Annex' }] });
+    expect(withoutCandidate(first!, heron.ref).candidates.map((c) => c.name)).toEqual(['Red Heron Annex']);
+    expect(parseReview(JSON.stringify(s))).toEqual(s);
+  });
+
+  it('confidentChoices: only the ticked places', () => {
+    const one = (id: string): PlaceMatch => ({ placeId: id, name: id, lat: 0, lon: 0, kind: 'confident', candidates: [{ ref: { type: 'node', id: 1 }, name: 'X', lat: 0, lon: 0, category: null, similarity: 1, distanceM: 1 }] });
+    const place = (id: string) => asRecord({ id, name: id, lat: 0, lon: 0 });
+    expect(confidentChoices([one('a'), one('b')], place, new Set(['b'])).map((c) => c.from.id)).toEqual(['b']);
+  });
+});
+
+describe('unlinking after the fact, and checking the links', () => {
+  it('a link remembered on the device: unlinked back to my former point and name, my tags and comment kept; undone', async () => {
+    const s = await store();
+    const tag = s.createTag({ name: 'Food' });
+    s.putSave({ place: { id: 'local:aaaa0001', name: 'Red Heron Lisbon', geometry: pt(38.7101, -9.1402) }, tagIds: [tag], comment: 'Great', rating: 5 });
+    const from = s.repo.getPlace('local:aaaa0001')!;
+    const wrong = { ref: { type: 'node' as const, id: 9 }, name: 'Lisbon Burger', lat: 38.7101, lon: -9.13905, category: 'amenity=fast_food', tags: { name: 'Lisbon Burger', 'addr:city': 'Lisbon' }, similarity: 0.92, distanceM: 100 };
+    const batch = applyLinks(s, [{ from, to: wrong }], 1000);
+    let r = recordLinks(emptyReview(), linkRecordsOf(batch, { auto: true, via: 'bulk', at: 1000 }));
+    expect(r.links['osm:node/9']).toMatchObject({ from: { id: 'local:aaaa0001', name: 'Red Heron Lisbon', lat: 38.7101 }, osmName: 'Lisbon Burger', auto: true });
+    expect(parseReview(JSON.stringify(r))).toEqual(r);
+
+    // The check: suspicious, the reason told; kept links come after.
+    const rows = auditLinks(linkedPlaces(s.repo), r);
+    expect(rows).toEqual([expect.objectContaining({ placeId: 'osm:node/9', mine: 'Red Heron Lisbon', osmName: 'Lisbon Burger', verdict: 'suspicious', concerns: ['no-shared-words'], distanceM: 100, auto: true })]);
+    expect(auditLinks(linkedPlaces(s.repo), r, { autoOnly: true })).toHaveLength(1);
+    expect(auditLinks(linkedPlaces(s.repo), keepLinks(r, ['osm:node/9']))[0]!.kept).toBe(true);
+
+    const u = unlinkPlaces(s, [{ placeId: 'osm:node/9', before: r.links['osm:node/9']!.from }]);
+    expect(u.unlinks).toEqual([{ from: expect.objectContaining({ id: 'osm:node/9' }), to: 'local:aaaa0001' }]);
+    r = forgetLinks(r, ['osm:node/9']);
+    expect(r.links).toEqual({});
+    expect(s.repo.getPlace('local:aaaa0001')).toMatchObject({ name: 'Red Heron Lisbon', lat: 38.7101, lon: -9.1402, osmType: null });
+    expect(s.repo.getMySaveForPlace('local:aaaa0001')).toMatchObject({ comment: 'Great', rating: 5, tagIds: [tag] });
+    expect(s.repo.getMySaveForPlace('osm:node/9')).toBeNull();
+    expect(undoUnlinks(s, u)).toBe(1);
+    expect(s.repo.getMySaveForPlace('osm:node/9')).toMatchObject({ comment: 'Great' });
+  });
+
+  it('a link this device does not remember: my own name if I gave one, else it cannot be checked; unlinked where the OSM place is', async () => {
+    const s = await store();
+    s.putSave({ place: { osm: { type: 'node', id: 5 }, name: 'Lisbon Kebab', category: 'amenity=fast_food', geometry: pt(38.71, -9.14) }, customName: 'Blue Tern' });
+    s.putSave({ place: { osm: { type: 'node', id: 6 }, name: 'Velmora', category: 'amenity=bar', geometry: pt(38.72, -9.14) } });
+    const rows = auditLinks(linkedPlaces(s.repo), emptyReview());
+    expect(rows.map((x) => [x.placeId, x.mine, x.verdict])).toEqual([
+      ['osm:node/5', 'Blue Tern', 'suspicious'],
+      ['osm:node/6', null, 'unknown'],
+    ]);
+    const u = unlinkPlaces(s, [{ placeId: 'osm:node/6' }], () => 'local:new00001');
+    expect(u.unlinks[0]!.to).toBe('local:new00001');
+    expect(s.repo.getPlace('local:new00001')).toMatchObject({ name: 'Velmora', lat: 38.72, osmType: null });
   });
 });
 

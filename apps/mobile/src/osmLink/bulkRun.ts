@@ -55,6 +55,8 @@ function set(next: MatchRun): void {
 
 export interface StartOptions {
   isMine?: (placeId: string) => boolean;
+  /** The candidates I refused for a place ("Not this one"). */
+  refused?: (placeId: string) => ReadonlySet<string>;
   /** The network (null: offline), the base map's places loaded (or a way to load them), the cell cache. */
   lookup: OsmLookup | null;
   tiles: readonly BasePoi[] | (() => Promise<readonly BasePoi[]>);
@@ -110,6 +112,7 @@ export async function startBulkMatch(places: readonly PlaceRecord[], o: StartOpt
       ...(o.cache && { cache: o.cache }),
       ...(o.batching && { batching: o.batching }),
       ...(o.isMine && { isMine: o.isMine }),
+      ...(o.refused && { refused: o.refused }),
       onProgress: (d, t) => {
         done = d;
         total = t;
@@ -167,3 +170,9 @@ export function dropFromRun(placeIds: readonly string[]): void {
   set({ ...state, matches: state.matches.filter((m) => !gone.has(m.placeId)) });
 }
 
+
+/** A place's match changed by a decision (a candidate refused): the run shows it at once. */
+export function updateInRun(placeId: string, fn: (m: PlaceMatch) => PlaceMatch): void {
+  if (state.status !== 'running' && state.status !== 'done') return;
+  set({ ...state, matches: state.matches.map((m) => (m.placeId === placeId ? fn(m) : m)) });
+}

@@ -160,7 +160,11 @@ export type CaseKind =
   | 'chain branch'
   | 'chain, my branch missing'
   | 'unnamed pin'
-  | 'not on OSM';
+  | 'not on OSM'
+  | 'city word only in common'
+  | 'city appended, true one there'
+  | 'city in the middle'
+  | 'district word only in common';
 
 export interface Case {
   kind: CaseKind;
@@ -184,8 +188,12 @@ function offset(lat: number, lon: number, meters: number, r: () => number): { la
 
 export const refKey = (c: { ref: { type: string; id: number } }) => `${c.ref.type}/${c.ref.id}`;
 
-/** Builds the benchmark: `n` cases (about 12% without a true match), with decoys around each. */
-export function buildWorld(n = 400, seed = 2026, o: { lookAlikes?: number } = {}): World {
+/**
+ * Builds the benchmark: `n` cases (about 12% without a true match), with decoys around each. Half
+ * the OSM objects carry `addr:city`. Then `localityCases` cases where a place name of the area is
+ * the only word my name shares with a neighbour ("Red Heron Lisbon" next to "Lisbon Burger").
+ */
+export function buildWorld(n = 400, seed = 2026, o: { lookAlikes?: number; localityCases?: number } = {}): World {
   const lookAlikes = o.lookAlikes ?? 0.25;
   const r = rng(seed);
   const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
@@ -273,6 +281,7 @@ export function buildWorld(n = 400, seed = 2026, o: { lookAlikes?: number } = {}
   };
 
   for (let i = 0; i < n; i++) {
+    const firstObject = objects.length;
     const kind = kindAt(i);
     const city: City =
       kind === 'greek transliterated'
@@ -437,7 +446,59 @@ export function buildWorld(n = 400, seed = 2026, o: { lookAlikes?: number } = {}
     }
     const at = offset(center.lat, center.lon, dist, r);
     decoys(city, center.lat, center.lon, p.latin.split(' ')[0]);
+    // As on OpenStreetMap, many objects tell their city (no draw: the world is the same without it).
+    for (const obj of objects.slice(firstObject)) if (obj.ref.id % 2 === 0) obj.tags = { ...obj.tags, 'addr:city': city.name };
     cases.push({ kind, truth: truth ? refKey(truth) : null, place: { key, name: mine!, lat: at.lat, lon: at.lon, tags: [], ids: {} } });
+  }
+
+  // A place name of the area as the only word in common: never a match. Half the time the OSM
+  // objects tell their locality (`addr:city`, `addr:suburb`), half the time only my address does.
+  const LOCALITY_KINDS: CaseKind[] = ['city word only in common', 'city appended, true one there', 'city in the middle', 'district word only in common'];
+  const GENERIC = [
+    { word: 'Kebab', tag: 'amenity=fast_food' },
+    { word: 'Burger', tag: 'amenity=fast_food' },
+    { word: 'Pizza', tag: 'amenity=restaurant' },
+    { word: 'Bistro', tag: 'amenity=restaurant' },
+    { word: 'Grill', tag: 'amenity=restaurant' },
+    { word: 'Café', tag: 'amenity=cafe' },
+    { word: 'Pub', tag: 'amenity=pub' },
+  ];
+  for (let j = 0; j < (o.localityCases ?? 0); j++) {
+    const kind = LOCALITY_KINDS[j % LOCALITY_KINDS.length]!;
+    const city = pick(CITIES.filter((c) => c.lang !== 'gr'));
+    const center = offset(city.lat, city.lon, r() * 6000, r);
+    const district = kind === 'district word only in common' ? cap(word(city.lang)) : null;
+    const locality = district ?? city.name;
+    const tagged = j % 2 === 0;
+    const where = (extra: Record<string, string> = {}) => (tagged ? { 'addr:city': city.name, ...(district && { 'addr:suburb': district }), ...extra } : extra);
+    const g = pick(GENERIC);
+    // The neighbour sharing only the place name, within 100 m of my pin.
+    const nb = offset(center.lat, center.lon, 10 + r() * 80, r);
+    const nbName = r() < 0.5 ? `${locality} ${g.word}` : `${g.word} ${locality}`;
+    add({ name: nbName, lat: nb.lat, lon: nb.lon, category: g.tag, tags: tagsOf(nbName, g.tag, where()) });
+    const a = cap(word(city.lang));
+    const b = cap(word(city.lang));
+    let truth: OsmObject | null = null;
+    let mine = `${a} ${b} ${locality}`;
+    let at = center;
+    if (kind === 'city appended, true one there') {
+      truth = add({ name: `${a} ${b}`, lat: center.lat, lon: center.lon, category: 'amenity=bar', tags: tagsOf(`${a} ${b}`, 'amenity=bar', where()) });
+      mine = `${a} ${b} ${locality}`;
+      at = offset(center.lat, center.lon, 20 + r() * 100, r);
+    } else if (kind === 'city in the middle') {
+      truth = add({ name: `${a} ${b}`, lat: center.lat, lon: center.lon, category: 'amenity=restaurant', tags: tagsOf(`${a} ${b}`, 'amenity=restaurant', where()) });
+      mine = `${a} ${locality} ${b}`;
+      at = offset(center.lat, center.lon, r() * 80, r);
+    } else {
+      mine = r() < 0.5 ? `${a} ${locality}` : `${a} ${b} ${locality}`;
+    }
+    decoys(city, center.lat, center.lon);
+    const address = tagged ? undefined : `${1 + Math.floor(r() * 40)} ${cap(word(city.lang))} Street, ${10000 + Math.floor(r() * 9000)} ${district ? `${district}, ` : ''}${city.name}`;
+    cases.push({
+      kind,
+      truth: truth ? refKey(truth) : null,
+      place: { key: `l${j}`, name: mine, lat: at.lat, lon: at.lon, tags: [], ids: {}, ...(address && { address }) },
+    });
   }
   return { cases, objects };
 }

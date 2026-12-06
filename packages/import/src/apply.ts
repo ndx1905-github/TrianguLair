@@ -115,6 +115,12 @@ export interface ImportReport {
   merged: MergedSave[];
   createdTagIds: string[];
   createdListIds: string[];
+  /**
+   * The new saves linked to an OpenStreetMap place by the matching: my name and position as the
+   * file had them, and whether the match was automatic (not chosen by me). The app keeps them on
+   * the device to check the links later ("Check my OpenStreetMap links").
+   */
+  osmLinks?: { placeId: string; name: string; lat?: number; lon?: number; auto: boolean }[];
   counts: {
     /** Saves written (new + merged). */
     imported: number;
@@ -442,6 +448,11 @@ export async function applyImport(store: DataStore, plan: ImportPlan, opts: Appl
           if (it.closure.length > 0) closureFlags.push({ placeId, signals: it.closure });
           report.createdPlaceIds.push(placeId);
           report.counts.created++;
+          if (it.resolution.kind === 'osm') {
+            const ref = it.resolution.candidate.ref;
+            const auto = it.match.kind === 'matched' && it.match.best.ref.type === ref.type && it.match.best.ref.id === ref.id;
+            (report.osmLinks ??= []).push({ placeId, name: place.name, ...(place.lat !== undefined && place.lon !== undefined && { lat: place.lat, lon: place.lon }), auto });
+          }
           if (it.resolution.kind === 'osm' && it.resolution.candidate.tags) {
             osmCache.push({ placeId, tags: it.resolution.candidate.tags, ...(it.resolution.candidate.address && { address: it.resolution.candidate.address }) });
           }

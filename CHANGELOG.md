@@ -7,6 +7,36 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A city's name in common is no longer a match when linking to OpenStreetMap.** "Black Swan Budapest" was linked
+  automatically to "Budapest Kebab" 100 m away. The names of the places around (my address after the street, the
+  `addr:city`, `addr:suburb`, `addr:district`, `is_in`… of the OpenStreetMap places nearby, the localities the text
+  search finds) are set aside on both sides, and generic words ("restaurant", "bar", "kebab", "pizza", "burger",
+  "hotel", cuisines… in several languages) are no evidence: a candidate needs a distinctive word in common, else it
+  is only listed as a place nearby ("Places nearby, no name in common"), never proposed as the match nor linked by
+  "Link to the suggestions". An automatic match also needs the words in common to cover most of the shorter name,
+  within the plausible distance of its category (350 m for a café, a bar or a shop, 400 m for a hotel, 600 m for a
+  park or a museum); anything else is to check. The benchmark gains 40 such cases (city or district name at the
+  end or in the middle): none matched wrongly (11 of 20 before), the right place still found.
+- **Confident matches can be checked before linking.** The bulk tool lists them with my name → the OpenStreetMap
+  name, the distance and the words in common, each ticked: untick a wrong one, "Not this one" (that candidate is
+  never proposed again for that place) or "Keep as my point"; "Link the N selected". The links just made are listed,
+  each with "Undo", besides "Undo all". The review shows the words in common too.
+
+### Added
+
+- **Check my OpenStreetMap links** (Settings › My places, and the bulk tool): every place linked to OpenStreetMap is
+  checked again with these rules, suspicious links first (only a place name or a generic word in common, part of
+  the name only, too far), each with my name → the OpenStreetMap name, the distance and the reason; "Unlink" (back to
+  my own point, at its former position when known; tags, comment, status, rating, photos and lists stay) or "Keep",
+  several at once, undoable; a filter for the links made automatically. From now on this device remembers my name
+  and position before each link (bulk tool, review, card, import), on the device only (not in my document, not
+  shared). Older links are checked by my own name for the place when I gave one (or the import's); else they are
+  listed as "cannot be checked".
+- **Unlink from OpenStreetMap** on a linked place's card (manage mode): back to my own point, with everything I
+  added.
+
 ## [0.9.0-beta.21] - 2026-12-06
 
 OpenStreetMap linking finds far more places, faster and progressively; busy servers are no longer reported as offline; cuisine sub-tags case by case.
