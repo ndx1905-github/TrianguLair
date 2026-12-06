@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.20] - 2026-12-06
+
+iPhone photos can be added from the web app; a photo taken at the place keeps its position.
+
 ### Fixed
 
 - **Photos from an iPhone in the web app.** Choosing a photo in Safari or the Home Screen web app said "This image
