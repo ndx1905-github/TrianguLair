@@ -31,6 +31,7 @@ import { PhotoSettings } from '../photos/PhotoSettings';
 import { TranslationSettings } from '../translation/TranslationSettings';
 import { BaseMapSettings } from '../components/map/BaseMapSettings';
 import { MyContentSection } from '../privacy/SettingsSection';
+import { OsmLinkSettings } from '../osmLink/OsmLinkSettings';
 import { BrowserStorageSection } from '../pwa/BrowserStorageSection';
 import { LinkOriginSection } from '../links/LinkOriginSection';
 import { LINK_ORIGIN_EDITABLE } from '../links/origin';
@@ -287,6 +288,7 @@ function SettingsScreen() {
             <Button kind="secondary" label={t('settings.devices')} onPress={() => router.push('/devices')} testID="settings-devices" />
           </Section>
 
+          <OsmLinkSettings />
           <BaseMapSettings />
           <PhotoSettings />
           <TranslationSettings />

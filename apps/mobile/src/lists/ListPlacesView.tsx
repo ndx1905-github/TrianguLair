@@ -4,6 +4,7 @@
  * selected one. Same layout as my own list (`/lists/[id]`): split on wide screens, map / list on
  * phones.
  */
+import { shownName } from '@triangulair/data';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -50,6 +51,8 @@ export function ListPlacesView({
       placeIds
         .map((pid) => repo.getPlace(pid))
         .filter((p): p is NonNullable<typeof p> => !!p)
+        // My name for a place, when I gave one, is the one the list shows.
+        .map((p) => ({ ...p, name: shownName(p) }))
         .sort((a, b) => a.name.localeCompare(b.name)),
     [placeIds, repo, version],
   );

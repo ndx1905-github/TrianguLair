@@ -37,12 +37,18 @@ describe('fixture mode', () => {
     expect(await client().overpass.getPlace({ type: 'node', id: 1 })).toBeNull();
   });
 
-  it('photos come with their credit lines', async () => {
+  it('photos: only Commons files tied to the place, with their credit lines; never street-level imagery', async () => {
     const osm = client();
     const museum = await osm.overpass.getPlace({ type: 'way', id: 412345678 });
     const photos = await osm.placePhotos(museum!);
     expect(photos.length).toBeGreaterThan(0);
-    for (const p of photos) expect(p.attribution).toMatch(/via (Wikimedia Commons|Panoramax)/);
+    for (const p of photos) {
+      expect(p.source).toBe('wikimedia_commons');
+      expect(p.attribution).toMatch(/via Wikimedia Commons$/);
+    }
+    // A café without wikimedia_commons or wikidata: no photo (no street view in its place).
+    const cafe = await osm.overpass.getPlace({ type: 'node', id: 9123456701 });
+    expect(await osm.placePhotos(cafe ?? { tags: { amenity: 'cafe' } })).toEqual([]);
   });
 });
 

@@ -25,7 +25,6 @@ export * from './search.ts';
 export * from './osmapi.ts';
 export * from './photos/types.ts';
 export * from './photos/commons.ts';
-export * from './photos/panoramax.ts';
 export * from './closure/signals.ts';
 export * from './closure/schedule.ts';
 export * from './closure/checker.ts';

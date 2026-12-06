@@ -15,9 +15,7 @@ export interface OsmFixtures {
   nominatim: unknown;
   nominatimReverse: unknown;
   wikidata: unknown;
-  commonsCategory: unknown;
   commonsImageInfo: unknown;
-  panoramax: unknown;
 }
 
 export interface FixtureElement {
@@ -127,9 +125,7 @@ export function createFixtureFetch(fx: OsmFixtures, opts: FixtureFetchOptions = 
     }
     if (url.includes('nominatim')) return json(fx.nominatim);
     if (url.includes('wikidata')) return json(fx.wikidata);
-    if (url.includes('commons') && url.includes('generator=categorymembers')) return json(fx.commonsCategory);
     if (url.includes('commons')) return json(fx.commonsImageInfo);
-    if (url.includes('panoramax')) return json(fx.panoramax);
     return new Response(`no fixture for ${url}`, { status: 404 });
   };
 }

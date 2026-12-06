@@ -108,5 +108,5 @@ screenshot of *Settings › Sync status › Technical log* helps too: it never c
   bothers you.
 - Bug reports on GitHub are visible to everyone with access to the project: no recovery words, passwords, invitation
   links or private addresses in them.
-- The app talks directly to open-data services (OpenStreetMap, OpenFreeMap, Wikimedia Commons, Panoramax): they see
+- The app talks directly to open-data services (OpenStreetMap, OpenFreeMap, Wikimedia Commons): they see
   the area of the map you look at and your searches, with your IP address, but no account and none of your places.

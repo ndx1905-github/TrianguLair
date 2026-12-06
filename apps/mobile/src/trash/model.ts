@@ -3,7 +3,7 @@
  * restorable"). Everything lives in my document already (`deletedAt` on saves, tags and lists; `purgeTrash` in the
  * data package); this file lists it for the trash screen and runs its actions. Zones are saves of kind "zone".
  */
-import { TRASH_RETENTION_MS, type DataStore, type Repository, type TrashItemRef } from '@triangulair/data';
+import { TRASH_RETENTION_MS, shownName, type DataStore, type Repository, type TrashItemRef } from '@triangulair/data';
 
 export type TrashKind = 'place' | 'zone' | 'tag' | 'list';
 
@@ -32,7 +32,7 @@ export function trashItems(repo: Repository, now: number): TrashItem[] {
     items.push({
       kind: place?.kind === 'zone' ? 'zone' : 'place',
       ref: { kind: 'save', id: s.placeId },
-      name: place?.name ?? '',
+      name: place ? shownName(place) : '',
       deletedAt: s.deletedAt,
       daysLeft: daysLeft(s.deletedAt, now),
     });

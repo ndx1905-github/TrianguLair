@@ -7,6 +7,34 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Link to OpenStreetMap in bulk.** From the list's selection ("OpenStreetMap") or Settings › My places, my places
+  not linked to OpenStreetMap are matched with the import's engine (batched Overpass queries on raced servers, name
+  similarity and distance, completed by the base map's places already loaded). A summary (confident, to check, not
+  found), then "Link the N confident matches" in one action, undone in one: tags, comment, status, rating, photos
+  and lists stay; the position and the name become OpenStreetMap's. An OpenStreetMap place already in my places is
+  never merged automatically.
+- **Review of the places not linked**, as a list (tick, link to the suggestion, skip, keep as my point) or one by one
+  (my place and its candidates on a small map, distance and name similarity: Link, Another candidate, Keep as my
+  point, Next). A place kept as my point is not proposed again. The review is kept on this device.
+- **My name for a place.** The card's Edit has a name field: an OpenStreetMap place keeps its OSM name and shows mine
+  everywhere (card, pins, list, search, lists, export), and my friends see it for my save; "Use the OpenStreetMap
+  name" goes back. My own point is renamed itself. Data: optional `customName` on a save (Yjs key, absent = none;
+  older versions keep it as an unknown field), SQLite schema 6 (`saves.custom_name`), projection version 6. Shared
+  as the plain `name` of my place (no format change). TrianguLair export minor 4 (`custom_name`, `osm_name`).
+- **Cuisine as sub-tags.** When OpenStreetMap gives a restaurant's `cuisine` (`italian;pizza`), Edit offers to add it
+  as sub-tags of my tag for its category ("Restaurant › Italian", "Italienne" in French), reusing a sub-tag I have and
+  never adding one twice; the bulk tool offers "Add cuisines to N restaurants", listed before anything is added.
+
+### Changed
+
+- **Place photos no longer show the street.** The card's photos are mine and my friends' first, then only Wikimedia
+  Commons files explicitly tied to the OpenStreetMap object (`wikimedia_commons=File:…`, or the image of its Wikidata
+  item), each credited with how it is tied to the place. Panoramax street views are gone, and `image=` links
+  (often Mapillary or other street-level pictures) and Commons categories are no longer read: a place without such a
+  tag fetches no photo at all.
+
 ## [0.9.0-beta.18] - 2026-12-01
 
 Security hardening adopted from a contribution by Phyks (Lucas Verney): import limits, visible web storage failures, no storage passwords in clear outside the local network.

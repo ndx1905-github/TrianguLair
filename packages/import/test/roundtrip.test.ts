@@ -86,7 +86,7 @@ function richStore(): DataStore {
     },
     tagIds: [drinks],
   });
-  s.putSave({ place: { osm: { type: 'way', id: 412345678 }, name: 'Musée des Cartes Anciennes', category: 'tourism=museum', geometry: pt(2.3624401, 48.8579912) }, status: 'tried', commentVisibility: 'private', comment: 'secret' });
+  s.putSave({ place: { osm: { type: 'way', id: 412345678 }, name: 'Musée des Cartes Anciennes', category: 'tourism=museum', geometry: pt(2.3624401, 48.8579912) }, status: 'tried', commentVisibility: 'private', comment: 'secret', customName: 'The map museum' });
   s.putSave({ place: { osm: { type: 'node', id: 9123456705 }, name: 'Parking Saint-Gilles', geometry: pt(2.3620411, 48.8589901) } });
   s.deleteSave('osm:node/9123456705');
   s.createList({ name: 'Pizza in my Marais', kind: 'filter', visibility: 'public', filter: { tags: [pizza], statuses: ['favorite'], zones: [{ kind: 'drawn', geometry: { type: 'Polygon', coordinates: [[[2.35, 48.85], [2.37, 48.85], [2.37, 48.87], [2.35, 48.85]]] } }], exclude: [manual] } });
@@ -144,10 +144,17 @@ describe('full GeoJSON export and lossless re-import (T-115)', () => {
   it('is valid GeoJSON, readable by other tools (names, plain tags, OSM links)', () => {
     const doc = buildExport(richStore(), { now: () => Date.UTC(2026, 10, 2), app: 'TrianguLair test' });
     expect(doc.type).toBe('FeatureCollection');
-    expect(doc.triangulair).toMatchObject({ format: 'triangulair-export', version: 1, minor: 3, exported_at: '2026-11-02T00:00:00.000Z' });
+    expect(doc.triangulair).toMatchObject({ format: 'triangulair-export', version: 1, minor: 4, exported_at: '2026-11-02T00:00:00.000Z' });
     const t = doc.features.find((f) => f.id === 'osm:node/9123456702')!;
     expect(t.geometry).toEqual({ type: 'Point', coordinates: [2.3621507, 48.8591004] });
     expect(t.properties).toMatchObject({ name: 'Trattoria Da Lucia', osm: 'node/9123456702', osm_url: 'https://www.openstreetmap.org/node/9123456702', tags: ['Pizza', 'Food'], status: 'favorite', price_level: 2, rating: 5, comment_lang: 'it', comment_tr: { en: 'Carbonara!\nSecond line, in English' } });
+    // My name for an OSM place: `name` for other tools, the OSM name kept beside it (minor 4).
+    expect(doc.features.find((f) => f.id === 'way/412345678' || f.id === 'osm:way/412345678')!.properties).toMatchObject({
+      name: 'The map museum',
+      custom_name: 'The map museum',
+      osm_name: 'Musée des Cartes Anciennes',
+    });
+    expect(t.properties.custom_name).toBeUndefined();
     expect(doc.features).toHaveLength(5);
     expect(exportFileName(Date.UTC(2026, 10, 2))).toBe('triangulair-2026-11-02.geojson');
   });
@@ -159,6 +166,8 @@ describe('full GeoJSON export and lossless re-import (T-115)', () => {
     const report = await reimport(zip, b);
     expect(report.counts).toMatchObject({ created: 5, merged: 0, skipped: 0, photos: 1, photosSkipped: 0 });
     expect(canonical(b)).toEqual(canonical(a));
+    expect(b.repo.getPlace('osm:way/412345678')!.name).toBe('Musée des Cartes Anciennes');
+    expect(b.repo.getMySaveForPlace('osm:way/412345678')!.customName).toBe('The map museum');
     // The images came back, decrypted, on the same place, with their date and author.
     const [m] = b.repo.mediaForPlace('osm:node/9123456702');
     expect(m).toMatchObject({ mine: true, file: 'b2b256:full1', thumb: 'b2b256:thumb1', mime: 'image/webp', width: 1600, height: 1200, createdAt: a.repo.mediaById('m1')!.createdAt });
