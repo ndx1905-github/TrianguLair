@@ -7,6 +7,38 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Linking my places to OpenStreetMap finds many more of them.** Names are compared word by word over every name
+  OpenStreetMap has for the place (`name:fr`, `name:en`, `alt_name`, `official_name`, and `old_name` and `brand` a
+  little less): category words ("Restaurant", "Café", "Bar", "Chez"…), articles, punctuation, case, accents, Polish
+  and Turkish letters and word order no longer count, Greek and Cyrillic names are compared in Latin letters, a
+  description or city appended to my name ("X - Restaurant Méditerranéen Montpellier") is set aside, and small
+  typos are tolerated. A way or relation (a park, a museum) counts by its edge rather than its center, a strong name
+  is still considered up to 600 m, the house number and street count when both sides have them, and the kind of
+  place breaks ties. A pin without a name ("Dropped pin", "Untitled") is never linked automatically; a chain's
+  branch only when it is right there. On an invented benchmark of 400 places with realistic differences
+  (`packages/import/test/match-benchmark.test.ts`) the confident and correct matches go from 41 % to 95 %, the right
+  place is offered for 99 % (88 % before), and wrong automatic matches stay under 1 %.
+- **Second pass by name.** A place not matched confidently, or whose Overpass query failed, is searched by its name
+  near its position with Photon (no Overpass), beside the other queries; the base map's places loaded on the device
+  still answer too. When Overpass is unavailable, places are still found this way instead of failing.
+- **Much faster, and results as they come.** Smaller Overpass queries (only named amenity, shop, tourism, leisure,
+  historic, craft and office places, `out center tags`, a 200 m first radius, 25 bboxes and about 6 km² per query),
+  three at a time on three servers, 15 s each instead of 30 s. The confident matches appear per batch, "Link the N
+  confident matches" works while the search goes on, and so does the review (the run goes on in the background and
+  fills it). The places of every grid cell asked are kept on the device for 5 days: searching again is instant.
+- **Busy servers are not "offline".** A 429, a 5xx, a timeout or a race given up is now "busy"; a server the browser
+  cannot reach (refused CORS answer, server gone) while others answer is "unavailable" and set aside for 30 minutes;
+  "offline" only when the device really is (the browser says so, or no OpenStreetMap service answered lately). The
+  bulk tool says "OpenStreetMap servers are busy, retrying…" while it retries. On a 429 the server's `/api/status`
+  is asked when its next slot frees and its queries wait until then; a server paused that way is skipped rather than
+  waited for, and one race never asks the same server twice. overpass.kumi.systems, no longer on the OSM wiki's list
+  of public instances, is replaced by ovp.dresel.systems.
+- **Cuisine sub-tags case by case.** In the bulk tool each restaurant has a check box, and so does each of its
+  cuisines ("italian;pizza": tick only Pizza); on the card, a check box per cuisine. Nothing is ticked until you tick
+  it; "Select all" ticks everything.
+
 ## [0.9.0-beta.20] - 2026-12-06
 
 iPhone photos can be added from the web app; a photo taken at the place keeps its position.

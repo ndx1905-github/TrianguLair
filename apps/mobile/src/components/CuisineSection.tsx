@@ -7,12 +7,13 @@ import { useTags } from '../data/usePlaces';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { applyCuisinePlans, cuisinePlan } from '../tags/cuisine';
-import { Button } from './ui';
+import { Button, Pill } from './ui';
 
 /**
  * "Add the cuisine as sub-tags" in the card's manage mode: a place linked to OpenStreetMap whose
- * `cuisine` my tags do not have yet. Says under which tag and which sub-tags (new ones marked),
- * and adds them only when I tap it.
+ * `cuisine` my tags do not have yet. Says under which tag, with a check box per sub-tag (new ones
+ * marked; "italian;pizza": tick only Pizza if I want), nothing ticked until I tick it ("Select
+ * all" for every one), and adds the ticked ones only when I tap "Add".
  */
 export function CuisineSection({ place, save }: { place: PlaceRecord; save: SaveRecord }) {
   const c = useUiColors();
@@ -20,6 +21,7 @@ export function CuisineSection({ place, save }: { place: PlaceRecord; save: Save
   const { mutate } = useData();
   const { tags } = useTags();
   const [done, setDone] = useState<string | null>(null);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const plan = place.osmType ? cuisinePlan({ cuisine: place.osmTags?.cuisine, category: place.category, saveTagIds: save.tagIds }, tags, locale) : null;
 
   if (done) {
@@ -30,22 +32,51 @@ export function CuisineSection({ place, save }: { place: PlaceRecord; save: Save
     );
   }
   if (!plan) return null;
-  const names = plan.items.map((i) => (i.tagId ? i.name : t('cuisineTags.newTag', { name: i.name }))).join(', ');
+  const chosen = plan.items.filter((i) => picked.has(i.value));
+  const all = chosen.length === plan.items.length;
+  const toggle = (value: string) =>
+    setPicked((cur) => {
+      const next = new Set(cur);
+      if (next.has(value)) next.delete(value);
+      else next.add(value);
+      return next;
+    });
   return (
     <View style={[styles.box, { borderColor: c.border, backgroundColor: c.surfaceAlt }]} testID="cuisine-offer">
       <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2}>
-        {t('cuisineTags.offer', { parent: plan.parent.name, names })}
+        {t('cuisineTags.offerPick', { parent: plan.parent.name })}
       </Text>
+      <View style={styles.row}>
+        {plan.items.map((i) => (
+          <Pill
+            key={i.value}
+            label={i.tagId ? i.name : t('cuisineTags.newTag', { name: i.name })}
+            selected={picked.has(i.value)}
+            onPress={() => toggle(i.value)}
+            testID={`cuisine-value-${i.value}`}
+          />
+        ))}
+      </View>
       <View style={styles.row}>
         <Button
           kind="secondary"
-          label={t('cuisineTags.add', { count: plan.items.length })}
+          label={t('cuisineTags.add', { count: chosen.length })}
+          disabled={chosen.length === 0}
           onPress={() => {
-            mutate((s) => s.change((tx) => applyCuisinePlans(tx, [{ placeId: place.id, plan }], tags), 'cuisine sub-tags'));
-            setDone(t('cuisineTags.added', { names: plan.items.map((i) => i.name).join(', '), parent: plan.parent.name }));
+            const p = { ...plan, items: chosen };
+            mutate((s) => s.change((tx) => applyCuisinePlans(tx, [{ placeId: place.id, plan: p }], tags), 'cuisine sub-tags'));
+            setDone(t('cuisineTags.added', { names: chosen.map((i) => i.name).join(', '), parent: plan.parent.name }));
           }}
           testID="cuisine-add"
         />
+        {plan.items.length > 1 && (
+          <Button
+            kind="secondary"
+            label={all ? t('osmReview.selectNone') : t('osmReview.selectAll')}
+            onPress={() => setPicked(all ? new Set() : new Set(plan.items.map((i) => i.value)))}
+            testID="cuisine-all"
+          />
+        )}
       </View>
     </View>
   );

@@ -167,35 +167,51 @@ No tag is ever preselected as "Don't import".
 
 ## Matching to OpenStreetMap
 
-- **Network.** Few requests, two at a time, failing fast (`FETCH_RULES`).
-  Places are grouped into tiles of 0.01° (about 1 km); a tile asks only for a
-  small bbox around its places (their extent widened by the 250 m search
-  radius, or one bbox per place when they are far apart in the tile), so an
-  isolated place costs about 500 m × 500 m, not a whole tile. Up to 40 such
-  bboxes (about 12 km² in all, in spatial order) go in **one** Overpass query
-  (`OverpassClient.inBBoxes`: a union of `nwr(bbox)[name]…` statements,
-  `out tags center`, at most 5,000 elements); an answer that hits the cap is
-  asked again in two halves, so no candidate is lost in dense areas. Each
-  place is then classified against the candidates of its own bbox only, so
-  the matching is the same as with one query per place. Two queries run at a
-  time on two different servers (the osm client keeps one query in flight per
-  server). A query has 30 s (`[timeout:25]` on the server); a 429, 5xx,
-  timeout or unreadable answer moves it to the next server at once, without
-  waiting, and that server is tried last for 30 s (doubling, up to 5 min). A
-  query that failed everywhere is tried once more at the end, in two halves;
-  if that fails too, its places become manual points flagged `lookupFailed`
-  ("to check"). Example: 500 places spread over 200 towns take about 13
-  requests instead of about 490 tile queries. Places without coordinates are
-  searched by name (and address) **with Photon only** (`autocomplete` mode),
-  two at a time (Photon's client limit): Nominatim's policy discourages bulk
-  geocoding. The progress counts places (`onProgress(done, total)`). Offline,
-  places become manual points (`lookupFailed`), and those without coordinates
-  stay unlocated. A lookup without `inBBoxes` (tests, older clients) gets one
-  `inBBox` call per bbox.
-- **Score.** Name similarity from `@triangulair/data` (Sørensen–Dice on
-  bigrams, generic words ignored, whole-word containment = 1), +0.15 when the
-  candidate's street address appears in the imported address; distance costs
-  up to 0.3 at 250 m.
+- **Network.** Few small requests, three at a time on three servers, failing
+  fast (`FETCH_RULES`). Places are grouped into tiles of 0.01° (about 1 km); a
+  tile asks only for a small bbox around its places (their extent widened by
+  the 200 m search radius, or one bbox per place when they are far apart in
+  the tile), so an isolated place costs about 400 m × 400 m. Up to 25 such
+  bboxes (about 6 km² in all, in spatial order) go in **one** Overpass query
+  (`OverpassClient.inBBoxes`: the named elements of the bboxes, then only
+  those with an `amenity`, `shop`, `tourism`, `leisure`, `historic`, `craft`
+  or `office` key, `out center tags`, at most 5,000 elements); an answer that
+  hits the cap is asked again in two halves. Each place is classified against
+  the candidates around it as soon as its query answers (`onOutcome`: results
+  are progressive). A query has 15 s (`[timeout:12]` on the server); a 429,
+  5xx, timeout or unreadable answer moves it to the next server at once, and
+  that server is tried last for a while. A query that failed everywhere is
+  tried once more at the end, in two halves.
+- **Second pass.** A place not matched confidently, or whose query failed, is
+  searched at once by its name (without an appended description) near its
+  position with **Photon** (fast, no Overpass, two at a time), beside the
+  bbox queries; the hits up to 600 m join its candidates. When both fail it
+  becomes a manual point flagged `lookupFailed` ("to check").
+- **Cell cache.** With `cache`, the bboxes are snapped to a grid of 0.002°
+  (about 220 m) and the POIs of each cell answered are kept (the app keeps
+  them on the device for a few days): a cell already known is not asked
+  again, so running the matching twice is instant.
+- **Other cases.** Places without coordinates are searched by name (and
+  address) **with Photon only** (`autocomplete` mode): Nominatim's policy
+  discourages bulk geocoding. The progress counts places whose outcome is
+  final (`onProgress(done, total)`). Offline, places become manual points
+  (`lookupFailed`), and those without coordinates stay unlocated. A lookup
+  without `inBBoxes` (tests, older clients) gets one `inBBox` call per bbox.
+- **Score** (`names.ts`). Names are reduced to their significant words (lower
+  case, no accents, Polish/Turkish letters folded, Greek and Cyrillic in Latin
+  letters, articles and category words such as Restaurant, Café, Bar, Chez set
+  aside as a category hint) and compared word by word, in any order, with a
+  little tolerance for typos: how much of the shorter name the longer holds,
+  and how much it adds ("X" in "X - Restaurant Méditerranéen Montpellier":
+  0.9). An appended description is also cut off. Every name of the OSM object
+  counts (`name`, `name:*`, `alt_name`, `official_name`, `short_name`, and
+  `old_name` and `brand` slightly less). +0.15 when the street and house
+  number (or the address line) match. Ways and relations count by their
+  edge, roughly (their center may be 120 m, 250 m for relations, from my
+  pin at no cost). Distance costs up to 0.25 at 600 m; a fitting category
+  adds 0.03, a clashing one takes 0.03 (tie-breaker). A pin without a name
+  ("Dropped pin", "Untitled", coordinates) is never matched: the places within
+  60 m are offered to check.
 - **No name of its own.** A place whose source gives no name (Pin Drop, Google
   Takeout: the address stands in, or a title that is only the address) is
   flagged `nameFromAddress`: it is compared by address instead (the same
@@ -204,10 +220,20 @@ No tag is ever preselected as "Don't import".
   **Name kept**: a real source name always wins; a place with no name of its
   own takes the matched OSM place's name (`importedName`), else keeps its
   address.
-- **Rules** (`MATCH_RULES`). Automatic: similarity ≥ 0.8 within 80 m, or ≥ 0.6
-  within 25 m, and the runner-up at least 0.2 less similar. Otherwise, any
-  candidate with similarity ≥ 0.45 within 250 m → "to check" (up to 4 offered;
-  the best is pre-selected when its similarity ≥ 0.6). Else a manual point.
+- **Rules** (`MATCH_RULES`). Automatic: similarity ≥ 0.8 within 100 m, ≥ 0.9
+  within 250 m, ≥ 0.95 within 600 m for a distinctive name with no other
+  candidate close to it, or ≥ 0.65 within 30 m; and every other candidate at
+  least 0.15 less similar (0.2 for the 30 m rule), or my very name next to a
+  longer one holding it, or another branch of the same name much farther. A
+  chain's branch (my name is its `brand`) only within 80 m. Otherwise, any
+  candidate with similarity ≥ 0.45 within 200 m, or ≥ 0.85 within 600 m →
+  "to check" (up to 4 offered; the best is pre-selected when its similarity
+  ≥ 0.6). Else a manual point. On the invented benchmark
+  (`test/match-benchmark.test.ts`, 400 places: offsets up to 600 m, name
+  variants, Greek, Polish, Turkish, ways, unnamed pins, places missing from
+  OSM, chains) 95 % are found automatically (41 % before), the right place is
+  offered for 99 % (88 %), and 0.8 % of the places get a wrong automatic
+  match (0.3 %).
   A place found by name only is never automatic. Places the source already ties
   to OSM (`@id`, TrianguLair export) and zones are not looked up.
 - **Duplicates** (spec "No duplicates"). In the file: same target OSM place, or
@@ -308,5 +334,5 @@ ignored, warning); a higher `version` is refused.
    map"; the preview is a list with distances for now.
 5. **Large files.** Parsing is synchronous (a few ms per thousand rows);
    writing is batched. A 10,000-place Takeout spread worldwide would mean
-   about 250 Overpass queries (40 bboxes each), fewer for a city-scale export
+   about 400 Overpass queries (25 bboxes each), fewer for a city-scale export
    (merged bboxes), more in very dense areas (answers split at 5,000 elements).

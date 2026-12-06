@@ -2,7 +2,7 @@
  * My name for a place (the card's manage mode): an OpenStreetMap place keeps its OSM name and shows
  * mine wherever I see it (card, list, search), back to the OSM name in one tap; my own point is
  * renamed itself. And the cuisine OpenStreetMap gives a restaurant, offered as sub-tags of my
- * "Restaurant" tag, added only when I tap it, never twice.
+ * "Restaurant" tag with a check box each, nothing ticked, added only when I tick and tap, never twice.
  */
 import { autostart, expect, manageCard, openMap, openPin, test } from './helpers';
 
@@ -56,9 +56,14 @@ test('the cuisine OpenStreetMap gives: offered as sub-tags of my Restaurant tag,
   await openPin(page, LUCIA.id, LUCIA.lat, LUCIA.lon);
   const card = page.getByTestId('place-card');
   await manageCard(card);
-  // Pizza is already one of its sub-tags: only Italian is offered, as a new sub-tag.
+  // Pizza is already one of its sub-tags: only Italian is offered, as a new sub-tag, not ticked.
   const offer = card.getByTestId('cuisine-offer');
-  await expect(offer).toContainText('OpenStreetMap gives its cuisine. Add under “Restaurant”: Italian (new)?');
+  await expect(offer).toContainText('OpenStreetMap gives its cuisine. Tick the sub-tags to add under “Restaurant”:');
+  const italian = offer.getByRole('checkbox', { name: 'Italian (new)' });
+  await expect(italian).toHaveAttribute('aria-checked', 'false');
+  await expect(card.getByTestId('cuisine-add')).toBeDisabled();
+  await italian.click();
+  await expect(card.getByTestId('cuisine-add')).toHaveText('Add the sub-tag');
   await card.getByTestId('cuisine-add').click();
   await expect(card.getByTestId('cuisine-done')).toHaveText('Added under “Restaurant”: Italian.');
   await card.getByTestId('card-done').click();

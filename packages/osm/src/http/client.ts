@@ -95,6 +95,10 @@ export interface HttpRequest {
   key?: string;
   /** Checks the parsed body before it is cached; throwing rejects (and does not cache) it. */
   validate?: (data: unknown) => void;
+  /** `text`: the body as a string (Overpass `/api/status`), not parsed as JSON. */
+  responseType?: 'json' | 'text';
+  /** Not through the service's rate limiter (a tiny status request while the endpoint is paused). */
+  unlimited?: boolean;
 }
 
 export interface HttpResult<T> {
@@ -143,6 +147,13 @@ export class HttpClient {
   private readonly maxRetries: number;
   private readonly maxRetryDelayMs: number;
   private readonly staleIfError: boolean;
+  /**
+   * When a service last answered (any status: the network works), ms; 0 never. A network error
+   * soon after is a server problem (CORS, down, busy), not the device being offline.
+   */
+  lastAnswerAt = 0;
+  /** When a service last answered successfully, ms; 0 never. */
+  lastOkAt = 0;
 
   constructor(options: HttpClientOptions) {
     validateUserAgent(options.identity.userAgent);
@@ -276,7 +287,7 @@ export class HttpClient {
     const retries = req.retries ?? this.maxRetries;
     for (let attempt = 0; ; attempt++) {
       try {
-        return await limiter.run(() => this.fetchOnce(req, signal), signal);
+        return req.unlimited ? await this.fetchOnce(req, signal) : await limiter.run(() => this.fetchOnce(req, signal), signal);
       } catch (e) {
         if (isAbortError(e)) throw e;
         const retriable =
@@ -320,6 +331,7 @@ export class HttpClient {
         if (timedOut) throw new TimeoutError(req.url, timeoutMs);
         throw new NetworkError(req.url, e);
       }
+      this.lastAnswerAt = this.clock.now();
       let text: string;
       try {
         text = await res.text();
@@ -346,6 +358,8 @@ export class HttpClient {
         }
         throw new HttpError(res.status, req.url, text.slice(0, 500));
       }
+      this.lastOkAt = this.clock.now();
+      if (req.responseType === 'text') return { status: res.status, data: text, fromCache: false, stale: false };
       if (text.trim() === '') return { status: res.status, data: null, fromCache: false, stale: false };
       try {
         return { status: res.status, data: JSON.parse(text) as unknown, fromCache: false, stale: false };

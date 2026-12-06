@@ -5,6 +5,10 @@ import { describe, expect, it } from 'vitest';
 import {
   bboxAreaKm2,
   buildPlan,
+  CELL_DEG,
+  cellsOf,
+  type CellCache,
+  type OsmCandidate,
   FETCH_RULES,
   placesBBox,
   type BBoxLike,
@@ -52,10 +56,23 @@ describe('classify (pure)', () => {
     expect(m.kind).toBe('matched');
   });
 
-  it('the right name but 130 m away: to check', () => {
+  it('a way 130 m away by its center (my pin at its entrance), with the right name: matched', () => {
     const m = classify(place('Musée des Cartes', 48.8573, 2.3639), pois);
-    expect(m.kind).toBe('ambiguous');
+    expect(m.kind).toBe('matched');
     expect(m.candidates[0]!.ref).toEqual({ type: 'way', id: 412345678 });
+  });
+
+  it('the same name as a node 130 m away: matched only when the name is strong; a fair one is to check', () => {
+    const museum = pois.find((p) => p.ref.id === 412345678)!;
+    const node = { ...museum, ref: { type: 'node' as const, id: 77 } };
+    expect(classify(place('Musée des Cartes Anciennes', 48.8573, 2.3639), [node]).kind).toBe('matched');
+    expect(classify(place('Musée Cartes Anciens', 48.8573, 2.3639), [node]).kind).toBe('ambiguous');
+  });
+
+  it('a short name 400 m away is offered to check, never automatic', () => {
+    const lucia = pois.find((p) => p.name === 'Trattoria Da Lucia')!;
+    const m = classify(place('Lucia', lucia.lat + 0.0036, lucia.lon), [lucia]);
+    expect(m.kind).toBe('ambiguous');
   });
 
   it('two similar candidates: to check, both offered', () => {
@@ -173,9 +190,17 @@ describe('matchPlaces (fixture lookup, offline)', () => {
     expect(m.get('Zone')!.kind).toBe('manual');
   });
 
-  it('offline: places stay manual points, flagged', async () => {
+  it('Overpass down: the text search (Photon) still finds the place; both down: manual points, flagged', async () => {
     const m = await matchPlaces([place('Trattoria Da Lucia', 48.8591, 2.36215)], fixtureLookup({ failBBox: true }));
-    expect(m.get('Trattoria Da Lucia')).toEqual({ kind: 'manual', candidates: [], lookupFailed: true });
+    expect(m.get('Trattoria Da Lucia')!.kind).toBe('matched');
+    const down = fixtureLookup({ failBBox: true });
+    down.search = async () => {
+      throw new Error('offline');
+    };
+    const m2 = await matchPlaces([place('Trattoria Da Lucia', 48.8591, 2.36215)], down);
+    expect(m2.get('Trattoria Da Lucia')).toEqual({ kind: 'manual', candidates: [], lookupFailed: true });
+    const m3 = await matchPlaces([place('Trattoria Da Lucia', 48.8591, 2.36215)], fixtureLookup({ failBBox: true }), { secondPass: false });
+    expect(m3.get('Trattoria Da Lucia')).toEqual({ kind: 'manual', candidates: [], lookupFailed: true });
   });
 
   it('cancel stops the matching', async () => {
@@ -222,8 +247,8 @@ describe('plan: preview groups, choices, duplicates, existing saves, tags', () =
     const r = parse('kml/my-maps.kml');
     const plan = buildPlan(r, await matchPlaces(r.places, fixtureLookup()), null);
     const s = summarizePlan(plan);
-    expect(s).toMatchObject({ total: 5, matched: 1, ambiguous: 1, manual: 3, toCreate: 5, linkedToOsm: 2 });
-    // The doubtful museum is pre-selected (same name), but stays "to check".
+    // The museum is a way whose center is 130 m from the pin: matched (its edge is close).
+    expect(s).toMatchObject({ total: 5, matched: 2, ambiguous: 0, manual: 3, toCreate: 5, linkedToOsm: 2 });
     const musee = plan.items.find((i) => i.place.name === 'Musée des Cartes')!;
     expect(musee.resolution.kind).toBe('osm');
     // Tags: folders → new tags with the My Maps colors.
@@ -234,7 +259,7 @@ describe('plan: preview groups, choices, duplicates, existing saves, tags', () =
   });
 
   it('two entries for the same OSM place are folded; choosing a candidate refreshes it', async () => {
-    const ps = [place('Trattoria Da Lucia', 48.8591, 2.36215), place('Trattoria Lucia', 48.85912, 2.36218), place('Café Pendule!', 48.8572, 2.3655)];
+    const ps = [place('Trattoria Da Lucia', 48.8591, 2.36215), place('Trattoria Lucia', 48.85912, 2.36218), place('Café Horloge!', 48.8572, 2.3655)];
     const r: ParseResult = { format: 'csv', places: ps, tags: [], warnings: [] };
     let plan = buildPlan(r, await matchPlaces(ps, fixtureLookup()), null);
     expect(plan.items[1]!.duplicateOf).toBe(plan.items[0]!.key);
@@ -266,5 +291,77 @@ describe('plan: preview groups, choices, duplicates, existing saves, tags', () =
     expect(by('Chez Mamie Rose').existing).toMatchObject({ placeId: mamie, reason: 'nearby-similar' });
     expect(plan.tags.find((t) => t.source.name === 'Restaurants')!.action).toEqual({ kind: 'map', tagId: pizza });
     expect(summarizePlan(plan)).toMatchObject({ toMerge: 2, toCreate: 3 });
+  });
+});
+
+describe('progressive results, second pass, cell cache', () => {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it('each batch’s outcomes come as soon as it answers, before the run ends; the second pass follows', async () => {
+    const pois = maraisCandidates();
+    const lucia = pois.find((p) => p.name === 'Trattoria Da Lucia')!;
+    // Two regions far apart: two requests, the second one slow.
+    const far = { ...lucia, ref: { type: 'node' as const, id: 5 }, name: 'Volubel Tisaro', lat: 45.76, lon: 4.83 };
+    const all = [...pois, far];
+    const searches: string[] = [];
+    const lookup: OsmLookup = {
+      async inBBox() {
+        return [];
+      },
+      async inBBoxes(boxes) {
+        const lyon = boxes.some((b) => b.south < 46);
+        await sleep(lyon ? 150 : 5);
+        return { candidates: all.filter((c) => boxes.some((b) => c.lat >= b.south && c.lat <= b.north && c.lon >= b.west && c.lon <= b.east)), truncated: false };
+      },
+      async search(q) {
+        searches.push(q);
+        return [];
+      },
+    };
+    const events: [string, string, boolean, number][] = [];
+    const t0 = Date.now();
+    await matchPlaces([place('Trattoria Da Lucia', 48.8591, 2.36215), place('Volubel Tisaro', 45.7601, 4.8301), place('Nothing Here', 48.8592, 2.3622)], lookup, {
+      maxBBoxesPerRequest: 1,
+      onOutcome: (k, o, final) => events.push([k, o.kind, final, Date.now() - t0]),
+    });
+    const first = events.find((e) => e[0] === 'Trattoria Da Lucia')!;
+    const last = events.find((e) => e[0] === 'Volubel Tisaro')!;
+    expect(first[1]).toBe('matched');
+    expect(first[2]).toBe(true);
+    expect(first[3]).toBeLessThan(last[3]);
+    // Not found by the bbox query: told once (not final), then again after its search.
+    expect(events.filter((e) => e[0] === 'Nothing Here').map((e) => e[2])).toEqual([false, true]);
+    expect(searches).toEqual(['Nothing Here']);
+  });
+
+  it('cells answered once are kept: a second run asks the server nothing and gives the same outcomes', async () => {
+    const store = new Map<string, OsmCandidate[]>();
+    const cache: CellCache = {
+      get: (k) => store.get(k),
+      set: (cells) => cells.forEach((v, k) => store.set(k, v)),
+    };
+    const lookup = fixtureLookup();
+    const ps = [place('Trattoria Da Lucia', 48.8591, 2.36215), place('Café Pendule', 48.85904, 2.36199)];
+    const m1 = await matchPlaces(ps, lookup, { cache, secondPass: false });
+    expect(lookup.bboxCalls).toBe(1);
+    expect(store.size).toBeGreaterThan(0);
+    // Every cell is on the grid, and the request covered whole cells.
+    for (const k of store.keys()) expect(k).toMatch(/^-?\d+:-?\d+$/);
+    const m2 = await matchPlaces(ps, lookup, { cache, secondPass: false });
+    expect(lookup.bboxCalls).toBe(1);
+    expect([...m2.values()].map((o) => o.kind)).toEqual([...m1.values()].map((o) => o.kind));
+    expect(m2.get('Trattoria Da Lucia')!.kind).toBe('matched');
+    // A cell missing: asked again.
+    store.delete([...store.keys()][0]!);
+    await matchPlaces(ps, lookup, { cache, secondPass: false });
+    expect(lookup.bboxCalls).toBe(2);
+  });
+
+  it('cellsOf: the grid cells of a bbox and their extent', () => {
+    const c = cellsOf({ south: 48.8501, west: 2.3501, north: 48.8539, east: 2.3519 });
+    expect(c.keys).toHaveLength(2 * 1);
+    expect(c.bbox.south).toBeLessThanOrEqual(48.8501);
+    expect(c.bbox.north).toBeGreaterThanOrEqual(48.8539);
+    expect(c.bbox.north - c.bbox.south).toBeCloseTo(2 * CELL_DEG, 6);
   });
 });

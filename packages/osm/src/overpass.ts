@@ -51,7 +51,7 @@ export interface BBoxOptions extends RequestOptions {
 export interface BBoxesOptions extends RequestOptions {
   /** Which endpoint to start with (`lane % endpoints`), so parallel callers use different servers. Default 0. */
   lane?: number;
-  /** Per-attempt timeout, ms. Default 30 s (the query's own server timeout stays `queryTimeoutSec`). */
+  /** Per-attempt timeout, ms. Default 30 s; the query's own server timeout is a little shorter. */
   timeoutMs?: number;
   /** Element cap of the answer. Default 5000. */
   limit?: number;
@@ -143,17 +143,42 @@ export function buildBBoxQuery(b: BBox, timeoutSec = 25): string {
   return [`[out:json][timeout:${timeoutSec}];`, `nwr(${bb})[name][~"^(${keys})$"~"."];`, `out tags center qt ${MAX_OUT};`].join('\n');
 }
 
-/** Union of several bbox queries (named POIs), one answer of at most `limit` elements. */
+/** Keys of the bulk query (matching my places): the kinds of places people save, no `natural`. */
+export const BULK_POI_KEYS = ['amenity', 'shop', 'tourism', 'leisure', 'historic', 'craft', 'office'];
+
+/**
+ * Several bboxes in one query (matching my places): their named elements once, then only those
+ * with one of `BULK_POI_KEYS` (one clause per key: cheaper for the server than a regular
+ * expression on every key), `out center tags`, at most `limit` elements.
+ */
 export function buildBBoxesQuery(boxes: BBox[], timeoutSec = 25, limit = MULTI_BBOX_DEFAULT_LIMIT): string {
   if (boxes.length === 0) throw new InvalidArgumentError('At least one bbox is required');
-  const keys = POI_KEYS.join('|');
   const parts = boxes.map((b) => {
     assertBBox(b);
     const bb = [b.south, b.west, b.north, b.east].map((n) => fmtCoord(n)).join(',');
-    return `nwr(${bb})[name][~"^(${keys})$"~"."];`;
+    return `nwr(${bb})[name];`;
   });
   const n = Math.max(1, Math.floor(limit));
-  return [`[out:json][timeout:${timeoutSec}];`, '(', ...parts, ');', `out tags center qt ${n};`].join('\n');
+  return [
+    `[out:json][timeout:${timeoutSec}];`,
+    '(',
+    ...parts,
+    ')->.n;',
+    `(${BULK_POI_KEYS.map((k) => `nwr.n[${k}];`).join('')});`,
+    `out center tags qt ${n};`,
+  ].join('\n');
+}
+
+/**
+ * Overpass `/api/status` text: how many slots this IP has now, or in how many seconds the next one
+ * frees. Null when it says neither.
+ */
+export function parseOverpassStatus(text: string): { slotsNow: number; waitMs: number } | null {
+  const now = /(\d+)\s+slots?\s+available\s+now/i.exec(text);
+  const waits = [...text.matchAll(/Slot available after:[^,]*,\s*in\s+(-?\d+)\s+seconds?/gi)].map((m) => Math.max(0, Number(m[1])));
+  if (!now && waits.length === 0) return null;
+  const slotsNow = now ? Number(now[1]) : 0;
+  return { slotsNow, waitMs: slotsNow > 0 ? 0 : waits.length ? Math.min(...waits) * 1000 : 0 };
 }
 
 /**
@@ -214,6 +239,9 @@ export function buildElementsQuery(refs: OsmRef[], timeoutSec = 25): string {
   return [`[out:json][timeout:${timeoutSec}];`, `(${parts.join('')});`, 'out meta center;'].join('\n');
 }
 
+/** An endpoint the device cannot reach while others answer (CORS refused, server gone): set aside this long. */
+const UNREACHABLE_MS = 30 * 60_000;
+
 export class OverpassClient {
   private readonly http: HttpClient;
   private readonly endpoints: string[];
@@ -221,7 +249,7 @@ export class OverpassClient {
   private readonly nearbyTtlMs: number;
   private readonly elementTtlMs: number;
   /** Bulk-query health per endpoint: consecutive failures and until when it is tried last. */
-  private readonly health = new Map<string, { failures: number; until: number }>();
+  private readonly health = new Map<string, { failures: number; until: number; unreachable?: boolean }>();
 
   constructor(o: OverpassClientOptions) {
     if (o.endpoints.length === 0) throw new InvalidArgumentError('At least one Overpass endpoint is required');
@@ -232,12 +260,65 @@ export class OverpassClient {
     this.elementTtlMs = o.elementTtlMs ?? 24 * 3600_000;
   }
 
+  /**
+   * Records a failure of an endpoint: tried last for a while (doubling per failure). A network
+   * error while some service answered lately means this endpoint is unreachable from here (a
+   * browser refusing its CORS answer, a server gone), not that the device is offline: set aside
+   * for long. A 429 without Retry-After asks the endpoint's `/api/status` when the next slot frees.
+   */
+  private failed(url: string, e: unknown): void {
+    const now = this.http.clock.now();
+    const failures = (this.health.get(url)?.failures ?? 0) + 1;
+    const unreachable = e instanceof NetworkError && this.http.lastAnswerAt > 0 && now - this.http.lastAnswerAt < 120_000;
+    const until = now + (unreachable ? UNREACHABLE_MS : Math.min(COOLDOWN_MS * 2 ** (failures - 1), MAX_COOLDOWN_MS));
+    this.health.set(url, { failures, until, ...(unreachable && { unreachable }) });
+    if (e instanceof RateLimitedError && e.status === 429 && e.retryAfterMs === undefined) void this.waitForSlot(url);
+  }
+
+  /**
+   * The endpoints to try, in order: healthy ones first (rotated by `lane`, so parallel callers use
+   * different servers), then those that failed lately. One paused by a 429 for more than a moment,
+   * or unreachable from here, is skipped while another can be asked (never waited for); when every
+   * one is in that state, the one free soonest is asked.
+   */
+  private order(lane = 0): string[] {
+    const now = this.http.clock.now();
+    const h = (u: string) => this.health.get(u);
+    const pausedFor = (u: string) => this.http.limiter('overpass', u).pausedUntilMs - now;
+    const cooling = (u: string) => (h(u)?.until ?? 0) > now || pausedFor(u) > 0;
+    const rotate = (xs: string[]) => xs.map((_, i) => xs[(lane + i) % xs.length]!);
+    const all = [...rotate(this.endpoints.filter((u) => !cooling(u))), ...rotate(this.endpoints.filter(cooling))];
+    const usable = all.filter((u) => pausedFor(u) <= 2000 && !((h(u)?.until ?? 0) > now && h(u)?.unreachable));
+    if (usable.length > 0) return usable;
+    const reachable = all.filter((u) => !((h(u)?.until ?? 0) > now && h(u)?.unreachable));
+    if (reachable.length > 0) return [...reachable].sort((a, b) => pausedFor(a) - pausedFor(b)).slice(0, 1);
+    return all;
+  }
+
+  /** Asks an endpoint's `/api/status` and pauses our requests to it until a slot frees. Never throws. */
+  async waitForSlot(url: string): Promise<number | null> {
+    const statusUrl = url.replace(/\/interpreter\/?$/, '/status');
+    if (statusUrl === url) return null;
+    try {
+      // Not through the endpoint's limiter (it is paused): a plain request, short timeout.
+      const r = await this.http.request<string>({ service: 'overpass', url: statusUrl, ttlMs: 0, responseType: 'text', retries: 0, timeoutMs: 5000, key: `overpass-status\n${statusUrl}`, unlimited: true });
+      const st = typeof r.data === 'string' ? parseOverpassStatus(r.data) : null;
+      if (!st) return null;
+      if (st.waitMs > 0) this.http.limiter('overpass', url).pauseUntil(this.http.clock.now() + Math.min(st.waitMs, MAX_COOLDOWN_MS));
+      return st.waitMs;
+    } catch {
+      return null;
+    }
+  }
+
   /** Runs an Overpass QL query, failing over across endpoints. */
   async query(ql: string, opts: RequestOptions & { ttlMs?: number } = {}): Promise<OverpassResponse> {
     let lastError: unknown;
-    for (let i = 0; i < this.endpoints.length; i++) {
-      const url = this.endpoints[i]!;
-      const isLast = i === this.endpoints.length - 1;
+    // Endpoints that failed lately (or are paused by a 429) go last.
+    const order = this.order();
+    for (let i = 0; i < order.length; i++) {
+      const url = order[i]!;
+      const isLast = i === order.length - 1;
       try {
         return await this.http.getJson<OverpassResponse>(
           {
@@ -252,8 +333,12 @@ export class OverpassClient {
             ...(isLast ? {} : { retries: 0 }),
           },
           opts,
-        );
+        ).then((r) => {
+          this.health.delete(url);
+          return r;
+        });
       } catch (e) {
+        if (!isAbortError(e) && failoverable(e)) this.failed(url, e);
         if (isAbortError(e) || !failoverable(e) || isLast) throw e;
         lastError = e;
       }
@@ -269,11 +354,8 @@ export class OverpassClient {
    */
   async queryFast(ql: string, opts: RequestOptions & { lane?: number; timeoutMs?: number; ttlMs?: number } = {}): Promise<OverpassResponse> {
     const lane = Math.max(0, Math.floor(opts.lane ?? 0));
-    const now = this.http.clock.now();
-    const cooling = (url: string) => (this.health.get(url)?.until ?? 0) > now || this.http.limiter('overpass', url).pausedUntilMs > now;
     // Lanes spread over the healthy endpoints first, so two callers keep using two servers.
-    const rotate = (xs: string[]) => xs.map((_, i) => xs[(lane + i) % xs.length]!);
-    const order = [...rotate(this.endpoints.filter((u) => !cooling(u))), ...rotate(this.endpoints.filter(cooling))];
+    const order = this.order(lane);
     let lastError: unknown;
     for (const url of order) {
       try {
@@ -297,9 +379,7 @@ export class OverpassClient {
       } catch (e) {
         // An overloaded server may also answer with an HTML page: fail over on a bad answer too.
         if (isAbortError(e) || !(failoverable(e) || e instanceof BadResponseError)) throw e;
-        const h = this.health.get(url);
-        const failures = (h?.failures ?? 0) + 1;
-        this.health.set(url, { failures, until: this.http.clock.now() + Math.min(COOLDOWN_MS * 2 ** (failures - 1), MAX_COOLDOWN_MS) });
+        this.failed(url, e);
         lastError = e;
       }
     }
@@ -313,9 +393,8 @@ export class OverpassClient {
    * a TimeoutError after `timeoutMs`.
    */
   async queryRaced(ql: string, opts: RacedQueryOptions = {}): Promise<OverpassResponse> {
-    const now = this.http.clock.now();
-    const cooling = (url: string) => (this.health.get(url)?.until ?? 0) > now || this.http.limiter('overpass', url).pausedUntilMs > now;
-    const order = [...this.endpoints.filter((u) => !cooling(u)), ...this.endpoints.filter(cooling)];
+    // Never the same endpoint twice in one race.
+    const order = this.order();
     const urls = order.slice(0, Math.max(1, Math.min(opts.endpoints ?? 2, order.length)));
     const timeoutMs = opts.timeoutMs ?? 9_000;
     const ttlMs = opts.ttlMs ?? 3600_000;
@@ -341,10 +420,7 @@ export class OverpassClient {
           this.health.delete(url);
           return r;
         } catch (e) {
-          if (!isAbortError(e)) {
-            const failures = (this.health.get(url)?.failures ?? 0) + 1;
-            this.health.set(url, { failures, until: this.http.clock.now() + Math.min(COOLDOWN_MS * 2 ** (failures - 1), MAX_COOLDOWN_MS) });
-          }
+          if (!isAbortError(e)) this.failed(url, e);
           throw e;
         }
       }),
@@ -388,7 +464,9 @@ export class OverpassClient {
     }
     if (total > MAX_MULTI_BBOX_DEG2) throw new InvalidArgumentError('Areas too large for one Overpass query; split them');
     const limit = opts.limit ?? MULTI_BBOX_DEFAULT_LIMIT;
-    const r = await this.queryFast(buildBBoxesQuery(boxes, this.timeoutSec, limit), opts);
+    // The server gives up a little before we do, so its answer (a "timed out" remark) still arrives.
+    const serverSec = opts.timeoutMs ? Math.max(5, Math.min(this.timeoutSec, Math.floor(opts.timeoutMs / 1000) - 3)) : this.timeoutSec;
+    const r = await this.queryFast(buildBBoxesQuery(boxes, serverSec, limit), opts);
     const places: PlaceInfo[] = [];
     for (const el of r.elements) {
       if (!el.tags || !categorize(el.tags)) continue;

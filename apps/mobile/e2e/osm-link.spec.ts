@@ -10,7 +10,7 @@ import type { Page, Route } from '@playwright/test';
 import { autostart, expect, test } from './helpers';
 
 const CORS = { 'access-control-allow-origin': '*' };
-const OVERPASS = /^https:\/\/(overpass-api\.de|overpass\.private\.coffee|overpass\.kumi\.systems)\//;
+const OVERPASS = /^https:\/\/(overpass-api\.de|overpass\.private\.coffee|ovp\.dresel\.systems)\//;
 
 interface El {
   type: 'node';
@@ -125,33 +125,95 @@ test('the list’s selection: link the confident matches in one action, undo, li
   await expect(summary.getByTestId('osm-link-doubtful')).toHaveText('1 to check (several candidates)');
   await expect(summary.getByTestId('osm-link-none')).toHaveText('1 not found');
   await expect(summary.getByTestId('osm-link-match-Du Pain et des Idées')).toContainText('→ Du Pain et des Idées');
-  // The four places in one batched bbox query.
+  // Done (the second pass, a Photon search by name for the places not found, has run too).
+  await expect(page.getByTestId('osm-link-again')).toBeVisible();
+  // The four places in one batched bbox query: named elements, then only the kinds of places.
   expect(net.bbox.length).toBe(1);
+  expect(net.bbox[0]).toContain(')->.n;');
+  expect(net.bbox[0]).not.toContain('natural');
 
   await page.getByTestId('osm-link-confirm').click();
   await expect(page.getByTestId('osm-link-done')).toContainText('2 places linked to OpenStreetMap.');
   await page.getByTestId('osm-link-undo').click();
   await expect(page.getByTestId('osm-link-undone')).toContainText('Undone: 2 places are back to your own points.');
 
-  // Again, and this time it stays.
+  // Again, and this time it stays: the cells answered before are kept on the device, so the
+  // servers are not asked again.
   await page.getByTestId('osm-link-start').click();
+  await expect(page.getByTestId('osm-link-again')).toBeVisible();
+  expect(net.bbox.length).toBe(1);
   await page.getByTestId('osm-link-confirm').click();
   await expect(page.getByTestId('osm-link-done')).toContainText('2 places linked to OpenStreetMap.');
   await expect(page.getByTestId('osm-link-count')).toHaveText('2 selected places are not linked to OpenStreetMap.');
 
-  // The restaurant linked has a cuisine on OpenStreetMap: offered, listed first, added on confirmation.
+  // The restaurant linked has a cuisine on OpenStreetMap ("french;regional"): listed with a check
+  // box for it and one per cuisine, nothing ticked; only the ticked cuisine is added.
   await page.getByTestId('cuisine-bulk-offer').click();
-  await expect(page.getByTestId('cuisine-bulk-row-Le Comptoir du Relais')).toHaveText('Le Comptoir du Relais: French (new), Regional (new) (under “Restaurant”)');
+  const row = page.getByTestId('cuisine-bulk-row-Le Comptoir du Relais');
+  await expect(row).toContainText('Under “Restaurant”:');
+  const french = row.getByRole('checkbox', { name: 'French (new)' });
+  const regional = row.getByRole('checkbox', { name: 'Regional (new)' });
+  await expect(french).toHaveAttribute('aria-checked', 'false');
+  await expect(regional).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByTestId('cuisine-bulk-confirm')).toHaveText('Add');
+  // The restaurant's box ticks both, ticking it again none; "Select all" ticks everything.
+  await page.getByTestId('cuisine-bulk-place-Le Comptoir du Relais').click();
+  await expect(regional).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('cuisine-bulk-place-Le Comptoir du Relais').click();
+  await expect(french).toHaveAttribute('aria-checked', 'false');
+  await page.getByTestId('cuisine-bulk-all').click();
+  await expect(french).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('cuisine-bulk-all').click();
+  await expect(french).toHaveAttribute('aria-checked', 'false');
+  await french.click();
+  await expect(page.getByTestId('cuisine-bulk-place-Le Comptoir du Relais')).toHaveAttribute('aria-checked', 'mixed');
   await page.getByTestId('cuisine-bulk-confirm').click();
   await expect(page.getByTestId('cuisine-bulk-done')).toHaveText('Cuisines added to 1 restaurant.');
 
-  // Its card: the OpenStreetMap place, my tags kept, the new sub-tags there.
+  // Its card: the OpenStreetMap place, my tags kept, only the ticked sub-tag there.
   await page.waitForTimeout(1500); // the database file is written after a short debounce
   await page.goto(autostart('/place/osm%3Anode%2F9100000002'));
   const card = page.getByTestId('place-card');
   await expect(card).toContainText('Le Comptoir du Relais');
   await expect(card.getByTestId('card-tag-French')).toBeVisible();
-  await expect(card.getByTestId('card-tag-Regional')).toBeVisible();
+  await expect(card.getByTestId('card-tag-Regional')).toHaveCount(0);
+});
+
+test('busy servers: a 429, a server the browser cannot reach (CORS), a 504: "busy, retrying", never "offline", and the places are found', async ({ page }) => {
+  const calls: string[] = [];
+  await page.addInitScript(() => localStorage.setItem('triangulair:e2e.osmLive', '1'));
+  let dresel = 0;
+  await page.route(OVERPASS, async (r: Route) => {
+    const url = r.request().url();
+    const body = decodeURIComponent((r.request().postData() ?? '').replace(/\+/g, ' '));
+    if (/\(id:/.test(body)) return r.fulfill({ status: 504, headers: CORS, body: 'busy' });
+    calls.push(url);
+    if (url.startsWith('https://overpass-api.de/')) {
+      if (url.endsWith('/status')) return r.fulfill({ status: 200, headers: CORS, contentType: 'text/plain', body: 'Rate limit: 2\nSlot available after: 2026-12-06T10:00:30Z, in 30 seconds.\n' });
+      return r.fulfill({ status: 429, headers: CORS, body: 'Too Many Requests' });
+    }
+    // The browser refuses this one's answer (no CORS header), as a server gone would be.
+    if (url.startsWith('https://overpass.private.coffee/')) return r.abort('failed');
+    // The third one is busy once, then answers (slowly).
+    if (dresel++ === 0) return r.fulfill({ status: 504, headers: CORS, body: 'Gateway Timeout' });
+    await new Promise((res) => setTimeout(res, 1500));
+    return r.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify({ elements: ELEMENTS }) });
+  });
+  await page.route('https://photon.komoot.io/**', (r) =>
+    r.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify({ type: 'FeatureCollection', features: [] }) }),
+  );
+  await openList(page);
+  await page.getByTestId('list-select').click();
+  for (const name of ['Du Pain et des Idées', 'Le Comptoir du Relais']) await page.getByTestId(`row-${name}`).click();
+  await page.getByTestId('bulk-osm-link').click();
+  await page.getByTestId('osm-link-start').click();
+  await expect(page.getByTestId('osm-link-network')).toContainText(/busy/);
+  await expect(page.getByTestId('osm-link-summary').getByTestId('osm-link-confident')).toHaveText('2 confident matches');
+  await expect(page.getByTestId('osm-link-again')).toBeVisible();
+  await expect(page.getByText(/offline/i)).toHaveCount(0);
+  // The busy main server was asked when its next slot frees; the unreachable one was left aside.
+  expect(calls).toContain('https://overpass-api.de/api/status');
+  expect(calls.filter((u) => u.startsWith('https://overpass.private.coffee/')).length).toBeLessThanOrEqual(1);
 });
 
 test('review the places not linked: in a list, then one by one; kept on the device; the card shows no street-level picture', async ({ page }) => {

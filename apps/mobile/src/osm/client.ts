@@ -6,6 +6,7 @@ import { Platform } from 'react-native';
 import { buildUserAgent, createOsmClient, type OsmClient } from '@triangulair/osm';
 
 import { APP_CONTACT_URL, APP_VERSION, OSM_FIXTURES } from '../config';
+import { setNetworkSigns } from './errors';
 import { createFixtureFetch } from './fixtureFetch';
 import { withZoneFixtures } from './zoneFixtureFetch';
 
@@ -37,5 +38,7 @@ export function osmClient(): OsmClient {
     timeoutMs: 12_000,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
   });
+  const http = client.http;
+  setNetworkSigns({ lastAnswerAt: () => http.lastAnswerAt });
   return client;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createOsmClient, NetworkError, OsmError, RateLimitedError } from '@triangulair/osm';
+import { createOsmClient, HttpError, NetworkError, OsmError, RateLimitedError, TimeoutError } from '@triangulair/osm';
 
 import { classifyOsmError } from './errors';
 import { createFixtureFetch } from './fixtureFetch';
@@ -54,10 +54,28 @@ describe('fixture mode', () => {
 
 describe('error messages', () => {
   it('maps failures to what the user is told', () => {
-    expect(classifyOsmError(new NetworkError('https://overpass-api.de', new Error('down')))).toBe('offline');
-    expect(classifyOsmError(new TypeError('Failed to fetch'))).toBe('offline');
+    const offline = { online: () => false, lastAnswerAt: () => 0, now: () => 1e9 };
+    const native = { online: () => null, lastAnswerAt: () => 0, now: () => 1e9 };
+    expect(classifyOsmError(new NetworkError('https://overpass-api.de', new Error('down')), offline)).toBe('offline');
+    expect(classifyOsmError(new TypeError('Failed to fetch'), native)).toBe('offline');
     expect(classifyOsmError(new DOMException('aborted', 'AbortError'))).toBe('aborted');
     expect(classifyOsmError(new OsmError('bad_response', 'x'))).toBe('unavailable');
     expect(classifyOsmError(new RateLimitedError(429, 'https://overpass-api.de', '', 1000))).toBe('busy');
+  });
+
+  it('a busy or unreachable server is never "offline" while the network works', () => {
+    const online = { online: () => true, lastAnswerAt: () => 0, now: () => 1e9 };
+    const answered = { online: () => null, lastAnswerAt: () => 1e9 - 60_000, now: () => 1e9 };
+    const longAgo = { online: () => null, lastAnswerAt: () => 1e9 - 3600_000, now: () => 1e9 };
+    // 429, 504, a timeout, a race given up: busy.
+    expect(classifyOsmError(new RateLimitedError(429, 'https://overpass-api.de', '', undefined), online)).toBe('busy');
+    expect(classifyOsmError(new HttpError(504, 'https://overpass-api.de', 'Gateway Timeout'), online)).toBe('busy');
+    expect(classifyOsmError(new TimeoutError('race', 9000), online)).toBe('busy');
+    // A CORS refusal (the browser's TypeError) while online, or soon after another answer: unavailable.
+    expect(classifyOsmError(new TypeError('Failed to fetch'), online)).toBe('unavailable');
+    expect(classifyOsmError(new NetworkError('https://overpass.private.coffee', new TypeError('Load failed')), answered)).toBe('unavailable');
+    // Native, nothing answered for an hour: offline.
+    expect(classifyOsmError(new NetworkError('https://overpass-api.de', new Error('down')), longAgo)).toBe('offline');
+    expect(classifyOsmError(new HttpError(400, 'https://overpass-api.de', 'bad query'), online)).toBe('unavailable');
   });
 });

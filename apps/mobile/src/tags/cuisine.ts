@@ -249,3 +249,43 @@ export function cuisinePlansFor(
   }
   return out;
 }
+
+/** The cuisine values I ticked, by place id (nothing is ticked at first). */
+export type CuisinePicks = ReadonlyMap<string, ReadonlySet<string>>;
+
+/** The plans cut to the ticked values; a place with nothing ticked is left out. */
+export function pickedPlans<P extends { placeId: string; plan: CuisinePlan }>(plans: readonly P[], picks: CuisinePicks): P[] {
+  const out: P[] = [];
+  for (const p of plans) {
+    const values = picks.get(p.placeId);
+    const items = p.plan.items.filter((i) => values?.has(i.value));
+    if (items.length > 0) out.push({ ...p, plan: { ...p.plan, items } });
+  }
+  return out;
+}
+
+/** Ticks or unticks one value of a place. */
+export function toggleValue(picks: CuisinePicks, placeId: string, value: string): Map<string, Set<string>> {
+  const next = new Map([...picks].map(([k, v]) => [k, new Set(v)]));
+  const set = next.get(placeId) ?? new Set<string>();
+  if (set.has(value)) set.delete(value);
+  else set.add(value);
+  if (set.size > 0) next.set(placeId, set);
+  else next.delete(placeId);
+  return next;
+}
+
+/** Ticks every value of a place, or none when all were ticked. */
+export function togglePlace(picks: CuisinePicks, plan: { placeId: string; plan: CuisinePlan }): Map<string, Set<string>> {
+  const next = new Map([...picks].map(([k, v]) => [k, new Set(v)]));
+  const all = plan.plan.items.every((i) => picks.get(plan.placeId)?.has(i.value));
+  if (all) next.delete(plan.placeId);
+  else next.set(plan.placeId, new Set(plan.plan.items.map((i) => i.value)));
+  return next;
+}
+
+/** Every value of every place ticked ("Select all"), or none when all were. */
+export function toggleAll(picks: CuisinePicks, plans: readonly { placeId: string; plan: CuisinePlan }[]): Map<string, Set<string>> {
+  const all = plans.every((p) => p.plan.items.every((i) => picks.get(p.placeId)?.has(i.value)));
+  return all ? new Map() : new Map(plans.map((p) => [p.placeId, new Set(p.plan.items.map((i) => i.value))]));
+}

@@ -114,7 +114,8 @@ describe('applyImport', () => {
     // The user chose to add the file's tags and comments to the places already saved.
     kPlan = setMergeExisting(kPlan, true);
     const kReport = await applyImport(store, kPlan, { yieldFn: noYield });
-    expect(kReport.counts).toMatchObject({ created: 4, merged: 1, toCheck: 1 });
+    // The museum (a way, its center 130 m from the pin at its entrance) is now matched: nothing to check.
+    expect(kReport.counts).toMatchObject({ created: 4, merged: 1, toCheck: 0 });
     const t2 = store.repo.getMySaveForPlace('osm:node/9123456702')!;
     expect(t2.comment).toBe('Fresh pasta\nBook on weekends');
     expect(t2.status).toBe('tried');

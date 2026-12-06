@@ -1,8 +1,9 @@
 /**
  * "Link to OpenStreetMap" in bulk: my places that are not linked to an OSM object, matched with the
- * import's engine (`matchPlaces`: POIs of small bboxes batched into a few Overpass queries, raced
- * on two servers, then classified by name similarity and distance), completed by the base map's
- * places already loaded on the device (tiles), then sorted into
+ * import's engine (`matchPlaces`: POIs of small bboxes batched into a few Overpass queries on
+ * three servers, classified by name and distance as each batch answers, then a Photon search by
+ * name for the places not found), completed by the base map's places already loaded on the device
+ * (tiles) and the cells kept from earlier runs, then sorted into
  *
  * - confident: one clear match, linkable at once ("Link the N confident matches");
  * - doubtful: several candidates, or one doubtful, or an OSM place already in my places;
@@ -20,7 +21,7 @@ import {
   type PlaceRecord,
   type PlaceSnapshotInput,
 } from '@triangulair/data';
-import { MATCH_RULES, classify, matchPlaces, type BBoxLike, type ImportedPlace, type MatchOutcome, type OsmCandidate, type OsmLookup, type ScoredCandidate } from '@triangulair/import';
+import { MATCH_RULES, classify, matchPlaces, type BBoxLike, type CellCache, type ImportedPlace, type MatchOptions, type MatchOutcome, type OsmCandidate, type OsmLookup, type ScoredCandidate } from '@triangulair/import';
 
 import type { BasePoi } from '../places/basePoi';
 
@@ -116,6 +117,8 @@ export function withTiles(lookup: OsmLookup | null, tiles: readonly OsmCandidate
         return { candidates: merge(r.candidates, bboxes), truncated: r.truncated };
       },
     }),
+    // The second pass (Photon) goes to the network as is.
+    ...(lookup.search && { search: lookup.search.bind(lookup) }),
   };
 }
 
@@ -158,35 +161,56 @@ export function matchOf(p: Pick<PlaceRecord, 'id' | 'name' | 'lat' | 'lon'>, o: 
 export interface FindOptions {
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
+  /** Each place's match as soon as it is known (it may come again, improved, after the second pass). */
+  onMatch?: (m: PlaceMatch, final: boolean) => void;
+  /** A request failed or succeeded (the status line: "servers busy, retrying…"). */
+  onLookupError?: (error: unknown, what: 'bbox' | 'search') => void;
+  onLookupOk?: (what: 'bbox' | 'search') => void;
   /** Is this place id one of my saves? (an OSM place already mine is never linked automatically) */
   isMine?: (placeId: string) => boolean;
   /** The base map's places loaded on the device. */
   tiles?: readonly BasePoi[];
-  /** Search radius, meters (default: the import's, 250). */
+  /** Search radius, meters (default: the import's). */
   radiusM?: number;
+  /** The OSM places of the cells asked before (kept on the device). */
+  cache?: CellCache;
+  /** The engine's batching (tests). */
+  batching?: Pick<MatchOptions, 'maxBBoxesPerRequest' | 'concurrency'>;
 }
 
 /**
  * Matches my places with the import engine, completed by the tiles. When the network could not
  * be asked for a place, the tiles alone may still give it a match (an OSM object all the same);
  * without one it stays "failed" (the tiles only hold the notable places). Order of the input.
+ * Progressive: `onMatch` tells each place as soon as its batch has answered.
  */
 export async function findMatches(places: readonly PlaceRecord[], lookup: OsmLookup | null, opts: FindOptions = {}): Promise<PlaceMatch[]> {
   const tiles = (opts.tiles ?? []).map(tileCandidate).filter((c): c is OsmCandidate => c !== null);
   const radius = opts.radiusM ?? MATCH_RULES.maxDistanceM;
-  const outcomes = await matchPlaces(places.map(toImported), withTiles(lookup, tiles), {
-    ...(opts.signal && { signal: opts.signal }),
-    ...(opts.onProgress && { onProgress: opts.onProgress }),
-    radiusM: radius,
-  });
-  return places.map((p) => {
-    let o = outcomes.get(p.id);
+  const byId = new Map(places.map((p) => [p.id, p]));
+  const resolve = (p: PlaceRecord, o: MatchOutcome | undefined): PlaceMatch => {
     if ((!o || (o.kind === 'manual' && o.lookupFailed)) && tiles.length > 0) {
       const local = classify(toImported(p), tiles, radius);
       if (local.kind !== 'manual') o = local;
     }
     return matchOf(p, o, opts.isMine);
+  };
+  const outcomes = await matchPlaces(places.map(toImported), withTiles(lookup, tiles), {
+    ...opts.batching,
+    ...(opts.signal && { signal: opts.signal }),
+    ...(opts.onProgress && { onProgress: opts.onProgress }),
+    ...(opts.onLookupError && { onLookupError: opts.onLookupError }),
+    ...(opts.onLookupOk && { onLookupOk: opts.onLookupOk }),
+    ...(opts.cache && { cache: opts.cache }),
+    ...(opts.onMatch && {
+      onOutcome: (key: string, o: MatchOutcome, final: boolean) => {
+        const p = byId.get(key);
+        if (p) opts.onMatch!(resolve(p, o), final);
+      },
+    }),
+    radiusM: radius,
   });
+  return places.map((p) => resolve(p, outcomes.get(p.id)));
 }
 
 export function summarize(matches: readonly PlaceMatch[]): MatchSummary {
