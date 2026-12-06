@@ -38,6 +38,26 @@ All notable changes to TrianguLair are listed here. The format follows
 - **Cuisine as sub-tags.** When OpenStreetMap gives a restaurant's `cuisine` (`italian;pizza`), Edit offers to add it
   as sub-tags of my tag for its category ("Restaurant › Italian", "Italienne" in French), reusing a sub-tag I have and
   never adding one twice; the bulk tool offers "Add cuisines to N restaurants", listed before anything is added.
+- **Suggest colors for my tags.** In My tags, "Suggest colors" previews a default color for each tag (current →
+  suggested, and an icon for a tag without one), each ticked; untick the ones to leave as they are, and the other
+  suggestions move away from their colors. "Apply" changes them in one go, and one Undo puts them all back.
+- **A default color logic for tags.** The palette grows to 24 colors spread around the color wheel (rose, wine,
+  purple, navy, emerald, olive and brown added; the 17 existing colors keep their values), readable on the light and
+  the dark map. Each kind of place has its hues (food warm, drinks violet and purple, culture blue, nature green,
+  shopping pink, services grey…), and tags often on the same places are pushed apart, even within a family:
+  Restaurant red and Bar violet, Café orange and Bakery no longer two close oranges. Distances are perceptual
+  (CIEDE2000) and also checked as seen with a red/green color deficiency. A sub-tag gets a shade of its parent's
+  color.
+- **New tags get a little-used color.** A new tag (in My tags, from an import, or a cuisine sub-tag) gets the palette color least used
+  among my tags, preferring its kind’s hues and avoiding the colors of the tags it shares places with; a new
+  sub-tag gets the least used shade of its parent's color, away from its siblings. A shade of the parent is offered
+  next to the palette in the tag editor.
+- **New icons**: a lotus for spa, massage and wellness, and a washing machine for laundries and dry cleaners, plus
+  the categories other place apps have: rice bowl, pasta, taco, steak, fried egg (breakfast), cake, tea, microphone,
+  dance hall, funfair, monument, lighthouse, mosque, synagogue, Buddhist temple, mountain, island, kayak, ski,
+  sport, hairdresser, beauty, pharmacy, hospital, furniture, repair, bank, fuel, pets, children, school, car,
+  parking, bus, airplane, boat and friends (Material Design Icons, like the others). The icon picker has two new
+  groups, "Wellness & care" and "Services", and tag names suggest them ("Spa", "Laverie"…).
 
 ### Changed
 
@@ -50,6 +70,10 @@ All notable changes to TrianguLair are listed here. The format follows
   item), each credited with how it is tied to the place. Panoramax street views are gone, and `image=` links
   (often Mapillary or other street-level pictures) and Commons categories are no longer read: a place without such a
   tag fetches no photo at all.
+- Pins without a tag icon take a more precise icon from their OpenStreetMap category (spa, sauna, massage and
+  beauty salons: lotus; laundries and dry cleaners: washing machine; pharmacies, hospitals, parkings, stations,
+  airports, peaks, pubs, ice cream…). The Mapstr and Pin Drop imports know more of their icons (spa, massage,
+  laundry, pharmacy, parking, camping…) and give those places their category.
 
 ## [0.9.0-beta.18] - 2026-12-01
 

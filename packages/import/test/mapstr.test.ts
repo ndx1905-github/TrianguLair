@@ -164,6 +164,14 @@ describe('Mapstr: reading', () => {
     expect(mapstrIconCategory('museum')).toBe('tourism=museum');
     expect(mapstrIconCategory('ice_cream')).toBe('amenity=ice_cream');
     expect(mapstrIconCategory('tea')).toBeUndefined();
+    // Wellness and services (spa, massage, laundry) and Mapstr's other categories.
+    expect(mapstrIconCategory('spa')).toBe('leisure=spa');
+    expect(mapstrIconCategory('Massage')).toBe('shop=massage');
+    expect(mapstrIconCategory('laundry')).toBe('shop=laundry');
+    expect(mapstrIconCategory('dry-cleaning')).toBe('shop=dry_cleaning');
+    expect(mapstrIconCategory('pharmacy')).toBe('amenity=pharmacy');
+    expect(mapstrIconCategory('camping')).toBe('tourism=camp_site');
+    expect(mapstrIconCategory('unknown-thing')).toBeUndefined();
     expect(mapstrIconCategory(undefined)).toBeUndefined();
   });
 });

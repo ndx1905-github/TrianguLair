@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DataGate } from '../components/DataGate';
 import { ScreenHeader } from '../components/ScreenHeader';
+import { SuggestColors, type StyleChange } from '../components/SuggestColors';
 import { TagEditor, type TagDraft } from '../components/TagEditor';
 import { TagIcon } from '../components/TagIcon';
 import { Banner, Button, Pill, SectionTitle } from '../components/ui';
@@ -15,10 +16,10 @@ import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import type { FriendTagEntry } from '../tags/friendTags';
 import { buildTagTree, placeCounts, tagDeletionPreview } from '../tags/tree';
-import { isIconName } from '../theme/tags';
-import { UNTAGGED_COLOR } from '../theme/tags';
+import type { IconName } from '../theme/icons';
+import { isIconName, UNTAGGED_COLOR } from '../theme/tags';
 
-type Editing = { kind: 'edit'; id: string } | { kind: 'new'; parentId: string | null } | null;
+type Editing = { kind: 'edit'; id: string } | { kind: 'new'; parentId: string | null } | { kind: 'suggest' } | null;
 
 /**
  * Tag management (T-108): my tags as a tree with their color, icon, number of
@@ -40,6 +41,8 @@ function TagsScreen() {
   const [editing, setEditing] = useState<Editing>(() => (params.edit && byId.has(params.edit) ? { kind: 'edit', id: params.edit } : null));
   const [deleted, setDeleted] = useState<{ id: string; name: string; parent: string | null } | null>(null);
   const [linking, setLinking] = useState<string | null>(null);
+  /** The last "Suggest colors" applied: the previous styles, for its undo. */
+  const [restyled, setRestyled] = useState<{ id: string; color: string; icon: IconName }[] | null>(null);
 
   const tree = useMemo(() => buildTagTree(tags), [tags]);
   const placeTagIds = useMemo(
@@ -86,6 +89,7 @@ function TagsScreen() {
     const name = byId.get(id)?.name ?? '';
     // One transaction: a sub-tag's places inherit its parent, its sub-tags move up (data package).
     const r = mutate((s) => s.deleteTag(id));
+    setRestyled(null);
     setDeleted({ id, name, parent: r.kind === 'inherited' ? (byId.get(r.parentId)?.name ?? null) : null });
     setEditing(null);
   };
@@ -97,13 +101,29 @@ function TagsScreen() {
       }),
     );
   };
+  const applySuggestion = (changes: StyleChange[]) => {
+    const before = changes.map((ch) => byId.get(ch.id)).filter((x): x is NonNullable<typeof x> => !!x).map((x) => ({ id: x.id, color: x.color, icon: x.icon }));
+    // One change: one undo puts every tag back.
+    mutate((s) => s.change((tx) => changes.forEach((ch) => tx.updateTag(ch.id, { color: ch.color, ...(ch.icon && { icon: ch.icon }) }))));
+    setRestyled(before);
+    setDeleted(null);
+    setEditing(null);
+  };
+  const undoSuggestion = () => {
+    if (!restyled) return;
+    const live = restyled.filter((x) => byId.has(x.id));
+    mutate((s) => s.change((tx) => live.forEach((x) => tx.updateTag(x.id, { color: x.color, icon: x.icon }))));
+    setRestyled(null);
+  };
   const link = (e: FriendTagEntry, myTagId: string | null) => {
     mutate((s) => s.setTagMapping(e.personId, e.name, myTagId));
     setLinking(null);
   };
 
   const editor =
-    editing !== null ? (
+    editing?.kind === 'suggest' ? (
+      <SuggestColors tags={tags} placeTagIds={placeTagIds} onApply={applySuggestion} onCancel={() => setEditing(null)} />
+    ) : editing !== null ? (
       <TagEditor
         key={editing.kind === 'edit' ? editing.id : `new-${editing.parentId ?? ''}`}
         tag={editing.kind === 'edit' ? (byId.get(editing.id) ?? null) : null}
@@ -131,9 +151,20 @@ function TagsScreen() {
           />
         </View>
       )}
+      {restyled && (
+        <View style={styles.undo}>
+          <Banner testID="suggest-applied">{t('tags.suggestApplied', { count: restyled.length })}</Banner>
+          <Button kind="secondary" label={t('tags.undo')} onPress={undoSuggestion} testID="suggest-undo" />
+        </View>
+      )}
       <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
         {t('tags.mainHint')}
       </Text>
+      {tree.length > 0 && (
+        <View style={[styles.wrap, { paddingHorizontal: 0, marginBottom: 10 }]}>
+          <Button kind="secondary" label={t('tags.suggest')} onPress={() => setEditing({ kind: 'suggest' })} testID="tag-suggest" />
+        </View>
+      )}
       {tree.length === 0 && (
         <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
           {t('tags.empty')}

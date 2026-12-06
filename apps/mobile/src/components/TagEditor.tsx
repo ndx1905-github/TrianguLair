@@ -55,7 +55,7 @@ export function TagEditor({ tag, initialParentId = null, tags, onSave, onCancel,
   const byId = new Map(tags.map((x) => [x.id, x]));
   const [name, setName] = useState(tag?.name ?? '');
   const [parentId, setParentId] = useState<string | null>(tag ? tag.parentId : initialParentId);
-  const initial = tag ? { color: tag.color, icon: tag.icon } : suggestTagStyle('', tags);
+  const initial = tag ? { color: tag.color, icon: tag.icon } : suggestTagStyle('', tags, { parentId: initialParentId });
   const [color, setColor] = useState(initial.color);
   const [icon, setIcon] = useState<IconName>(initial.icon);
   const [picked, setPicked] = useState({ color: !!tag, icon: !!tag });
@@ -67,11 +67,24 @@ export function TagEditor({ tag, initialParentId = null, tags, onSave, onCancel,
   const onName = (v: string) => {
     setName(v);
     if (!tag && (!picked.color || !picked.icon)) {
-      const s = suggestTagStyle(v, tags);
+      const s = suggestTagStyle(v, tags, { parentId });
       if (!picked.color) setColor(s.color);
       if (!picked.icon) setIcon(s.icon);
     }
   };
+  // A new tag's default color follows its parent (a shade of it) until the user picks one.
+  const onParent = (id: string | null) => {
+    setParentId(id);
+    if (!tag && !picked.color) setColor(suggestTagStyle(name, tags, { parentId: id }).color);
+  };
+  const inPalette = (hex: string) => Object.values(PALETTE).some((p) => p.toUpperCase() === hex.toUpperCase());
+  // Colors outside the palette offered next to it: a shade of the parent's color, and the current color.
+  const shade = parentId ? suggestTagStyle(name, tags.filter((x) => x.id !== tag?.id), { parentId }).color.toUpperCase() : null;
+  const extras: { hex: string; label: string; id: string }[] = [];
+  if (shade && !inPalette(shade)) extras.push({ hex: shade, label: t('color.shade'), id: 'shade' });
+  for (const hex of [tag?.color, color]) {
+    if (hex && !inPalette(hex) && !extras.some((e) => e.hex === hex.toUpperCase())) extras.push({ hex: hex.toUpperCase(), label: t('color.custom'), id: 'custom' });
+  }
   const submit = () => {
     setTouched(true);
     if (problem) return;
@@ -111,14 +124,14 @@ export function TagEditor({ tag, initialParentId = null, tags, onSave, onCancel,
 
       <SectionTitle>{t('tags.parent')}</SectionTitle>
       <View style={styles.wrap}>
-        <Pill label={t('tags.noParent')} selected={parentId === null} onPress={() => setParentId(null)} testID="tag-parent-none" />
+        <Pill label={t('tags.noParent')} selected={parentId === null} onPress={() => onParent(null)} testID="tag-parent-none" />
         {parents.map((n) => (
           <Pill
             key={n.tag.id}
             label={n.path.join(PATH_SEPARATOR)}
             color={n.tag.color}
             selected={parentId === n.tag.id}
-            onPress={() => setParentId(n.tag.id)}
+            onPress={() => onParent(n.tag.id)}
             testID={`tag-parent-${n.tag.name}`}
           />
         ))}
@@ -126,6 +139,25 @@ export function TagEditor({ tag, initialParentId = null, tags, onSave, onCancel,
 
       <SectionTitle>{t('tags.color')}</SectionTitle>
       <View style={styles.wrap} accessibilityRole="radiogroup">
+        {extras.map((e) => {
+          const on = color.toUpperCase() === e.hex;
+          return (
+            <Pressable
+              key={e.hex}
+              onPress={() => {
+                setColor(e.hex);
+                setPicked((p) => ({ ...p, color: true }));
+              }}
+              style={[styles.swatchRing, { borderColor: on ? c.text : 'transparent' }]}
+              accessibilityRole="radio"
+              aria-checked={on}
+              accessibilityLabel={t('tags.colorA11y', { name: e.label })}
+              testID={`tag-color-${e.id}`}
+            >
+              <View style={[styles.swatch, { backgroundColor: e.hex }]} />
+            </Pressable>
+          );
+        })}
         {(Object.entries(PALETTE) as [keyof typeof PALETTE, string][]).map(([key, hex]) => {
           const on = color.toUpperCase() === hex.toUpperCase();
           return (

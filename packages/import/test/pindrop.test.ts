@@ -184,6 +184,9 @@ describe('Pin Drop: reading', () => {
     expect(pinDropIconCategory('bed')).toBe('tourism=hotel');
     expect(pinDropIconCategory('cart-shopping')).toBe('shop=supermarket');
     expect(pinDropIconCategory('hotdog')).toBe('amenity=fast_food');
+    expect(pinDropIconCategory('spa')).toBe('leisure=spa');
+    expect(pinDropIconCategory('fa-soap')).toBe('shop=laundry');
+    expect(pinDropIconCategory('square-parking')).toBe('amenity=parking');
     for (const i of ['sparkles', 'hand', 'thought-bubble', null, undefined]) expect(pinDropIconCategory(i)).toBeUndefined();
   });
 });

@@ -41,7 +41,7 @@ export function CuisineSection({ place, save }: { place: PlaceRecord; save: Save
           kind="secondary"
           label={t('cuisineTags.add', { count: plan.items.length })}
           onPress={() => {
-            mutate((s) => s.change((tx) => applyCuisinePlans(tx, [{ placeId: place.id, plan }]), 'cuisine sub-tags'));
+            mutate((s) => s.change((tx) => applyCuisinePlans(tx, [{ placeId: place.id, plan }], tags), 'cuisine sub-tags'));
             setDone(t('cuisineTags.added', { names: plan.items.map((i) => i.name).join(', '), parent: plan.parent.name }));
           }}
           testID="cuisine-add"

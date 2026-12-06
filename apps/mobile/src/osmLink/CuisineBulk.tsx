@@ -46,7 +46,7 @@ export function CuisineBulk({ placeIds }: { placeIds: readonly string[] }) {
             <Button
               label={t('cuisineTags.bulkConfirm', { count: plans.length })}
               onPress={() => {
-                const r = mutate((s) => s.change((tx) => applyCuisinePlans(tx, plans), 'cuisine sub-tags'));
+                const r = mutate((s) => s.change((tx) => applyCuisinePlans(tx, plans, tags), 'cuisine sub-tags'));
                 setDone(t('cuisineTags.bulkDone', { count: r.places }));
               }}
               testID="cuisine-bulk-confirm"

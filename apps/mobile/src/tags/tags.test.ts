@@ -4,7 +4,11 @@ import type { FriendTagRow } from '@triangulair/data';
 import type { AppTag } from '../places/model';
 import { PALETTE } from '../theme/tags';
 import { buildFriendTagIndex, friendTagKey, normalizeTagName, resolveFriendTag } from './friendTags';
-import { suggestTagStyle } from './suggest';
+import { colorDeltaE, shadesOf, tagColorDistance } from '@triangulair/data';
+
+import { applyCuisinePlans } from './cuisine';
+import { ALL_TAG_ICONS, ICON_GROUPS } from './iconSet';
+import { suggestIcon, suggestTagStyle, suggestTagStyles } from './suggest';
 import { buildTagTree, canReparent, descendantIds, parentOptions, placeCounts, tagDeletionPreview, tagPath, validateTagName } from './tree';
 
 const tag = (id: string, name: string, parentId: string | null = null, color: string = PALETTE.red): AppTag => ({ id, name, color, icon: 'restaurant', parentId, osmCategories: [] });
@@ -68,12 +72,86 @@ describe('suggested color and icon', () => {
     expect(suggestTagStyle('Sushi bar').icon).toBe('noodles');
     expect(suggestTagStyle('Bars à cocktails').icon).toBe('bar');
     expect(suggestTagStyle('Coins secrets').icon).toBe('fallback');
+    // The new icons: lotus for spa and massage, a washing machine for laundries.
+    expect(suggestTagStyle('Spa & massages').icon).toBe('lotus');
+    expect(suggestTagStyle('Hammam').icon).toBe('lotus');
+    expect(suggestTagStyle('Laveries').icon).toBe('laundry');
+    expect(suggestTagStyle('Pressing').icon).toBe('laundry');
+    expect(suggestTagStyle('Brunch').icon).toBe('egg');
+    expect(suggestTagStyle('Pharmacies').icon).toBe('pharmacy');
+    expect(suggestTagStyle('Aéroports').icon).toBe('airplane');
   });
 
-  it('avoids a color another tag already uses', () => {
+  it('a new tag gets the least used color, preferring its family', () => {
     expect(suggestTagStyle('Pizza', []).color).toBe(PALETTE.red);
-    expect(suggestTagStyle('Pizza', [{ color: PALETTE.red }]).color).toBe(PALETTE.pink);
-    expect(suggestTagStyle('Coins secrets', [{ color: PALETTE.red }, { color: PALETTE.pink }]).color).toBe(PALETTE.fuchsia);
+    // Red is taken: the next food color, unused.
+    expect(suggestTagStyle('Pizza', [{ color: PALETTE.red }]).color).toBe(PALETTE.orange);
+    // No family: an unused palette color.
+    const c = suggestTagStyle('Coins secrets', [{ color: PALETTE.red }, { color: PALETTE.pink }]).color;
+    expect([PALETTE.red, PALETTE.pink]).not.toContain(c);
+    expect(Object.values(PALETTE)).toContain(c);
+    // A bar keeps away from a restaurant red: violet.
+    expect(suggestTagStyle('Bar', [{ color: PALETTE.red }]).color).toBe(PALETTE.violet);
+  });
+
+  it('a new sub-tag gets a shade of its parent, away from its siblings', () => {
+    const tags = [tag('r', 'Restaurant')];
+    const pizza = suggestTagStyle('Pizza', tags, { parentId: 'r' }).color;
+    expect(shadesOf(PALETTE.red)).toContain(pizza);
+    const sushi = suggestTagStyle('Sushi', [...tags, tag('p', 'Pizza', 'r', pizza)], { parentId: 'r' }).color;
+    expect(shadesOf(PALETTE.red)).toContain(sushi);
+    expect(colorDeltaE(pizza, sushi)).toBeGreaterThan(6);
+  });
+
+  it('an icon from the name, else from an OSM category', () => {
+    expect(suggestIcon({ name: 'Coins secrets', osmCategories: ['shop=laundry'] })).toBe('laundry');
+    expect(suggestIcon({ name: 'Détente', osmCategories: ['leisure=spa'] })).toBe('lotus');
+    expect(suggestIcon({ name: 'Coins secrets' })).toBeNull();
+  });
+});
+
+describe('"Suggest colors": the preview', () => {
+  const mine: AppTag[] = [
+    { id: 'r', name: 'Restaurant', color: PALETTE.violet, icon: 'restaurant', parentId: null, osmCategories: [] },
+    { id: 'b', name: 'Bar', color: PALETTE.indigo, icon: 'bar', parentId: null, osmCategories: [] },
+    { id: 'm', name: 'Musées', color: PALETTE.blue, icon: 'museum', parentId: null, osmCategories: [] },
+    { id: 's', name: 'Spa', color: PALETTE.pink, icon: 'fallback', parentId: null, osmCategories: [] },
+    { id: 'p', name: 'Pizza', color: PALETTE.orange, icon: 'pizza', parentId: 'r', osmCategories: [] },
+  ];
+  const places = [['r', 'b'], ['r', 'b'], ['r', 'b'], ['m'], ['p'], ['s']];
+
+  it('one row per tag in tree order, with the suggested color and an icon for tags without one', () => {
+    const rows = suggestTagStyles(mine, places);
+    expect(rows.map((r) => r.tag.name)).toEqual(['Bar', 'Musées', 'Restaurant', 'Pizza', 'Spa']);
+    const by = new Map(rows.map((r) => [r.tag.id, r]));
+    expect(by.get('r')).toMatchObject({ color: PALETTE.red, changed: true, icon: null });
+    expect(by.get('b')).toMatchObject({ color: PALETTE.violet, changed: true });
+    // Already right: unchanged.
+    expect(by.get('m')).toMatchObject({ color: PALETTE.blue, changed: false, icon: null });
+    // No icon: lotus suggested.
+    expect(by.get('s')?.icon).toBe('lotus');
+    // The sub-tag: a shade of the parent's new red.
+    expect(shadesOf(PALETTE.red)).toContain(by.get('p')!.color);
+    expect(tagColorDistance(by.get('r')!.color, by.get('b')!.color)).toBeGreaterThan(30);
+  });
+
+  it('an unticked tag keeps its color, and the others avoid it', () => {
+    const rows = suggestTagStyles(mine, places, new Set(['r']));
+    const by = new Map(rows.map((r) => [r.tag.id, r]));
+    expect(by.get('r')).toMatchObject({ color: PALETTE.violet, changed: false });
+    expect(by.get('b')!.color).not.toBe(PALETTE.violet);
+    expect(tagColorDistance(by.get('b')!.color, PALETTE.violet)).toBeGreaterThan(15);
+    // Pizza: a shade of the kept violet.
+    expect(shadesOf(PALETTE.violet)).toContain(by.get('p')!.color);
+  });
+});
+
+describe('icon set', () => {
+  it('offers the new icons in the picker, each once', () => {
+    for (const i of ['lotus', 'laundry', 'steak', 'cake', 'mountain', 'pharmacy', 'airplane', 'friends'] as const) expect(ALL_TAG_ICONS).toContain(i);
+    expect(new Set(ALL_TAG_ICONS).size).toBe(ALL_TAG_ICONS.length);
+    expect(ICON_GROUPS.find((g) => g.id === 'wellness')?.icons[0]).toBe('lotus');
+    expect(ICON_GROUPS.find((g) => g.id === 'services')?.icons[0]).toBe('laundry');
   });
 });
 
@@ -113,5 +191,18 @@ describe("friends' tags", () => {
       ['Bars', 1, 'b', null],
     ]);
     expect(idx.entries[0]!.personName).toBe('Léa');
+  });
+});
+
+describe('cuisine sub-tags get a color', () => {
+  it('each new one a different shade of its parent', () => {
+    const created: { name: string; parentId: string; color?: string }[] = [];
+    const w = { createTag: (i: { name: string; parentId: string; color?: string }) => (created.push(i), `n${created.length}`), addSaveTag: () => {} };
+    const parent = { id: 'r', name: 'Restaurant', parentId: null, osmCategories: [] };
+    const plan = { parent, items: [{ value: 'italian', name: 'Italian', tagId: null }, { value: 'pizza', name: 'Pizza', tagId: null }] };
+    applyCuisinePlans(w, [{ placeId: 'p1', plan }], [tag('r', 'Restaurant')]);
+    expect(created).toHaveLength(2);
+    for (const c of created) expect(shadesOf(PALETTE.red)).toContain(c.color);
+    expect(created[0]!.color).not.toBe(created[1]!.color);
   });
 });

@@ -14,6 +14,7 @@ export * from './lang.ts';
 export * from './dedup.ts';
 export * from './filter.ts';
 export * from './place.ts';
+export * from './tagPalette.ts';
 export { migrate, detectCapabilities, readCapabilities, rebuildIndexes, SCHEMA_VERSION } from './sqlite/schema.ts';
 export type { Capabilities, MigrateOptions } from './sqlite/schema.ts';
 export { Repository, parseTheirTags } from './sqlite/repository.ts';

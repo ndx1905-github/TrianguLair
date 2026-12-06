@@ -5,7 +5,7 @@
  * when I have one by that name (in either language), never twice, and only when I confirm.
  * Pure, unit-tested.
  */
-import { normalizeText } from '@triangulair/data';
+import { normalizeText, pickNewTagColor, type PaletteTag } from '@triangulair/data';
 
 import type { Locale } from '../i18n/core';
 
@@ -187,7 +187,7 @@ export function cuisinePlan(
 
 /** The edits of my data `applyCuisinePlans` needs (a DataStore satisfies it). */
 export interface CuisineWriter {
-  createTag(input: { name: string; parentId: string }): string;
+  createTag(input: { name: string; parentId: string; color?: string }): string;
   addSaveTag(placeId: string, tagId: string): void;
 }
 
@@ -196,8 +196,14 @@ export interface CuisineWriter {
  * the first place is reused by the next ones). Call it inside one change of my document.
  * Returns how many sub-tags were created and how many places got one.
  */
-export function applyCuisinePlans(w: CuisineWriter, plans: readonly { placeId: string; plan: CuisinePlan }[]): { created: number; places: number } {
+export function applyCuisinePlans(
+  w: CuisineWriter,
+  plans: readonly { placeId: string; plan: CuisinePlan }[],
+  /** My tags with their colors: a new sub-tag then gets the least used shade of its parent's color (tagPalette.ts). */
+  myTags?: readonly PaletteTag[],
+): { created: number; places: number } {
   const made = new Map<string, string>();
+  const known: PaletteTag[] = myTags ? [...myTags] : [];
   let created = 0;
   let places = 0;
   for (const { placeId, plan } of plans) {
@@ -206,7 +212,9 @@ export function applyCuisinePlans(w: CuisineWriter, plans: readonly { placeId: s
       const key = `${plan.parent.id}\n${normalizeText(item.name)}`;
       let id = item.tagId ?? made.get(key) ?? null;
       if (!id) {
-        id = w.createTag({ name: item.name, parentId: plan.parent.id });
+        const color = myTags ? pickNewTagColor(known, { parentId: plan.parent.id, name: item.name }) : undefined;
+        id = w.createTag({ name: item.name, parentId: plan.parent.id, ...(color && { color }) });
+        if (color) known.push({ id, parentId: plan.parent.id, color });
         made.set(key, id);
         created++;
       }
