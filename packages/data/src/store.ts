@@ -52,7 +52,7 @@ export interface OpenStoreOptions {
 }
 
 /** Bump when the projection code changes in a way that needs a rebuild. */
-export const PROJECTION_VERSION = 7;
+export const PROJECTION_VERSION = 8;
 
 /** Encoding of the chunks in `doc_chunks` (recorded in `meta.doc_format`). */
 export const DOC_FORMAT = 'yjs-update-v1';
@@ -371,6 +371,10 @@ export class DataStore {
   }
   removeMedia(placeId: string, mediaId: string, opts: { quiet?: boolean } = {}): void {
     this.change((tx) => tx.removeMedia(placeId, mediaId, opts));
+  }
+  /** Makes one of my photos "Only me" or shared with the place (DocTx.setMediaPrivate). */
+  setMediaPrivate(placeId: string, mediaId: string, priv: boolean): void {
+    this.change((tx) => tx.setMediaPrivate(placeId, mediaId, priv));
   }
   setMediaUpload(placeId: string, mediaId: string, upload: MediaUpload | null): void {
     this.change((tx) => tx.setMediaUpload(placeId, mediaId, upload));

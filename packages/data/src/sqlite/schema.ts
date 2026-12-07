@@ -325,6 +325,15 @@ ALTER TABLE media ADD COLUMN lon REAL;
 ALTER TABLE media ADD COLUMN taken_at INTEGER;
 `;
 
+/**
+ * Version 8: a photo of mine kept for my own devices (`private`, "Only me";
+ * MediaRecord). The projection is rebuilt after the upgrade
+ * (PROJECTION_VERSION 8).
+ */
+const V8 = `
+ALTER TABLE media ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
+`;
+
 const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -369,6 +378,12 @@ const MIGRATIONS: readonly Migration[] = [
     version: 7,
     up(db) {
       db.exec(V7);
+    },
+  },
+  {
+    version: 8,
+    up(db) {
+      db.exec(V8);
     },
   },
 ];

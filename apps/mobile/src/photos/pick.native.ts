@@ -17,11 +17,12 @@
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { File, Paths } from 'expo-file-system';
-import { MAX_PHOTO_BYTES, MAX_PHOTO_SIDE, MAX_THUMB_BYTES, MAX_THUMB_SIDE, type PhotoInput } from '@triangulair/sync';
+import { MAX_PHOTO_BYTES, MAX_PHOTO_SIDE, MAX_THUMB_BYTES, MAX_THUMB_SIDE } from '@triangulair/sync';
 
 import { metaFromPickerExif, type PhotoMeta } from './location';
 import { encodeToFit, fitSize, fromBase64, type QualitySpec } from './model';
-import { PhotoPermissionError, PhotoProcessError, type Picked, type PickSource } from './pick.types';
+import { errorText } from './decode';
+import { PhotoPermissionError, PhotoProcessError, type Picked, type PickSource, type Processed } from './pick.types';
 
 export async function pickImage(from: PickSource): Promise<Picked | null> {
   const perm = from === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -36,7 +37,15 @@ export async function pickImage(from: PickSource): Promise<Picked | null> {
   };
   const res = from === 'camera' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
   const a = res.canceled ? null : res.assets[0];
-  return a ? { uri: a.uri, width: a.width, height: a.height, meta: metaFromPickerExif(a.exif) } : null;
+  if (!a) return null;
+  // Never fatal: an EXIF this reader does not understand gives no position.
+  let meta: PhotoMeta | null = null;
+  try {
+    meta = metaFromPickerExif(a.exif);
+  } catch {
+    meta = null;
+  }
+  return { uri: a.uri, width: a.width, height: a.height, meta };
 }
 
 /** Where and when the picked photo was taken (the picker's EXIF), null when it does not say. */
@@ -63,11 +72,16 @@ async function encode(uri: string, w: number, h: number, side: number, quality: 
   const ref = await ctx.renderAsync();
   const out = await ref.saveAsync({ format: SaveFormat.WEBP, compress: quality, base64: true });
   discard(out.uri);
-  if (!out.base64) throw new PhotoProcessError('encode', 'no image data');
+  if (!out.base64) throw new PhotoProcessError('encode', 'no image data', 'encode');
   return { bytes: fromBase64(out.base64), width: out.width, height: out.height };
 }
 
-export async function processImage(p: Picked, q: QualitySpec): Promise<PhotoInput> {
+/** The first bytes of the picked file (the card's "Details"): not read on the phone. */
+export async function pickedHead(_p: Picked): Promise<Uint8Array | null> {
+  return null;
+}
+
+export async function processImage(p: Picked, q: QualitySpec): Promise<Processed> {
   try {
     const at = (side: number, quality: number) => encode(p.uri, p.width, p.height, side, quality);
     const full = await encodeToFit(at, { side: q.side, quality: q.quality, maxSide: MAX_PHOTO_SIDE, maxBytes: MAX_PHOTO_BYTES });
@@ -75,7 +89,8 @@ export async function processImage(p: Picked, q: QualitySpec): Promise<PhotoInpu
     return { full: full.bytes, thumb: thumb.bytes, width: full.width, height: full.height };
   } catch (e) {
     if (e instanceof PhotoProcessError) throw e;
-    throw new PhotoProcessError('format', e instanceof Error ? e.message : String(e));
+    // The manipulator decodes and encodes in one call: reported as the decoding step.
+    throw new PhotoProcessError('format', errorText(e), 'img decode');
   } finally {
     discard(p.uri);
   }
@@ -85,7 +100,7 @@ export async function processImage(p: Picked, q: QualitySpec): Promise<PhotoInpu
  * A photo downloaded during an import: written to a temporary file of the app's cache folder (the
  * manipulator reads files), measured, then processed like a picked one (which deletes that file).
  */
-export async function processDownloaded(bytes: Uint8Array, _mime: string | undefined, q: QualitySpec): Promise<PhotoInput> {
+export async function processDownloaded(bytes: Uint8Array, _mime: string | undefined, q: QualitySpec): Promise<Processed> {
   const f = new File(Paths.cache, `import-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}.img`);
   try {
     f.create();
@@ -95,6 +110,6 @@ export async function processDownloaded(bytes: Uint8Array, _mime: string | undef
   } catch (e) {
     discard(f.uri);
     if (e instanceof PhotoProcessError) throw e;
-    throw new PhotoProcessError('format', e instanceof Error ? e.message : String(e));
+    throw new PhotoProcessError('format', errorText(e), 'img decode');
   }
 }

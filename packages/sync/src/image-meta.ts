@@ -9,7 +9,7 @@
  * might still write, and `imageMetadata` tells what is left (the sync layer refuses an image that
  * still carries any).
  *
- * - JPEG: APP1 (Exif, XMP), APP2 other than an ICC colour profile (MPF, FlashPix), APP3–APP15 (IPTC in
+ * - JPEG: APP1 (Exif, XMP) other than the bare orientation block below, APP2 other than an ICC colour profile (MPF, FlashPix), APP3–APP15 (IPTC in
  *   APP13, maker data) and COM segments are removed, before the first scan and between scans
  *   (progressive JPEG); APP0 (JFIF) and ICC profiles are kept. Bytes after the end of the image are
  *   removed too (cameras append secondary images there, with their own Exif; review photos F-05).
@@ -22,6 +22,31 @@ export type ImageFormat = 'image/webp' | 'image/avif' | 'image/jpeg';
 export type MetadataKind = 'exif' | 'xmp' | 'iptc' | 'comment' | 'trailer' | 'other';
 
 const ascii = (b: Uint8Array, o: number, n: number) => String.fromCharCode(...b.subarray(o, o + n));
+
+/**
+ * The only Exif block an image may keep: a JPEG APP1 segment holding nothing but the orientation
+ * (one IFD0 entry, tag 0x0112, no other IFD), exactly as `jpegOrientationSegment` writes it. A photo
+ * the app stores as is (its last resort when the browser cannot re-encode it) keeps its rotation
+ * this way; it says nothing about the device, the place or the time.
+ */
+export function jpegOrientationSegment(orientation: number): Uint8Array {
+  if (!Number.isInteger(orientation) || orientation < 1 || orientation > 8) throw new RangeError('orientation must be 1 to 8');
+  // FF E1, length 34; "Exif\0\0"; TIFF big-endian header, IFD0 at 8; 1 entry: 0x0112 SHORT ×1 = o; next IFD 0.
+  return Uint8Array.from([
+    0xff, 0xe1, 0x00, 0x22, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00, 0x4d, 0x4d, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x08, 0x00, 0x01, 0x01, 0x12, 0x00, 0x03,
+    0x00, 0x00, 0x00, 0x01, 0x00, orientation, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+  ]);
+}
+
+/** Whether the segment at `o` (its FF marker) is exactly an orientation block (`jpegOrientationSegment`). */
+function isOrientationOnly(b: Uint8Array, o: number, end: number): boolean {
+  if (end - o !== 36) return false;
+  const v = b[o + 29]!;
+  if (v < 1 || v > 8) return false;
+  const want = jpegOrientationSegment(v);
+  for (let i = 0; i < 36; i++) if (b[o + i] !== want[i]) return false;
+  return true;
+}
 
 /** The image format from its first bytes (null: not one of ours). */
 export function sniffImage(b: Uint8Array): ImageFormat | null {
@@ -129,7 +154,7 @@ function jpegLayout(b: Uint8Array): { segs: Seg[]; end: number } {
     let keep = true;
     let kind: MetadataKind = 'other';
     if (m === 0xe1) {
-      keep = false;
+      keep = isOrientationOnly(b, o, end);
       kind = ascii(b, o + 4, 4) === 'Exif' ? 'exif' : 'xmp';
     } else if (m === 0xe2) {
       keep = ascii(b, o + 4, 12) === 'ICC_PROFILE\0'; // MPF (secondary images), FlashPix: removed

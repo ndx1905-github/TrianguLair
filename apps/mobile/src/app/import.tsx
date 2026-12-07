@@ -225,12 +225,12 @@ function ImportScreen() {
         onProgress: (done, total) => setStep({ kind: 'writing', done, total }),
         // My photos from a TrianguLair archive: checked, stored on this device, uploaded at the next sync.
         ...(photos && {
-          addPhoto: (placeId: string, p: { images: { full: Uint8Array; thumb: Uint8Array }; width?: number | null; height?: number | null; createdAt?: number; lat?: number; lon?: number; takenAt?: number }) =>
+          addPhoto: (placeId: string, p: { images: { full: Uint8Array; thumb: Uint8Array }; width?: number | null; height?: number | null; createdAt?: number; lat?: number; lon?: number; takenAt?: number; private?: boolean }) =>
             photos.add(
               placeId,
               // Where and when it was taken, as exported (kept then because it was at the place).
               { full: p.images.full, thumb: p.images.thumb, width: p.width ?? 0, height: p.height ?? 0, ...(p.lat !== undefined && p.lon !== undefined && { lat: p.lat, lon: p.lon, ...(p.takenAt !== undefined && { takenAt: p.takenAt }) }) },
-              p.createdAt !== undefined ? { createdAt: p.createdAt } : {},
+              { ...(p.createdAt !== undefined && { createdAt: p.createdAt }), ...(p.private === true && { private: true }) },
             ),
         }),
         // Photos on the source app's server, when the preview asked for them: shrunk like a picked photo.

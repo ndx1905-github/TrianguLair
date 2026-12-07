@@ -1314,6 +1314,12 @@ export class SyncController implements StorageMoveHooks {
     return this.d.state.get<string[]>(LOG_KEY) ?? [];
   }
 
+  /** Adds a line to the technical log, newest first (error names and steps only: never content, keys or positions). */
+  note(line: string): void {
+    const log = this.d.state.get<string[]>(LOG_KEY) ?? [];
+    this.d.state.set(LOG_KEY, [line.slice(0, 600), ...log].slice(0, LOG_MAX));
+  }
+
   /** Space used on my storage by content type (sync status screen; null without a storage I write to, or when it cannot list). */
   async spaceUsed(): Promise<SpaceUsed | null> {
     const own = this.wiped ? null : this.engine?.own;

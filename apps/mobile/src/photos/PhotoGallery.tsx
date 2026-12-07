@@ -7,22 +7,30 @@
  *
  * Adding a photo: where and when it was taken (its EXIF, read before re-encoding) is kept on the
  * photo only when that is within AT_PLACE_M of this place; a photo taken elsewhere loses it, and a
- * note says so. Device details and every other EXIF field are always removed.
+ * note says so. Device details and every other EXIF field are always removed. Reading the EXIF is
+ * never fatal (no position then).
+ *
+ * Visibility of a new photo on a shared place: "Shared with the place" or "Only me" (encrypted for
+ * my own devices only, never in a friend's pack; the Settings choose the default). A failure says
+ * which step failed, with a copyable "Details" line (also in the technical log).
  */
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { PhotoError, isFollowId, type PhotoItem, type Photos } from '@triangulair/sync';
+import * as Clipboard from 'expo-clipboard';
+import { isFollowId, type PhotoItem, type Photos } from '@triangulair/sync';
 
-import { Banner, Button, SectionTitle } from '../components/ui';
+import { Banner, Button, SectionTitle, Segmented } from '../components/ui';
 import { formatDistance, type Translator } from '../places/card';
 import { useData } from '../data/DataProvider';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { useMaybeSync } from '../sync/SyncProvider';
-import { QUALITY, photoQuality } from './model';
-import { decidePosition, takenHere } from './location';
-import { photoMeta, pickImage, processImage } from './pick';
-import { PhotoPermissionError, PhotoProcessError, type PickSource } from './pick.types';
+import { classifyAddError, describeFailure, photoLogLine, type AddPhase } from './addError';
+import { diagnosticsLine } from './decode';
+import { QUALITY, photoQuality, photosPrivateByDefault } from './model';
+import { decidePosition, takenHere, type PositionDecision } from './location';
+import { photoMeta, pickImage, pickedHead, processImage } from './pick';
+import { PhotoPermissionError, type PickSource } from './pick.types';
 import { PhotoViewer } from './PhotoViewer';
 import { usePhotoImage, usePhotosService } from './usePhotos';
 
@@ -39,7 +47,10 @@ export function PhotoGallery({ placeId, mine, readOnly = false }: { placeId: str
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [details, setDetails] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
+  const [visibility, setVisibility] = useState<'shared' | 'private'>(() => (photosPrivateByDefault() ? 'private' : 'shared'));
   const items = useMemo(() => (svc ? svc.list(placeId) : []), [svc, placeId, version]); // eslint-disable-line react-hooks/exhaustive-deps
   const groups = useMemo(() => {
     const out: { owner: string; mine: boolean; items: PhotoItem[] }[] = [];
@@ -58,9 +69,14 @@ export function PhotoGallery({ placeId, mine, readOnly = false }: { placeId: str
   const publishes = !!sync?.snapshot?.publishes;
   const waitingText = !publishes ? t('photos.waitingLocal') : status?.problem?.kind === 'quota' ? t('photos.waitingQuota') : t('photos.waiting');
 
+  // A private place: every photo is for my devices only anyway.
+  const placeShared = repo.getMySaveForPlace(placeId)?.sharing === 'friends';
+
   const add = async (from: PickSource) => {
     setError(null);
     setNote(null);
+    setDetails(null);
+    setCopied(false);
     let picked;
     try {
       picked = await pickImage(from);
@@ -70,21 +86,48 @@ export function PhotoGallery({ placeId, mine, readOnly = false }: { placeId: str
     }
     if (!picked) return;
     setBusy(true);
+    let phase: AddPhase = 'process';
     try {
-      const [meta, input] = await Promise.all([photoMeta(picked), processImage(picked, QUALITY[photoQuality()])]);
+      // EXIF never stops a photo: unreadable, it gives no position.
+      const [meta, processed] = await Promise.all([photoMeta(picked).catch(() => null), processImage(picked, QUALITY[photoQuality()])]);
+      const { fallback, ...input } = processed;
       // Its position only when it was taken at this place (an image never keeps it: re-encoded).
-      const at = decidePosition(meta, repo.getPlace(placeId)?.geometry);
+      let at: PositionDecision = { kind: 'none' };
+      try {
+        at = decidePosition(meta, repo.getPlace(placeId)?.geometry);
+      } catch {
+        at = { kind: 'none' };
+      }
       const position = at.kind === 'kept' ? { lat: at.lat, lon: at.lon, ...(at.takenAt !== undefined && { takenAt: at.takenAt }) } : {};
+      phase = 'save';
       // Through mutate: the card redraws and the edit is published like any other.
-      mutate(() => svc.add(placeId, { ...input, ...position }));
+      mutate(() => svc.add(placeId, { ...input, ...position }, { private: visibility === 'private' }));
       if (at.kind === 'far') setNote(t('photos.positionDropped', { distance: formatDistance(at.distanceM, tr) ?? '' }));
+      if (fallback) {
+        // Stored as it is (the browser could not convert it): worth a line for a later report.
+        const head = await pickedHead(picked);
+        sync?.note(photoLogLine('stored as is', describeFailure(picked, head, fallback), Date.now()));
+      }
     } catch (e) {
-      // Never refused for its size (made to fit when processed): only a file that is not an image.
-      if (e instanceof PhotoProcessError && e.code === 'heic') setError(t('photos.error.heic'));
-      else if (e instanceof PhotoProcessError || (e instanceof PhotoError && e.code !== 'no-save')) setError(t('photos.error.format'));
-      else setError(t('photos.error.other'));
+      // Never refused for its size (made to fit when processed). Each step has its own message.
+      const f = classifyAddError(e, phase);
+      setError(t(f.key));
+      const head = await pickedHead(picked);
+      const d = describeFailure(picked, head, f);
+      setDetails(diagnosticsLine(d));
+      sync?.note(photoLogLine('not added', d, Date.now()));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const copyDetails = async () => {
+    if (!details) return;
+    try {
+      await Clipboard.setStringAsync(details);
+      setCopied(true);
+    } catch {
+      setCopied(false);
     }
   };
 
@@ -118,6 +161,26 @@ export function PhotoGallery({ placeId, mine, readOnly = false }: { placeId: str
       ))}
       {mine && !readOnly && (
         <View style={{ gap: 6, marginTop: 8 }}>
+          {placeShared ? (
+            <View style={{ gap: 4 }}>
+              <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
+                {t('photos.visibility')}
+              </Text>
+              <Segmented
+                options={[
+                  { value: 'shared' as const, label: t('photos.visibility.shared') },
+                  { value: 'private' as const, label: `🔒 ${t('photos.visibility.private')}` },
+                ]}
+                value={visibility}
+                onChange={setVisibility}
+                testID="photo-visibility"
+              />
+            </View>
+          ) : (
+            <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="photo-place-private">
+              {t('photos.visibility.placePrivate')}
+            </Text>
+          )}
           <View style={styles.actions}>
             <Button kind="secondary" label={t('photos.camera')} onPress={() => void add('camera')} disabled={busy} testID="photo-camera" />
             <Button kind="secondary" label={t('photos.library')} onPress={() => void add('library')} disabled={busy} testID="photo-add" />
@@ -147,6 +210,18 @@ export function PhotoGallery({ placeId, mine, readOnly = false }: { placeId: str
           <Banner tone="warning" testID="photo-error">
             {error}
           </Banner>
+          {details && (
+            <View style={styles.details}>
+              <Text selectable style={[styles.detailsText, { color: c.textMuted }]} maxFontSizeMultiplier={1.5} testID="photo-error-details">
+                {t('photos.error.details', { details })}
+              </Text>
+              <Pressable onPress={() => void copyDetails()} accessibilityRole="button" hitSlop={8} testID="photo-error-copy">
+                <Text style={[styles.detailsText, { color: c.accent, fontWeight: '600' }]} maxFontSizeMultiplier={1.5}>
+                  {copied ? t('photos.error.copied') : t('photos.error.copy')}
+                </Text>
+              </Pressable>
+            </View>
+          )}
         </View>
       )}
       {open !== null && items[open] && (
@@ -161,6 +236,8 @@ export function PhotoGallery({ placeId, mine, readOnly = false }: { placeId: str
             mutate(() => svc.remove(placeId, it.id));
             setOpen(null);
           }}
+          onPrivate={(it, priv) => mutate(() => svc.setPrivate(placeId, it.id, priv))}
+          placeShared={placeShared}
         />
       )}
     </View>
@@ -178,7 +255,7 @@ function Thumb({ svc, item, label, waiting, refreshKey, onPress }: { svc: Photos
   const { t } = useI18n();
   const img = usePhotoImage(svc, item.id, 'thumb', refreshKey);
   return (
-    <Pressable onPress={onPress} accessibilityRole="imagebutton" accessibilityLabel={waiting ? `${label}. ${waiting}` : label} testID={`photo-thumb-${item.id}`}>
+    <Pressable onPress={onPress} accessibilityRole="imagebutton" accessibilityLabel={[label, item.private ? t('photos.privateA11y') : null, waiting].filter(Boolean).join('. ')} testID={`photo-thumb-${item.id}`}>
       <View style={[styles.thumb, { backgroundColor: c.surfaceAlt, borderColor: c.border }]}>
         {img.kind === 'ready' ? (
           <Image source={{ uri: img.uri }} style={styles.thumb} resizeMode="cover" testID="photo-thumb-image" />
@@ -190,6 +267,13 @@ function Thumb({ svc, item, label, waiting, refreshKey, onPress }: { svc: Photos
           </Text>
         )}
       </View>
+      {item.private && (
+        <View style={[styles.lock, { backgroundColor: c.surface, borderColor: c.border }]} accessibilityLabel={t('photos.privateA11y')} testID="photo-private-badge">
+          <Text style={{ fontSize: 11 }} maxFontSizeMultiplier={1.2}>
+            🔒
+          </Text>
+        </View>
+      )}
       {waiting && (
         <Text style={[styles.badge, { color: c.textMuted }]} numberOfLines={2} maxFontSizeMultiplier={1.5} testID="photo-waiting">
           {waiting}
@@ -207,4 +291,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
   muted: { fontSize: 14 },
   hint: { fontSize: 12 },
+  details: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 4 },
+  detailsText: { fontSize: 11 },
+  lock: { position: 'absolute', top: 4, left: 4, borderRadius: 8, paddingHorizontal: 3, paddingVertical: 1, borderWidth: StyleSheet.hairlineWidth },
 });

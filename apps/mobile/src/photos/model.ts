@@ -29,6 +29,15 @@ export const DEFAULT_CACHE_MB = 500;
 
 const QUALITY_KEY = 'photos:quality';
 const CACHE_KEY = 'photos:cacheMb';
+const PRIVATE_KEY = 'photos:privateDefault';
+
+/** Settings › Photos, "New photos are private by default" (off: a new photo is shared with the place). */
+export function photosPrivateByDefault(): boolean {
+  return getSetting(PRIVATE_KEY) === '1';
+}
+export function setPhotosPrivateByDefault(v: boolean): void {
+  setSetting(PRIVATE_KEY, v ? '1' : '0');
+}
 
 export function photoQuality(): PhotoQuality {
   const v = getSetting(QUALITY_KEY);

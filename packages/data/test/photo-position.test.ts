@@ -81,7 +81,7 @@ describe('photo position', () => {
       const s = DataStore.open({ driver: new NodeSqliteDriver(file), meId: ME, actor: hexActor(7) });
       s.putSave({ place: osmPoint(1, 'Napoli', 48.85, 2.35) });
       const id = s.addMedia(P1, { file: 'b2b256:a', thumb: 'b2b256:at', mime: 'image/webp', width: 4, height: 3, lat: 48.8501, lon: 2.3502, takenAt: TAKEN });
-      s.repo.db.exec(`ALTER TABLE media DROP COLUMN lat; ALTER TABLE media DROP COLUMN lon; ALTER TABLE media DROP COLUMN taken_at; PRAGMA user_version = 6`);
+      s.repo.db.exec(`ALTER TABLE media DROP COLUMN lat; ALTER TABLE media DROP COLUMN lon; ALTER TABLE media DROP COLUMN taken_at; ALTER TABLE media DROP COLUMN private; PRAGMA user_version = 6`);
       s.repo.db.run(`UPDATE meta SET value = '6' WHERE key = 'projection_version'`);
       s.close();
       const r = DataStore.open({ driver: new NodeSqliteDriver(file), meId: ME, actor: hexActor(7) });

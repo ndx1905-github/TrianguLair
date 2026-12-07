@@ -674,6 +674,8 @@ export interface MediaInput {
   lon?: number | null;
   /** When it was taken (ms; kept only with a position). */
   takenAt?: number | null;
+  /** "Only me" (MediaRecord.private). Default: shared with the place. */
+  private?: boolean;
 }
 
 /** Media metadata as stored (one atomic JSON value per photo). */
@@ -690,6 +692,8 @@ export interface DocMedia {
   lat?: number;
   lon?: number;
   takenAt?: number;
+  /** "Only me" (MediaRecord.private), present only when true: older versions ignore it (and share the photo with the place). */
+  private?: true;
 }
 
 /**
@@ -1003,6 +1007,7 @@ export class DocTx {
       height: m.height ?? null,
       createdAt: m.createdAt !== undefined && Number.isSafeInteger(m.createdAt) && m.createdAt >= 0 ? m.createdAt : this.ctx.now(),
       ...photoPosition(m),
+      ...(m.private === true && { private: true as const }),
     };
     s.set(MEDIA + id, media);
     this.touch(s);
@@ -1018,6 +1023,21 @@ export class DocTx {
     if (s.has(MEDIA + mediaId)) s.delete(MEDIA + mediaId);
     if (s.has(UPLOAD + mediaId)) s.delete(UPLOAD + mediaId);
     if (!opts.quiet) this.touch(s);
+  }
+
+  /**
+   * Makes one of my photos "Only me" (`true`) or shared with the place (`false`). The photo's
+   * metadata is one atomic value: it is rewritten with or without `private`. An edit of the save
+   * (its friends' pack changes at the next publication).
+   */
+  setMediaPrivate(placeId: string, mediaId: string, priv: boolean): void {
+    const s = this.save(placeId);
+    const cur = s.get(MEDIA + mediaId) as Partial<DocMedia> | undefined;
+    if (!cur || typeof cur !== 'object') return;
+    if ((cur.private === true) === priv) return;
+    const { private: _was, ...rest } = cur;
+    s.set(MEDIA + mediaId, priv ? { ...rest, private: true } : rest);
+    this.touch(s);
   }
 
   /**

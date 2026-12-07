@@ -1,7 +1,8 @@
 /**
  * Full-screen photo viewer (T-111b): the full photo (a friend's is downloaded now, then kept in the
  * friends' cache), its author and date, "Taken here · date" when its position was kept (taken at
- * the place), previous / next, and "Remove" on my own photos.
+ * the place), previous / next, and on my own photos "Remove" and the visibility: a lock badge on
+ * an "Only me" photo, "Make private" / "Share with the place" (on a shared place).
  */
 import { useState } from 'react';
 import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -21,6 +22,10 @@ interface Props {
   onIndex: (i: number) => void;
   onClose: () => void;
   onRemove: (item: PhotoItem) => void;
+  /** Makes one of my photos "Only me" (`true`) or shared with the place. */
+  onPrivate?: (item: PhotoItem, priv: boolean) => void;
+  /** The place is shared (else every photo of mine is for me only anyway: no visibility switch). */
+  placeShared?: boolean;
 }
 
 const FG = '#FFFFFF';
@@ -28,7 +33,7 @@ const MUTED = '#C8C8C8';
 const BG = '#000000';
 const BTN = 'rgba(255,255,255,0.16)';
 
-export function PhotoViewer({ svc, items, index, nameOf, onIndex, onClose, onRemove }: Props) {
+export function PhotoViewer({ svc, items, index, nameOf, onIndex, onClose, onRemove, onPrivate, placeShared = false }: Props) {
   const tr = useI18n();
   const { t, locale } = tr;
   const insets = useSafeAreaInsets();
@@ -36,11 +41,13 @@ export function PhotoViewer({ svc, items, index, nameOf, onIndex, onClose, onRem
   const full = usePhotoImage(svc, item.id, 'full');
   const thumb = usePhotoImage(svc, item.id, 'thumb');
   const [confirm, setConfirm] = useState(false);
+  const [changed, setChanged] = useState<'private' | 'shared' | null>(null);
   const shown = full.kind === 'ready' ? full : thumb.kind === 'ready' ? thumb : null;
   const date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(item.createdAt));
   const here = takenHere(tr, item);
   const go = (d: number) => {
     setConfirm(false);
+    setChanged(null);
     onIndex((index + d + items.length) % items.length);
   };
 
@@ -59,6 +66,13 @@ export function PhotoViewer({ svc, items, index, nameOf, onIndex, onClose, onRem
               <Text style={styles.meta} maxFontSizeMultiplier={2} testID="photo-taken-here">
                 {here}
               </Text>
+            )}
+            {item.private && (
+              <View style={styles.lock} accessibilityLabel={t('photos.privateA11y')} testID="photo-viewer-private">
+                <Text style={styles.lockText} maxFontSizeMultiplier={1.5}>
+                  {`🔒 ${t('photos.private')}`}
+                </Text>
+              </View>
             )}
           </View>
           <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t('common.close')} hitSlop={10} style={styles.round} testID="photo-viewer-close">
@@ -112,8 +126,27 @@ export function PhotoViewer({ svc, items, index, nameOf, onIndex, onClose, onRem
                   </View>
                 </View>
               ) : (
-                <Button kind="secondary" label={t('photos.remove')} onPress={() => setConfirm(true)} testID="photo-remove" />
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
+                  {onPrivate && placeShared && (
+                    <Button
+                      kind="secondary"
+                      label={item.private ? t('photos.makeShared') : t('photos.makePrivate')}
+                      onPress={() => {
+                        const priv = !item.private;
+                        onPrivate(item, priv);
+                        setChanged(priv ? 'private' : 'shared');
+                      }}
+                      testID="photo-toggle-private"
+                    />
+                  )}
+                  <Button kind="secondary" label={t('photos.remove')} onPress={() => setConfirm(true)} testID="photo-remove" />
+                </View>
               ))}
+            {item.mine && changed && (
+              <Text style={[styles.meta, { textAlign: 'center' }]} maxFontSizeMultiplier={2} testID="photo-visibility-note">
+                {changed === 'private' ? t('photos.madePrivate') : t('photos.madeShared')}
+              </Text>
+            )}
           </View>
           {items.length > 1 && (
             <Pressable onPress={() => go(1)} accessibilityRole="button" accessibilityLabel={t('photos.next')} style={styles.round} testID="photo-next">
@@ -136,6 +169,8 @@ const styles = StyleSheet.create({
   stage: { flex: 1, alignItems: 'center', justifyContent: 'center', marginVertical: 12 },
   image: { width: '100%', height: '100%' },
   overlay: { position: 'absolute', alignItems: 'center', gap: 8 },
+  lock: { alignSelf: 'flex-start', marginTop: 4, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: BTN },
+  lockText: { color: FG, fontSize: 12, fontWeight: '600' },
   bottom: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: BTN },
 });

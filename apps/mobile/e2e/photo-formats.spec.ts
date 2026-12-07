@@ -141,3 +141,39 @@ test('position: kept when the photo was taken at the place ("Taken here"), dropp
   await expect(viewer.getByTestId('photo-taken-here')).toHaveCount(0);
   await viewer.getByTestId('photo-viewer-close').click();
 });
+
+test('a file no decoder reads: "cannot be read" with a copyable Details line (type, extension, size, magic, step)', async ({ page }) => {
+  await addPlace(page);
+  const junk = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), Buffer.from('JFIF but then nothing that decodes')]);
+  const card = await addPhoto(page, { name: 'IMG_0004.JPG', mimeType: 'image/jpeg', buffer: junk });
+  await expect(card.getByTestId('photo-error')).toHaveText('This image cannot be read.');
+  const details = card.getByTestId('photo-error-details');
+  await expect(details).toContainText(`Details: type=image/jpeg ext=jpg size=${junk.length} magic=ffd8ffe000104a464946206275742074 sniffed=jpeg step=`);
+  await expect(details).toContainText('error=');
+  await expect(details).not.toContainText('IMG_0004');
+  await expect(card.getByTestId('photo-error-copy')).toBeVisible();
+  await expect(thumbs(page)).toHaveCount(0);
+});
+
+test('"Only me": a new photo can be private (lock badge), and made shared again from the viewer', async ({ page }) => {
+  await addPlace(page);
+  const card = page.getByTestId('place-card').filter({ visible: true });
+  const vis = card.getByTestId('photo-visibility');
+  // Default (Settings: off): shared with the place.
+  await expect(vis.getByRole('radio', { name: 'Shared with the place' })).toHaveAttribute('aria-checked', 'true');
+  await vis.getByRole('radio', { name: /Only me/ }).click();
+  await addPhoto(page, FIX('photo-2.jpg'));
+  await expect(thumbs(page)).toHaveCount(1, { timeout: 15_000 });
+  await expect(card.getByTestId('photos-mine').getByTestId('photo-private-badge')).toHaveCount(1);
+  await card.getByTestId('photos-mine').locator('[data-testid^="photo-thumb-"]').first().click();
+  const viewer = page.getByTestId('photo-viewer');
+  await expect(viewer.getByTestId('photo-viewer-private')).toHaveText('🔒 Only me');
+  await viewer.getByTestId('photo-toggle-private').click();
+  await expect(viewer.getByTestId('photo-viewer-private')).toHaveCount(0);
+  await expect(viewer.getByTestId('photo-visibility-note')).toHaveText('Now shared with the place at the next sync.');
+  await viewer.getByTestId('photo-toggle-private').click();
+  await expect(viewer.getByTestId('photo-viewer-private')).toBeVisible();
+  await expect(viewer.getByTestId('photo-visibility-note')).toContainText('Now only for you.');
+  await viewer.getByTestId('photo-viewer-close').click();
+  await expect(card.getByTestId('photos-mine').getByTestId('photo-private-badge')).toHaveCount(1);
+});

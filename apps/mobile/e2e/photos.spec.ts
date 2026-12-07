@@ -294,6 +294,32 @@ test('photos: add with EXIF removed, friend gets the thumbnail, full photo on op
   const bCard2 = await openCard(b, SHARED);
   await expect(bCard2.getByTestId('photos-friend').getByTestId('photo-thumb-image')).toHaveCount(1, { timeout: 15_000 });
 
+  // "Only me": a private photo never reaches Ben; a shared one made private leaves his card.
+  card = await openCard(a, SHARED);
+  await manageCard(card);
+  await card.getByTestId('photo-visibility').getByRole('radio', { name: /Only me/ }).click();
+  await addPhoto(a, PHOTO);
+  await expect(card.getByTestId('photos-mine').getByTestId('photo-private-badge')).toHaveCount(1, { timeout: 15_000 });
+  await settle(a);
+  await sync(anna);
+  await sync(ben);
+  let bCard3 = await openCard(b, SHARED);
+  await expect(bCard3.getByTestId('photos-friend').getByTestId('photo-thumb-image')).toHaveCount(1, { timeout: 15_000 });
+  card = await openCard(a, SHARED);
+  // The shared one (no lock in the viewer): made private from the viewer.
+  await card.getByTestId('photos-mine').locator('[data-testid^="photo-thumb-"]').first().click();
+  await expect(a.getByTestId('photo-viewer-author')).toBeVisible();
+  if ((await a.getByTestId('photo-viewer-private').count()) > 0) await a.getByTestId('photo-next').click();
+  await expect(a.getByTestId('photo-viewer-private')).toHaveCount(0);
+  await a.getByTestId('photo-toggle-private').click();
+  await expect(a.getByTestId('photo-viewer-private')).toBeVisible();
+  await a.getByTestId('photo-viewer-close').click();
+  await settle(a);
+  await sync(anna);
+  await sync(ben);
+  bCard3 = await openCard(b, SHARED);
+  await expect(bCard3.getByTestId('photos-friend')).toHaveCount(0, { timeout: 15_000 });
+
   // Settings › Photos: quality, the friends' cache size, the room taken here.
   await b.goto(autostart('/settings'));
   const s = b.getByTestId('settings-photos');

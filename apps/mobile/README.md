@@ -25,10 +25,15 @@ Wired to the workspace packages `@triangulair/data` (local SQLite + document) an
   save's visibility). "Take a photo" / "Choose a photo": on the phone expo-image-picker (the most compatible
   representation, so a HEIC photo comes as JPEG; its EXIF read for the position only) then expo-image-manipulator
   (about 1,600 px WebP, quality 0.8, and a 400 px thumbnail; "Smaller" in Settings: 1,200 px); on the web a file
-  input (`accept="image/*"`, so iOS converts HEIC when it can) and a canvas (`decode.ts`: `createImageBitmap` with
-  the EXIF orientation, or an `<img>` element for photos above iOS Safari's 16.7 MP canvas limit and wherever
-  ImageBitmap fails; drawn down in halving steps, each canvas within that limit; the format sniffed from the bytes,
-  as iOS may give an empty type; AVIF when the browser encodes it, else WebP, else JPEG). HEIC is read where the
+  input (`accept="image/*"`, so iOS converts HEIC when it can) and a canvas (`decode.ts`: for a photo above iOS
+  Safari's 16.7 MP canvas limit `createImageBitmap` straight at 2,048 px, then an `<img>` element; otherwise
+  `createImageBitmap` with the EXIF orientation, without options when they are refused, then the element; each
+  decoder tried with the drawing that follows, drawn down in halving steps, each canvas within that limit, a blank
+  canvas counting as a failure; the format sniffed from the bytes, as iOS may give an empty type; the encoder types
+  probed once: AVIF or WebP when the canvas writes them, else JPEG, `toDataURL` when `toBlob` gives nothing). When
+  nothing works, a JPEG or WebP within the caps is stored as it is, cleaned at the byte level (`asis.ts`; a JPEG
+  keeps its orientation only). A failure says its step, with a copyable "Details" line (type, extension, size,
+  first bytes, step, error) also written to the technical log (`addError.ts`). HEIC is read where the
   browser can (Safari 17+); elsewhere the card says how to get a JPEG. A photo is never refused for its size: when an
   image is over the format caps (2,048 px / 1.5 MiB, thumbnail 512 px / 128 KiB) the quality, then the size, is
   lowered until it fits (`encodeToFit` in `model.ts`); only a file that is not an image is refused. The sync package
@@ -40,6 +45,9 @@ Wired to the workspace packages `@triangulair/data` (local SQLite + document) an
   taken 2.4 km from this place: its position was not kept"). Device details (make, model, serial, software) and every
   other EXIF field are always removed. iOS gives no GPS for a photo just taken with the camera in the native app.
   A photo not on my storage yet says so ("Not uploaded yet", "Waiting: your storage is full", "On this device only").
+  **Private photos**: "Shared with the place" or "Only me" before adding (on a shared place; Settings › Photos, "New
+  photos are private by default"); a lock badge marks them; the viewer's "Make private" / "Share with the place"
+  changes it later (`Photos.setPrivate`).
   Tapping a photo opens the full-screen viewer (`PhotoViewer.tsx`): author, date, previous / next, "Remove" on mine; a
   friend's full photo is downloaded only then, their thumbnails come with their places. What's new: "Anna added a
   photo of …" with thumbnails, and a Photos filter (a photo removed since leaves the entry, and an entry left
@@ -976,7 +984,10 @@ space used counts photos.
 is added while `createImageBitmap` refuses it (as iOS Safari does above its canvas limit); a JPEG with an empty type
 and a `.heic` name is read from its bytes; real HEIC bytes are read where the browser can, else the HEIC message
 shows (never the generic one); a photo taken at the place shows "Taken here · Mar 12, 2025" in the viewer, one taken
-about 800 m away is added without its position and the card says why.
+about 800 m away is added without its position and the card says why. A file no decoder reads shows "This image cannot be read." with
+its "Details" (type, extension, size, magic, step; no name); an "Only me" photo has a lock badge, in the viewer too,
+and is made shared and private again from there. In `photos.spec.ts`, Anna adds an "Only me" photo that never
+reaches Ben, then makes her shared photo private: it leaves Ben's card.
 
 Devices, loss and theft (`SHOTS=1 npm run e2e -- devices.spec.ts --workers=1`, same Apache setup, three browser
 contexts: Anna, Ben and Anna's new device):

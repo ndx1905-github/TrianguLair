@@ -7,6 +7,41 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Private photos ("Only me").** A photo of mine can be kept for my own devices only, even on a shared place: it is
+  encrypted to my own key like a private comment, uploaded to my storage for my other devices, and never put in a
+  friend's places pack (nor in lists or public pages, which carry no photos). Choose "Shared with the place" or
+  "Only me" before adding a photo; a lock badge marks private photos on the card and in the viewer, where "Make
+  private" / "Share with the place" changes it later. Made private, a shared photo leaves friends at the next
+  sync: it is re-sealed under a new key, its old files are deleted, and a friend's app erases its copy at its next
+  read (a friend who already saw it may have kept it otherwise). Settings › Photos: "New photos are private by
+  default" (off). Data: an optional `private` field of the photo's record (data schema 8, projection 8; an older
+  version reads such a photo as shared, and keeps the field); export minor 6 (`private: true`), re-imported as
+  private.
+- **"Details" under a photo that could not be added**: the file's type, extension, size and first 16 bytes, the
+  step that failed (read, sniff, createImageBitmap, img decode, canvas draw, toBlob, encode, EXIF parse,
+  encryption, storage) and the error, copyable and written to the technical log (Sync status). Never the file
+  name, the image or its position.
+
+### Fixed
+
+- **iPhone photos in the web app, round 2.** The photo pipeline is hardened step by step for iOS Safari and the
+  Home Screen web app: a photo above the 16.7 MP canvas limit (24 and 48 MP) is decoded straight at 2,048 px
+  (`createImageBitmap` with `resizeWidth`, retried without the options Safari does not know), then by an `<img>`
+  element; each decoder is tried together with the drawing that follows it, so a picture iOS draws blank (canvas
+  memory exhausted) or a missing 2D context gives way to the next decoder; a decoder that does not answer is given
+  up after 30 s; the encoder types are probed once (Safari writes neither WebP nor AVIF: JPEG directly), and
+  `toBlob` giving nothing is retried through `toDataURL`; the file is read once; bitmaps, object URLs and canvases
+  are freed as soon as possible. Reading the EXIF is never fatal.
+- **Each failure has its own message.** A file that cannot be opened (an iCloud photo not downloaded yet), a photo
+  the browser read but could not convert, and a photo that could not be kept on this device are no longer "This
+  image cannot be read".
+- **Last resort**: when the browser can decode or convert nothing, a JPEG or WebP already within the format caps
+  is stored as it is, its metadata removed at the byte level (a JPEG keeps only its orientation, as a bare
+  orientation block, the one Exif the sync layer now keeps; its thumbnail is the camera's preview). A HEIC that
+  cannot be decoded still gets the precise HEIC message.
+
 ### Changed
 
 - My place before an OpenStreetMap link (name, position) stays on this device only and is forgotten after 30 days.
