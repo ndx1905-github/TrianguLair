@@ -1,8 +1,13 @@
 /**
- * The cuisine of a restaurant as sub-tags (OSM `cuisine=*`, a `;` list such as `italian;pizza`):
- * offered under my tag for its kind of place (my "Restaurant" tag, or the tag mapped to its OSM
- * category), with names in my language ("Italian" / "Italienne"), the existing sub-tag reused
- * when I have one by that name (in either language), never twice, and only when I confirm.
+ * The cuisine of an eating place as sub-tags (OSM `cuisine=*`, a `;` list such as `italian;pizza`):
+ * always under my restaurant tag (the one mapped to `amenity=restaurant`, else the one named
+ * "Restaurant"; created when I have none), never under the place's own kind (a café's "Café", a
+ * bar's "Bar"); the place gets my restaurant tag too when it lacks it (its main tag stays). Names
+ * in my language ("Italian" / "Italienne"), the existing sub-tag reused when I have one by that
+ * name (in either language), never twice, and only when I confirm.
+ *
+ * Cuisine sub-tags an earlier version put under another tag ("Café › Espagnole") can be moved
+ * under the restaurant tag in one undoable change (`cuisineCleanup`).
  * Pure, unit-tested.
  */
 import { normalizeText, pickNewTagColor, type PaletteTag } from '@triangulair/data';
@@ -127,20 +132,40 @@ export interface TagLike {
 const RESTAURANT_NAMES = new Set(['restaurant', 'restaurants', 'resto', 'restos', 'restaurant s']);
 const FOOD_CATEGORIES = new Set(['amenity=restaurant', 'amenity=fast_food', 'amenity=cafe', 'amenity=food_court', 'amenity=bar', 'amenity=pub', 'amenity=ice_cream']);
 
+/** The OSM category of my restaurant tag. */
+export const RESTAURANT_CATEGORY = 'amenity=restaurant';
+/** The tag created when I have no restaurant tag (the starter tag's name, color and icon: theme/tags.ts). */
+export const NEW_RESTAURANT_TAG = { name: 'Restaurant', osmCategories: [RESTAURANT_CATEGORY, 'amenity=fast_food'] } as const;
+/** The id a plan gives the restaurant tag still to create. */
+export const NEW_PARENT_ID = '';
+
 /**
- * The tag the cuisine sub-tags go under, for a place of `category` that has `saveTagIds`: one of
- * its tags mapped to that category, else one of my tags mapped to it, else (an eating place) its
- * tag or one of mine named "Restaurant", else null (nothing offered).
+ * My restaurant tag, under which every cuisine sub-tag goes: one mapped to `amenity=restaurant`
+ * (on this save first, then a top-level one), else one named "Restaurant(s)" / "Resto(s)"; null
+ * when I have none.
+ */
+export function restaurantTag(tags: readonly TagLike[], saveTagIds: readonly string[] = []): TagLike | null {
+  const onSave = saveTagIds.map((id) => tags.find((t) => t.id === id)).filter((t): t is TagLike => !!t);
+  const mapped = (t: TagLike) => t.osmCategories.includes(RESTAURANT_CATEGORY);
+  const named = (t: TagLike) => RESTAURANT_NAMES.has(normalizeText(t.name));
+  return (
+    onSave.find(mapped) ??
+    tags.find((t) => t.parentId === null && mapped(t)) ??
+    tags.find(mapped) ??
+    onSave.find(named) ??
+    tags.find((t) => t.parentId === null && named(t)) ??
+    null
+  );
+}
+
+/**
+ * The tag the cuisine sub-tags of a place go under: my restaurant tag, whatever the place's own
+ * kind (an eating place only); a tag to create (`id` NEW_PARENT_ID) when I have none; null when
+ * the place is not an eating place.
  */
 export function cuisineParent(tags: readonly TagLike[], saveTagIds: readonly string[], category: string | null): TagLike | null {
-  const onSave = saveTagIds.map((id) => tags.find((t) => t.id === id)).filter((t): t is TagLike => !!t);
-  if (category) {
-    const mapped = onSave.find((t) => t.osmCategories.includes(category)) ?? tags.find((t) => t.osmCategories.includes(category));
-    if (mapped) return mapped;
-  }
   if (!category || !FOOD_CATEGORIES.has(category)) return null;
-  const named = (t: TagLike) => RESTAURANT_NAMES.has(normalizeText(t.name));
-  return onSave.find(named) ?? tags.find((t) => t.parentId === null && named(t)) ?? null;
+  return restaurantTag(tags, saveTagIds) ?? { id: NEW_PARENT_ID, name: NEW_RESTAURANT_TAG.name, parentId: null, osmCategories: [...NEW_RESTAURANT_TAG.osmCategories] };
 }
 
 export interface CuisineItem {
@@ -153,7 +178,10 @@ export interface CuisineItem {
 }
 
 export interface CuisinePlan {
+  /** My restaurant tag (`id` NEW_PARENT_ID: to create, on confirming). */
   parent: TagLike;
+  /** The place does not have the restaurant tag yet: added too (not as its main tag). */
+  addParent?: true;
   /** The cuisines this save does not have yet as a sub-tag. */
   items: CuisineItem[];
 }
@@ -171,7 +199,7 @@ export function cuisinePlan(
   if (values.length === 0) return null;
   const parent = cuisineParent(tags, input.saveTagIds, input.category);
   if (!parent) return null;
-  const children = tags.filter((t) => t.parentId === parent.id);
+  const children = parent.id === NEW_PARENT_ID ? [] : tags.filter((t) => t.parentId === parent.id);
   const items: CuisineItem[] = [];
   for (const value of values) {
     const names = namesOf(value);
@@ -182,13 +210,22 @@ export function cuisinePlan(
     if (existing && input.saveTagIds.includes(existing.id)) continue;
     items.push({ value, name, tagId: existing?.id ?? null });
   }
-  return items.length ? { parent, items } : null;
+  if (items.length === 0) return null;
+  return { parent, items, ...(!input.saveTagIds.includes(parent.id) && { addParent: true as const }) };
 }
 
 /** The edits of my data `applyCuisinePlans` needs (a DataStore satisfies it). */
 export interface CuisineWriter {
-  createTag(input: { name: string; parentId: string; color?: string }): string;
+  createTag(input: { name: string; parentId?: string | null; color?: string; icon?: string; osmCategories?: readonly string[] }): string;
   addSaveTag(placeId: string, tagId: string): void;
+}
+
+/** The restaurant tag's look when it is created (theme/tags.ts's starter tag). */
+export interface NewParentLook {
+  color?: string;
+  icon?: string;
+  /** Its name in my language. */
+  name?: string;
 }
 
 /**
@@ -201,26 +238,46 @@ export function applyCuisinePlans(
   plans: readonly { placeId: string; plan: CuisinePlan }[],
   /** My tags with their colors: a new sub-tag then gets the least used shade of its parent's color (tagPalette.ts). */
   myTags?: readonly PaletteTag[],
+  /** How the restaurant tag looks when it has to be created. */
+  newParent: NewParentLook = {},
 ): { created: number; places: number } {
   const made = new Map<string, string>();
   const known: PaletteTag[] = myTags ? [...myTags] : [];
   let created = 0;
   let places = 0;
+  let createdParent: string | null = null;
   for (const { placeId, plan } of plans) {
+    let parentId = plan.parent.id;
+    if (parentId === NEW_PARENT_ID) {
+      if (!createdParent) {
+        createdParent = w.createTag({
+          name: newParent.name ?? plan.parent.name,
+          parentId: null,
+          osmCategories: plan.parent.osmCategories,
+          ...(newParent.color && { color: newParent.color }),
+          ...(newParent.icon && { icon: newParent.icon }),
+        });
+        if (newParent.color) known.push({ id: createdParent, parentId: null, color: newParent.color });
+        created++;
+      }
+      parentId = createdParent;
+    }
     let any = false;
     for (const item of plan.items) {
-      const key = `${plan.parent.id}\n${normalizeText(item.name)}`;
+      const key = `${parentId}\n${normalizeText(item.name)}`;
       let id = item.tagId ?? made.get(key) ?? null;
       if (!id) {
-        const color = myTags ? pickNewTagColor(known, { parentId: plan.parent.id, name: item.name }) : undefined;
-        id = w.createTag({ name: item.name, parentId: plan.parent.id, ...(color && { color }) });
-        if (color) known.push({ id, parentId: plan.parent.id, color });
+        const color = myTags ? pickNewTagColor(known, { parentId, name: item.name }) : undefined;
+        id = w.createTag({ name: item.name, parentId, ...(color && { color }) });
+        if (color) known.push({ id, parentId, color });
         made.set(key, id);
         created++;
       }
       w.addSaveTag(placeId, id);
       any = true;
     }
+    // The restaurant tag too, after the place's own tags (its main tag stays).
+    if (any && plan.addParent) w.addSaveTag(placeId, parentId);
     if (any) places++;
   }
   return { created, places };
@@ -288,4 +345,148 @@ export function togglePlace(picks: CuisinePicks, plan: { placeId: string; plan: 
 export function toggleAll(picks: CuisinePicks, plans: readonly { placeId: string; plan: CuisinePlan }[]): Map<string, Set<string>> {
   const all = plans.every((p) => p.plan.items.every((i) => picks.get(p.placeId)?.has(i.value)));
   return all ? new Map() : new Map(plans.map((p) => [p.placeId, new Set(p.plan.items.map((i) => i.value))]));
+}
+
+// ------------------------------------------------------------------ cleanup of misplaced sub-tags
+
+/** Cuisine values that also name a kind of place or a drink (a "Bakery" under "Shop" is mine to keep). */
+const NOT_ONLY_CUISINE = new Set(['bakery', 'coffee_shop', 'ice_cream', 'bubble_tea', 'breakfast', 'brunch', 'dessert', 'donut', 'crepe', 'pancake', 'bagel', 'sandwich', 'salad']);
+/** Every name a cuisine sub-tag may have (both languages), normalized → its value. */
+const CUISINE_BY_NAME: ReadonlyMap<string, string> = (() => {
+  const m = new Map<string, string>();
+  for (const value of Object.keys(CUISINE_NAMES)) {
+    if (NOT_ONLY_CUISINE.has(value)) continue;
+    for (const n of namesOf(value)) if (!m.has(n)) m.set(n, value);
+  }
+  return m;
+})();
+
+/** A cuisine sub-tag under another tag than my restaurant one, and where it goes. */
+export interface MisplacedCuisine {
+  tag: TagLike;
+  /** Its parent now ("Café"). */
+  from: TagLike;
+  /** The restaurant's sub-tag by the same name it merges into (null: it is moved). */
+  into: TagLike | null;
+}
+
+export interface CuisineCleanupPlan {
+  /** My restaurant tag (`id` NEW_PARENT_ID: to create). */
+  restaurant: TagLike;
+  moves: MisplacedCuisine[];
+}
+
+/**
+ * The cuisine sub-tags an earlier version put under the place's own kind ("Café › Espagnole"):
+ * a sub-tag named as a cuisine (either language) whose parent is not my restaurant tag nor under
+ * it. Two of them by one name (under "Café" and under "Bar") become one. Null when none.
+ */
+export function cuisineCleanup(tags: readonly TagLike[]): CuisineCleanupPlan | null {
+  const byId = new Map(tags.map((t) => [t.id, t]));
+  const found = restaurantTag(tags);
+  const restaurant: TagLike = found ?? { id: NEW_PARENT_ID, name: NEW_RESTAURANT_TAG.name, parentId: null, osmCategories: [...NEW_RESTAURANT_TAG.osmCategories] };
+  const under = (t: TagLike): boolean => {
+    for (let cur: TagLike | undefined = t, i = 0; cur && i < 50; cur = cur.parentId ? byId.get(cur.parentId) : undefined, i++) if (cur.id === restaurant.id) return true;
+    return false;
+  };
+  const value = (t: TagLike) => CUISINE_BY_NAME.get(normalizeText(t.name));
+  const kept = new Map<string, TagLike>();
+  for (const t of tags) if (t.parentId === restaurant.id && value(t)) kept.set(value(t)!, t);
+  const moves: MisplacedCuisine[] = [];
+  for (const t of tags) {
+    const v = value(t);
+    const from = t.parentId ? byId.get(t.parentId) : undefined;
+    if (!v || !from || under(t)) continue;
+    const into = kept.get(v) ?? null;
+    if (!into) kept.set(v, t);
+    moves.push({ tag: t, from, into });
+  }
+  return moves.length > 0 ? { restaurant, moves } : null;
+}
+
+/** A save of mine as the cleanup reads it (and puts back on undo). */
+export interface SaveTags {
+  placeId: string;
+  tagIds: readonly string[];
+  mainTagId: string | null;
+}
+
+/** The edits the cleanup and its undo need (a DataStore change's transaction satisfies it). */
+export interface CleanupWriter extends CuisineWriter {
+  updateTag(id: string, patch: { parentId?: string | null }): void;
+  deleteTag(id: string): unknown;
+  restoreTag(id: string): void;
+  setSaveTags(placeId: string, tagIds: readonly string[], mainTagId?: string | null): void;
+}
+
+/** What the cleanup did, for its undo. */
+export interface CleanupUndo {
+  /** The restaurant tag it created (none: it had one). */
+  createdParent: string | null;
+  /** Sub-tags moved, with their former parent. */
+  moved: { id: string; parentId: string }[];
+  /** Sub-tags merged into the restaurant's one by that name (to the trash). */
+  merged: string[];
+  /** The saves it changed, as they were. */
+  saves: SaveTags[];
+}
+
+/**
+ * Moves the misplaced cuisine sub-tags under my restaurant tag (created when I have none),
+ * merging each into the restaurant's sub-tag by that name when there is one (its places get that
+ * one, the other goes to the trash); the places having one get the restaurant tag too, their
+ * main tag kept (the merged one's replacement when it was the main). One change; undoable.
+ */
+export function applyCuisineCleanup(w: CleanupWriter, plan: CuisineCleanupPlan, saves: readonly SaveTags[], newParent: NewParentLook = {}): CleanupUndo {
+  let parentId = plan.restaurant.id;
+  let createdParent: string | null = null;
+  if (parentId === NEW_PARENT_ID) {
+    parentId = createdParent = w.createTag({
+      name: newParent.name ?? plan.restaurant.name,
+      parentId: null,
+      osmCategories: plan.restaurant.osmCategories,
+      ...(newParent.color && { color: newParent.color }),
+      ...(newParent.icon && { icon: newParent.icon }),
+    });
+  }
+  // Each misplaced tag → the tag it becomes (itself when moved).
+  const target = new Map<string, string>();
+  for (const m of plan.moves) target.set(m.tag.id, m.into?.id ?? m.tag.id);
+  // A tag merged into another one that is itself moved: the final one.
+  const final = (id: string) => {
+    let cur = id;
+    for (let i = 0; i < 10 && target.has(cur) && target.get(cur) !== cur; i++) cur = target.get(cur)!;
+    return cur;
+  };
+  const touched = saves.filter((s) => s.tagIds.some((id) => target.has(id)));
+  for (const s of touched) {
+    const tagIds: string[] = [];
+    for (const id of s.tagIds) {
+      const to = target.has(id) ? final(id) : id;
+      if (!tagIds.includes(to)) tagIds.push(to);
+    }
+    if (!tagIds.includes(parentId)) tagIds.push(parentId);
+    const main = s.mainTagId && target.has(s.mainTagId) ? final(s.mainTagId) : s.mainTagId;
+    w.setSaveTags(s.placeId, tagIds, main);
+  }
+  const moved: CleanupUndo['moved'] = [];
+  const merged: string[] = [];
+  for (const m of plan.moves) {
+    if (m.into) {
+      w.deleteTag(m.tag.id);
+      merged.push(m.tag.id);
+    } else {
+      w.updateTag(m.tag.id, { parentId });
+      moved.push({ id: m.tag.id, parentId: m.from.id });
+    }
+  }
+  return { createdParent, moved, merged, saves: touched.map((s) => ({ placeId: s.placeId, tagIds: [...s.tagIds], mainTagId: s.mainTagId })) };
+}
+
+/** Undoes `applyCuisineCleanup`: the sub-tags back under their former parents, the saves as they were. */
+export function undoCuisineCleanup(w: CleanupWriter, u: CleanupUndo): void {
+  for (const id of u.merged) w.restoreTag(id);
+  for (const m of u.moved) w.updateTag(m.id, { parentId: m.parentId });
+  for (const s of u.saves) w.setSaveTags(s.placeId, s.tagIds, s.mainTagId);
+  if (u.createdParent) w.deleteTag(u.createdParent);
 }

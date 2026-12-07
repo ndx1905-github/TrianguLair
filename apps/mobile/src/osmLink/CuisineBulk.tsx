@@ -6,6 +6,7 @@ import { useData } from '../data/DataProvider';
 import { useTags } from '../data/usePlaces';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
+import { parentName, restaurantLook } from '../tags/restaurantLook';
 import { applyCuisinePlans, cuisinePlansFor, pickedPlans, toggleAll, togglePlace, toggleValue, type CuisinePicks } from '../tags/cuisine';
 
 /** A square check box (checked, partly checked, or not). */
@@ -80,7 +81,7 @@ export function CuisineBulk({ placeIds }: { placeIds: readonly string[] }) {
                   </Text>
                 </Pressable>
                 <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2}>
-                  {t('cuisineTags.under', { parent: p.plan.parent.name })}
+                  {t('cuisineTags.under', { parent: parentName(p.plan.parent, t) })}
                 </Text>
                 <View style={styles.row}>
                   {p.plan.items.map((i) => (
@@ -101,7 +102,7 @@ export function CuisineBulk({ placeIds }: { placeIds: readonly string[] }) {
               label={t('cuisineTags.bulkConfirm', { count: chosen.length })}
               disabled={chosen.length === 0}
               onPress={() => {
-                const r = mutate((s) => s.change((tx) => applyCuisinePlans(tx, chosen, tags), 'cuisine sub-tags'));
+                const r = mutate((s) => s.change((tx) => applyCuisinePlans(tx, chosen, tags, restaurantLook(t)), 'cuisine sub-tags'));
                 setDone(t('cuisineTags.bulkDone', { count: r.places }));
               }}
               testID="cuisine-bulk-confirm"

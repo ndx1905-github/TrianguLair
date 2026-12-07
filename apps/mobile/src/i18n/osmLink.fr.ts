@@ -157,4 +157,13 @@ export const osmLinkFr: Messages = {
   'osmReview.keepOne': 'Garder comme mon point',
   'osmReview.keepAll': { one: 'Garder le {count} comme mon point', other: 'Garder les {count} comme mes points' },
   'osmReview.keptAll': { one: '{count} lieu gardé comme votre propre point.', other: '{count} lieux gardés comme vos propres points.' },
+
+  'cuisineTags.offerPickNew': 'OpenStreetMap indique sa cuisine. Cochez les sous-tags à ajouter sous un nouveau tag « {parent} » (créé quand vous les ajoutez) :',
+  'cuisineTags.addsParent': '« {parent} » est aussi ajouté à ce lieu ; son tag principal reste.',
+  'cuisineTags.cleanupOffer': { one: '{count} sous-tag de cuisine est sous un autre tag que « {parent} ». Les cuisines vont sous votre tag restaurant :', other: '{count} sous-tags de cuisine sont sous d’autres tags que « {parent} ». Les cuisines vont sous votre tag restaurant :' },
+  'cuisineTags.cleanupMove': '{from} › {name} → {parent} › {name}',
+  'cuisineTags.cleanupMerge': '{from} › {name} → fusionné avec {parent} › {name}',
+  'cuisineTags.cleanupApply': 'Les déplacer',
+  'cuisineTags.cleanupDismiss': 'Pas maintenant',
+  'cuisineTags.cleanupDone': { one: '{count} sous-tag de cuisine déplacé sous votre tag restaurant.', other: '{count} sous-tags de cuisine déplacés sous votre tag restaurant.' },
 };

@@ -157,4 +157,13 @@ export const osmLinkEn: Messages = {
   'osmReview.keepOne': 'Keep as my point',
   'osmReview.keepAll': { one: 'Keep the {count} as my point', other: 'Keep all {count} as my points' },
   'osmReview.keptAll': { one: '{count} place kept as your own point.', other: '{count} places kept as your own points.' },
+
+  'cuisineTags.offerPickNew': 'OpenStreetMap gives its cuisine. Tick the sub-tags to add under a new “{parent}” tag (created when you add them):',
+  'cuisineTags.addsParent': '“{parent}” is added to this place too; its main tag stays.',
+  'cuisineTags.cleanupOffer': { one: '{count} cuisine sub-tag is under another tag than “{parent}”. Cuisines go under your restaurant tag:', other: '{count} cuisine sub-tags are under other tags than “{parent}”. Cuisines go under your restaurant tag:' },
+  'cuisineTags.cleanupMove': '{from} › {name} → {parent} › {name}',
+  'cuisineTags.cleanupMerge': '{from} › {name} → merged into {parent} › {name}',
+  'cuisineTags.cleanupApply': 'Move them',
+  'cuisineTags.cleanupDismiss': 'Not now',
+  'cuisineTags.cleanupDone': { one: '{count} cuisine sub-tag moved under your restaurant tag.', other: '{count} cuisine sub-tags moved under your restaurant tag.' },
 };

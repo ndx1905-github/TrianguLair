@@ -6,14 +6,16 @@ import { useData } from '../data/DataProvider';
 import { useTags } from '../data/usePlaces';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
-import { applyCuisinePlans, cuisinePlan } from '../tags/cuisine';
+import { applyCuisinePlans, cuisinePlan, NEW_PARENT_ID } from '../tags/cuisine';
+import { parentName, restaurantLook } from '../tags/restaurantLook';
 import { Button, Pill } from './ui';
 
 /**
  * "Add the cuisine as sub-tags" in the card's manage mode: a place linked to OpenStreetMap whose
  * `cuisine` my tags do not have yet. Says under which tag, with a check box per sub-tag (new ones
  * marked; "italian;pizza": tick only Pizza if I want), nothing ticked until I tick it ("Select
- * all" for every one), and adds the ticked ones only when I tap "Add".
+ * all" for every one), and adds the ticked ones only when I tap "Add". Always under my restaurant
+ * tag (a café's cuisine too), said when it is to be created or added to the place.
  */
 export function CuisineSection({ place, save }: { place: PlaceRecord; save: SaveRecord }) {
   const c = useUiColors();
@@ -33,6 +35,8 @@ export function CuisineSection({ place, save }: { place: PlaceRecord; save: Save
   }
   if (!plan) return null;
   const chosen = plan.items.filter((i) => picked.has(i.value));
+  const parent = parentName(plan.parent, t);
+  const isNew = plan.parent.id === NEW_PARENT_ID;
   const all = chosen.length === plan.items.length;
   const toggle = (value: string) =>
     setPicked((cur) => {
@@ -44,8 +48,13 @@ export function CuisineSection({ place, save }: { place: PlaceRecord; save: Save
   return (
     <View style={[styles.box, { borderColor: c.border, backgroundColor: c.surfaceAlt }]} testID="cuisine-offer">
       <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2}>
-        {t('cuisineTags.offerPick', { parent: plan.parent.name })}
+        {t(isNew ? 'cuisineTags.offerPickNew' : 'cuisineTags.offerPick', { parent })}
       </Text>
+      {plan.addParent && !isNew && (
+        <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2} testID="cuisine-adds-parent">
+          {t('cuisineTags.addsParent', { parent })}
+        </Text>
+      )}
       <View style={styles.row}>
         {plan.items.map((i) => (
           <Pill
@@ -64,8 +73,8 @@ export function CuisineSection({ place, save }: { place: PlaceRecord; save: Save
           disabled={chosen.length === 0}
           onPress={() => {
             const p = { ...plan, items: chosen };
-            mutate((s) => s.change((tx) => applyCuisinePlans(tx, [{ placeId: place.id, plan: p }], tags), 'cuisine sub-tags'));
-            setDone(t('cuisineTags.added', { names: chosen.map((i) => i.name).join(', '), parent: plan.parent.name }));
+            mutate((s) => s.change((tx) => applyCuisinePlans(tx, [{ placeId: place.id, plan: p }], tags, restaurantLook(t)), 'cuisine sub-tags'));
+            setDone(t('cuisineTags.added', { names: chosen.map((i) => i.name).join(', '), parent }));
           }}
           testID="cuisine-add"
         />

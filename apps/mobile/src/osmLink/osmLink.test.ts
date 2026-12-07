@@ -8,7 +8,7 @@ import { DataStore, type PlaceRecord } from '@triangulair/data';
 import type { MatchOutcome, OsmCandidate, OsmLookup, ScoredCandidate } from '@triangulair/import';
 
 import { SqlJsDriver } from '../data/sqljsDriver';
-import { applyCuisinePlans, cuisinePlan, cuisinePlansFor, cuisineTagName, parseCuisine, prettifyCuisine, type TagLike } from '../tags/cuisine';
+import { applyCuisineCleanup, applyCuisinePlans, cuisineCleanup, cuisinePlan, cuisinePlansFor, cuisineTagName, NEW_PARENT_ID, parseCuisine, prettifyCuisine, restaurantTag, undoCuisineCleanup, type TagLike } from '../tags/cuisine';
 import { auditLinks, linkedPlaces } from './audit';
 import {
   applyLinks,
@@ -300,6 +300,7 @@ describe('cuisine sub-tags', () => {
     const plan = cuisinePlan({ cuisine: 'italian;pizza;italian_pizza', category: 'amenity=restaurant', saveTagIds: [] }, tags, 'en');
     expect(plan).toEqual({
       parent: tags[0],
+      addParent: true,
       items: [
         { value: 'italian', name: 'Italienne', tagId: 'ita' },
         { value: 'pizza', name: 'Pizza', tagId: null },
@@ -310,9 +311,109 @@ describe('cuisine sub-tags', () => {
     // No tag for the category, a restaurant: my tag named "Restaurant" (no mapping).
     const named = [{ id: 'r', name: 'Restaurants', parentId: null, osmCategories: [] }];
     expect(cuisinePlan({ cuisine: 'thai', category: 'amenity=fast_food', saveTagIds: [] }, named, 'fr')?.items).toEqual([{ value: 'thai', name: 'Thaïe', tagId: null }]);
-    // Not an eating place, no tag mapped: nothing offered.
+    // Not an eating place: nothing offered.
     expect(cuisinePlan({ cuisine: 'thai', category: 'shop=books', saveTagIds: [] }, named, 'fr')).toBeNull();
     expect(cuisinePlan({ cuisine: '', category: 'amenity=restaurant', saveTagIds: [] }, tags, 'fr')).toBeNull();
+  });
+
+  it('a café’s cuisine goes under my restaurant tag, never under “Café” (beta feedback: “Café › Espagnole”)', () => {
+    const mine: TagLike[] = [...tags, { id: 'cafe', name: 'Café', parentId: null, osmCategories: ['amenity=cafe'] }];
+    const plan = cuisinePlan({ cuisine: 'spanish', category: 'amenity=cafe', saveTagIds: ['cafe'] }, mine, 'fr')!;
+    expect(plan.parent.id).toBe('resto');
+    expect(plan.addParent).toBe(true);
+    expect(plan.items).toEqual([{ value: 'spanish', name: 'Espagnole', tagId: null }]);
+    // Already a restaurant of mine: nothing more to add than the sub-tag.
+    expect(cuisinePlan({ cuisine: 'spanish', category: 'amenity=cafe', saveTagIds: ['cafe', 'resto'] }, mine, 'fr')!.addParent).toBeUndefined();
+    // A bar too.
+    expect(cuisinePlan({ cuisine: 'tapas', category: 'amenity=bar', saveTagIds: ['bar'] }, mine, 'fr')!.parent.id).toBe('resto');
+    // My restaurant tag: mapped to amenity=restaurant, else named so.
+    expect(restaurantTag(mine)?.id).toBe('resto');
+    expect(restaurantTag([{ id: 'r', name: 'Resto', parentId: null, osmCategories: [] }])?.id).toBe('r');
+    expect(restaurantTag([{ id: 'c', name: 'Café', parentId: null, osmCategories: ['amenity=cafe'] }])).toBeNull();
+  });
+
+  it('no restaurant tag: “Restaurant” is created once (its color, icon, category), added to the places, their main tag kept', async () => {
+    const s = await store();
+    const cafe = s.createTag({ name: 'Café', osmCategories: ['amenity=cafe'] });
+    for (const id of [11, 12]) {
+      s.putSave({ place: { osm: { type: 'node', id }, name: `C${id}`, category: 'amenity=cafe', geometry: pt(48.85, 2.35 + id / 1000) }, tagIds: [cafe] });
+      s.repo.updatePlaceOsmData(`osm:node/${id}`, { osmTags: { amenity: 'cafe', cuisine: 'spanish' } });
+    }
+    const all = () => s.repo.tags().map((t) => ({ id: t.id, name: t.name, parentId: t.parentId, osmCategories: t.osmCategories }));
+    const plans = cuisinePlansFor(s.repo, ['osm:node/11', 'osm:node/12'], all(), 'fr');
+    expect(plans.map((p) => p.plan.parent.id)).toEqual([NEW_PARENT_ID, NEW_PARENT_ID]);
+    const r = s.change((tx) => applyCuisinePlans(tx, plans, undefined, { name: 'Resto', color: '#DC2626', icon: 'restaurant' }));
+    expect(r).toEqual({ created: 2, places: 2 });
+    const resto = s.repo.tags().find((t) => t.name === 'Resto')!;
+    expect(resto).toMatchObject({ parentId: null, color: '#DC2626', icon: 'restaurant' });
+    expect(resto.osmCategories).toContain('amenity=restaurant');
+    const esp = s.repo.tags().find((t) => t.name === 'Espagnole')!;
+    expect(esp.parentId).toBe(resto.id);
+    for (const id of ['osm:node/11', 'osm:node/12']) {
+      const save = s.repo.getMySaveForPlace(id)!;
+      expect(save.tagIds.sort()).toEqual([cafe, resto.id, esp.id].sort());
+      expect(save.mainTagId).toBe(cafe);
+    }
+    expect(cuisinePlansFor(s.repo, ['osm:node/11'], all(), 'fr')).toEqual([]);
+  });
+
+  it('the cleanup: cuisine sub-tags under “Café” or “Bar” move under my restaurant tag (merged with the one there), undone exactly', async () => {
+    const s = await store();
+    const resto = s.createTag({ name: 'Restaurant', osmCategories: ['amenity=restaurant'] });
+    const ita = s.createTag({ name: 'Italienne', parentId: resto });
+    const cafe = s.createTag({ name: 'Café', osmCategories: ['amenity=cafe'] });
+    const bar = s.createTag({ name: 'Bar', osmCategories: ['amenity=bar'] });
+    const espCafe = s.createTag({ name: 'Espagnole', parentId: cafe });
+    const espBar = s.createTag({ name: 'Spanish', parentId: bar });
+    const itaCafe = s.createTag({ name: 'Italian', parentId: cafe });
+    // Not a cuisine, or one that is also a kind of place: left alone.
+    const terrace = s.createTag({ name: 'Terrasse', parentId: cafe });
+    const bakery = s.createTag({ name: 'Boulangerie', parentId: cafe });
+    s.putSave({ place: { osm: { type: 'node', id: 21 }, name: 'A', category: 'amenity=cafe', geometry: pt(48.85, 2.35) }, tagIds: [cafe, espCafe, terrace] });
+    s.putSave({ place: { osm: { type: 'node', id: 22 }, name: 'B', category: 'amenity=bar', geometry: pt(48.85, 2.36) }, tagIds: [espBar, bar] });
+    s.putSave({ place: { osm: { type: 'node', id: 23 }, name: 'C', category: 'amenity=cafe', geometry: pt(48.85, 2.37) }, tagIds: [cafe, itaCafe, ita] });
+    const snapshot = () => ({
+      tags: s.repo.tags().filter((t) => t.active).map((t) => [t.name, t.parentId]).sort(),
+      saves: ['osm:node/21', 'osm:node/22', 'osm:node/23'].map((id) => {
+        const x = s.repo.getMySaveForPlace(id)!;
+        return [[...x.tagIds].sort(), x.mainTagId];
+      }),
+    });
+    const before = snapshot();
+    const all = s.repo.tags().filter((t) => t.active).map((t) => ({ id: t.id, name: t.name, parentId: t.parentId, osmCategories: t.osmCategories }));
+    const plan = cuisineCleanup(all)!;
+    expect(plan.restaurant.id).toBe(resto);
+    // In my tags' order: the first “Spanish” one is moved, the other merged into it.
+    const moves = plan.moves.map((m) => [m.from.name, m.tag.name, m.into?.name ?? null]);
+    expect(moves).toHaveLength(3);
+    expect(moves).toContainEqual(['Café', 'Italian', 'Italienne']);
+    expect(moves.filter((m) => m[0] !== 'Café' || m[1] !== 'Italian').map((m) => m[2])).toEqual([null, expect.any(String)]);
+    const saves = ['osm:node/21', 'osm:node/22', 'osm:node/23'].map((id) => {
+      const x = s.repo.getMySaveForPlace(id)!;
+      return { placeId: id, tagIds: x.tagIds, mainTagId: x.mainTagId };
+    });
+    const undo = s.change((tx) => applyCuisineCleanup(tx, plan, saves));
+    const kept = plan.moves.find((m) => m.tag.id === espCafe || m.tag.id === espBar)!;
+    expect(kept.into).toBeNull();
+    const [espKept, espGone] = kept.tag.id === espCafe ? [espCafe, espBar] : [espBar, espCafe];
+    const tagsNow = s.repo.tags().filter((t) => t.active);
+    expect(tagsNow.find((t) => t.id === espKept)!.parentId).toBe(resto);
+    expect(tagsNow.find((t) => t.id === espGone)).toBeUndefined();
+    expect(tagsNow.find((t) => t.id === itaCafe)).toBeUndefined();
+    expect(tagsNow.find((t) => t.id === terrace)!.parentId).toBe(cafe);
+    expect(tagsNow.find((t) => t.id === bakery)!.parentId).toBe(cafe);
+    const a = s.repo.getMySaveForPlace('osm:node/21')!;
+    expect([...a.tagIds].sort()).toEqual([cafe, espKept, terrace, resto].sort());
+    expect(a.mainTagId).toBe(cafe);
+    const b = s.repo.getMySaveForPlace('osm:node/22')!;
+    expect([...b.tagIds].sort()).toEqual([espKept, bar, resto].sort());
+    // Its main tag was its Spanish sub-tag: still the Spanish one.
+    expect(b.mainTagId).toBe(espKept);
+    expect([...s.repo.getMySaveForPlace('osm:node/23')!.tagIds].sort()).toEqual([cafe, ita, resto].sort());
+    expect(cuisineCleanup(s.repo.tags().filter((t) => t.active).map((t) => ({ id: t.id, name: t.name, parentId: t.parentId, osmCategories: t.osmCategories })))).toBeNull();
+    // Undo: as before.
+    s.change((tx) => undoCuisineCleanup(tx, undo));
+    expect(snapshot()).toEqual(before);
   });
 
   it('adds them to many places at once, each new sub-tag created once', async () => {
