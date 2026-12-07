@@ -23,6 +23,9 @@ const MAX_PLACES = 2000;
 const MAX_LINKS = 5000;
 
 /** A link to OpenStreetMap made on this device: what my place was before it. */
+/** How long this device remembers my place before a link (for checking and undoing it). */
+export const LINK_MEMORY_MS = 30 * 24 * 3600_000;
+
 export interface LinkRecord {
   /** My place before the link: its id, my name for it, its position and category. */
   from: { id: string; name: string; lat?: number; lon?: number; category?: string | null };
@@ -84,8 +87,11 @@ export function parseReview(text: string | null): ReviewState {
       if (list.length > 0) refused[id] = list;
     }
     const links: Record<string, LinkRecord> = {};
+    const oldest = Date.now() - LINK_MEMORY_MS;
     for (const [id, l] of Object.entries(o.links ?? {})) {
       if (!l || !l.from || typeof l.from.id !== 'string' || typeof l.from.name !== 'string') continue;
+      // My place before a link is remembered 30 days on this device only, then forgotten.
+      if (!(Number(l.at) >= oldest)) continue;
       const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : undefined);
       const lat = num(l.from.lat);
       const lon = num(l.from.lon);
