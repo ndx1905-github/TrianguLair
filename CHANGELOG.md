@@ -7,6 +7,32 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Places not linked, one by one: which point is which, and the details of both.** On the small map, my place is
+  my own pin (my tag's colour and icon) captioned "Mine"; each candidate is a numbered round marker (1, 2…) in a
+  neutral grey, the one shown darker and bigger, joined to my place by a thin dashed line with the distance on it
+  (when the line is long enough to hold it); a legend says so. Tapping a number shows that candidate; "Another
+  candidate" goes round and the map follows. Under the map, side by side (stacked on a phone): my place (name, my
+  tags, an excerpt of my comment, position and address, where it comes from: the last import, e.g. "Mapstr
+  export", or the day I added it) and the candidate shown (name in the Latin alphabet with the original, category,
+  address, opening hours and website domain when known, "View on openstreetmap.org", distance, score and the words
+  in common). The review now keeps a candidate's opening hours, website and a few Latin names on the device (public
+  OpenStreetMap data; candidates found before keep showing without them). In the list, "Review" opens a place in
+  the one-by-one view.
+
+### Fixed
+
+- **The review's map now moves to the next place.** After Link, Keep as my point, Skip or Next, the map stayed where
+  it was: the camera's key was only the map's width plus the candidate's number, the same for the next place, so
+  the map never applied the new camera. The key now covers the place, its candidates, the candidate shown and the
+  map's size; the camera fits my place and every candidate with padding (zoom 18 at most), the former place's
+  markers are removed, and the same happens when a row of the list is opened.
+- **A flaky end-to-end test** (`latin.spec.ts`, OSM names): it reloaded the page right after saving a place, before
+  the debounced save had reached IndexedDB, so the place was sometimes gone for the second search. The search is
+  now closed and opened again instead of reloading, and the test waits for the save (a test hook) before its
+  later reload.
+
 ## [0.9.0-beta.23] - 2026-12-07
 
 Private photos, sturdier photo import on iPhone with a Details line when a photo fails, and pre-link memory kept 30 days on the device.

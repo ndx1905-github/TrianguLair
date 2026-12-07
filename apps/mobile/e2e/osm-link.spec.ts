@@ -5,7 +5,7 @@
  * image its Wikidata item gives, never a street-level picture. The OSM services are answered
  * here (`triangulair:e2e.osmLive`, as local-search.spec.ts).
  */
-import type { Page, Route } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 
 import { autostart, expect, test } from './helpers';
 
@@ -41,7 +41,7 @@ const ELEMENTS: El[] = [
     },
   },
   // Le Baron Rouge: two candidates, a choice to make.
-  { type: 'node', id: 9_100_000_006, lat: 48.84964, lon: 2.37824, tags: { amenity: 'bar', name: 'Le Baron Rouge' } },
+  { type: 'node', id: 9_100_000_006, lat: 48.84964, lon: 2.37824, tags: { amenity: 'bar', name: 'Le Baron Rouge', opening_hours: 'Tu-Su 10:00-22:00', website: 'https://www.example.org/baron' } },
   { type: 'node', id: 9_100_000_016, lat: 48.84985, lon: 2.37848, tags: { amenity: 'bar', name: 'Baron Rouge' } },
   // Philharmonie de Paris: only the city's name in common with a kebab 60 m away. Never a match
   // (it was a confident one before), only a place nearby.
@@ -294,6 +294,107 @@ test('review the places not linked: in a list, then one by one; kept on the devi
   expect(net.all.some((u) => /wikidata\.org/.test(u))).toBe(true);
   expect(net.all.filter((u) => /mapillary|panoramax|kartaview|openstreetcam/i.test(u))).toEqual([]);
   expect(net.all.filter((u) => u.includes('categorymembers'))).toEqual([]);
+});
+
+/** The review map's test hook: where it is (`data-center`) and where it was asked to fit (`data-fit-center`). */
+async function reviewMapAt(map: Locator): Promise<{ placeId: string | null; center: [number, number] | null; fit: [number, number] | null }> {
+  const pair = (v: string | null) => (v ? (v.split(',').map(Number) as [number, number]) : null);
+  return { placeId: await map.getAttribute('data-place-id'), center: pair(await map.getAttribute('data-center')), fit: pair(await map.getAttribute('data-fit-center')) };
+}
+
+/** The review map has moved to the camera fitted for this place (my place and its candidates). */
+async function settledOn(map: Locator, placeId?: string): Promise<[number, number]> {
+  await expect
+    .poll(async () => {
+      const m = await reviewMapAt(map);
+      if (!m.center || !m.fit || (placeId && m.placeId !== placeId)) return false;
+      return Math.abs(m.center[0] - m.fit[0]) < 1e-4 && Math.abs(m.center[1] - m.fit[1]) < 1e-4;
+    })
+    .toBe(true);
+  return (await reviewMapAt(map)).center!;
+}
+
+test('review one by one: my place and the numbered candidates on the map, their details; the map follows the next place', async ({ page }) => {
+  await prepare(page);
+  await page.goto(autostart('/settings'));
+  await page.getByTestId('settings-osm-link').click();
+  await page.getByTestId('osm-link-start').click();
+  await expect(page.getByTestId('osm-link-confident')).toHaveText('3 confident matches');
+  await page.getByTestId('osm-link-review').click();
+
+  // Opened from the list's row: straight to that place, one by one.
+  await page.getByTestId('osm-review-open-Le Baron Rouge').click();
+  const card = page.getByTestId('osm-review-card');
+  await expect(card.getByTestId('osm-review-name')).toHaveText('Le Baron Rouge');
+  const map = card.getByTestId('osm-review-map');
+  const placeId = await map.getAttribute('data-place-id');
+  // Mine: my pin with its caption; the candidates: 1 and 2, the first one shown.
+  const mine = map.locator('[data-kind="mine"]');
+  await expect(mine).toHaveCount(1);
+  await expect(mine).toHaveAttribute('aria-label', 'Le Baron Rouge (my place)');
+  await expect(mine.locator('[data-caption]')).toHaveText('Mine');
+  const numbers = map.locator('[data-kind="candidate"]');
+  await expect(numbers).toHaveCount(2);
+  await expect(numbers.and(page.locator('[data-selected="1"]'))).toHaveAttribute('data-number', '1');
+  await expect(card.getByTestId('osm-review-legend')).toContainText('My place');
+  const before = await settledOn(map, placeId!);
+
+  // The details, side by side: mine and the candidate shown.
+  await expect(card.getByTestId('osm-review-mine-name')).toHaveText('Le Baron Rouge');
+  await expect(card.getByTestId('osm-review-mine-position')).toContainText(/Position: 48\.\d{5}, 2\.\d{5}/);
+  await expect(card.getByTestId('osm-review-mine-source')).toContainText('Added on');
+  const panel = card.getByTestId('osm-review-candidate');
+  await expect(panel).toHaveAttribute('data-number', '1');
+  await expect(panel).toContainText('Candidate 1 of 2');
+  const firstName = await panel.getByTestId('osm-review-candidate-name').textContent();
+
+  // Tap number 2 on the map: it is shown, its details too.
+  await numbers.and(page.locator('[data-number="2"]')).click();
+  await expect(panel).toHaveAttribute('data-number', '2');
+  await expect(panel).toContainText('Candidate 2 of 2');
+  await expect(panel.getByTestId('osm-review-candidate-name')).not.toHaveText(firstName!);
+  await expect(numbers.and(page.locator('[data-selected="1"]'))).toHaveAttribute('data-number', '2');
+  // The dashed line to it carries the distance (when long enough on the map: 40 m here).
+  await expect(map.locator('[data-kind="distance"]')).toHaveAttribute('data-text', /^\d+ m$/);
+  await expect(card.getByTestId('osm-review-chosen')).toContainText(firstName === 'Le Baron Rouge' ? 'Baron Rouge' : 'Le Baron Rouge');
+  // "Another candidate" goes round: back to 1, the map follows.
+  await card.getByTestId('osm-review-another').click();
+  await expect(panel).toHaveAttribute('data-number', '1');
+  await expect(numbers.and(page.locator('[data-selected="1"]'))).toHaveAttribute('data-number', '1');
+  // The one with hours and a website (OpenStreetMap's own data).
+  const baron = (await panel.getAttribute('data-osm-ref')) === 'node/9100000006' ? 1 : 2;
+  if (baron === 2) await numbers.and(page.locator('[data-number="2"]')).click();
+  await expect(panel).toHaveAttribute('data-osm-ref', 'node/9100000006');
+  await expect(panel).toContainText('Hours: Tu-Su 10:00-22:00');
+  await expect(panel).toContainText('Website: example.org');
+  await expect(panel.getByTestId('osm-review-candidate-osm')).toHaveAttribute('data-href', 'https://www.openstreetmap.org/node/9100000006');
+  await expect(panel.getByTestId('osm-review-candidate-distance')).toContainText('from my place');
+
+  // Next: another place, its own markers, the map moved to it.
+  await card.getByTestId('osm-review-next').click();
+  await expect(card.getByTestId('osm-review-name')).not.toHaveText('Le Baron Rouge');
+  const nextName = (await card.getByTestId('osm-review-name').textContent())!;
+  await expect(map).not.toHaveAttribute('data-place-id', placeId!);
+  const nextId = (await map.getAttribute('data-place-id'))!;
+  await expect(mine).toHaveAttribute('aria-label', `${nextName} (my place)`);
+  // The candidates of Le Baron Rouge are gone from the map.
+  for (const id of [9_100_000_006, 9_100_000_016]) await expect(map.locator(`[data-pin-id="review:cand:node/${id}"]`)).toHaveCount(0);
+  const after = await settledOn(map, nextId);
+  expect(Math.abs(after[0] - before[0]) + Math.abs(after[1] - before[1])).toBeGreaterThan(1e-3);
+  await expect(card.getByTestId('osm-review-mine-name')).toHaveText(nextName);
+
+  // Keep it: the next one again, the map follows once more.
+  await card.getByTestId('osm-review-keep').click();
+  await expect(map).not.toHaveAttribute('data-place-id', nextId);
+  const third = await settledOn(map, (await map.getAttribute('data-place-id'))!);
+  expect(Math.abs(third[0] - after[0]) + Math.abs(third[1] - after[1])).toBeGreaterThan(1e-3);
+
+  // Back to the list, another row opened: the map is on that place.
+  await page.getByTestId('osm-review-mode').getByText('List').click();
+  await page.getByTestId('osm-review-open-Le Baron Rouge').click();
+  await expect(card.getByTestId('osm-review-name')).toHaveText('Le Baron Rouge');
+  const back = await settledOn(map, placeId!);
+  expect(Math.abs(back[0] - before[0]) + Math.abs(back[1] - before[1])).toBeLessThan(1e-3);
 });
 
 test('a city name in common is no match; "Not this one", "Keep as my point"; check the links made and unlink a wrong one, also from the card', async ({ page }) => {

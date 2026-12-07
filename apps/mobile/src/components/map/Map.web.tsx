@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import type { Map as GLMap, Marker as GLMarker, StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
+import { CAPTION_FONT, CAPTION_HEIGHT, CHIP_OUTLINE, CHIP_TEXT_COLOR, LABEL_TEXT_COLOR, chipBox } from '../../pins/chip';
 import { PIN_VIEWBOX, pinLayout, pinScale, pinSvg } from '../../pins/pinSvg';
 import { BADGE_VIEWBOX, badgeSvg } from '../../zones/badgeSvg';
 import { PRESSABLE_LAYERS, SHAPE_LAYERS, SHAPES_SOURCE, shapesToGeoJSON } from '../../zones/shapes';
@@ -74,7 +75,8 @@ function glStyle(s: BaseMapStyle): string | StyleSpecification {
 
 function pinKey(pin: MapPin, selected: boolean): string {
   const dots = pin.dots ? `${pin.dots.colors.join(',')}+${pin.dots.more}` : '';
-  return [pin.lat, pin.lon, pin.colors.join(','), pin.iconPath.length, pin.faded, pin.greyed, !!pin.maybeClosed, pin.badge, dots, pin.label, selected].join('|');
+  const chip = pin.chip ? `${pin.chip.text}+${pin.chip.label ? 1 : 0}` : '';
+  return [pin.lat, pin.lon, pin.colors.join(','), pin.iconPath.length, pin.faded, pin.greyed, !!pin.maybeClosed, pin.badge, dots, pin.label, selected, chip, pin.caption ?? '', pin.kind ?? ''].join('|');
 }
 
 function clusterKey(c: MapCluster): string {
@@ -83,12 +85,49 @@ function clusterKey(c: MapCluster): string {
 
 /** Size of the marker element and its offset from the bottom-centre anchor (the tip on the point). */
 function pinBox(pin: MapPin, selected: boolean): { width: number; height: number; offset: [number, number] } {
+  if (pin.chip) {
+    const b = chipBox(pin.chip, selected);
+    return { width: b.width, height: b.height, offset: [0, 0] };
+  }
   const scale = pinScale(pin, selected);
   if (pin.badge) return { width: BADGE_VIEWBOX.width * scale, height: BADGE_VIEWBOX.height * scale, offset: [0, 0] };
   return pinLayout({ dots: pin.dots ?? null, maybeClosed: !!pin.maybeClosed }, scale);
 }
 
+/** A round marker with a number, or a small label (pins/chip.ts). */
+function makeChipElement(pin: MapPin, chip: NonNullable<MapPin['chip']>, selected: boolean, onPress: (id: string) => void): HTMLElement {
+  const b = chipBox(chip, selected);
+  const el = document.createElement(chip.label ? 'div' : 'button');
+  if (el instanceof HTMLButtonElement) el.type = 'button';
+  el.setAttribute('aria-label', pin.label);
+  el.title = pin.label;
+  el.dataset.pinId = pin.id;
+  el.dataset.colors = pin.colors.join(',');
+  if (pin.kind) el.dataset.kind = pin.kind;
+  if (chip.label) el.dataset.text = chip.text;
+  else el.dataset.number = chip.text;
+  if (selected) el.dataset.selected = '1';
+  const fill = pin.colors[0] ?? '#475569';
+  el.style.cssText = chip.label
+    ? `height:${b.height}px;padding:0 6px;border-radius:${b.height / 2}px;background:#FFFFFF;color:${LABEL_TEXT_COLOR};` +
+      `font:600 ${b.fontSize}px system-ui,sans-serif;line-height:${b.height}px;white-space:nowrap;pointer-events:none;` +
+      `box-shadow:0 0 0 1px rgba(15,23,42,0.25),0 1px 3px rgba(0,0,0,0.2);z-index:${pinZIndex(pin, false)}`
+    : `width:${b.width}px;height:${b.height}px;padding:0;margin:0;border-radius:50%;background:${fill};color:${CHIP_TEXT_COLOR};` +
+      `border:2px solid #FFFFFF;box-shadow:0 0 0 ${1 + b.ring}px ${selected ? fill : CHIP_OUTLINE},0 2px 5px rgba(0,0,0,0.3);` +
+      `font:800 ${b.fontSize}px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;cursor:pointer;` +
+      `opacity:${pin.faded ? 0.85 : 1};z-index:${pinZIndex(pin, selected)}`;
+  el.textContent = chip.text;
+  if (!chip.label) {
+    el.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      onPress(pin.id);
+    });
+  }
+  return el;
+}
+
 function makePinElement(pin: MapPin, selected: boolean, onPress: (id: string) => void): HTMLElement {
+  if (pin.chip) return makeChipElement(pin, pin.chip, selected, onPress);
   const scale = pinScale(pin, selected);
   const { width, height } = pinBox(pin, selected);
   const el = document.createElement('button');
@@ -101,11 +140,25 @@ function makePinElement(pin: MapPin, selected: boolean, onPress: (id: string) =>
   if (pin.greyed) el.dataset.greyed = '1';
   if (pin.badge) el.dataset.badge = '1';
   if (pin.dots) el.dataset.dots = `${pin.dots.colors.length + pin.dots.more}`;
+  if (pin.kind) el.dataset.kind = pin.kind;
+  if (selected) el.dataset.selected = '1';
   el.style.cssText =
     `width:${width}px;height:${height}px;padding:0;margin:0;border:0;background:none;` +
     `cursor:pointer;display:block;z-index:${pinZIndex(pin, selected)}`;
   const spec = { colors: pin.colors, iconPath: pin.iconPath, faded: pin.faded, greyed: pin.greyed, maybeClosed: !!pin.maybeClosed, dots: pin.dots ?? null };
   el.innerHTML = pin.badge ? badgeSvg(spec, { width, height }) : pinSvg(spec, { width: PIN_VIEWBOX.width * scale, height: PIN_VIEWBOX.height * scale });
+  if (pin.caption) {
+    // Over the pin's head, outside its box (the marker's tip stays on the point).
+    const cap = document.createElement('span');
+    cap.textContent = pin.caption;
+    cap.dataset.caption = '1';
+    cap.style.cssText =
+      `position:absolute;bottom:100%;left:50%;transform:translateX(-50%);margin-bottom:1px;height:${CAPTION_HEIGHT}px;` +
+      `padding:0 7px;border-radius:${CAPTION_HEIGHT / 2}px;background:${pin.colors[0] ?? '#475569'};color:#FFFFFF;` +
+      `font:700 ${CAPTION_FONT}px system-ui,sans-serif;line-height:${CAPTION_HEIGHT}px;white-space:nowrap;pointer-events:none;` +
+      `box-shadow:0 0 0 1.5px #FFFFFF,0 1px 3px rgba(0,0,0,0.3)`;
+    el.appendChild(cap);
+  }
   el.addEventListener('click', (ev) => {
     ev.stopPropagation();
     onPress(pin.id);
@@ -587,7 +640,7 @@ export default function Map({
       const el = makePinElement(pin, selected, (id) => cb.current.onPinPress?.(id));
       const marker = new lib.Marker({
         element: el,
-        anchor: pin.badge ? 'center' : 'bottom',
+        anchor: pin.badge || pin.chip ? 'center' : 'bottom',
         offset: pinBox(pin, selected).offset,
       })
         .setLngLat([pin.lon, pin.lat])

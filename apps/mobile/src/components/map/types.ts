@@ -31,6 +31,16 @@ export interface MapPin extends LatLon {
   badge?: boolean;
   /** Friends shown who saved it: their coloured dots at the head's top right (spec "Pins" > "Whose map"). */
   dots?: PinDots | null;
+  /**
+   * Drawn as a round marker with this short text instead of a pin, centred on the point (the
+   * review's numbered candidates, filled with `colors[0]`); `label: true`: a small white label that
+   * cannot be tapped (the distance on the review's line).
+   */
+  chip?: { text: string; label?: boolean };
+  /** A short caption over the pin, in `colors[0]` ("Mine" on the review's map). */
+  caption?: string;
+  /** For the end-to-end tests (web: `data-kind`): what the marker stands for. */
+  kind?: string;
 }
 
 /** A bubble standing for several pins when zoomed out. */

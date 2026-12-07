@@ -91,6 +91,16 @@ export async function diagnose(page: Page, what: string): Promise<void> {
   console.log(`--- ${what} at ${page.url()}\n[text] ${text}\n[localStorage] ${keys}\n[console]\n${consoleLog(page).join('\n')}`);
 }
 
+/**
+ * Waits until what the app wrote is saved on the device (IndexedDB): call it before a reload or a
+ * `page.goto` that must find the changes again (the save is debounced; one begun as the page
+ * unloads may not finish).
+ */
+export async function savedOnDevice(page: Page): Promise<void> {
+  await page.waitForFunction(() => typeof (window as unknown as { __tlFlush?: unknown }).__tlFlush === 'function');
+  await page.evaluate(() => (window as unknown as { __tlFlush: () => Promise<void> }).__tlFlush());
+}
+
 /** Opens the map and waits for the demo pins. */
 export async function openMap(page: Page, path = '/'): Promise<void> {
   await page.goto(autostart(path));

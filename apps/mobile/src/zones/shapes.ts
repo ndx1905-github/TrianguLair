@@ -37,7 +37,9 @@ export type ShapeStyle =
   /** The shape being drawn / picked. */
   | 'draft'
   /** An area of a list (preview). */
-  | 'listZone';
+  | 'listZone'
+  /** A thin dashed line between two points (the review: my place and the candidate shown). */
+  | 'link';
 
 export type ShapeGeometry = Polygon | MultiPolygon | LineString | MultiLineString | Point | MultiPoint;
 
@@ -169,6 +171,13 @@ export const SHAPE_LAYERS: ShapeLayerSpec[] = [
       'line-width': ['match', ['get', 'style'], 'candidate', 1.5, 2],
       'line-opacity': op(['match', ['get', 'style'], 'candidate', 0.55, 1]),
     },
+  },
+  {
+    id: 'tl-link',
+    type: 'line',
+    filter: ['all', line, styleIn('link')],
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': color, 'line-width': 2, 'line-dasharray': [2, 2], 'line-opacity': op(0.9) },
   },
   {
     id: 'tl-points',

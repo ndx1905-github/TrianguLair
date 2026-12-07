@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Camera, GeoJSONSource, Images, Layer, Map as MLMap, Marker, OfflineManager, type CameraRef, type LayerProps, type MapRef } from '@maplibre/maplibre-react-native';
 import { SvgXml } from 'react-native-svg';
 
+import { CAPTION_FONT, CAPTION_HEIGHT, CHIP_OUTLINE, CHIP_TEXT_COLOR, LABEL_TEXT_COLOR, captionWidth, chipBox } from '../../pins/chip';
 import { PIN_VIEWBOX, pinLayout, pinScale, pinSvg } from '../../pins/pinSvg';
 import { BADGE_VIEWBOX, badgeSvg } from '../../zones/badgeSvg';
 import { SHAPE_LAYERS, SHAPES_SOURCE, shapesToGeoJSON } from '../../zones/shapes';
@@ -167,6 +168,11 @@ function PinMarker({ pin, selected, z, onPress }: { pin: MapPin; selected: boole
     return { xml: pinSvg(spec, { width: PIN_VIEWBOX.width * scale, height: PIN_VIEWBOX.height * scale }), width: layout.width, height: layout.height, offset: layout.offset };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pin.colors, pin.iconPath, pin.faded, pin.greyed, pin.maybeClosed, pin.badge, dotsKey, scale]);
+  if (pin.chip) return <ChipMarker pin={pin} chip={pin.chip} selected={selected} z={z} onPress={onPress} />;
+  // A caption over the head: the view grows upwards (and is wide enough for it), the tip stays on
+  // the point.
+  const capW = pin.caption ? Math.max(width, captionWidth(pin.caption)) : width;
+  const capH = pin.caption ? CAPTION_HEIGHT + 2 : 0;
   // Pins: anchor "bottom" + offset. Zone badges: centred.
   return (
     <Marker
@@ -177,8 +183,50 @@ function PinMarker({ pin, selected, z, onPress }: { pin: MapPin; selected: boole
       style={{ zIndex: z }}
       onPress={() => onPress(pin.id)}
     >
-      <View style={{ width, height }} accessible accessibilityRole="button" accessibilityLabel={pin.label}>
+      <View style={{ width: capW, height: height + capH, alignItems: 'center' }} accessible accessibilityRole="button" accessibilityLabel={pin.label}>
+        {pin.caption ? (
+          <View style={[styles.caption, { backgroundColor: pin.colors[0] ?? '#475569' }]}>
+            <Text style={styles.captionText} maxFontSizeMultiplier={1} numberOfLines={1}>
+              {pin.caption}
+            </Text>
+          </View>
+        ) : null}
         <SvgXml xml={xml} width={width} height={height} />
+      </View>
+    </Marker>
+  );
+}
+
+/** A round marker with a number, or a small label that cannot be tapped (pins/chip.ts). */
+function ChipMarker({ pin, chip, selected, z, onPress }: { pin: MapPin; chip: NonNullable<MapPin['chip']>; selected: boolean; z: number; onPress: (id: string) => void }) {
+  const b = chipBox(chip, selected);
+  const fill = pin.colors[0] ?? '#475569';
+  if (chip.label) {
+    return (
+      <Marker id={pin.id} lngLat={[pin.lon, pin.lat]} anchor="center" style={{ zIndex: z }}>
+        <View style={[styles.label, { height: b.height, borderRadius: b.height / 2 }]} accessible accessibilityLabel={pin.label}>
+          <Text style={{ color: LABEL_TEXT_COLOR, fontSize: b.fontSize, fontWeight: '600' }} maxFontSizeMultiplier={1} numberOfLines={1}>
+            {chip.text}
+          </Text>
+        </View>
+      </Marker>
+    );
+  }
+  const outer = b.width + 2 * b.ring;
+  return (
+    <Marker id={pin.id} lngLat={[pin.lon, pin.lat]} anchor="center" style={{ zIndex: z }} onPress={() => onPress(pin.id)}>
+      <View
+        style={{ width: outer, height: outer, borderRadius: outer / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: b.ring ? fill : 'transparent' }}
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={pin.label}
+        aria-selected={selected}
+      >
+        <View style={[styles.chip, { width: b.width, height: b.height, borderRadius: b.width / 2, backgroundColor: fill, borderColor: '#FFFFFF', opacity: pin.faded ? 0.85 : 1 }]}>
+          <Text style={{ color: CHIP_TEXT_COLOR, fontSize: b.fontSize, fontWeight: '800' }} maxFontSizeMultiplier={1}>
+            {chip.text}
+          </Text>
+        </View>
       </View>
     </Marker>
   );
@@ -457,4 +505,8 @@ const styles = StyleSheet.create({
     borderColor: '#FFFFFF',
   },
   clusterText: { fontWeight: '700', fontSize: 14 },
+  caption: { height: CAPTION_HEIGHT, borderRadius: CAPTION_HEIGHT / 2, paddingHorizontal: 7, justifyContent: 'center', marginBottom: 2, borderWidth: 1.5, borderColor: '#FFFFFF' },
+  captionText: { color: '#FFFFFF', fontSize: CAPTION_FONT, fontWeight: '700' },
+  chip: { alignItems: 'center', justifyContent: 'center', borderWidth: 2, shadowColor: CHIP_OUTLINE, shadowOpacity: 1, shadowRadius: 2, shadowOffset: { width: 0, height: 1 }, elevation: 3 },
+  label: { paddingHorizontal: 6, justifyContent: 'center', backgroundColor: '#FFFFFF', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(15,23,42,0.35)' },
 });
