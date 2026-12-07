@@ -55,3 +55,28 @@ describe('matching benchmark (invented places)', () => {
     }
   });
 });
+
+describe('OpenStreetMap’s name adds a description to mine (beta feedback: "Fiorito" / "Fiorito - Argentine Restaurant")', () => {
+  // Invented places and coordinates; my name is the distinctive word, OSM's adds what it is.
+  const cases: [mine: string, osm: string, category: string][] = [
+    ['Fiorito', 'Fiorito - Argentine Restaurant', 'amenity=restaurant'],
+    ['Zelvoro', 'Zelvoro – Cocina Mexicana', 'amenity=restaurant'],
+    ['Brindal', 'Brindal | Coffee & Bakery', 'amenity=cafe'],
+    ['Quomaru', 'Quomaru: Ramen Bar', 'amenity=restaurant'],
+    ['Tavelli', 'Tavelli (Pizzeria Napoletana)', 'amenity=restaurant'],
+  ];
+  it.each(cases)('“%s” / “%s” 20 m away: a confident match', async (mine, osm, category) => {
+    const at = { lat: 25.82713, lon: -80.19182 };
+    const poi = { ref: { type: 'node' as const, id: 77 }, name: osm, lat: at.lat + 0.00018, lon: at.lon, category, tags: { name: osm, [category.split('=')[0]!]: category.split('=')[1]! } };
+    const lookup = {
+      inBBox: async () => [poi],
+      inBBoxes: async () => ({ candidates: [poi], truncated: false }),
+    };
+    for (const pinCategory of [undefined, 'Restaurant']) {
+      const out = await matchPlaces([{ key: 'k', name: mine, lat: at.lat, lon: at.lon, tags: [], ids: {}, ...(pinCategory && { category: pinCategory }) }], lookup);
+      const o = out.get('k')!;
+      expect(o.kind).toBe('matched');
+      expect(o.kind === 'matched' && o.best.ref.id).toBe(77);
+    }
+  });
+});

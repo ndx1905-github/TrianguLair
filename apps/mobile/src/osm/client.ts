@@ -7,6 +7,7 @@ import { buildUserAgent, createOsmClient, type OsmClient } from '@triangulair/os
 
 import { APP_CONTACT_URL, APP_VERSION, OSM_FIXTURES } from '../config';
 import { setNetworkSigns } from './errors';
+import { recordingFetch } from './netLog';
 import { createFixtureFetch } from './fixtureFetch';
 import { withZoneFixtures } from './zoneFixtureFetch';
 
@@ -32,11 +33,13 @@ export function osmClient(): OsmClient {
   const fetchImpl = fixtures
     ? withZoneFixtures(fixtures.loadZoneFixtures(), createFixtureFetch(fixtures.loadFixtures()))
     : undefined;
+  // Counted per server during a bulk search, for the technical log (netLog.ts).
+  const inner = fetchImpl ?? ((input: string, init?: RequestInit) => globalThis.fetch(input, init));
   client = createOsmClient({
     userAgent: buildUserAgent({ name: 'TrianguLair', version: APP_VERSION, contact: APP_CONTACT_URL }),
     platform: Platform.OS === 'web' ? 'web' : 'native',
     timeoutMs: 12_000,
-    ...(fetchImpl ? { fetch: fetchImpl } : {}),
+    fetch: recordingFetch(inner),
   });
   const http = client.http;
   setNetworkSigns({ lastAnswerAt: () => http.lastAnswerAt });

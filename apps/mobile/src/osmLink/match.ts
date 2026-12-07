@@ -26,7 +26,7 @@ import {
   type PlaceRecord,
   type PlaceSnapshotInput,
 } from '@triangulair/data';
-import { MATCH_RULES, classify, localityNamesOf, matchPlaces, type BBoxLike, type CellCache, type ImportedPlace, type MatchOptions, type MatchOutcome, type OsmCandidate, type OsmLookup, type ScoredCandidate } from '@triangulair/import';
+import { MATCH_RULES, classify, localitiesOfHits, localityNamesOf, matchPlaces, searchTextOf, type BBoxLike, type CellCache, type ImportedPlace, type MatchOptions, type MatchOutcome, type OsmCandidate, type OsmLookup, type ScoredCandidate } from '@triangulair/import';
 
 import type { BasePoi } from '../places/basePoi';
 import type { LinkRecord } from './review';
@@ -203,7 +203,7 @@ export interface FindOptions {
   /** The OSM places of the cells asked before (kept on the device). */
   cache?: CellCache;
   /** The engine's batching (tests). */
-  batching?: Pick<MatchOptions, 'maxBBoxesPerRequest' | 'concurrency'>;
+  batching?: Pick<MatchOptions, 'maxBBoxesPerRequest' | 'concurrency' | 'searchConcurrency'>;
 }
 
 /**
@@ -239,6 +239,60 @@ export async function findMatches(places: readonly PlaceRecord[], lookup: OsmLoo
     radiusM: radius,
   });
   return places.map((p) => resolve(p, outcomes.get(p.id)));
+}
+
+/** A link candidate as the engine's input again (to classify it with others). */
+const asOsm = (c: Omit<LinkCandidate, 'tags'> & { tags?: Record<string, string> }): OsmCandidate => ({
+  ref: c.ref,
+  name: c.name,
+  lat: c.lat,
+  lon: c.lon,
+  category: c.category,
+  ...(c.address && { address: c.address }),
+  ...(c.tags && { tags: c.tags }),
+});
+
+/**
+ * One place against the base map's places loaded on the device (no network), with the candidates
+ * it already has: a match (confident or to check) when the tiles hold one, else null. The review
+ * asks it when its small map has loaded the tiles around a place not found or not checked.
+ */
+export function matchWithTiles(
+  p: PlaceRecord,
+  tiles: readonly BasePoi[],
+  prior: readonly (Omit<LinkCandidate, 'tags'> & { tags?: Record<string, string> })[] = [],
+  o: { isMine?: (placeId: string) => boolean; refused?: ReadonlySet<string>; radiusM?: number } = {},
+): PlaceMatch | null {
+  const local = tiles.map(tileCandidate).filter((c): c is OsmCandidate => c !== null);
+  if (local.length === 0) return null;
+  const outcome = classify(toImported(p), [...prior.map(asOsm), ...local], o.radiusM ?? MATCH_RULES.maxDistanceM);
+  if (outcome.kind !== 'matched' && outcome.kind !== 'ambiguous') return null;
+  const m = matchOf(p, outcome, o.isMine, o.refused);
+  return m.kind === 'confident' || m.kind === 'doubtful' ? m : null;
+}
+
+/** How far "Search by name" looks around my place (meters): farther than the bulk search. */
+export const NAME_SEARCH_RADIUS_M = 2000;
+
+/**
+ * "Search by name" for one place not found: its name searched near it (Photon), the OSM places
+ * found classified as in the bulk search but up to `NAME_SEARCH_RADIUS_M` away. Throws when the
+ * search fails (the caller says so).
+ */
+export async function searchByName(
+  p: PlaceRecord,
+  lookup: OsmLookup,
+  o: { signal?: AbortSignal; isMine?: (placeId: string) => boolean; refused?: ReadonlySet<string>; tiles?: readonly BasePoi[] } = {},
+): Promise<PlaceMatch> {
+  if (!lookup.search) throw new Error('search unavailable');
+  const local = (o.tiles ?? []).map(tileCandidate).filter((c): c is OsmCandidate => c !== null);
+  const imported = toImported(p);
+  const hits = await lookup.search(searchTextOf(imported) ?? p.name, { near: { lat: p.lat, lon: p.lon }, ...(o.signal && { signal: o.signal }) });
+  const pois: OsmCandidate[] = hits
+    .filter((h) => h.kind === 'poi' && h.ref !== null)
+    .map((h) => ({ ref: h.ref!, name: h.name, lat: h.lat, lon: h.lon, category: h.category, ...(h.address && { address: h.address }) }));
+  const outcome = classify(imported, [...pois, ...local], MATCH_RULES.maxDistanceM, NAME_SEARCH_RADIUS_M, localitiesOfHits(hits));
+  return matchOf(p, outcome, o.isMine, o.refused);
 }
 
 export function summarize(matches: readonly PlaceMatch[]): MatchSummary {

@@ -7,7 +7,8 @@
  */
 import type { Locator, Page, Route } from '@playwright/test';
 
-import { autostart, expect, test } from './helpers';
+import { autostart, collapseFilters, expect, jump, manageCard, openMap, openPin, savedOnDevice, test } from './helpers';
+import { encodeTile, type MockFeature } from './mvt';
 
 const CORS = { 'access-control-allow-origin': '*' };
 const OVERPASS = /^https:\/\/(overpass-api\.de|overpass\.private\.coffee|ovp\.dresel\.systems)\//;
@@ -156,9 +157,11 @@ test('the list’s selection: link the confident matches in one action, undo, li
   await expect(page.getByTestId('osm-link-undone')).toContainText('Undone: 1 place is back to your own point.');
   await expect(page.getByTestId('osm-link-count')).toHaveText('4 selected places are not linked to OpenStreetMap.');
 
-  // Again, and this time it stays: the cells answered before are kept on the device, so the
-  // servers are not asked again.
-  await page.getByTestId('osm-link-start').click();
+  // Again, and this time it stays: only the two places unlinked are searched again (the others
+  // keep their result), and the cells answered before are kept on the device, so the servers are
+  // not asked again.
+  await expect(page.getByTestId('osm-link-retry')).toHaveText('Retry the 2 not checked');
+  await page.getByTestId('osm-link-retry').click();
   await expect(page.getByTestId('osm-link-again')).toBeVisible();
   expect(net.bbox.length).toBe(1);
   await page.getByTestId('osm-link-confirm').click();
@@ -196,6 +199,99 @@ test('the list’s selection: link the confident matches in one action, undo, li
   await expect(card).toContainText('Le Comptoir du Relais');
   await expect(card.getByTestId('card-tag-French')).toBeVisible();
   await expect(card.getByTestId('card-tag-Regional')).toHaveCount(0);
+});
+
+/** The bboxes of an Overpass bulk query (`nwr(s,w,n,e)`). */
+const bboxesOf = (body: string) =>
+  [...body.matchAll(/nwr\(([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\)/g)].map((m) => ({ s: Number(m[1]), w: Number(m[2]), n: Number(m[3]), e: Number(m[4]) }));
+const BARON = { lat: 48.8496, lon: 2.3782 };
+const holdsBaron = (b: { s: number; w: number; n: number; e: number }) => BARON.lat >= b.s && BARON.lat <= b.n && BARON.lon >= b.w && BARON.lon <= b.e;
+
+test('servers failing for some places: retry only those, the counts update; opened again, the results are kept; each line of the summary opens its places', async ({ page }) => {
+  const net = await prepare(page);
+  // Every Overpass server fails (504) for the queries holding Le Baron Rouge, until it is back.
+  let down = true;
+  await page.route(OVERPASS, async (r: Route) => {
+    const body = decodeURIComponent((r.request().postData() ?? '').replace(/\+/g, ' '));
+    if (down && bboxesOf(body).some(holdsBaron)) return r.fulfill({ status: 504, headers: CORS, body: 'Gateway Timeout' });
+    return r.fallback();
+  });
+  await openList(page);
+  await page.getByTestId('list-select').click();
+  for (const name of ['Du Pain et des Idées', 'Le Comptoir du Relais', 'Le Baron Rouge', 'Jardin du Luxembourg']) await page.getByTestId(`row-${name}`).click();
+  await page.getByTestId('bulk-osm-link').click();
+  await page.getByTestId('osm-link-start').click();
+
+  // The first try, then the patient one: Le Baron Rouge could not be checked (never "not found").
+  const summary = page.getByTestId('osm-link-summary');
+  await expect(page.getByTestId('osm-link-again')).toBeVisible({ timeout: 60_000 });
+  await expect(summary.getByTestId('osm-link-confident')).toHaveText('2 confident matches');
+  await expect(summary.getByTestId('osm-link-doubtful')).toHaveText('0 to check (several candidates)');
+  await expect(summary.getByTestId('osm-link-none')).toHaveText('1 not found');
+  await expect(summary.getByTestId('osm-link-failed')).toHaveText('1 could not be checked: search again later');
+  await expect(page.getByTestId('osm-link-retry')).toHaveText('Retry the 1 not checked');
+
+  // Retry: only Le Baron Rouge is asked, one bbox per query; the counts update.
+  down = false;
+  const before = net.bbox.length;
+  await page.getByTestId('osm-link-retry').click();
+  await expect(summary.getByTestId('osm-link-doubtful')).toHaveText('1 to check (several candidates)');
+  await expect(summary.getByTestId('osm-link-failed')).toHaveCount(0);
+  await expect(summary.getByTestId('osm-link-confident')).toHaveText('2 confident matches');
+  await expect(summary.getByTestId('osm-link-none')).toHaveText('1 not found');
+  await expect(page.getByTestId('osm-link-retry')).toHaveCount(0);
+  const retried = net.bbox.slice(before);
+  expect(retried.length).toBeGreaterThan(0);
+  for (const body of retried) expect(bboxesOf(body).every(holdsBaron)).toBe(true);
+
+  // Opened again: the last search's results, kept on this device; nothing asked.
+  await savedOnDevice(page);
+  const asked = net.bbox.length;
+  await page.reload();
+  await expect(page.getByTestId('osm-link-last-run')).toContainText('Last search:', { timeout: 30_000 });
+  await expect(summary.getByTestId('osm-link-confident')).toHaveText('2 confident matches');
+  await expect(summary.getByTestId('osm-link-doubtful')).toHaveText('1 to check (several candidates)');
+  await expect(summary.getByTestId('osm-link-none')).toHaveText('1 not found');
+  await expect(page.getByTestId('osm-link-start')).toHaveCount(0);
+  await expect(page.getByTestId('osm-link-retry')).toHaveCount(0);
+  await expect(page.getByTestId('osm-link-retry-none')).toHaveText('Search again the 1 not found');
+  expect(net.bbox.length).toBe(asked);
+
+  // "1 to check": the review shows only that place; "Review one by one" opens it.
+  await summary.getByTestId('osm-link-doubtful-open').click();
+  await expect(page.getByTestId('osm-review-show-doubtful')).toHaveAttribute('aria-checked', 'true');
+  const list = page.getByTestId('osm-review-list');
+  await expect(list.locator('[data-testid^="osm-review-row-"]')).toHaveCount(1);
+  await expect(list.getByTestId('osm-review-row-Le Baron Rouge')).toContainText('Baron Rouge');
+  await page.getByTestId('osm-review-one-by-one').click();
+  await expect(page.getByTestId('osm-review-card').getByTestId('osm-review-name')).toHaveText('Le Baron Rouge');
+  await expect(page.getByTestId('osm-review-position')).toHaveText('1 of 1');
+
+  // "1 not found": that place, "Search by name" (nothing either), "Keep all as my points", undo.
+  await page.goBack();
+  await summary.getByTestId('osm-link-none-open').click();
+  await expect(page.getByTestId('osm-review-show-none')).toHaveAttribute('aria-checked', 'true');
+  await expect(list.locator('[data-testid^="osm-review-row-"]')).toHaveCount(1);
+  await page.getByTestId('osm-review-search-name-Jardin du Luxembourg').click();
+  await expect(page.getByTestId('osm-review-name-result-Jardin du Luxembourg')).toHaveText('Nothing on OpenStreetMap by this name nearby either');
+  await page.getByTestId('osm-review-keep-all').click();
+  await expect(page.getByTestId('osm-review-kept-all')).toContainText('1 place kept as your own point.');
+  await expect(list.getByTestId('osm-review-row-Jardin du Luxembourg')).toHaveCount(0);
+  await page.getByTestId('osm-review-kept-undo').click();
+  await expect(list.getByTestId('osm-review-row-Jardin du Luxembourg')).toBeVisible();
+
+  // The confident matches: their list.
+  await page.goBack();
+  await summary.getByTestId('osm-link-confident-open').click();
+  await expect(page.getByTestId('osm-review-show-confident')).toHaveAttribute('aria-checked', 'true');
+  await expect(list.locator('[data-testid^="osm-review-row-"]')).toHaveCount(2);
+  await expect(list.getByTestId('osm-review-row-Du Pain et des Idées')).toBeVisible();
+
+  // The list of my places leads to the places to check too.
+  await page.goto(autostart('/list'));
+  await page.getByTestId('list-osm-review').click();
+  await expect(page.getByTestId('osm-review-show-doubtful')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('osm-review-list').getByTestId('osm-review-row-Le Baron Rouge')).toBeVisible();
 });
 
 test('busy servers: a 429, a server the browser cannot reach (CORS), a 504: "busy, retrying", never "offline", and the places are found', async ({ page }) => {
@@ -469,4 +565,87 @@ test('a city name in common is no match; "Not this one", "Keep as my point"; che
   await page.waitForTimeout(1500);
   await page.goto(autostart('/osm-audit'));
   await expect(page.getByTestId('osm-audit-list').getByTestId('osm-audit-row-Philharmonie de Paris')).toHaveCount(0);
+});
+
+/**
+ * Beta feedback: my "Fiorito" (imported) was "Nothing found on OpenStreetMap" while the base map
+ * showed "Fiorito - Argentine Restaurant" 20 m away. Here my place Le Baron Rouge is renamed
+ * "Fiorito", the base map's tiles hold that restaurant next to it (OpenFreeMap's ids: osm id × 10
+ * + 1 for a node), and every Overpass server fails.
+ */
+const FIORITO_OSM = 9_100_000_099;
+const TILE_FEATURES: MockFeature[] = [
+  {
+    layer: 'poi',
+    id: FIORITO_OSM * 10 + 1,
+    point: [BARON.lon, BARON.lat + 0.00018],
+    properties: { name: 'Fiorito - Argentine Restaurant', class: 'restaurant', subclass: 'restaurant', rank: 1 },
+  },
+];
+
+async function fioritoWorld(page: Page): Promise<void> {
+  await page.addInitScript(() => localStorage.setItem('triangulair:e2e.osmLive', '1'));
+  await page.route('https://tiles.openfreemap.org/planet/test/**', (r) => {
+    const m = /\/(\d+)\/(\d+)\/(\d+)\.pbf$/.exec(new URL(r.request().url()).pathname);
+    if (!m) return r.fulfill({ status: 404 });
+    return r.fulfill({ status: 200, contentType: 'application/x-protobuf', body: encodeTile(TILE_FEATURES, Number(m[1]), Number(m[2]), Number(m[3])) });
+  });
+  await page.route(OVERPASS, (r) => r.fulfill({ status: 504, headers: CORS, body: 'Gateway Timeout' }));
+  await page.route('https://photon.komoot.io/**', (r) =>
+    r.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify({ type: 'FeatureCollection', features: [] }) }),
+  );
+  // My place, renamed "Fiorito".
+  await openMap(page);
+  await openPin(page, 'local:demoplace06', BARON.lat, BARON.lon);
+  const card = page.getByTestId('place-card');
+  await manageCard(card);
+  await card.getByTestId('name-input').fill('Fiorito');
+  await card.getByTestId('name-input').press('Enter');
+  await card.getByTestId('card-done').click();
+  await expect(card).toContainText('Fiorito');
+  await card.getByTestId('card-close').click();
+  await savedOnDevice(page);
+}
+
+test('Fiorito, servers down: the review offers the base map’s restaurant next to it (from the tiles, no network)', async ({ page }) => {
+  await fioritoWorld(page);
+  await page.goto(autostart('/osm-review?show=failed'));
+  const list = page.getByTestId('osm-review-list');
+  await expect(list.getByTestId('osm-review-row-Fiorito')).toContainText('Not searched yet', { timeout: 30_000 });
+  await page.getByTestId('osm-review-open-Fiorito').click();
+  const card = page.getByTestId('osm-review-card');
+  await expect(card.getByTestId('osm-review-name')).toHaveText('Fiorito');
+  // The small map loads the tiles around it: their restaurant is the candidate.
+  await expect(card.getByTestId('osm-review-chosen')).toContainText('Fiorito - Argentine Restaurant', { timeout: 20_000 });
+  await expect(card.getByTestId('osm-review-candidate')).toHaveAttribute('data-osm-ref', `node/${FIORITO_OSM}`);
+  await expect(card.getByTestId('osm-review-no-candidate')).toHaveCount(0);
+});
+
+test('Fiorito, servers down: the bulk tool finds it in the base map’s tiles, never "not found"', async ({ page }) => {
+  await fioritoWorld(page);
+  // The map shows the place's area: its tiles are loaded on the device.
+  await collapseFilters(page);
+  await jump(page, BARON.lat, BARON.lon, 16);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        type GL = { getStyle(): { sources: Record<string, { type: string }> }; querySourceFeatures(s: string, o: unknown): { properties: { name?: string } }[] };
+        const m = (window as unknown as { __tlMap: GL }).__tlMap;
+        const vector = Object.entries(m.getStyle().sources).filter(([, v]) => v.type === 'vector').map(([k]) => k);
+        return vector.flatMap((src) => m.querySourceFeatures(src, { sourceLayer: 'poi' })).filter((f) => f.properties.name?.startsWith('Fiorito')).length;
+      }),
+    )
+    .toBeGreaterThan(0);
+  await page.getByTestId('open-list').click();
+  await page.getByTestId('list-select').click();
+  for (const name of ['Fiorito', 'Jardin du Luxembourg']) await page.getByTestId(`row-${name}`).click();
+  await page.getByTestId('bulk-osm-link').click();
+  await page.getByTestId('osm-link-start').click();
+  const summary = page.getByTestId('osm-link-summary');
+  await expect(page.getByTestId('osm-link-again')).toBeVisible({ timeout: 60_000 });
+  await expect(summary.getByTestId('osm-link-confident')).toHaveText('1 confident match');
+  await expect(summary.getByTestId('osm-link-match-Fiorito')).toContainText('Fiorito → Fiorito - Argentine Restaurant');
+  // The other place, with no answer from the servers: not checked, never "not found".
+  await expect(summary.getByTestId('osm-link-none')).toHaveText('0 not found');
+  await expect(summary.getByTestId('osm-link-failed')).toHaveText('1 could not be checked: search again later');
 });

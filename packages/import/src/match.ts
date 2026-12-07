@@ -659,6 +659,8 @@ export async function matchPlaces(places: readonly ImportedPlace[], lookup: OsmL
 
   /** Candidates of the first pass, kept for the second. */
   const firstCandidates = new Map<string, OsmCandidate[]>();
+  /** Places whose bbox query failed: the search alone cannot tell they are not on OpenStreetMap. */
+  const firstFailed = new Set<string>();
   const second = new Feed<ImportedPlace>();
   const emit = (p: ImportedPlace, o: MatchOutcome, final: boolean) => {
     out.set(p.key, o);
@@ -679,6 +681,7 @@ export async function matchPlaces(places: readonly ImportedPlace[], lookup: OsmL
       for (const p of a.places) {
         if (!candidates) {
           firstCandidates.set(p.key, []);
+          firstFailed.add(p.key);
           if (secondPass && searchTextOf(p)) {
             second.push(p);
             continue;
@@ -785,8 +788,10 @@ export async function matchPlaces(places: readonly ImportedPlace[], lookup: OsmL
         }
         const extra = hits.filter((h): h is SearchHit & { ref: NonNullable<SearchHit['ref']> } => h.kind === 'poi' && h.ref !== null).map(hitCandidate);
         const o = classify(p, [...first, ...extra], radius, wide, localitiesOfHits(hits));
-        // The first pass failed and the search found nothing either: still a failure to retry.
-        if (before?.kind === 'manual' && before.lookupFailed && o.kind === 'manual' && o.candidates.length === 0) emit(p, before, true);
+        // The bbox query failed and the search found no match either: not "nothing on
+        // OpenStreetMap", but a place not checked, to try again (with what the search found).
+        const failedFirst = firstFailed.has(p.key) || (before?.kind === 'manual' && before.lookupFailed);
+        if (failedFirst && o.kind === 'manual') emit(p, { ...o, lookupFailed: true }, true);
         else emit(p, o, true);
       }
     };
@@ -886,7 +891,13 @@ const toCandidates = (r: OsmPlaceLike[]): OsmCandidate[] =>
       tags: p.tags,
     }));
 
-export function osmLookupFromClient(client: OsmClientLike): OsmLookup {
+/**
+ * The import's lookup over `@triangulair/osm`. `timeoutMs`: per-request timeout of the bulk queries
+ * (default `IMPORT_QUERY_TIMEOUT_MS`; the app's patient second try of the places not checked waits
+ * longer).
+ */
+export function osmLookupFromClient(client: OsmClientLike, opts: { timeoutMs?: number } = {}): OsmLookup {
+  const timeoutMs = opts.timeoutMs ?? IMPORT_QUERY_TIMEOUT_MS;
   const search = client.search;
   const overpass = client.overpass;
   return {
@@ -895,7 +906,7 @@ export function osmLookupFromClient(client: OsmClientLike): OsmLookup {
     },
     ...(overpass.inBBoxes && {
       async inBBoxes(bboxes: BBoxLike[], o: { signal?: AbortSignal; lane?: number }) {
-        const r = await overpass.inBBoxes!(bboxes, { timeoutMs: IMPORT_QUERY_TIMEOUT_MS, ...(o.lane !== undefined && { lane: o.lane }), ...(o.signal && { signal: o.signal }) });
+        const r = await overpass.inBBoxes!(bboxes, { timeoutMs, ...(o.lane !== undefined && { lane: o.lane }), ...(o.signal && { signal: o.signal }) });
         return { candidates: toCandidates(r.places), truncated: r.truncated };
       },
     }),

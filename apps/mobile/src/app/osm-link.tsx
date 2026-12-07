@@ -8,6 +8,12 @@
  * others. The links just made are listed, each with "Undo", and "Undo all". A status line says
  * when the servers are busy (retrying) rather than offline. Then the cuisine sub-tags of the
  * restaurants.
+ *
+ * The results are kept on this device (osmLink/lastRun.ts): opened again, the tool shows the last
+ * search's summary, and "Retry the N not checked" asks only for the places that could not be
+ * checked (or that moved, were renamed, or are new since); "Search again the N not found" adds
+ * those; "Re-check everything" asks for all. Each line of the summary opens its places in the
+ * review (osm-review.tsx, filtered).
  */
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -25,8 +31,10 @@ import { shownOsmName, withOriginal } from '../places/names';
 import { useNameDisplay } from '../places/useNames';
 import { CuisineBulk } from '../osmLink/CuisineBulk';
 import { applyLinks, confidentChoices, linkRecordsOf, placesInScope, summarize, undoLinks, withoutCandidate, type LinkBatch, type PlaceMatch } from '../osmLink/match';
+import { planResume, resumedMatches } from '../osmLink/lastRun';
 import { forget, forgetLinks, keep, recordLinks, refuse } from '../osmLink/review';
 import { dropFromRun, networkKey, updateInRun, useBulkMatch } from '../osmLink/useBulkMatch';
+import { useLastRun } from '../osmLink/useLastRun';
 import { updateReview, useReview } from '../osmLink/useReview';
 import { Muted, StorageScreen } from '../storage/components';
 
@@ -68,6 +76,29 @@ function MatchRow({ m, ticked, onToggle, onRefuse, onKeep }: { m: PlaceMatch; ti
   );
 }
 
+/** A line of the summary: opens its places in the review. */
+function SummaryLine({ label, onPress, testID, muted = false, show }: { label: string; onPress: () => void; testID: string; muted?: boolean; show: boolean }) {
+  const c = useUiColors();
+  const { t } = useI18n();
+  if (!show) {
+    return (
+      <Text style={[styles.line, { color: muted ? c.textMuted : c.text }]} maxFontSizeMultiplier={2} testID={testID}>
+        {label}
+      </Text>
+    );
+  }
+  return (
+    <Pressable onPress={onPress} accessibilityRole="link" accessibilityHint={t('osmLink.openListHint')} style={styles.lineRow} testID={`${testID}-open`}>
+      <Text style={[styles.line, { color: muted ? c.textMuted : c.text, flexShrink: 1 }]} maxFontSizeMultiplier={2} testID={testID}>
+        {label}
+      </Text>
+      <Text style={[styles.line, { color: c.accent }]} maxFontSizeMultiplier={2}>
+        {t('osmLink.seeList')}
+      </Text>
+    </Pressable>
+  );
+}
+
 function OsmLinkScreen() {
   const c = useUiColors();
   const tr = useI18n();
@@ -85,11 +116,31 @@ function OsmLinkScreen() {
     [repo, version, ids, kept],
   );
   const { run, start, cancel, reset } = useBulkMatch();
+  const lastRun = useLastRun();
+  // What the last search leaves: the results kept, the places to ask again (not checked, new, changed).
+  const plan = useMemo(() => planResume(places, lastRun, review, Date.now()), [places, lastRun, review]);
+  const resumed = run.status === 'idle' && plan.kept.length > 0;
+  const notFound = useMemo(() => {
+    const none = new Set(plan.kept.filter((m) => m.kind === 'none').map((m) => m.placeId));
+    return places.filter((p) => none.has(p.id));
+  }, [plan, places]);
+  const order = useMemo(() => places.map((p) => p.id), [places]);
+  const retry = () => void start(plan.recheck, { previous: plan.kept, order });
+  const retryWithNone = () => {
+    const none = new Set(notFound.map((p) => p.id));
+    void start([...plan.recheck, ...notFound], { previous: plan.kept.filter((m) => !none.has(m.placeId)), order });
+  };
+  /** The review, showing only the places of one line of the summary. */
+  const openList = (show: 'confident' | 'doubtful' | 'none' | 'failed') =>
+    router.push({ pathname: '/osm-review', params: { show, ...(params.ids && { ids: params.ids }) } });
   const [batch, setBatch] = useState<LinkBatch | null>(null);
   const [undone, setUndone] = useState<number | null>(null);
 
   const running = run.status === 'running';
-  const matches = run.status === 'done' || run.status === 'running' ? run.matches : [];
+  const matches = useMemo(
+    () => (run.status === 'done' || run.status === 'running' ? run.matches : resumed ? resumedMatches(plan, places) : []),
+    [run, resumed, plan, places],
+  );
   const network = run.status === 'idle' ? 'ok' : run.network;
   const summary = summarize(matches);
   const netKey = running || summary.failed > 0 ? networkKey(network, running) : null;
@@ -178,14 +229,17 @@ function OsmLinkScreen() {
         {kept.size > 0 && <Muted>{t('osmLink.keptNote', { count: kept.size })}</Muted>}
         {run.status === 'running' ? (
           <>
-            <Muted testID="osm-link-progress">{t('osmLink.progress', { done: run.done, total: run.total })}</Muted>
+            <Muted testID="osm-link-progress">
+              {t(run.phase === 'patient' ? 'osmLink.progressPatient' : 'osmLink.progress', { done: run.done, total: run.total })}
+            </Muted>
             <View style={styles.wrap}>
               <Button kind="secondary" label={t('common.cancel')} onPress={cancel} testID="osm-link-cancel" />
             </View>
           </>
         ) : (
           places.length > 0 &&
-          run.status !== 'done' && (
+          run.status !== 'done' &&
+          !resumed && (
             <View style={styles.wrap}>
               <Button label={t('osmLink.start')} onPress={() => void start(places)} testID="osm-link-start" />
             </View>
@@ -199,31 +253,36 @@ function OsmLinkScreen() {
         {run.status === 'error' && <Banner tone="warning">{t('osmLink.error')}</Banner>}
       </Card>
 
-      {(run.status === 'done' || (running && matches.length > 0)) && (
+      {(run.status === 'done' || resumed || (running && matches.length > 0)) && (
         <Card testID="osm-link-summary">
           <Strong>{t(running ? 'osmLink.summarySoFar' : 'osmLink.summaryTitle', { count: summary.total })}</Strong>
-          <Text style={[styles.line, { color: c.text }]} maxFontSizeMultiplier={2} testID="osm-link-confident">
-            {t('osmLink.confident', { count: summary.confident })}
-          </Text>
+          {resumed && <Muted testID="osm-link-last-run">{t('osmLink.lastRun', { date: new Date(plan.at).toLocaleString(tr.locale) })}</Muted>}
+          <SummaryLine label={t('osmLink.confident', { count: summary.confident })} show={summary.confident > 0} onPress={() => openList('confident')} testID="osm-link-confident" />
           {confident.length > 0 && <Muted>{t('osmLink.confidentHelp')}</Muted>}
           {confident.map((m) => (
             <MatchRow key={m.placeId} m={m} ticked={ticked.has(m.placeId)} onToggle={() => toggle(m.placeId)} onRefuse={() => refuseMatch(m)} onKeep={() => keepMine(m)} />
           ))}
-          <Text style={[styles.line, { color: c.text }]} maxFontSizeMultiplier={2} testID="osm-link-doubtful">
-            {t('osmLink.doubtful', { count: summary.doubtful })}
-          </Text>
-          <Text style={[styles.line, { color: c.text }]} maxFontSizeMultiplier={2} testID="osm-link-none">
-            {t('osmLink.none', { count: summary.none })}
-          </Text>
+          <SummaryLine label={t('osmLink.doubtful', { count: summary.doubtful })} show={summary.doubtful > 0} onPress={() => openList('doubtful')} testID="osm-link-doubtful" />
+          <SummaryLine label={t('osmLink.none', { count: summary.none })} show={summary.none > 0} onPress={() => openList('none')} testID="osm-link-none" />
           {summary.failed > 0 && (
-            <Text style={[styles.line, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="osm-link-failed">
-              {t('osmLink.failed', { count: summary.failed })}
-            </Text>
+            <SummaryLine
+              label={t(resumed ? 'osmLink.notChecked' : 'osmLink.failed', { count: summary.failed })}
+              show
+              muted
+              onPress={() => openList('failed')}
+              testID="osm-link-failed"
+            />
           )}
           <View style={styles.wrap}>
             {confident.length > 0 && <Button label={t('osmLink.linkSelected', { count: choices.length })} onPress={link} disabled={choices.length === 0} testID="osm-link-confirm" />}
-            {!running && <Button kind="secondary" label={t('osmLink.again')} onPress={() => void start(places)} testID="osm-link-again" />}
           </View>
+          {!running && (
+            <View style={styles.wrap}>
+              {plan.recheck.length > 0 && <Button label={t('osmLink.retryFailed', { count: plan.recheck.length })} onPress={retry} testID="osm-link-retry" />}
+              {notFound.length > 0 && <Button kind="secondary" label={t('osmLink.retryNone', { count: notFound.length })} onPress={retryWithNone} testID="osm-link-retry-none" />}
+              <Button kind="secondary" label={t('osmLink.again')} onPress={() => void start(places)} testID="osm-link-again" />
+            </View>
+          )}
           <Muted>{t('osmLink.keeps')}</Muted>
         </Card>
       )}
@@ -249,6 +308,7 @@ export default function OsmLinkRoute() {
 const styles = StyleSheet.create({
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
   line: { fontSize: 15, fontWeight: '600', marginTop: 4 },
+  lineRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, minHeight: 44 },
   row: { gap: 6, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
   rowMain: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   check: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
