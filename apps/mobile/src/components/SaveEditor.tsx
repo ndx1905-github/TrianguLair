@@ -6,7 +6,10 @@ import { useI18n } from '../i18n';
 import type { AppTag } from '../places/model';
 import { makeMain } from '../places/add';
 import { toggleIn } from '../places/filters';
+import { useMaybeData } from '../data/DataProvider';
+import type { NewTagDraft } from '../tags/picker';
 import { tagPath } from '../tags/tree';
+import { TagPicker } from './TagPicker';
 import { RatingStars } from './RatingStars';
 import { CommentVersions } from '../translation/CommentVersions';
 import { SectionTitle, Segmented } from './ui';
@@ -50,46 +53,42 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages }
   const { t } = useI18n();
   const byId = new Map(tags.map((tag) => [tag.id, tag]));
   const selected = value.tagIds.map((id) => byId.get(id)).filter((x): x is AppTag => !!x);
-  const others = tags.filter((tag) => !value.tagIds.includes(tag.id));
+  const data = useMaybeData();
 
   return (
     <View testID="save-editor">
       <SectionTitle>{t('save.tags')}</SectionTitle>
-      <View style={styles.wrap}>
-        {selected.map((tag, i) => (
-          <Pressable
-            key={tag.id}
-            onPress={() => onChange({ tagIds: toggleIn(value.tagIds, tag.id) })}
-            onLongPress={() => onChange({ tagIds: makeMain(value.tagIds, tag.id) })}
-            style={[styles.tag, { backgroundColor: tag.color, borderColor: tag.color }]}
-            accessibilityRole="checkbox"
-            aria-checked={true}
-            accessibilityLabel={i === 0 ? t('save.tagMainA11y', { name: tag.name }) : t('save.tagA11y', { name: tag.name })}
-            accessibilityHint={t('save.tagHint')}
-            testID={`tag-selected-${tag.name}`}
-          >
-            <Text style={styles.tagOnText} maxFontSizeMultiplier={2}>
-              {i === 0 ? `★ ${tagPath(tag.id, byId)}` : tagPath(tag.id, byId)}
-            </Text>
-          </Pressable>
-        ))}
-        {others.map((tag) => (
-          <Pressable
-            key={tag.id}
-            onPress={() => onChange({ tagIds: [...value.tagIds, tag.id] })}
-            style={[styles.tag, { borderColor: tag.color, backgroundColor: c.surface }]}
-            accessibilityRole="checkbox"
-            aria-checked={false}
-            accessibilityLabel={t('save.tagA11y', { name: tag.name })}
-            testID={`tag-option-${tag.name}`}
-          >
-            <View style={[styles.dot, { backgroundColor: tag.color }]} />
-            <Text style={[styles.tagOffText, { color: c.text }]} maxFontSizeMultiplier={2}>
-              {tagPath(tag.id, byId)}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      {selected.length > 0 && (
+        <View style={[styles.wrap, { marginBottom: 8 }]} accessibilityLabel={t('save.selectedA11y')} testID="tags-selected">
+          {selected.map((tag, i) => (
+            <Pressable
+              key={tag.id}
+              onPress={() => onChange({ tagIds: toggleIn(value.tagIds, tag.id) })}
+              onLongPress={() => onChange({ tagIds: makeMain(value.tagIds, tag.id) })}
+              style={[styles.tag, { backgroundColor: tag.color, borderColor: tag.color }]}
+              accessibilityRole="checkbox"
+              aria-checked={true}
+              accessibilityLabel={i === 0 ? t('save.tagMainA11y', { name: tagPath(tag.id, byId) }) : t('save.tagA11y', { name: tagPath(tag.id, byId) })}
+              accessibilityHint={t('save.tagHint')}
+              testID={`tag-selected-${tag.name}`}
+            >
+              <Text style={styles.tagOnText} maxFontSizeMultiplier={2}>
+                {i === 0 ? `★ ${tagPath(tag.id, byId)}` : tagPath(tag.id, byId)}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      <TagPicker
+        tags={tags}
+        selected={value.tagIds}
+        onToggle={(id) => onChange({ tagIds: toggleIn(value.tagIds, id) })}
+        onLongPress={(id) => onChange({ tagIds: makeMain(value.tagIds, id) })}
+        tagHint={t('save.tagHint')}
+        {...(data && { onCreate: (d: NewTagDraft) => data.mutate((s) => s.createTag({ name: d.name, parentId: d.parentId, color: d.color, icon: d.icon })) })}
+        chipTestID={(tag) => `tag-option-${tag.name}`}
+        testID="tag-picker"
+      />
       {selected.length > 1 && (
         <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
           {t('save.mainHint')}
@@ -169,8 +168,6 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   tagOnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14, textShadowColor: 'rgba(31,41,55,0.6)', textShadowRadius: 2 },
-  tagOffText: { fontSize: 14, fontWeight: '500' },
-  dot: { width: 10, height: 10, borderRadius: 5 },
   hint: { fontSize: 13, marginTop: 6 },
   label: { fontSize: 13, marginTop: 10, marginBottom: 6 },
   input: { minHeight: 64, borderWidth: 1, borderRadius: 12, padding: 10, fontSize: 15, textAlignVertical: 'top' },

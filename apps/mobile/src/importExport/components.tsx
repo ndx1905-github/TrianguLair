@@ -15,6 +15,7 @@ import {
   type TagPlanEntry,
 } from '@triangulair/import';
 
+import { TagPicker } from '../components/TagPicker';
 import { Pill } from '../components/ui';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
@@ -180,6 +181,8 @@ export function PreviewRow({
 
 // ------------------------------------------------------------------ tags
 
+const NO_TAGS: readonly string[] = [];
+
 export function TagMappingRow({ entry, myTags, onChange }: { entry: TagPlanEntry; myTags: readonly AppTag[]; onChange: (a: TagAction) => void }) {
   const c = useUiColors();
   const { t } = useI18n();
@@ -200,43 +203,45 @@ export function TagMappingRow({ entry, myTags, onChange }: { entry: TagPlanEntry
           {t('import.tags.count', { count: entry.count })}
         </Text>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pills}>
-        {role?.kind === 'status' ? (
-          <Pill
-            label={t('import.tags.status', { status: t(`import.tags.status.${role.status}`) })}
-            selected={a.kind === 'status'}
-            onPress={() => onChange({ kind: 'status', status: role.status })}
-            testID={`tag-${entry.source.name}-status`}
-          />
-        ) : null}
-        <Pill
-          label={t('import.tags.new')}
-          color={newColor}
-          selected={a.kind === 'create'}
-          onPress={() => onChange({ kind: 'create', name: entry.source.name, color: entry.source.color ?? (a.kind === 'create' ? a.color : null) ?? '#475569' })}
-          testID={`tag-${entry.source.name}-new`}
-        />
-        {suggested ? (
-          <Pill
-            label={t('import.tags.suggested', { name: suggested.name })}
-            color={suggested.color}
-            selected={a.kind === 'map' && a.tagId === suggested.id}
-            onPress={() => onChange({ kind: 'map', tagId: suggested.id })}
-            testID={`tag-${entry.source.name}-suggested`}
-          />
-        ) : null}
-        {myTags.filter((tag) => tag.id !== suggested?.id).map((tag) => (
-          <Pill
-            key={tag.id}
-            label={tag.name}
-            color={tag.color}
-            selected={a.kind === 'map' && a.tagId === tag.id}
-            onPress={() => onChange({ kind: 'map', tagId: tag.id })}
-            testID={`tag-${entry.source.name}-map-${tag.name}`}
-          />
-        ))}
-        <Pill label={t('import.tags.skip')} selected={a.kind === 'skip'} onPress={() => onChange({ kind: 'skip' })} muted={a.kind !== 'skip'} testID={`tag-${entry.source.name}-skip`} />
-      </ScrollView>
+      <TagPicker
+        tags={myTags}
+        selected={a.kind === 'map' ? [a.tagId] : NO_TAGS}
+        onToggle={(id) => onChange({ kind: 'map', tagId: id })}
+        horizontal
+        chipTestID={(tag) => `tag-${entry.source.name}-map-${tag.name}`}
+        testID={`tag-${entry.source.name}-picker`}
+        leading={
+          <>
+            {role?.kind === 'status' ? (
+              <Pill
+                label={t('import.tags.status', { status: t(`import.tags.status.${role.status}`) })}
+                selected={a.kind === 'status'}
+                onPress={() => onChange({ kind: 'status', status: role.status })}
+                testID={`tag-${entry.source.name}-status`}
+              />
+            ) : null}
+            <Pill
+              label={t('import.tags.new')}
+              color={newColor}
+              selected={a.kind === 'create'}
+              onPress={() => onChange({ kind: 'create', name: entry.source.name, color: entry.source.color ?? (a.kind === 'create' ? a.color : null) ?? '#475569' })}
+              testID={`tag-${entry.source.name}-new`}
+            />
+            {suggested ? (
+              <Pill
+                label={t('import.tags.suggested', { name: suggested.name })}
+                color={suggested.color}
+                selected={a.kind === 'map' && a.tagId === suggested.id}
+                onPress={() => onChange({ kind: 'map', tagId: suggested.id })}
+                testID={`tag-${entry.source.name}-suggested`}
+              />
+            ) : null}
+          </>
+        }
+        trailing={
+          <Pill label={t('import.tags.skip')} selected={a.kind === 'skip'} onPress={() => onChange({ kind: 'skip' })} muted={a.kind !== 'skip'} testID={`tag-${entry.source.name}-skip`} />
+        }
+      />
       {a.kind === 'status' ? (
         <Text style={[styles.meta, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
           {t('import.tags.statusHint')}

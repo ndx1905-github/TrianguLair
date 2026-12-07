@@ -18,10 +18,12 @@ import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import type { AppTag } from '../places/model';
 import { useAppState } from '../state/AppState';
+import { TagPicker } from './TagPicker';
 import { Button, Pill, Segmented } from './ui';
 
 type Panel = 'none' | 'delete' | 'list' | 'tag' | 'status';
 
+const NONE: readonly string[] = [];
 const STATUSES: (SaveStatus | null)[] = ['to_try', 'tried', 'favorite', null];
 
 export function BulkBar({
@@ -129,19 +131,19 @@ export function BulkBar({
             testID="bulk-tag-mode"
           />
           {skippedNote}
-          <ScrollView style={styles.choices} contentContainerStyle={styles.wrap}>
-            {tags.map((tag) => (
-              <Pill
-                key={tag.id}
-                label={tag.name}
-                color={tag.color}
-                onPress={() => {
-                  const r = run({ kind: tagMode === 'add' ? 'addTag' : 'removeTag', tagId: tag.id });
-                  onDone(t(tagMode === 'add' ? 'bulk.tagAdded' : 'bulk.tagRemoved', { count: r.changed.length, name: tag.name }));
-                }}
-                testID={`bulk-tag-${tag.name}`}
-              />
-            ))}
+          <ScrollView style={styles.choices} keyboardShouldPersistTaps="handled">
+            <TagPicker
+              tags={tags}
+              selected={NONE}
+              onToggle={(id) => {
+                const tag = tags.find((x) => x.id === id);
+                if (!tag) return;
+                const r = run({ kind: tagMode === 'add' ? 'addTag' : 'removeTag', tagId: tag.id });
+                onDone(t(tagMode === 'add' ? 'bulk.tagAdded' : 'bulk.tagRemoved', { count: r.changed.length, name: tag.name }));
+              }}
+              chipTestID={(tag) => `bulk-tag-${tag.name}`}
+              testID="bulk-tag-picker"
+            />
           </ScrollView>
         </View>
       )}
@@ -192,5 +194,5 @@ const styles = StyleSheet.create({
   note: { fontSize: 13 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end' },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  choices: { maxHeight: 180 },
+  choices: { maxHeight: 260 },
 });

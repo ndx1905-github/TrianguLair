@@ -17,9 +17,10 @@ import {
   type SubDimension,
 } from '../places/filters';
 import type { AppTag } from '../places/model';
-import { tagPath } from '../tags/tree';
+import { PATH_SEPARATOR } from '../tags/tree';
 import { nextThemeMode } from '../theme/themeMode';
 import { WhoseRow, WhoseSummaryPill, useWhoseFiltered } from '../sync/FriendsPicker';
+import { TagPicker } from './TagPicker';
 import { Pill } from './ui';
 
 interface Props {
@@ -79,9 +80,6 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, showT
       ? t('filters.matching', { count: summary.matching, total: summary.total })
       : t('filters.places', { count: summary.total });
 
-  // Tags: top level first; the sub-tags of a chosen tag in a row of their own.
-  const shown = summary.tags.filter(({ tag }) => !tag.parentId || !counts.has(tag.parentId));
-  const chosenParents = filter.tagIds.filter((id) => summary.tags.some((x) => x.tag.parentId === id));
   const dims = subDimensionsFor(filter.categories ?? []);
 
   const row = (key: string, label: string, children: ReactNode) => (
@@ -212,42 +210,28 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, showT
       {open && (
         <ScrollView style={{ maxHeight: maxHeight ?? 420 }} contentContainerStyle={{ paddingBottom: 4 }} keyboardShouldPersistTaps="handled" testID="filter-panel">
           <WhoseRow />
-          {shown.length > 0 &&
-            row(
-              'tags',
-              t('fb.section.tags'),
-              shown.map(({ tag, count }) => (
-                <Pill
-                  key={tag.id}
-                  label={tag.name}
-                  color={tag.color}
-                  count={count}
-                  selected={filter.tagIds.includes(tag.id)}
-                  onPress={() => toggleTag(tag.id)}
-                  accessibilityLabel={t('filters.tagA11y', { name: tag.name, count })}
-                  testID={`filter-tag-${tag.name}`}
-                />
-              )),
-            )}
-          {chosenParents.map((pid) =>
-            row(
-              `sub-${pid}`,
-              t('fb.subTags', { name: tagById.get(pid)?.name ?? '' }),
-              summary.tags
-                .filter(({ tag }) => tag.parentId === pid)
-                .map(({ tag, count }) => (
-                  <Pill
-                    key={tag.id}
-                    label={tag.name}
-                    color={tag.color}
-                    count={count}
-                    selected={filter.tagIds.includes(tag.id)}
-                    onPress={() => toggleTag(tag.id)}
-                    accessibilityLabel={t('filters.tagA11y', { name: tagPath(tag.id, tagById), count })}
-                    testID={`filter-tag-${tag.name}`}
-                  />
-                )),
-            ),
+          {summary.tags.length > 0 && (
+            <View style={styles.pickerRow} testID="filter-row-tags">
+              <Text style={[styles.rowLabel, { color: c.textMuted }]} maxFontSizeMultiplier={1.8}>
+                {t('fb.section.tags')}
+              </Text>
+              <TagPicker
+                tags={summary.tags.map((x) => x.tag)}
+                selected={filter.tagIds}
+                onToggle={toggleTag}
+                counts={counts}
+                horizontal={!wide}
+                searchable={summary.tags.length > 8}
+                chipTestID={(tag) => `filter-tag-${tag.name}`}
+                chipLabel={(it) => {
+                  const name = it.path.join(PATH_SEPARATOR);
+                  const count = counts.get(it.tag.id) ?? 0;
+                  const base = t('filters.tagA11y', { name, count });
+                  return it.state === 'partial' ? `${base}. ${t('picker.partialA11y', { name: it.tag.name, count: it.selectedBelow })}` : base;
+                }}
+                testID="filter-tags"
+              />
+            </View>
           )}
           {summary.friendTags.length > 0 &&
             row(
@@ -458,6 +442,7 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 0 },
   chips: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 4 },
   chipsWrap: { flexWrap: 'wrap' },
+  pickerRow: { paddingHorizontal: 12, paddingVertical: 4, gap: 4 },
   rowLabel: { fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4, marginRight: 2 },
   sep: { width: 1, alignSelf: 'stretch', marginHorizontal: 2 },
   textRow: { paddingVertical: 6 },

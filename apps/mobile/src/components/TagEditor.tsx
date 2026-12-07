@@ -12,7 +12,10 @@ import { MAX_TAG_NAME, parentOptions, PATH_SEPARATOR, tagPath, validateTagName }
 import type { IconName } from '../theme/icons';
 import { PALETTE } from '../theme/tags';
 import { TagIcon } from './TagIcon';
+import { TagPicker } from './TagPicker';
 import { Button, Pill, SectionTitle } from './ui';
+
+const NO_TAGS: readonly string[] = [];
 
 export interface TagDraft {
   name: string;
@@ -90,7 +93,7 @@ export function TagEditor({ tag, initialParentId = null, tags, onSave, onCancel,
     if (problem) return;
     onSave({ name: name.trim(), parentId, color, icon, osmCategories: osm });
   };
-  const parents = parentOptions(tag?.id ?? null, tags);
+  const parents = parentOptions(tag?.id ?? null, tags).map((n) => n.tag);
   const osmList = [...new Set([...osm, ...OSM_CHOICES])];
   const preview = [parentId ? tagPath(parentId, byId) : null, name.trim() || t('tags.name')].filter(Boolean).join(PATH_SEPARATOR);
 
@@ -123,19 +126,14 @@ export function TagEditor({ tag, initialParentId = null, tags, onSave, onCancel,
       )}
 
       <SectionTitle>{t('tags.parent')}</SectionTitle>
-      <View style={styles.wrap}>
-        <Pill label={t('tags.noParent')} selected={parentId === null} onPress={() => onParent(null)} testID="tag-parent-none" />
-        {parents.map((n) => (
-          <Pill
-            key={n.tag.id}
-            label={n.path.join(PATH_SEPARATOR)}
-            color={n.tag.color}
-            selected={parentId === n.tag.id}
-            onPress={() => onParent(n.tag.id)}
-            testID={`tag-parent-${n.tag.name}`}
-          />
-        ))}
-      </View>
+      <TagPicker
+        tags={parents}
+        selected={parentId ? [parentId] : NO_TAGS}
+        onToggle={(id) => onParent(id === parentId ? null : id)}
+        chipTestID={(x) => `tag-parent-${x.name}`}
+        testID="tag-parent-picker"
+        leading={<Pill label={t('tags.noParent')} selected={parentId === null} onPress={() => onParent(null)} testID="tag-parent-none" />}
+      />
 
       <SectionTitle>{t('tags.color')}</SectionTitle>
       <View style={styles.wrap} accessibilityRole="radiogroup">
