@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.25] - 2026-12-07
+
+OpenStreetMap linking: an unanswered place is "not checked", never "not found"; retry only those; base-map places as candidates; tappable summary lists; cuisines always under Restaurant.
+
 ### Changed
 
 - **Link to OpenStreetMap: run it again, only the places not checked are asked again.** Each place's outcome is
