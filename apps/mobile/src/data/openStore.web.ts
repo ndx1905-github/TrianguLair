@@ -115,6 +115,9 @@ export async function openAppStore(meId: string, movedFrom: readonly string[] = 
     await flush();
   };
   if (typeof window !== 'undefined') {
+    // For end-to-end tests: everything written so far is in IndexedDB once it resolves (before a
+    // reload; the save is debounced, and a save begun as the page unloads may not finish).
+    (window as unknown as { __tlFlush?: () => Promise<void> }).__tlFlush = flush;
     const background = () => void flush().catch(() => {});
     window.addEventListener('pagehide', background);
     document.addEventListener('visibilitychange', () => {

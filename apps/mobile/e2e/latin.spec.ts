@@ -5,7 +5,7 @@
  */
 import type { Page } from '@playwright/test';
 
-import { autostart, collapseFilters, expect, fulfillOpenFreeMap, jump, openMap, openPin, tapMap, test } from './helpers';
+import { autostart, collapseFilters, expect, fulfillOpenFreeMap, jump, openMap, openPin, savedOnDevice, tapMap, test } from './helpers';
 import { encodeTile, type MockFeature } from './mvt';
 
 const OMT = { openmaptiles: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' } };
@@ -109,19 +109,24 @@ test('OSM names: the Latin one in the add form, on the pin and the card (the ori
   await expect(card.getByRole('heading')).toHaveText(TAVERNA.latin);
   await expect(card.getByTestId('card-original-name')).toHaveText(TAVERNA.name);
 
-  // The map's search finds it by either form, and shows the Latin one.
+  // The map's search finds it by either form, and shows the Latin one. Closed and opened again
+  // between the two (no reload: one right after the save could come before the place is saved on
+  // the device, and the second search would not find it).
   await page.getByTestId('card-close').click();
   for (const q of ['mirmitz', 'Μιρμιτζ']) {
     await page.getByTestId('open-search').click();
-    await page.getByTestId('map-search-input').fill(q);
+    const input = page.getByTestId('map-search-input');
+    await input.fill(q);
+    await expect(input).toHaveValue(q);
     const row = page.getByTestId('map-search').getByTestId(`search-mine-${TAVERNA.name}`);
     await expect(row).toContainText(TAVERNA.latin);
     await expect(row).toContainText(TAVERNA.name);
-    await page.goto(autostart('/'));
-    await expect(page.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
+    await page.getByTestId('map-search-close').click();
+    await expect(page.getByTestId('map-search')).toHaveCount(0);
   }
 
-  // Off: its own script, nothing under it.
+  // Off: its own script, nothing under it (saved on the device before the reload).
+  await savedOnDevice(page);
   await setLatin(page, false);
   await openMap(page);
   await expect(page.locator(`[data-pin-id="${id}"]`)).toHaveAttribute('aria-label', new RegExp(`^${TAVERNA.name}`));

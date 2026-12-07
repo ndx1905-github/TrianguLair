@@ -11,6 +11,8 @@
  *
  * Pure state functions, unit-tested; `loadReview` / `saveReview` read and write the device value.
  */
+import { isLatinName, needsLatin } from '@triangulair/data';
+
 import { getSetting, setSetting } from '../data/deviceSettings';
 import type { LinkCandidate, MatchKind, PlaceMatch } from './match';
 
@@ -40,10 +42,59 @@ export interface LinkRecord {
   localities?: string[];
 }
 
+/**
+ * What the one-by-one review shows of a candidate besides its name and address, kept from its OSM
+ * tags (public OpenStreetMap data): its opening hours, website, and its Latin names when its own
+ * name is in another script (to show it in the Latin alphabet).
+ */
+export interface CandidateInfo {
+  hours?: string;
+  website?: string;
+  /** `name:xx`, `int_name`, `name:latin`… in the Latin alphabet (a few). */
+  names?: Record<string, string>;
+}
+
+/** Latin names kept per candidate (a chain may have dozens of `name:xx`). */
+const MAX_NAMES = 6;
+const NAME_KEY = /^(?:int_name|name:latin|name:[a-z]{2,3}(?:-Latn(?:-[A-Za-z0-9-]+)?)?)$/;
+
+/** The few tags the review keeps of a candidate (nothing when there is none). */
+export function candidateInfo(name: string, tags: Readonly<Record<string, string>> | undefined): CandidateInfo | undefined {
+  if (!tags) return undefined;
+  const info: CandidateInfo = {};
+  const hours = tags.opening_hours?.trim();
+  if (hours) info.hours = hours.slice(0, 200);
+  const website = (tags.website ?? tags['contact:website'] ?? tags.url)?.trim();
+  if (website) info.website = website.slice(0, 300);
+  if (needsLatin(name)) {
+    const names: Record<string, string> = {};
+    // The preferred ones first (latin.ts latinCandidates), then the others in a stable order.
+    const keys = Object.keys(tags)
+      .filter((k) => NAME_KEY.test(k))
+      .sort((a, b) => rankName(a) - rankName(b) || a.localeCompare(b));
+    for (const k of keys) {
+      if (Object.keys(names).length >= MAX_NAMES) break;
+      const v = tags[k];
+      if (isLatinName(v)) names[k] = v.trim().slice(0, 120);
+    }
+    if (Object.keys(names).length > 0) info.names = names;
+  }
+  return Object.keys(info).length > 0 ? info : undefined;
+}
+
+const PREFERRED_NAMES = ['name:en', 'int_name', 'name:latin', 'name:fr'];
+const rankName = (k: string) => {
+  const i = PREFERRED_NAMES.indexOf(k);
+  return i < 0 ? PREFERRED_NAMES.length : i;
+};
+
+/** A candidate as kept on the device: no OSM tags, only `info`. */
+export type StoredCandidate = Omit<LinkCandidate, 'tags'> & { info?: CandidateInfo };
+
 /** A match as kept on the device: no OSM tags (fetched again by the card after a link). */
 export interface StoredMatch {
   kind: MatchKind;
-  candidates: Omit<LinkCandidate, 'tags'>[];
+  candidates: StoredCandidate[];
   /** When it was found (ms). */
   at: number;
 }
@@ -134,7 +185,10 @@ export function withMatches(s: ReviewState, found: readonly PlaceMatch[], now: n
     if (m.kind === 'failed') continue;
     matches[m.placeId] = {
       kind: m.kind,
-      candidates: m.candidates.slice(0, MAX_CANDIDATES).map(({ tags: _t, ...c }) => c),
+      candidates: m.candidates.slice(0, MAX_CANDIDATES).map(({ tags, ...c }) => {
+        const info = candidateInfo(c.name, tags);
+        return info ? { ...c, info } : c;
+      }),
       at: now,
     };
   }
