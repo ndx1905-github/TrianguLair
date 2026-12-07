@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- My place before an OpenStreetMap link (name, position) stays on this device only and is forgotten after 30 days.
+
 ## [0.9.0-beta.22] - 2026-12-07
 
 Names in the Latin alphabet; OpenStreetMap linking no longer matches on city names, every link is reviewable, and wrong links can be checked and undone.
