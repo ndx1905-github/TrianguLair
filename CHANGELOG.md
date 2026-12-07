@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.23] - 2026-12-07
+
+Private photos, sturdier photo import on iPhone with a Details line when a photo fails, and pre-link memory kept 30 days on the device.
+
 ### Added
 
 - **Private photos ("Only me").** A photo of mine can be kept for my own devices only, even on a shared place: it is
