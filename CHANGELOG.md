@@ -7,6 +7,38 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Link to OpenStreetMap: run it again, only the places not checked are asked again.** Each place's outcome is
+  kept on the device with when it was found. Opened again, the tool shows the last search's summary at once;
+  "Retry the N not checked" asks only for the places that could not be checked (and those moved, renamed, new, or
+  whose result is more than 30 days old), keeping the confident, to-check and not-found results; "Search again the
+  N not found" adds those; "Re-check everything" asks for all (the cells kept on the device still spare the
+  servers). The places still not checked at the end of a search get a second, patient try: one request at a time, a
+  few cells each, a longer timeout, and a search by name (Photon) per place.
+- **The summary's lines open their places.** "N to check", "N not found", "N confident matches" and "N not checked"
+  open the review showing only those places (filters on top, "Review one by one" through them). The places not found
+  each have "Search by name" (farther around, also in the base map's places on the device) and "Keep as my point",
+  and "Keep all as my points" keeps them at once (undo). The list of my places links to the places to check.
+- **Cuisine sub-tags always go under my restaurant tag.** A café's or a bar's cuisine ("Spanish") was added under
+  its own tag ("Café › Espagnole"); it now goes under my restaurant tag (the one mapped to restaurants, else the one
+  named "Restaurant"; created with its colour and icon when I have none), and the place gets that tag too, its main
+  tag kept. The tags screen offers once to move the cuisine sub-tags made under other tags under the restaurant one
+  (merged with the same one there), undoable.
+
+### Fixed
+
+- **"Not found" when OpenStreetMap was never asked.** When the Overpass query of a place failed and the search by
+  name answered with nothing, the place was reported "not found" (and the base map's places were not even
+  consulted): it is "not checked" now, to retry, and a place of the base map loaded on the device next to it (e.g.
+  my "Fiorito" and the map's "Fiorito - Argentine Restaurant") makes it a match.
+- **The one-by-one review uses the base map.** For a place not found or not checked, the places of the base map
+  its small map loads around it are matched too (no network): a restaurant shown on the map next to my place is
+  offered as its candidate.
+- **Why places could not be checked: the technical log says.** Each search writes one line to the technical log:
+  the places kept, asked and not checked (after each try), and per server the answers by status (200, 429, 504…),
+  timeouts, and network errors (on the web, a server the browser refuses to read, CORS, looks the same).
+
 ## [0.9.0-beta.24] - 2026-12-07
 
 One-by-one OpenStreetMap review: clear markers, details of both places, the map follows each place.

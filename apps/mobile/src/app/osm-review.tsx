@@ -5,10 +5,17 @@
  * each place, the details of my place and of the candidate shown side by side (stacked on a
  * phone); Link, Another candidate (or tap a number), Keep as my point, Next (osmLink/reviewMap.ts).
  * What I decide and the candidates found are kept on this device (osmLink/review.ts).
+ *
+ * Filtered by the bulk tool's summary (`?show=doubtful|none|confident|failed`, and its selection
+ * `ids`): only those places, "Review one by one" through them; the places not found each have
+ * "Search by name" (Photon, farther around) and "Keep as my point", and all of them can be kept
+ * at once (undo).
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
 import type { PlaceRecord } from '@triangulair/data';
+import { osmLookupFromClient } from '@triangulair/import';
 
 import { DataGate } from '../components/DataGate';
 import Map from '../components/map/Map';
@@ -26,17 +33,40 @@ import { LAST_IMPORT_KEY } from '../importExport/logic';
 import { buildPin } from '../pins/build';
 import { categoryLabel, formatDistance } from '../places/card';
 import { categoryOf, EMPTY_FILTER } from '../places/filters';
-import { applyLinks, linkRecordsOf, placesInScope, undoLinks, type LinkBatch, type LinkCandidate } from '../osmLink/match';
-import { currentOf, forget, forgetLinks, keep, nextOf, progressOf, reconsider, recordLinks, reviewQueue, skip, type StoredCandidate, type StoredMatch } from '../osmLink/review';
+import { applyLinks, linkRecordsOf, matchWithTiles, placesInScope, searchByName, undoLinks, type LinkBatch, type LinkCandidate, type MatchKind } from '../osmLink/match';
+import { currentOf, forget, forgetLinks, keep, nextOf, progressOf, reconsider, recordLinks, refusedOf, reviewQueue, skip, withMatches, type StoredCandidate, type StoredMatch } from '../osmLink/review';
+import { osmClient } from '../osm/client';
 import { CANDIDATE_COLOR, MIN_LABELLED_LINE_PX, SHOWN_COLOR, candidateDetails, candidatePinId, mineDetails, pixelsApart, reviewCamera, reviewMapModel } from '../osmLink/reviewMap';
-import { networkKey, useBulkMatch } from '../osmLink/useBulkMatch';
-import { updateReview, useReview } from '../osmLink/useReview';
+import { networkKey, tilePlaces, useBulkMatch } from '../osmLink/useBulkMatch';
+import { reviewState, updateReview, useReview } from '../osmLink/useReview';
 import { Muted, StorageScreen } from '../storage/components';
 import { iconPath } from '../theme/tags';
 import { shownOsmName, withOriginal, type NameDisplay } from '../places/names';
 import { useNameDisplay } from '../places/useNames';
 
 type Mode = 'list' | 'queue';
+/** Which places the review shows: all, or one line of the bulk tool's summary. */
+export type Show = 'all' | MatchKind;
+const SHOWS: readonly Show[] = ['all', 'doubtful', 'none', 'confident', 'failed'];
+const SHOW_LABEL: Record<Show, string> = {
+  all: 'osmReview.filterAll',
+  doubtful: 'osmReview.filterDoubtful',
+  none: 'osmReview.filterNone',
+  confident: 'osmReview.filterConfident',
+  failed: 'osmReview.filterFailed',
+};
+const SHOW_HELP: Record<MatchKind, string> = {
+  doubtful: 'osmReview.helpDoubtful',
+  none: 'osmReview.helpNone',
+  confident: 'osmReview.helpConfident',
+  failed: 'osmReview.helpFailed',
+};
+
+/** The line a place is on: its stored result, or "not checked" (never searched, or the servers could not be asked). */
+export const kindOf = (matches: Record<string, StoredMatch>, id: string): MatchKind => matches[id]?.kind ?? 'failed';
+
+/** "Search by name" of a place, while it runs and after. */
+type NameSearch = 'searching' | 'nothing' | 'failed' | { found: number };
 
 /** A candidate: its name (in the Latin alphabet, with the original: places/names.ts), distance, similarity and the words in common; or only a place nearby. */
 function candidateLine(c: StoredCandidate, tr: ReturnType<typeof useI18n>, d: NameDisplay): string {
@@ -300,6 +330,7 @@ function ReviewList({
   onSkip,
   onKeep,
   onOpen,
+  rowExtra,
 }: {
   queue: string[];
   placeOf: (id: string) => PlaceRecord | null;
@@ -309,6 +340,8 @@ function ReviewList({
   onKeep: (ids: string[]) => void;
   /** Opens this place in the one-by-one view. */
   onOpen: (id: string) => void;
+  /** More for a row (the places not found: "Search by name", "Keep as my point"). */
+  rowExtra?: (id: string, p: PlaceRecord) => ReactNode;
 }) {
   const c = useUiColors();
   const tr = useI18n();
@@ -374,6 +407,7 @@ function ReviewList({
             </View>
           </Pressable>
           <Button kind="secondary" label={t('osmReview.open')} accessibilityLabel={t('osmReview.openHint', { name: p.name })} onPress={() => onOpen(id)} testID={`osm-review-open-${p.name}`} />
+          {rowExtra?.(id, p)}
           </View>
         );
       })}
@@ -396,6 +430,7 @@ function ReviewQueue({
   onLink,
   onKeep,
   onNext,
+  onFound,
 }: {
   queue: string[];
   current: string | null;
@@ -404,6 +439,8 @@ function ReviewQueue({
   onLink: (id: string, candidate: StoredCandidate) => void;
   onKeep: (id: string) => void;
   onNext: (id: string) => void;
+  /** A candidate was found in the base map's tiles for this place (it stays in the list shown). */
+  onFound?: (id: string) => void;
 }) {
   const c = useUiColors();
   const tr = useI18n();
@@ -413,7 +450,40 @@ function ReviewQueue({
   const { t } = tr;
   const [chosen, setChosen] = useState<{ id: string | null; i: number }>({ id: null, i: 0 });
   const [width, setWidth] = useState(0);
+  const { repo } = useData();
   const place = current ? placeOf(current) : null;
+  const storedKind = current ? matches[current]?.kind : undefined;
+  // Not found, or not checked: the small map loads the base map's tiles around the place; once
+  // they are in, their places are matched too (no network). A match there is offered at once.
+  const fromTiles = !!place && storedKind !== 'confident' && storedKind !== 'doubtful';
+  useEffect(() => {
+    if (!fromTiles || !place) return;
+    let stop = false;
+    const attempt = async () => {
+      if (stop) return;
+      const tiles = await tilePlaces();
+      if (stop) return;
+      const m = matchWithTiles(place, tiles, reviewState().matches[place.id]?.candidates ?? [], {
+        refused: refusedOf(reviewState(), place.id),
+        isMine: (id) => {
+          const save = repo.getMySaveForPlace(id);
+          return !!save && save.deletedAt === null;
+        },
+      });
+      if (m && !stop) {
+        stop = true;
+        updateReview((s) => ({ ...withMatches(s, [m], Date.now()), current: s.current ?? place.id }));
+        onFound?.(place.id);
+      }
+    };
+    // The tiles come in a moment after the map moves to the place.
+    const timers = [500, 1500, 3000, 6000, 10_000].map((ms) => setTimeout(() => void attempt(), ms));
+    return () => {
+      stop = true;
+      timers.forEach(clearTimeout);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [place?.id, fromTiles, repo]);
   if (!current || !place) return <Muted testID="osm-review-empty">{t('osmReview.empty')}</Muted>;
   const candidates = matches[current]?.candidates ?? [];
   const i = chosen.id === current ? Math.min(chosen.i, Math.max(0, candidates.length - 1)) : 0;
@@ -481,29 +551,50 @@ function ReviewQueue({
 function OsmReviewScreen() {
   const tr = useI18n();
   const { t } = tr;
+  const c = useUiColors();
+  const params = useLocalSearchParams<{ show?: string; ids?: string }>();
   const { repo, version, mutate } = useData();
   const review = useReview();
   const [mode, setMode] = useState<Mode>('list');
+  const [show, setShow] = useState<Show>(() => (SHOWS.includes(params.show as Show) ? (params.show as Show) : 'all'));
   const [batch, setBatch] = useState<LinkBatch | null>(null);
+  const [keptAll, setKeptAll] = useState<string[] | null>(null);
+  // "Search by name" of the places not found: they stay in the list shown, with what was found.
+  const [named, setNamed] = useState<Record<string, NameSearch>>({});
+  // Places found since (by name, or in the tiles): they stay in the list shown.
+  const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());
+  const pin = (id: string) => setPinned((cur) => (cur.has(id) ? cur : new Set([...cur, id])));
   const { run, start } = useBulkMatch();
-  // Every place of mine not linked to OpenStreetMap (kept ones included: the queue leaves them out).
+  const scopeIds = useMemo(() => (params.ids ? params.ids.split(',').filter(Boolean) : null), [params.ids]);
+  // My places not linked to OpenStreetMap (kept ones included: the queue leaves them out); the
+  // bulk tool's selection when it opened the review.
   const places = useMemo(
-    () => placesInScope(repo, null),
+    () => placesInScope(repo, scopeIds),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [repo, version],
+    [repo, version, scopeIds],
   );
   const byId = useMemo(() => new globalThis.Map(places.map((p) => [p.id, p])), [places]);
   const placeOf = (id: string) => byId.get(id) ?? null;
   const ids = useMemo(() => places.map((p) => p.id), [places]);
   const queue = useMemo(() => reviewQueue(review, ids), [review, ids]);
-  const current = currentOf(review, queue);
+  const counts = useMemo(() => {
+    const n: Record<MatchKind, number> = { confident: 0, doubtful: 0, none: 0, failed: 0 };
+    for (const id of queue) n[kindOf(review.matches, id)]++;
+    return n;
+  }, [queue, review.matches]);
+  const shown = useMemo(
+    () => (show === 'all' ? queue : queue.filter((id) => kindOf(review.matches, id) === show || pinned.has(id))),
+    [queue, show, review.matches, pinned],
+  );
+  const current = currentOf(review, shown);
   const progress = progressOf(review, ids);
   const notSearched = queue.filter((id) => !review.matches[id]);
+  const notFound = shown.filter((id) => kindOf(review.matches, id) === 'none');
 
   const link = (pairs: { id: string; candidate: Omit<LinkCandidate, 'tags'> }[]) => {
     const choices = pairs.map((p) => ({ from: placeOf(p.id), to: p.candidate })).filter((x): x is { from: PlaceRecord; to: LinkCandidate } => !!x.from);
     if (choices.length === 0) return;
-    const after = current ? nextOf(queue, current) : null;
+    const after = current ? nextOf(shown, current) : null;
     const b = mutate((s) => applyLinks(s, choices));
     updateReview((s) => {
       const next = recordLinks(forget(s, b.links.map((l) => l.from.id)), linkRecordsOf(b, { auto: false, via: 'review', at: Date.now() }));
@@ -516,6 +607,52 @@ function OsmReviewScreen() {
     mutate((s) => undoLinks(s, batch));
     updateReview((s) => forgetLinks(s, batch.links.map((l) => l.to)));
     setBatch(null);
+  };
+  const keepAll = () => {
+    const list = [...notFound];
+    updateReview((s) => keep(s, list));
+    setKeptAll(list);
+  };
+  const searchName = async (p: PlaceRecord) => {
+    setNamed((cur) => ({ ...cur, [p.id]: 'searching' }));
+    pin(p.id);
+    try {
+      const m = await searchByName(p, osmLookupFromClient(osmClient()), {
+        tiles: await tilePlaces(),
+        refused: refusedOf(reviewState(), p.id),
+        isMine: (id) => {
+          const save = repo.getMySaveForPlace(id);
+          return !!save && save.deletedAt === null;
+        },
+      });
+      updateReview((s) => withMatches(s, [m], Date.now()));
+      const found = m.candidates.filter((x) => !x.nearby).length;
+      setNamed((cur) => ({ ...cur, [p.id]: found > 0 ? { found } : 'nothing' }));
+    } catch {
+      setNamed((cur) => ({ ...cur, [p.id]: 'failed' }));
+    }
+  };
+  const nameRow = (id: string, p: PlaceRecord) => {
+    if (show !== 'none') return null;
+    const n = named[id];
+    return (
+      <View style={styles.rowExtra}>
+        <Button
+          kind="secondary"
+          label={t('osmReview.searchName')}
+          accessibilityLabel={t('osmReview.searchNameHint', { name: p.name })}
+          onPress={() => void searchName(p)}
+          disabled={n === 'searching'}
+          testID={`osm-review-search-name-${p.name}`}
+        />
+        <Button kind="secondary" label={t('osmReview.keepOne')} onPress={() => updateReview((s) => keep(s, [id]))} testID={`osm-review-keep-${p.name}`} />
+        {n && n !== 'searching' && (
+          <Text style={{ color: c.textMuted, fontSize: 13, flexShrink: 1 }} maxFontSizeMultiplier={2} testID={`osm-review-name-result-${p.name}`}>
+            {n === 'nothing' ? t('osmReview.searchNameNothing') : n === 'failed' ? t('osmReview.searchNameFailed') : t('osmReview.searchNameFound', { count: n.found })}
+          </Text>
+        )}
+      </View>
+    );
   };
 
   return (
@@ -530,7 +667,23 @@ function OsmReviewScreen() {
           <Button kind="secondary" label={t('card.undo')} onPress={undo} testID="osm-review-undo" />
         </View>
       )}
-      {notSearched.length > 0 && (
+      {keptAll && (
+        <View style={styles.wrap} testID="osm-review-kept-all">
+          <View style={{ flexShrink: 1 }}>
+            <Banner>{t('osmReview.keptAll', { count: keptAll.length })}</Banner>
+          </View>
+          <Button
+            kind="secondary"
+            label={t('card.undo')}
+            onPress={() => {
+              updateReview((s) => reconsider(s, keptAll));
+              setKeptAll(null);
+            }}
+            testID="osm-review-kept-undo"
+          />
+        </View>
+      )}
+      {notSearched.length > 0 && (show === 'all' || show === 'failed') && (
         <View style={styles.wrap}>
           {run.status === 'running' ? (
             <Muted testID="osm-review-searching">{t('osmLink.progress', { done: run.done, total: run.total })}</Muted>
@@ -544,7 +697,7 @@ function OsmReviewScreen() {
           )}
         </View>
       )}
-      {run.status === 'running' && notSearched.length === 0 && (
+      {run.status === 'running' && (notSearched.length === 0 || !(show === 'all' || show === 'failed')) && (
         <Muted testID="osm-review-searching">{t('osmLink.progress', { done: run.done, total: run.total })}</Muted>
       )}
       {run.status === 'running' && networkKey(run.network, true) && (
@@ -553,11 +706,31 @@ function OsmReviewScreen() {
         </Banner>
       )}
       {run.status === 'error' && <Banner tone="warning">{t('osmLink.error')}</Banner>}
-      {review.kept.length > 0 && (
+      {review.kept.length > 0 && show === 'all' && (
         <View style={styles.wrap}>
           <Button kind="secondary" label={t('osmReview.reconsider', { count: progress.kept })} onPress={() => updateReview((s) => reconsider(s, s.kept))} testID="osm-review-reconsider" />
         </View>
       )}
+      <View style={styles.wrap} accessibilityRole="radiogroup" testID="osm-review-filter">
+        {SHOWS.map((k) => {
+          const on = k === show;
+          return (
+            <Pressable
+              key={k}
+              onPress={() => setShow(k)}
+              accessibilityRole="radio"
+              aria-checked={on}
+              style={[styles.chip, { borderColor: on ? c.accent : c.border, backgroundColor: on ? c.surface : c.surfaceAlt }]}
+              testID={`osm-review-show-${k}`}
+            >
+              <Text style={{ color: on ? c.text : c.textMuted, fontWeight: on ? '700' : '500', fontSize: 14 }} maxFontSizeMultiplier={2}>
+                {k === 'all' ? t(SHOW_LABEL[k]) : t(SHOW_LABEL[k], { count: counts[k] })}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {show !== 'all' && <Muted testID="osm-review-show-help">{t(SHOW_HELP[show])}</Muted>}
       <Segmented
         options={[
           { value: 'list' as Mode, label: t('osmReview.modeList') },
@@ -567,9 +740,25 @@ function OsmReviewScreen() {
         onChange={setMode}
         testID="osm-review-mode"
       />
+      {mode === 'list' && shown.length > 0 && (
+        <View style={styles.wrap}>
+          <Button
+            label={t('osmReview.oneByOne')}
+            onPress={() => {
+              const first = current ?? shown[0]!;
+              updateReview((s) => ({ ...s, current: first }));
+              setMode('queue');
+            }}
+            testID="osm-review-one-by-one"
+          />
+          {show === 'none' && notFound.length > 0 && (
+            <Button kind="secondary" label={t('osmReview.keepAll', { count: notFound.length })} onPress={keepAll} testID="osm-review-keep-all" />
+          )}
+        </View>
+      )}
       {mode === 'list' ? (
         <ReviewList
-          queue={queue}
+          queue={shown}
           placeOf={placeOf}
           matches={review.matches}
           onLink={(list) => link(list.map((id) => ({ id, candidate: suggestionOf(review.matches[id])! })).filter((x) => !!x.candidate))}
@@ -579,22 +768,24 @@ function OsmReviewScreen() {
             updateReview((s) => ({ ...s, current: id }));
             setMode('queue');
           }}
+          rowExtra={nameRow}
         />
       ) : (
         <ReviewQueue
-          queue={queue}
+          queue={shown}
           current={current}
           placeOf={placeOf}
           matches={review.matches}
           onLink={(id, candidate) => link([{ id, candidate }])}
           onKeep={(id) => {
-            const after = nextOf(queue, id);
+            const after = nextOf(shown, id);
             updateReview((s) => ({ ...keep(s, [id]), current: after }));
           }}
           onNext={(id) => {
-            const after = nextOf(queue, id);
+            const after = nextOf(shown, id);
             updateReview((s) => ({ ...skip(s, [id]), current: after }));
           }}
+          onFound={pin}
         />
       )}
     </StorageScreen>
@@ -611,7 +802,9 @@ export default function OsmReviewRoute() {
 
 const styles = StyleSheet.create({
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 10, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, minHeight: 56 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingRight: 10, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, minHeight: 56 },
+  rowExtra: { flexBasis: '100%', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingLeft: 12, paddingBottom: 10 },
+  chip: { paddingHorizontal: 12, minHeight: 36, borderRadius: 18, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   rowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
   check: { width: 24, height: 24, borderRadius: 6, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   bar: { padding: 10, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },

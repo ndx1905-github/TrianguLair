@@ -12,6 +12,7 @@ import type { PlaceHit } from '@triangulair/data';
 import { BulkBar } from '../components/BulkBar';
 import { DataGate } from '../components/DataGate';
 import { ExamplesBanner } from '../components/ExamplesBanner';
+import { OsmToCheckLink } from '../osmLink/OsmToCheckLink';
 import { FilterBar } from '../components/FilterBar';
 import { PlaceOrZoneCard as PlaceCard } from '../zones/ZoneCard';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -183,6 +184,7 @@ function ListScreen() {
         <TrashUndo />
         {notice && <Banner testID="bulk-notice">{notice}</Banner>}
         <ExamplesBanner />
+        {!picked && <OsmToCheckLink />}
         {picked && (
           <View style={styles.selectBar} testID="select-bar">
             <Text style={{ color: c.text, fontWeight: '600', flexShrink: 1 }} maxFontSizeMultiplier={2} testID="select-count">

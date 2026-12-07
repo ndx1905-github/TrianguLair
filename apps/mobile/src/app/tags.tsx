@@ -15,6 +15,9 @@ import { useLayout } from '../hooks/useLayout';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import type { FriendTagEntry } from '../tags/friendTags';
+import { getSetting, setSetting } from '../data/deviceSettings';
+import { applyCuisineCleanup, cuisineCleanup, undoCuisineCleanup, type CleanupUndo } from '../tags/cuisine';
+import { parentName, restaurantLook } from '../tags/restaurantLook';
 import { buildTagTree, placeCounts, tagDeletionPreview } from '../tags/tree';
 import type { IconName } from '../theme/icons';
 import { isIconName, UNTAGGED_COLOR } from '../theme/tags';
@@ -26,7 +29,12 @@ type Editing = { kind: 'edit'; id: string } | { kind: 'new'; parentId: string | 
  * places, linked OSM categories and linked friends' tags; create / edit /
  * delete (to the trash, with undo). Then "My friends' tags": each one keeps
  * its author's color until I link it to one of mine or adopt it.
+ *
+ * Once: the cuisine sub-tags an earlier version put under another tag than my restaurant one
+ * ("Café › Espagnole") are listed, to move under it (merged with the same one there), undoable.
  */
+const CUISINE_CLEANUP_DISMISSED = 'tags:cuisineCleanupDismissed';
+
 function TagsScreen() {
   const c = useUiColors();
   const tr = useI18n();
@@ -45,6 +53,19 @@ function TagsScreen() {
   const [restyled, setRestyled] = useState<{ id: string; color: string; icon: IconName }[] | null>(null);
 
   const tree = useMemo(() => buildTagTree(tags), [tags]);
+  const [cleanupHidden, setCleanupHidden] = useState(() => getSetting(CUISINE_CLEANUP_DISMISSED) === '1');
+  const [cleaned, setCleaned] = useState<{ undo: CleanupUndo; count: number } | null>(null);
+  const cleanup = useMemo(() => (cleanupHidden ? null : cuisineCleanup(tags)), [tags, cleanupHidden]);
+  const runCleanup = () => {
+    if (!cleanup) return;
+    const saves = repo
+      .queryPlaces({ source: 'mine', limit: 100_000 })
+      .map((h) => repo.getMySaveForPlace(h.id))
+      .filter((x): x is NonNullable<typeof x> => !!x && x.deletedAt === null)
+      .map((x) => ({ placeId: x.placeId, tagIds: x.tagIds, mainTagId: x.mainTagId }));
+    const undo = mutate((st) => st.change((tx) => applyCuisineCleanup(tx, cleanup, saves, restaurantLook(t)), 'cuisine sub-tags under the restaurant tag'));
+    setCleaned({ undo, count: cleanup.moves.length });
+  };
   const placeTagIds = useMemo(
     () => repo.queryPlaces({ source: 'mine', limit: 100_000 }).map((h) => h.mine?.tagIds ?? []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -155,6 +176,45 @@ function TagsScreen() {
         <View style={styles.undo}>
           <Banner testID="suggest-applied">{t('tags.suggestApplied', { count: restyled.length })}</Banner>
           <Button kind="secondary" label={t('tags.undo')} onPress={undoSuggestion} testID="suggest-undo" />
+        </View>
+      )}
+      {cleaned && (
+        <View style={styles.undo} testID="cuisine-cleanup-done">
+          <Banner>{t('cuisineTags.cleanupDone', { count: cleaned.count })}</Banner>
+          <Button
+            kind="secondary"
+            label={t('tags.undo')}
+            onPress={() => {
+              const u = cleaned.undo;
+              mutate((st) => st.change((tx) => undoCuisineCleanup(tx, u), 'undo cuisine sub-tags move'));
+              setCleaned(null);
+            }}
+            testID="cuisine-cleanup-undo"
+          />
+        </View>
+      )}
+      {cleanup && !cleaned && (
+        <View style={[styles.cleanup, { borderColor: c.border, backgroundColor: c.surfaceAlt }]} testID="cuisine-cleanup">
+          <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2}>
+            {t('cuisineTags.cleanupOffer', { count: cleanup.moves.length, parent: parentName(cleanup.restaurant, t) })}
+          </Text>
+          {cleanup.moves.map((m) => (
+            <Text key={m.tag.id} style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2} testID={`cuisine-cleanup-${m.from.name}-${m.tag.name}`}>
+              {t(m.into ? 'cuisineTags.cleanupMerge' : 'cuisineTags.cleanupMove', { from: m.from.name, name: m.tag.name, parent: parentName(cleanup.restaurant, t) })}
+            </Text>
+          ))}
+          <View style={styles.cleanupRow}>
+            <Button label={t('cuisineTags.cleanupApply')} onPress={runCleanup} testID="cuisine-cleanup-apply" />
+            <Button
+              kind="secondary"
+              label={t('cuisineTags.cleanupDismiss')}
+              onPress={() => {
+                setSetting(CUISINE_CLEANUP_DISMISSED, '1');
+                setCleanupHidden(true);
+              }}
+              testID="cuisine-cleanup-dismiss"
+            />
+          </View>
         </View>
       )}
       <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
@@ -308,6 +368,8 @@ export default function TagsRoute() {
 }
 
 const styles = StyleSheet.create({
+  cleanup: { gap: 6, padding: 12, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, marginBottom: 10 },
+  cleanupRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
   root: { flex: 1 },
   split: { flex: 1, flexDirection: 'row' },
   hint: { fontSize: 14, marginBottom: 10 },

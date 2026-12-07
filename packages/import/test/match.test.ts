@@ -270,6 +270,12 @@ describe('matchPlaces (fixture lookup, offline)', () => {
     expect(m2.get('Trattoria Da Lucia')).toEqual({ kind: 'manual', candidates: [], lookupFailed: true });
     const m3 = await matchPlaces([place('Trattoria Da Lucia', 48.8591, 2.36215)], fixtureLookup({ failBBox: true }), { secondPass: false });
     expect(m3.get('Trattoria Da Lucia')).toEqual({ kind: 'manual', candidates: [], lookupFailed: true });
+    // Overpass down and the search answers but finds nothing: not checked (to try again), never
+    // "nothing on OpenStreetMap".
+    const empty = fixtureLookup({ failBBox: true });
+    empty.search = async () => [];
+    const m4 = await matchPlaces([place('Trattoria Da Lucia', 48.8591, 2.36215)], empty);
+    expect(m4.get('Trattoria Da Lucia')).toEqual({ kind: 'manual', candidates: [], lookupFailed: true });
   });
 
   it('cancel stops the matching', async () => {

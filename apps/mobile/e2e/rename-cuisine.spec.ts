@@ -4,7 +4,7 @@
  * renamed itself. And the cuisine OpenStreetMap gives a restaurant, offered as sub-tags of my
  * "Restaurant" tag with a check box each, nothing ticked, added only when I tick and tap, never twice.
  */
-import { autostart, expect, manageCard, openMap, openPin, test } from './helpers';
+import { autostart, expect, manageCard, openMap, openPin, savedOnDevice, test } from './helpers';
 
 // The fixture place saved in fixture mode (src/data/demo.ts): cuisine=italian;pizza, my tags Pizza (a sub-tag of Restaurant) and Restaurant.
 const LUCIA = { id: 'osm:node/9123456702', name: 'Trattoria Da Lucia', lat: 48.8591004, lon: 2.3621507 };
@@ -24,8 +24,9 @@ test('rename an OpenStreetMap place (my name shown everywhere, the OSM name kept
   await card.getByTestId('card-done').click();
   await expect(card).toContainText('Chez Lucia');
 
-  // The list and its search show my name, and find the place by either name.
-  await page.waitForTimeout(1500);
+  // The list and its search show my name, and find the place by either name. The rename is
+  // saved on the device (debounced) before the page is left.
+  await savedOnDevice(page);
   await page.goto(autostart('/list'));
   await expect(page.getByTestId('row-Chez Lucia')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId(`row-${LUCIA.name}`)).toHaveCount(0);
@@ -74,4 +75,35 @@ test('the cuisine OpenStreetMap gives: offered as sub-tags of my Restaurant tag,
   await manageCard(card);
   await expect(card.getByTestId('save-editor')).toBeVisible();
   await expect(card.getByTestId('cuisine-offer')).toHaveCount(0);
+});
+
+test('a cuisine sub-tag made under “Café” (earlier versions): offered once to move under Restaurant, undone', async ({ page }) => {
+  await page.goto(autostart('/tags'));
+  await page.getByTestId('tag-addsub-Café').click();
+  await page.getByTestId('tag-name').fill('Spanish');
+  await page.getByTestId('tag-save').click();
+  await expect(page.getByTestId('tag-row-Spanish')).toBeVisible();
+
+  const offer = page.getByTestId('cuisine-cleanup');
+  await expect(offer).toContainText('1 cuisine sub-tag is under another tag than “Restaurant”');
+  await expect(offer.getByTestId('cuisine-cleanup-Café-Spanish')).toHaveText('Café › Spanish → Restaurant › Spanish');
+  await page.getByTestId('cuisine-cleanup-apply').click();
+  await expect(page.getByTestId('cuisine-cleanup-done')).toContainText('1 cuisine sub-tag moved under your restaurant tag.');
+  await expect(offer).toHaveCount(0);
+  await page.getByTestId('tag-row-Spanish').click();
+  await expect(page.getByTestId('tag-preview')).toHaveText('Restaurant › Spanish');
+  await page.getByTestId('tag-cancel').click();
+
+  // Undo: back under Café (and offered again).
+  await page.getByTestId('cuisine-cleanup-undo').click();
+  await page.getByTestId('tag-row-Spanish').click();
+  await expect(page.getByTestId('tag-preview')).toHaveText('Café › Spanish');
+  await page.getByTestId('tag-cancel').click();
+  await expect(offer).toBeVisible();
+  // "Not now": not offered again.
+  await page.getByTestId('cuisine-cleanup-dismiss').click();
+  await expect(offer).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('tag-row-Spanish')).toBeVisible({ timeout: 30_000 });
+  await expect(offer).toHaveCount(0);
 });
