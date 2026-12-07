@@ -197,7 +197,7 @@ describe('unlinking after the fact, and checking the links', () => {
     const from = s.repo.getPlace('local:aaaa0001')!;
     const wrong = { ref: { type: 'node' as const, id: 9 }, name: 'Lisbon Burger', lat: 38.7101, lon: -9.13905, category: 'amenity=fast_food', tags: { name: 'Lisbon Burger', 'addr:city': 'Lisbon' }, similarity: 0.92, distanceM: 100 };
     const batch = applyLinks(s, [{ from, to: wrong }], 1000);
-    let r = recordLinks(emptyReview(), linkRecordsOf(batch, { auto: true, via: 'bulk', at: 1000 }));
+    let r = recordLinks(emptyReview(), linkRecordsOf(batch, { auto: true, via: 'bulk', at: Date.now() }));
     expect(r.links['osm:node/9']).toMatchObject({ from: { id: 'local:aaaa0001', name: 'Red Heron Lisbon', lat: 38.7101 }, osmName: 'Lisbon Burger', auto: true });
     expect(parseReview(JSON.stringify(r))).toEqual(r);
 
