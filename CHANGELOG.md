@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.24] - 2026-12-07
+
+One-by-one OpenStreetMap review: clear markers, details of both places, the map follows each place.
+
 ### Changed
 
 - **Places not linked, one by one: which point is which, and the details of both.** On the small map, my place is
