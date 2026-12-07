@@ -148,6 +148,8 @@ export interface ImportedPhoto {
   lat?: number;
   lon?: number;
   takenAt?: number;
+  /** "Only me": kept for my own devices, never shared with friends (TrianguLair export, minor 6). */
+  private?: boolean;
   /** The images, from the archive (decrypted, without metadata). */
   images?: { full: Uint8Array; thumb: Uint8Array };
 }

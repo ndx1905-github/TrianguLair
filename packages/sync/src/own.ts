@@ -1017,7 +1017,8 @@ export class OwnSync {
       return true;
     };
     await mapLimit(rows, this.o.concurrency ?? 6, async (m) => {
-      const aud = m.trashed || !live.has(m.placeId) ? null : (audiences.get(m.placeId) ?? me);
+      // "Only me" (m.private): sealed for my own devices alone, whatever the place's readers.
+      const aud = m.trashed || !live.has(m.placeId) ? null : m.private ? me : (audiences.get(m.placeId) ?? me);
       let u = m.upload ?? null;
       const there = u ? await present(u) : false;
       let renew = false;
@@ -1088,8 +1089,8 @@ export class OwnSync {
       }
       for (const h of [u.full, u.thumb]) plan.files.set(mediaPath(h), { file: mediaPath(h), hash: h });
       plan.aud[u.fp!] = reg[u.fp!] ?? (aud ?? me).keys;
-      // Friends: only photos of a save they can read, in a format and size readers accept.
-      if (aud && audiences.has(m.placeId) && isPhotoType(m.mime) && okSide(m.width) && okSide(m.height)) {
+      // Friends: only photos of a save they can read, not "Only me", in a format and size readers accept.
+      if (aud && !m.private && audiences.has(m.placeId) && isPhotoType(m.mime) && okSide(m.width) && okSide(m.height)) {
         let l = plan.refs.get(m.placeId);
         if (!l) plan.refs.set(m.placeId, (l = []));
         l.push({ id: m.id, key: u.key, full: u.full, thumb: u.thumb, type: m.mime, w: m.width!, h: m.height!, created: new Date(m.createdAt).toISOString() });

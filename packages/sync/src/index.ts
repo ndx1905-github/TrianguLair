@@ -103,7 +103,7 @@ export {
 } from './photos.ts';
 export { Photos, PhotoError, DEFAULT_FRIENDS_CACHE_BYTES, type PhotoInput, type PhotoImage, type PhotoItem, type PhotoState, type PhotosOptions } from './photo-service.ts';
 export { MemoryMediaCache, SqliteMediaCache, friendCacheId, type MediaCache, type BlobMeta, type BlobKind, type CacheUsage } from './media-cache.ts';
-export { sniffImage, imageMetadata, stripImageMetadata, ImageFormatError, type ImageFormat, type MetadataKind } from './image-meta.ts';
+export { sniffImage, imageMetadata, stripImageMetadata, jpegOrientationSegment, ImageFormatError, type ImageFormat, type MetadataKind } from './image-meta.ts';
 export type { PhotosReport } from './own.ts';
 export {
   classifyError,

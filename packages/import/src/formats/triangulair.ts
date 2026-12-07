@@ -57,8 +57,11 @@ export const EXPORT_VERSION = 1;
  *    then my name, so other tools show it. An earlier version reads such a file with my name.
  * 5: a photo's `lat`, `lon` and `taken_at` (where and when it was taken, kept only when that is at
  *    the place), present only when set. An earlier version reads such a file without them.
+ * 6: a photo's `private: true` ("Only me": kept for my own devices, never shared with friends),
+ *    present only when set. An earlier version reads such a file without it (the photo is then
+ *    shared with the place, as every photo was before).
  */
-export const EXPORT_MINOR = 5;
+export const EXPORT_MINOR = 6;
 /** Name of the GeoJSON document inside the archive. */
 export const ARCHIVE_DOCUMENT = 'triangulair.geojson';
 const IMAGE_PATH = /^photos\/[A-Za-z0-9_-]{1,64}\.(webp|avif|jpg)$/;
@@ -84,6 +87,8 @@ export interface ExportPhoto {
   lon?: number;
   /** When it was taken (minor 5; only with `lat` and `lon`). */
   taken_at?: string;
+  /** "Only me" (minor 6; only when true). */
+  private?: true;
   /** Path of the full image in the archive (absent from a plain GeoJSON export). */
   image?: string;
   /** Path of the thumbnail in the archive. */
@@ -222,6 +227,7 @@ export function buildExport(source: DataStore | Repository, opts: ExportOptions 
           created_at: iso(m.createdAt),
           author: s.ownerId,
           ...(typeof m.lat === 'number' && typeof m.lon === 'number' && { lat: m.lat, lon: m.lon, ...(m.takenAt != null && { taken_at: iso(m.takenAt) }) }),
+          ...(m.private === true && { private: true as const }),
         })),
       }),
     };
@@ -393,6 +399,7 @@ function readPhoto(v: unknown, images: Readonly<Record<string, Uint8Array>> | un
     ...(created !== undefined && { createdAt: created }),
     ...(typeof m.author === 'string' && { author: m.author }),
     ...readPosition(m),
+    ...(m.private === true && { private: true }),
     ...(full && thumb && { images: { full, thumb } }),
   };
 }

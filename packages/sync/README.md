@@ -231,6 +231,11 @@ opening it", "GPS metadata removed on upload", quota full: "photos wait, text go
 ("their photos are evicted first"). Images never carry metadata; where and when a photo was taken may be given to
 `Photos.add` (`PhotoInput.lat`, `lon`, `takenAt`, which the app keeps only for a photo taken at the place) and is
 stored on the media record of my document (my devices; not in friends' packs).
+A photo added with `{ private: true }` (or made so with `Photos.setPrivate`) is "Only me": `preparePhotos` gives
+its key the audience of my own key alone, whatever the save's readers, and never puts it in a places pack; made
+private after it was shared, its recipient set lost readers, so it is re-sealed under a new key and its old files
+deleted (a friend's `prune` then erases their copy). `stripImageMetadata` keeps one Exif block only: a bare JPEG
+orientation (`jpegOrientationSegment`), which the app writes when it stores a photo as it is.
 
 - **Format caps** (the media format's rules; a reader refuses an image above them, so every client MUST stay
   within them; review photos F-03 and the product decision in docs/reviews/photos.md):

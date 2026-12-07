@@ -308,6 +308,70 @@ function parseTiff(t: Uint8Array): PhotoMeta | null {
   return out.lat !== undefined || out.takenAt !== undefined ? out : null;
 }
 
+/** Little helpers on a TIFF block (EXIF): its byte order, IFD0's offset, one IFD's entries. */
+function tiffReader(t: Uint8Array) {
+  const le = t[0] === 0x49;
+  const dv = new DataView(t.buffer, t.byteOffset, t.byteLength);
+  const u16 = (o: number) => dv.getUint16(o, le);
+  const u32 = (o: number) => dv.getUint32(o, le);
+  if (t.length < 8 || u16(2) !== 42) return null;
+  /** Entries of the IFD at `off` (tag → type, count, value offset), and the next IFD's offset. */
+  const entries = (off: number): { map: Map<number, { type: number; count: number; at: number }>; next: number } | null => {
+    if (off < 8 || off + 2 > t.length) return null;
+    const n = u16(off);
+    if (n > MAX_IFD_ENTRIES || off + 2 + n * 12 + 4 > t.length) return null;
+    const map = new Map<number, { type: number; count: number; at: number }>();
+    for (let i = 0; i < n; i++) {
+      const e = off + 2 + i * 12;
+      map.set(u16(e), { type: u16(e + 2), count: u32(e + 4), at: e + 8 });
+    }
+    return { map, next: u32(off + 2 + n * 12) };
+  };
+  return { u16, u32, ifd0: u32(4), entries };
+}
+
+/**
+ * The EXIF orientation (1 to 8) of a JPEG, HEIC / AVIF, WebP or PNG; null when it says none.
+ * Never throws.
+ */
+export function exifOrientation(bytes: Uint8Array): number | null {
+  try {
+    const t = exifTiff(bytes);
+    const r = t && tiffReader(t);
+    const e = r?.entries(r.ifd0)?.map.get(0x0112);
+    if (!r || !e || e.type !== 3 || e.count < 1) return null;
+    const v = r.u16(e.at);
+    return v >= 1 && v <= 8 ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The small preview a camera writes in a JPEG's EXIF (IFD1, JPEGInterchangeFormat), as its bytes
+ * (a JPEG); null when there is none or it is not a whole JPEG. Never throws.
+ */
+export function exifThumbnail(bytes: Uint8Array): Uint8Array | null {
+  try {
+    if (!(bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8)) return null;
+    const t = jpegExif(bytes);
+    const r = t && tiffReader(t);
+    const ifd0 = r?.entries(r.ifd0);
+    const ifd1 = r && ifd0 && ifd0.next ? r.entries(ifd0.next) : null;
+    const off = ifd1?.map.get(0x0201);
+    const len = ifd1?.map.get(0x0202);
+    if (!r || !off || !len) return null;
+    const at = r.u32(off.at);
+    const n = len.type === 3 ? r.u16(len.at) : r.u32(len.at);
+    if (n < 4 || at + n > t!.length) return null;
+    const out = t!.slice(at, at + n);
+    if (out[0] !== 0xff || out[1] !== 0xd8 || out[n - 2] !== 0xff || out[n - 1] !== 0xd9) return null;
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The date a photo was taken: DateTimeOriginal with its offset (OffsetTimeOriginal), else the GPS
  * date and time (UTC), else DateTimeOriginal as the device's local time.

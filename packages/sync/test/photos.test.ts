@@ -5,11 +5,12 @@ import { MemoryAdapter, StorageError, type StorageAdapter } from '@triangulair/s
 import { foreignMediaId, saveIdFor } from '@triangulair/data';
 import { NodeSqliteDriver } from '@triangulair/data/node';
 import { MemoryMediaCache, SqliteMediaCache } from '../src/media-cache.ts';
-import { ImageFormatError, imageMetadata, imageSize, sniffImage, stripImageMetadata } from '../src/image-meta.ts';
+import { ImageFormatError, imageMetadata, imageSize, jpegOrientationSegment, sniffImage, stripImageMetadata } from '../src/image-meta.ts';
 import { MAX_PHOTO_BYTES, MAX_PHOTO_SIDE, MAX_THUMB_BYTES, MAX_THUMB_SIDE, checkImage, checkPhotoRefs, imageHash, mediaFileBytes } from '../src/photos.ts';
 import { DEFAULT_LIMITS } from '../src/limits.ts';
 import { friendCacheId } from '../src/media-cache.ts';
 import { PhotoError } from '../src/photo-service.ts';
+import { audienceOf } from '../src/audience.ts';
 import { addDevice, befriend, makeUser, point, World, type Device } from './helpers.ts';
 import { has, jpeg, noise, photo, webp } from './photo-fixtures.ts';
 
@@ -478,6 +479,24 @@ describe('image metadata and size (review photos)', () => {
     expect(imageSize(s)).toEqual({ width: 1600, height: 1200 });
   });
 
+  it('JPEG: a bare orientation block (and nothing else of Exif) is kept; any other Exif still goes', () => {
+    const j = jpeg(400, 9, { exif: true });
+    const seg = jpegOrientationSegment(6);
+    // After SOI and the JFIF APP0 (20 bytes).
+    const withO = new Uint8Array([...j.subarray(0, 20), ...seg, ...j.subarray(20)]);
+    expect(imageMetadata(withO)).toEqual(['exif', 'comment']);
+    const s = stripImageMetadata(withO);
+    expect(imageMetadata(s)).toEqual([]);
+    expect(has(s, 'GPSLatitude')).toBe(false);
+    expect(s.subarray(20, 56)).toEqual(seg);
+    // One byte different (another tag, a second entry…): removed like any Exif.
+    const odd = Uint8Array.from(seg);
+    odd[21] = 0x10; // tag 0x0110 (camera model)
+    const withOdd = new Uint8Array([...j.subarray(0, 20), ...odd, ...j.subarray(20)]);
+    expect(has(stripImageMetadata(withOdd), 'Exif')).toBe(false);
+    expect(() => jpegOrientationSegment(9)).toThrow(RangeError);
+  });
+
   it('F-05: JPEG: metadata between the scans of a progressive JPEG is removed', () => {
     const j = jpeg(300, 8);
     const exif = [...new TextEncoder().encode('Exif\0\0MM GPSLatitud')];
@@ -716,4 +735,62 @@ describe('photos: product decisions after the review', () => {
       expect(bob.engine.photos.usage().friends).toBe(0);
     });
   }
+});
+
+describe('photos: "Only me" (private photos on a shared place)', () => {
+  it('a private photo is sealed for my devices only: never in a friend\'s places pack, my other device gets it', async () => {
+    const { w, alice, bob } = await pair();
+    const shared = alice.engine.photos.add(P1, photo(11));
+    const mine = alice.engine.photos.add(P1, photo(12), { private: true });
+    expect(alice.engine.photos.list(P1).find((p) => p.id === mine)).toMatchObject({ private: true, mine: true });
+    const r = await alice.engine.sync();
+    expect(r.own!.photos).toMatchObject({ uploaded: 2 });
+    await bob.engine.sync();
+    expect(bob.store.repo.mediaById(fid(alice, shared))).not.toBeNull();
+    expect(bob.store.repo.mediaById(fid(alice, mine))).toBeNull();
+    expect(photosOf(bob).map((p) => p.id)).toEqual([fid(alice, shared)]);
+    // Audiences: the private photo's key was given to my own key alone; the shared one's to Bob too.
+    expect(alice.store.repo.mediaById(mine)!.upload!.fp).toBe(audienceOf([alice.user.sharing.cert.key]).fp);
+    expect(alice.store.repo.mediaById(shared)!.upload!.fp).toBe(audienceOf([alice.user.sharing.cert.key, bob.user.sharing.cert.key]).fp);
+    // The key of the private photo is only in my own document: my second device opens it.
+    const alice2 = addDevice(w, alice.user);
+    await alice2.engine.sync();
+    expect(alice2.engine.photos.list(P1).find((p) => p.id === mine)).toMatchObject({ private: true, state: 'uploaded' });
+    expect((await alice2.engine.photos.full(mine))!.bytes).toEqual((await alice.engine.photos.full(mine))!.bytes);
+  });
+
+  it('made private later: it leaves the next pack, is re-sealed under a new key, its old files go, friends forget their copy', async () => {
+    const { alice, bob } = await pair();
+    const id = alice.engine.photos.add(P1, photo(13));
+    await alice.engine.sync();
+    await bob.engine.sync();
+    const oldRef = bob.store.repo.mediaById(fid(alice, id))!.upload!;
+    expect(await bob.engine.photos.full(fid(alice, id))).not.toBeNull();
+    expect(bob.engine.photos.cache.usage().friends).toBeGreaterThan(0);
+
+    alice.engine.photos.setPrivate(P1, id, true);
+    const r = await alice.engine.sync();
+    expect(r.own!.photos).toMatchObject({ uploaded: 1, renewed: 1 });
+    expect(await alice.user.storage.get(`media/b2b256-${oldRef.full.slice(7)}.bin`)).toBeNull();
+    expect(alice.store.repo.mediaById(id)!.upload!.key).not.toBe(oldRef.key);
+    await bob.engine.sync();
+    expect(photosOf(bob)).toEqual([]);
+    expect(bob.engine.photos.cache.usage().friends).toBe(0);
+
+    // Shared again: the same key goes to the place's readers, nothing is uploaded.
+    alice.engine.photos.setPrivate(P1, id, false);
+    const back = await alice.engine.sync();
+    expect(back.own!.photos).toMatchObject({ uploaded: 0, renewed: 0 });
+    await bob.engine.sync();
+    expect((await bob.engine.photos.full(fid(alice, id)))!.bytes).toEqual((await alice.engine.photos.full(id))!.bytes);
+  });
+
+  it('only my own photos can be made private', async () => {
+    const { alice, bob } = await pair();
+    const id = alice.engine.photos.add(P1, photo(14));
+    await alice.engine.sync();
+    await bob.engine.sync();
+    expect(() => bob.engine.photos.setPrivate(P1, fid(alice, id), true)).toThrow(PhotoError);
+    expect(() => alice.engine.photos.setPrivate(P1, 'nope', true)).toThrow(PhotoError);
+  });
 });

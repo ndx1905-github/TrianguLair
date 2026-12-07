@@ -124,8 +124,10 @@ export class Photos {
    * document records the photo, and the next publication uploads it. Returns the photo id.
    * `createdAt`: the date it was first added (a re-imported export keeps it). `id`: the photo id to
    * use (an import gives the same id to the same source photo, so it is not added twice).
+   * `private`: "Only me" (sealed for my own devices only, never in a friend's places pack, even when
+   * the place is shared); default: shared with the place.
    */
-  add(placeId: string, input: PhotoInput, opts: { createdAt?: number; id?: string } = {}): string {
+  add(placeId: string, input: PhotoInput, opts: { createdAt?: number; id?: string; private?: boolean } = {}): string {
     if (opts.id !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(opts.id)) throw new PhotoError('format', 'bad photo id');
     if (!this.o.store.repo.getMySaveForPlace(placeId)) throw new PhotoError('no-save', 'save the place first');
     const L = this.o.limits;
@@ -150,7 +152,20 @@ export class Photos {
     this.o.cache.put(file, full, { owner: this.me, kind: 'full', mine: true, mime });
     this.o.cache.put(th, thumb, { owner: this.me, kind: 'thumb', mine: true, mime });
     const at = photoPosition(input);
-    return this.o.store.addMedia(placeId, { file, thumb: th, mime, bytes: full.length, width: input.width, height: input.height, ...at, ...(opts.createdAt !== undefined && { createdAt: opts.createdAt }), ...(opts.id !== undefined && { id: opts.id }) });
+    return this.o.store.addMedia(placeId, { file, thumb: th, mime, bytes: full.length, width: input.width, height: input.height, ...at, ...(opts.createdAt !== undefined && { createdAt: opts.createdAt }), ...(opts.id !== undefined && { id: opts.id }), ...(opts.private === true && { private: true }) });
+  }
+
+  /**
+   * Makes one of my photos "Only me" (`true`) or shared with the place again (`false`). Made private,
+   * it leaves friends' places packs at the next publication, and since its key was given to them it
+   * is re-sealed under a new key (only my devices get it) and its old files are deleted; a friend's
+   * app forgets its copy at their next read (`prune`). Made shared, the same key is given to the
+   * place's readers (nothing is uploaded again).
+   */
+  setPrivate(placeId: string, mediaId: string, priv: boolean): void {
+    const m = this.o.store.repo.mediaById(mediaId);
+    if (!m || !m.mine) throw new PhotoError('format', 'not one of my photos');
+    this.o.store.setMediaPrivate(placeId, mediaId, priv);
   }
 
   /** Removes one of my photos (everywhere: my devices, then friends at their next read; its files are deleted at the next publication). */

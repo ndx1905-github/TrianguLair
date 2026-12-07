@@ -51,6 +51,8 @@ export interface SyncApi {
   lastVisit(): number;
   markVisited(): void;
   log(): string[];
+  /** Adds a line to the technical log (no content, keys or positions). */
+  note(line: string): void;
   /** A name given on the contacts screens: their person row. */
   nameContact(owner: string, name: string): void;
   /** Settings › Devices (T-206): my devices listed in the vault. */
@@ -229,6 +231,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         setSnapshot(c.snapshot());
       },
       log: () => ctl.current?.log() ?? [],
+      note: (line: string) => ctl.current?.note(line),
       nameContact,
       devices: () => ctl.current?.devices() ?? [],
       addDevice: async (cert, name) => {

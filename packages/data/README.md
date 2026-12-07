@@ -151,7 +151,7 @@ The shared `places` row (T-204 review R-02): my own save writes it (except OSM-s
 | `tags`, `save_tags`, `tag_mappings` | tags: parent_id (cycle-free), name, color, icon, osm_categories JSON, deleted_at, (`active`: not in the trash and no ancestor in the trash); save_tags: position 0 for the main tag |
 | `lists`, `list_items` | lists: visibility (link/public), link_key (cleared when the list leaves `link`), kind (filter/manual), filter JSON (canonical), (`manual` JSON), (`items_dirty`); list_items: materialized membership, recomputed lazily |
 | `access` | save_id or list_id, person_id (schema only, for key wraps later) |
-| `media` | id, save_id, file, blurhash, width, height; (v3, photos) `thumb`, `mime`, `bytes`, `upload` (JSON: key and encrypted file hashes on the storage). My photos: `file`/`thumb` are the content hashes of the local copies; a friend's: the hashes of their encrypted files, usable only with `upload.key` (`Repository.setForeignMedia`, `mediaForPlace`, `mediaById`); (v7) `lat`, `lon`, `taken_at`: where and when the photo was taken, kept only when that is at the place (`photoPosition`) |
+| `media` | id, save_id, file, blurhash, width, height; (v3, photos) `thumb`, `mime`, `bytes`, `upload` (JSON: key and encrypted file hashes on the storage). My photos: `file`/`thumb` are the content hashes of the local copies; a friend's: the hashes of their encrypted files, usable only with `upload.key` (`Repository.setForeignMedia`, `mediaForPlace`, `mediaById`); (v7) `lat`, `lon`, `taken_at`: where and when the photo was taken, kept only when that is at the place (`photoPosition`); (v8) `private` (0/1): "Only me", my photo for my devices only (`setMediaPrivate`; always 0 for a friend's) |
 | (`places_rtree`) | R*Tree on place bboxes, kept by triggers (if available) |
 | (`places_fts`) | FTS5 on `search_text` (name, category, address, live comments, my active tag names), `unicode61 remove_diacritics 2`, external content, triggers (if available) |
 | (`doc_chunks`) | the Yjs document: one snapshot (`Y.encodeStateAsUpdate`) then incremental updates |
@@ -191,7 +191,7 @@ client-id orders where last-writer-wins could otherwise decide.
   as `[lon, lat]` for a point or GeoJSON text; the OSM identity is the place
   id), `comment` (`Y.Text`), `commentVisibility`, `status`, `priceLevel`,
   `mainTagId`, `createdAt`, `updatedAt`, `t:<tagId>`, `m:<mediaId>` (photo
-  metadata: content hashes of the photo and its thumbnail, format, size, dimensions, and optionally `lat`, `lon`, `takenAt` for a photo taken at the place), `u:<mediaId>` (where
+  metadata: content hashes of the photo and its thumbnail, format, size, dimensions, and optionally `lat`, `lon`, `takenAt` for a photo taken at the place, and `private: true` for an "Only me" photo), `u:<mediaId>` (where
   the sync package uploaded it and its key: `setMediaUpload`; kept apart so that an upload racing a removal
   cannot bring the photo back), `s:<client>`, `d:<client>`, `a:<entryKey>`. Absent means the
   default (friends, no status, no price, updated = created).

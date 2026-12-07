@@ -118,6 +118,13 @@ export interface MediaRecord {
   lon?: number | null;
   /** When it was taken (ms), kept with the position only. */
   takenAt?: number | null;
+  /**
+   * "Only me": a photo of mine kept for my own devices (its key is only in my
+   * own document, never in a friend's places pack), even on a shared save.
+   * Absent or false: shared with the place (follows the save's sharing).
+   * Always false on a friend's photo.
+   */
+  private?: boolean;
 }
 
 export interface SaveRecord {

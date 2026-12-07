@@ -37,7 +37,7 @@ const imagesOf = (s: DataStore) => images.get(s) ?? images.set(s, new Map()).get
 const img = (seed: number, n: number) => new Uint8Array(n).map((_, i) => (i * 31 + seed) & 255);
 function addPhotoTo(s: DataStore): NonNullable<ApplyOptions['addPhoto']> {
   return (placeId, p) => {
-    const id = s.addMedia(placeId, { file: p.file, thumb: p.thumb ?? null, mime: p.mime ?? null, blurhash: p.blurhash ?? null, width: p.width ?? null, height: p.height ?? null, ...(p.createdAt !== undefined && { createdAt: p.createdAt }), ...(p.lat !== undefined && { lat: p.lat, lon: p.lon, takenAt: p.takenAt }) });
+    const id = s.addMedia(placeId, { file: p.file, thumb: p.thumb ?? null, mime: p.mime ?? null, blurhash: p.blurhash ?? null, width: p.width ?? null, height: p.height ?? null, ...(p.createdAt !== undefined && { createdAt: p.createdAt }), ...(p.lat !== undefined && { lat: p.lat, lon: p.lon, takenAt: p.takenAt }), ...(p.private === true && { private: true }) });
     imagesOf(s).set(id, { ...p.images, mime: p.mime ?? 'image/webp' });
     return id;
   };
@@ -144,7 +144,7 @@ describe('full GeoJSON export and lossless re-import (T-115)', () => {
   it('is valid GeoJSON, readable by other tools (names, plain tags, OSM links)', () => {
     const doc = buildExport(richStore(), { now: () => Date.UTC(2026, 10, 2), app: 'TrianguLair test' });
     expect(doc.type).toBe('FeatureCollection');
-    expect(doc.triangulair).toMatchObject({ format: 'triangulair-export', version: 1, minor: 5, exported_at: '2026-11-02T00:00:00.000Z' });
+    expect(doc.triangulair).toMatchObject({ format: 'triangulair-export', version: 1, minor: 6, exported_at: '2026-11-02T00:00:00.000Z' });
     const t = doc.features.find((f) => f.id === 'osm:node/9123456702')!;
     expect(t.geometry).toEqual({ type: 'Point', coordinates: [2.3621507, 48.8591004] });
     expect(t.properties).toMatchObject({ name: 'Trattoria Da Lucia', osm: 'node/9123456702', osm_url: 'https://www.openstreetmap.org/node/9123456702', tags: ['Pizza', 'Food'], status: 'favorite', price_level: 2, rating: 5, comment_lang: 'it', comment_tr: { en: 'Carbonara!\nSecond line, in English' } });
@@ -178,6 +178,23 @@ describe('full GeoJSON export and lossless re-import (T-115)', () => {
     const c = openStore('c');
     await reimport(await archive(b), c);
     expect(canonical(c)).toEqual(canonical(a));
+  });
+
+  it('an "Only me" photo stays private through an export and a re-import (minor 6); a shared one has no flag', async () => {
+    const a = richStore();
+    const priv = a.addMedia('osm:node/9123456702', { id: 'm2', file: 'b2b256:full2', thumb: 'b2b256:thumb2', mime: 'image/webp', blurhash: null, width: 800, height: 600, private: true });
+    imagesOf(a).set(priv, { full: img(3, 2000), thumb: img(4, 200), mime: 'image/webp' });
+    const zip = await archive(a);
+    const doc = JSON.parse(new TextDecoder().decode(unzipSync(zip)[ARCHIVE_DOCUMENT]!)) as ExportDocument;
+    expect(doc.triangulair.minor).toBeGreaterThanOrEqual(6);
+    const media = doc.features.find((f) => f.id === 'osm:node/9123456702')!.properties.media!;
+    expect(media.find((m) => m.id === 'm2')).toMatchObject({ private: true });
+    expect(Object.keys(media.find((m) => m.id === 'm1')!)).not.toContain('private');
+    const b = openStore('b');
+    await reimport(zip, b);
+    const back = b.repo.mediaForPlace('osm:node/9123456702');
+    expect(back.find((m) => m.file === 'b2b256:full2')).toMatchObject({ private: true });
+    expect(back.find((m) => m.file === 'b2b256:full1')!.private ?? false).toBe(false);
   });
 
   it('with photos the export is a ZIP: the GeoJSON document and each photo\'s full image and thumbnail', async () => {

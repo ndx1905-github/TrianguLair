@@ -83,6 +83,7 @@ export function readSave(doc: DataDoc, placeId: string, meId: string): Projected
       height: m.height ?? null,
       createdAt: m.createdAt ?? 0,
       ...(at && { lat: at.lat, lon: at.lon, takenAt: at.takenAt ?? null }),
+      ...(m.private === true && { private: true }),
     };
   });
   return {
