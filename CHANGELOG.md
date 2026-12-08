@@ -13,6 +13,15 @@ OpenStreetMap linking: an unanswered place is "not checked", never "not found"; 
 
 ### Changed
 
+- **Tags are chosen level by level: first "Restaurant", then a cuisine.** Wherever tags are chosen (the place card's
+  edit mode, the add form, zones, the filter panel, tagging several places, the import's tag mapping, a tag's parent
+  in tag management), only the top-level tags are shown at first, with their colour and icon. A tag with sub-tags
+  has a second tap area, "12 ›", that opens them with a breadcrumb ("All tags › Restaurant") and a back button.
+  Tapping a tag still adds or removes it at any level; a sub-tag can be chosen without its parent, which then shows
+  as partly chosen, and the place shows "Restaurant › Italian". A search field looks through every level and lists
+  the matches with their path. "+ New tag" creates one at the level shown: a sub-tag of that tag (in a shade of its
+  colour) or a top-level tag, chosen at once. The main tag (★, long press) is unchanged, and filtering by a tag still
+  includes its sub-tags. Screen readers hear "Restaurant, 12 sub-tags, open"; on the web, the keyboard works too.
 - **Link to OpenStreetMap: run it again, only the places not checked are asked again.** Each place's outcome is
   kept on the device with when it was found. Opened again, the tool shows the last search's summary at once;
   "Retry the N not checked" asks only for the places that could not be checked (and those moved, renamed, new, or
