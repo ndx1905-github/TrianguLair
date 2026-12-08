@@ -468,7 +468,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
                   key={tag.id}
                   label={tagPath(tag.id, tagsById)}
                   color={tag.color}
-                  accessibilityLabel={i === 0 ? t('card.tagMainA11y', { name: tag.name }) : tag.name}
+                  accessibilityLabel={i === 0 ? t('card.tagMainA11y', { name: tagPath(tag.id, tagsById) }) : tagPath(tag.id, tagsById)}
                   testID={`card-tag-${tag.name}`}
                 />
               ))}
