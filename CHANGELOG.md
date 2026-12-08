@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.25] - 2026-12-07
+
+Tags chosen level by level (Restaurant, then a cuisine). OpenStreetMap linking: an unanswered place is "not checked", never "not found"; retry only those; base-map places as candidates; tappable summary lists; cuisines always under Restaurant.
+
 ### Changed
 
 - **Tags are chosen level by level: first "Restaurant", then a cuisine.** Wherever tags are chosen (the place card's
