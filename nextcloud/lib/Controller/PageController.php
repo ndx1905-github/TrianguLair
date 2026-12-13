@@ -11,6 +11,7 @@ namespace OCA\TrianguLair\Controller;
 use OCA\TrianguLair\AppInfo\Application;
 use OCA\TrianguLair\Service\WebAssets;
 use OCP\AppFramework\Controller;
+use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\ContentSecurityPolicy;
@@ -32,6 +33,7 @@ class PageController extends Controller {
 
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
+	#[FrontpageRoute(verb: 'GET', url: '/')]
 	public function index(): TemplateResponse {
 		Util::addStyle(Application::APP_ID, 'main');
 		$response = new TemplateResponse(Application::APP_ID, 'main', [

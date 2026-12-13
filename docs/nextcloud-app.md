@@ -14,7 +14,8 @@ Nextcloud and wires it to it:
 - **A public address** for phones and friends: `https://cloud.example.org/index.php/apps/triangulair/web/` (with
   your Nextcloud's address). The links TrianguLair hands out (invitations, lists) use it.
 
-Supported: **Nextcloud 28 to 35**, PHP 8.1 or later. Friends reading your shared places need **Nextcloud 29 or
+Supported: **Nextcloud 28 to 35**, PHP 8.1 or later (CI installs it on 28 and on the latest release; `info.xml`
+declares the next major too, 36, as the app store asks). Friends reading your shared places need **Nextcloud 29 or
 later** (the anonymous WebDAV endpoint of public links, `public.php/dav`); on Nextcloud 28 the app works for your own
 devices and says so in its settings.
 

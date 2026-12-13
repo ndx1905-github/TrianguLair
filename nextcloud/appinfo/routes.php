@@ -5,7 +5,8 @@ declare(strict_types=1);
 /**
  * SPDX-License-Identifier: MPL-2.0
  *
- * Routes (routes.php rather than attributes: attributes need Nextcloud 29, the app supports 28).
+ * Routes for Nextcloud 28, which has no route attributes. Nextcloud 29 and later also read the same
+ * routes from the controllers' #[FrontpageRoute] attributes.
  * The web app is always addressed with index.php (`<webroot>/index.php/apps/triangulair/web/`),
  * whatever the server's pretty-URL setting: its base path is fixed per server (lib/Service/WebAssets.php).
  */

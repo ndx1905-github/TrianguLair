@@ -7,7 +7,7 @@
 # (docker)"); run it by hand with Docker:
 #
 #   (cd apps/mobile && npm run build:nextcloud) && bash nextcloud/tests/smoke.sh nextcloud:30-apache
-set -euo pipefail
+set -uo pipefail
 
 IMAGE="${1:-nextcloud:30-apache}"
 PORT="${PORT:-8080}"
@@ -63,6 +63,13 @@ W="$BASE/index.php/apps/triangulair/web"
 
 # The web app's page.
 curl -sS -D "$TMP/h" -o "$TMP/index.html" "$W/"
+if ! grep -q "^HTTP/1.1 200" "$TMP/h"; then
+  echo "   diagnostics: $(head -n1 "$TMP/h")"
+  sed -e 's/<[^>]*>/ /g' "$TMP/index.html" | tr -s ' \n' ' ' | cut -c1-600; echo
+  for u in "$BASE/index.php/apps/triangulair/api/v1/config" "$W/sw.js"; do echo "   $u: $(curl -sS -o /dev/null -w '%{http_code}' "$u")"; done
+  occ app:list | grep -A1 -i triangulair || true
+  docker exec "$NAME" sh -c 'tail -n 20 /var/www/html/data/nextcloud.log' || true
+fi
 csp=$(header "$TMP/h" content-security-policy)
 check "page: HTTP 200" grep -q "^HTTP/1.1 200" "$TMP/h"
 check "CSP: script-src 'self' 'wasm-unsafe-eval'" sh -c "echo \"$csp\" | grep -q \"script-src 'self' 'wasm-unsafe-eval'\""
@@ -85,7 +92,7 @@ check "sw.js: has the CSP too (workers run under their own)" sh -c "grep -qi '^c
 check "sw.js: base path replaced" grep -q '"base":"/index.php/apps/triangulair/web"' "$TMP/sw.js"
 
 # A content-hashed bundle: cached for good, no placeholder.
-entry=$(grep -o '/index.php/apps/triangulair/web/_expo/static/js/web/entry-[0-9a-f]*\.js' "$TMP/index.html" | head -n1)
+entry=$(grep -o '/index.php/apps/triangulair/web/_expo/static/js/web/entry-[0-9a-f]*\.js' "$TMP/index.html" | head -n1 || true)
 curl -sS -D "$TMP/h" -o "$TMP/entry.js" "$BASE$entry"
 check "bundle: HTTP 200" grep -q "^HTTP/1.1 200" "$TMP/h"
 check "bundle: immutable" sh -c "grep -i '^cache-control:' $TMP/h | grep -q immutable"

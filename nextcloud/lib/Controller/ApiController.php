@@ -15,6 +15,7 @@ use OCP\App\IAppManager;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\AnonRateLimit;
+use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\PublicPage;
@@ -64,6 +65,7 @@ class ApiController extends Controller {
 	#[PublicPage]
 	#[NoCSRFRequired]
 	#[AnonRateLimit(limit: 60, period: 60)]
+	#[FrontpageRoute(verb: 'GET', url: '/api/v1/config')]
 	public function config(): DataResponse {
 		$uid = $this->uid();
 		$response = new DataResponse([
@@ -77,6 +79,7 @@ class ApiController extends Controller {
 	}
 
 	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/v1/share')]
 	public function share(): DataResponse {
 		$uid = $this->uid();
 		if ($uid === null) {
@@ -87,6 +90,7 @@ class ApiController extends Controller {
 	}
 
 	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'PUT', url: '/api/v1/settings')]
 	public function settings(?string $folder = null, ?string $ollamaUrl = null): DataResponse {
 		$uid = $this->uid();
 		if ($uid === null) {

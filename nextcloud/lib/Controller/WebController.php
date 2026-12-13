@@ -14,6 +14,7 @@ use OCA\TrianguLair\Service\WebAssets;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\AnonRateLimit;
+use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\PublicPage;
 use OCP\AppFramework\Http\DataDisplayResponse;
@@ -82,12 +83,46 @@ class WebController extends Controller {
 		return $this->send($this->assets->read($file), 'text/html; charset=utf-8', false);
 	}
 
+	/**
+	 * The manifest of an iPhone Home Screen app added from the "Add this phone" page: same app,
+	 * started on that transfer (`<web>/pair?ref=…`), because a Home Screen app does not share its
+	 * storage with Safari. The reference holds the transfer's slot, read address and one-time code;
+	 * it expires after 15 minutes and approving still needs the number checked on both screens.
+	 */
 	#[PublicPage]
 	#[NoCSRFRequired]
+	#[AnonRateLimit(limit: 30, period: 300)]
+	#[FrontpageRoute(verb: 'GET', url: '/web/pair.webmanifest')]
+	public function pairManifest(string $ref = ''): Response {
+		$file = $this->assets->find('manifest.webmanifest');
+		if ($file === null) {
+			return $this->notBuilt();
+		}
+		$manifest = json_decode($this->assets->read($file), true);
+		if (!is_array($manifest)) {
+			return $this->notBuilt();
+		}
+		if (preg_match('/^[A-Za-z0-9_.-]{1,1000}$/', $ref) === 1) {
+			$manifest['start_url'] = $this->assets->basePath() . '/pair?ref=' . rawurlencode($ref);
+		}
+		$json = json_encode($manifest, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+		$r = $this->send($json === false ? '{}' : $json, 'application/manifest+json', false);
+		$r->addHeader('Cache-Control', 'no-store');
+		$r->addHeader('Referrer-Policy', 'no-referrer');
+		return $r;
+	}
+
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[FrontpageRoute(verb: 'GET', url: '/web/{path}', requirements: ['path' => '.*'], defaults: ['path' => ''])]
 	public function file(string $path = ''): Response {
 		$redirect = $this->canonical($path);
 		if ($redirect !== null) {
 			return $redirect;
+		}
+		// Whatever the order the routes were registered in.
+		if ($path === 'pair.webmanifest') {
+			return $this->pairManifest((string)$this->request->getParam('ref', ''));
 		}
 		if ($path === '' || $path === 'index.html') {
 			return $this->index();
@@ -107,33 +142,5 @@ class WebController extends Controller {
 			$headers['Service-Worker-Allowed'] = $this->assets->basePath() . '/';
 		}
 		return $this->send($this->assets->read($file), $this->assets->contentType($file), $this->assets->immutable($path), $headers);
-	}
-
-	/**
-	 * The manifest of an iPhone Home Screen app added from the "Add this phone" page: same app,
-	 * started on that transfer (`<web>/pair?ref=…`), because a Home Screen app does not share its
-	 * storage with Safari. The reference holds the transfer's slot, read address and one-time code;
-	 * it expires after 15 minutes and approving still needs the number checked on both screens.
-	 */
-	#[PublicPage]
-	#[NoCSRFRequired]
-	#[AnonRateLimit(limit: 30, period: 300)]
-	public function pairManifest(string $ref = ''): Response {
-		$file = $this->assets->find('manifest.webmanifest');
-		if ($file === null) {
-			return $this->notBuilt();
-		}
-		$manifest = json_decode($this->assets->read($file), true);
-		if (!is_array($manifest)) {
-			return $this->notBuilt();
-		}
-		if (preg_match('/^[A-Za-z0-9_.-]{1,1000}$/', $ref) === 1) {
-			$manifest['start_url'] = $this->assets->basePath() . '/pair?ref=' . rawurlencode($ref);
-		}
-		$json = json_encode($manifest, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
-		$r = $this->send($json === false ? '{}' : $json, 'application/manifest+json', false);
-		$r->addHeader('Cache-Control', 'no-store');
-		$r->addHeader('Referrer-Policy', 'no-referrer');
-		return $r;
 	}
 }

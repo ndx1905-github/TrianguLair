@@ -2,6 +2,7 @@
 <!--
   TrianguLair for Nextcloud. SPDX-License-Identifier: MPL-2.0
   The version is set from apps/mobile/app.json (or the release version) by scripts/build.mjs.
+  max-version: the latest Nextcloud release (35) + 1.
 -->
 <info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
       xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
@@ -23,7 +24,7 @@ The map and the place search use third-party services, called by your browser: O
 	<category>organization</category>
 	<dependencies>
 		<php min-version="8.1"/>
-		<nextcloud min-version="28" max-version="35"/>
+		<nextcloud min-version="28" max-version="36"/>
 	</dependencies>
 	<repair-steps>
 		<uninstall>
