@@ -8,6 +8,8 @@ export const pwaEn: Messages = {
   'pwa.storage': 'Storage in this browser',
   'pwa.storage.persisted': 'Kept: this browser will not clear your places and keys to free up space.',
   'pwa.storage.notPersisted': 'Not guaranteed: this browser may clear your places and keys when space runs low or after weeks without use.',
+  'pwa.storage.localCopy': 'A local copy: your places are saved, encrypted, on your connected storage. If this browser clears its data, they come back from there.',
+  'pwa.storage.localCopyKeys': 'What only this browser holds is this device’s keys: keep your recovery kit (12 words), or another paired device, to get them back.',
   'pwa.storage.unknown': 'This browser does not say whether it keeps your data.',
   'pwa.storage.usage': 'Used here: {usage} of {quota} available.',
   'pwa.storage.ask': 'Ask the browser to keep my data',

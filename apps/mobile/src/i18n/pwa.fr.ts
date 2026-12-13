@@ -8,6 +8,8 @@ export const pwaFr: Messages = {
   'pwa.storage': 'Stockage dans ce navigateur',
   'pwa.storage.persisted': 'Conservé : ce navigateur n’effacera pas vos lieux et vos clés pour gagner de la place.',
   'pwa.storage.notPersisted': 'Non garanti : ce navigateur peut effacer vos lieux et vos clés s’il manque de place ou après des semaines sans visite.',
+  'pwa.storage.localCopy': 'Une copie locale : vos lieux sont enregistrés, chiffrés, sur votre stockage connecté. Si ce navigateur efface ses données, ils reviennent de là.',
+  'pwa.storage.localCopyKeys': 'Ce que ce navigateur est seul à détenir, ce sont les clés de cet appareil : gardez votre kit de récupération (12 mots), ou un autre appareil associé, pour les retrouver.',
   'pwa.storage.unknown': 'Ce navigateur n’indique pas s’il conserve vos données.',
   'pwa.storage.usage': 'Utilisé ici : {usage} sur {quota} disponibles.',
   'pwa.storage.ask': 'Demander au navigateur de conserver mes données',

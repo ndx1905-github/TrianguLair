@@ -54,4 +54,24 @@ describe("friends' tags with their author's color (T-108)", () => {
     const raw = repo.db.get<{ their_tags: string }>(`SELECT their_tags FROM saves WHERE id = 'f1'`);
     expect(raw?.their_tags).toBe('["Bar"]');
   });
+
+  it('keeps the parent of a sub-tag (hierarchy), and older cached values without it still parse', () => {
+    expect(parseTheirTags([{ name: 'Thai', color: '#EA580C', parent: 'Restaurant' }, { name: 'Bar', parent: ' ' }])).toEqual([
+      { name: 'Thai', color: '#EA580C', parent: 'Restaurant' },
+      { name: 'Bar' },
+    ]);
+    const repo = openRepo();
+    repo.upsertForeignSave({
+      id: 'f1',
+      ownerId: FRIEND,
+      place: normalizeSnapshot(osmPoint(2, 'P', 48.86, 2.38)),
+      theirTags: [{ name: 'Thai', parent: 'Restaurant' }, 'Bar'],
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    expect(repo.friendTags()).toEqual([
+      { personId: FRIEND, saveId: 'f1', placeId: 'osm:node/2', name: 'Thai', color: null, icon: null, parent: 'Restaurant' },
+      { personId: FRIEND, saveId: 'f1', placeId: 'osm:node/2', name: 'Bar', color: null, icon: null },
+    ]);
+  });
 });

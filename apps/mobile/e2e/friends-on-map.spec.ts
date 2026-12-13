@@ -8,7 +8,7 @@
  */
 import type { Page } from '@playwright/test';
 
-import { autostart, collapseFilters, demo, diagnose, expect, jump, openMap, test } from './helpers';
+import { autostart, collapseFilters, demo, diagnose, expect, jump, openMap, openPin, test } from './helpers';
 
 const SHOTS = process.env['SHOTS'] === '1';
 const LEA = 'demo-friend-lea';
@@ -147,6 +147,42 @@ test('the card says whose maps a place is on; a name shows only theirs', async (
   await expect(page.getByTestId('filter-pill-friends-shown')).toContainText(`Only ${NAME}`);
   expect(await shown(page, MINE)).toBe(false);
   expect(await shown(page, HERS)).toBe(true);
+});
+
+test("a friend's place looks like mine: subtitle, their comment, their tags; full-colour pin; added with what they shared", async ({ page }) => {
+  await openMap(page);
+  // Her pin: full colour like mine (not faded), her dot tells it apart.
+  expect(await shown(page, HERS)).toBe(true);
+  await expect(pin(page, HERS.id).locator('g[opacity="0.85"], g[opacity="0.5"]')).toHaveCount(0);
+  await expect(pin(page, HERS.id).locator('g[opacity="1"]').first()).toBeAttached();
+  await expect(pin(page, HERS.id)).toHaveAttribute('data-dots', '1');
+
+  // Friends' tags in the filter: no friend's name on the chip.
+  await expandFilters(page);
+  const rooftop = page.getByTestId('filter-friendtag-Rooftop').first();
+  await expect(rooftop).toBeVisible();
+  await expect(rooftop).not.toContainText('Léa');
+  await collapseFilters(page);
+
+  await openPin(page, HERS.id, HERS.lat, HERS.lon);
+  const card = page.getByTestId('place-card');
+  await expect(card.getByTestId('card-subtitle')).toContainText(`Saved by ${NAME}`);
+  // Her comment at the top, under its author; her tags where mine would be, in her colours.
+  await expect(card.getByTestId('card-friend-comment-label')).toHaveText(`${NAME}’s comment`);
+  await expect(card.getByTestId('card-tags')).toBeVisible();
+  await expect(card.getByTestId('card-tag-Rooftop')).toBeVisible();
+  await expect(card.getByTestId('add-to-mine-help')).toBeVisible();
+  await shot(page, 'phone-card-friend-place.png');
+
+  // Added: her comment, quoted and signed, is mine ("Only me"); her tags are mine.
+  await card.getByTestId('add-to-mine').click();
+  await expect(card.getByTestId('save-editor')).toBeVisible();
+  await card.getByTestId('card-done').click();
+  await expect(card.getByTestId('card-subtitle')).toContainText('In my places');
+  await expect(card.getByTestId('card-my-comment')).toContainText(`— ${NAME}`);
+  await expect(card.getByTestId('card-tag-Rooftop')).toBeVisible();
+  // Her own comment is still shown, attributed to her, with mine.
+  await expect(card.getByTestId('card-friend-comment-top')).toBeVisible();
 });
 
 test('a friend\'s page: their colour on the dots, "See their places on the map"', async ({ page }) => {

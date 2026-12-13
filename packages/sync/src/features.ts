@@ -452,6 +452,7 @@ export function toForeignSave(owner: string, f: PlaceFeature, now: number = Date
     name: t.name,
     ...(t.color !== undefined && { color: t.color }),
     ...(t.icon !== undefined && { icon: t.icon }),
+    ...(t.parent !== undefined && { parent: t.parent }),
   }));
   return {
     id: saveIdFor(owner, f.id),

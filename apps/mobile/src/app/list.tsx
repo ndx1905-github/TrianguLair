@@ -213,7 +213,6 @@ function ListScreen() {
           onOpenChange={picked ? setSelectFiltersOpen : setFilterOpen}
           showTheme={false}
           tags={tags}
-          personName={(id) => repo.getPerson(id)?.displayName || id}
           onManageTags={() => router.push('/tags')}
         />
       </View>

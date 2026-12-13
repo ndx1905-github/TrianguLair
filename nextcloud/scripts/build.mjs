@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Builds the Nextcloud app: the web app exported for it, and the app's PHP files, assembled into
-// build/nextcloud/triangulair/ and archived as build/nextcloud/triangulair-<version>.tar.gz (one
+// build/nextcloud/triangulair/ and archived as build/nextcloud/TrianguLair-nextcloud-app-<version>.tar.gz (one
 // top-level folder, `triangulair`, as Nextcloud and its app store want). See docs/nextcloud-app.md.
 //
 //   cd apps/mobile && npm run build:nextcloud [-- --version 0.9.0-beta.26] [-- --skip-export]
@@ -132,7 +132,7 @@ cpSync(exportDir, join(target, 'web'), { recursive: true });
 const infoPath = join(target, 'appinfo', 'info.xml');
 writeFileSync(infoPath, readFileSync(infoPath, 'utf8').replace(/<version>[^<]*<\/version>/, `<version>${version}</version>`));
 
-const archive = join(out, `triangulair-${version}.tar.gz`);
+const archive = join(out, `TrianguLair-nextcloud-app-${version}.tar.gz`);
 rmSync(archive, { force: true });
 execFileSync('tar', ['--sort=name', '--owner=0', '--group=0', '--numeric-owner', '--mtime=2020-01-01 00:00Z', '-czf', archive, '-C', out, 'triangulair'], { stdio: 'inherit' });
 

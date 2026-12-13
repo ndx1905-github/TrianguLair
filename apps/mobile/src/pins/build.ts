@@ -8,8 +8,10 @@
  *   the main map shows only those (filters.ts `shownOnMap`), but a greyed pin
  *   (grey, translucent and smaller) is still drawn for a place that does not
  *   match: the selected one there, the places outside a list in its preview.
- * - Friends' places (not mine) use my tags linked to their OSM category, and
- *   are drawn lighter.
+ * - Friends' places (not mine) use my tags reached through their tags (by
+ *   mapping, name or path) and their OSM category, and their unmapped tags in
+ *   their author's colour and icon. Drawn in full colour like mine (not faded):
+ *   the friends' dots tell them apart.
  * - Every pin saved by friends shown carries their coloured dots (`colorOf`),
  *   mine included ("Whose map").
  */
@@ -42,7 +44,7 @@ export function buildPin(
   // A friend's tag I have not mapped keeps its author's color and icon (spec "Others' tags").
   const friendTags = facts.friendTags ?? [];
   if (!filtered && friendTags.length > 0) {
-    const chosen = filterActive ? friendTags.filter((t) => filter.friendTags?.includes(t.key)) : [];
+    const chosen = filterActive ? friendTags.filter((t) => filter.friendTags?.includes(t.group ?? t.key)) : [];
     const shown = chosen.length ? chosen : friendTags;
     // Chosen in the filter: the pin takes that tag; otherwise my tags first, then theirs as bands.
     colors = chosen.length ? [] : colors;
@@ -57,7 +59,8 @@ export function buildPin(
     label: facts.name,
     colors: colors.length ? colors : [UNTAGGED_COLOR],
     iconPath: iconPath(icon),
-    faded: !facts.mine,
+    // Not faded: a friend's place looks like mine; its friends' dots (`colorOf`) tell it apart.
+    faded: false,
     greyed,
     ...(facts.status === 'maybe_closed' ? { maybeClosed: true } : {}),
     ...(colorOf && facts.friendIds?.length ? { dots: pinDots(facts.friendIds, colorOf) } : {}),

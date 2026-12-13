@@ -155,6 +155,11 @@ export interface ForeignTag {
   name: string;
   color?: string | null;
   icon?: string | null;
+  /**
+   * The name of its parent tag in its author's tree ("Restaurant" for "Restaurant › Thaï"), when
+   * they published one. Absent from saves cached before it was kept (they still display).
+   */
+  parent?: string | null;
 }
 
 /** One friend's tag on one of their saves (`Repository.friendTags`). */
@@ -165,6 +170,8 @@ export interface FriendTagRow {
   name: string;
   color: string | null;
   icon: string | null;
+  /** Its parent's name in the friend's tree (null or absent: top-level, or not known). */
+  parent?: string | null;
 }
 
 /** Valid tags of a `their_tags` value (tolerant: bad entries are skipped). */
@@ -180,6 +187,7 @@ export function parseTheirTags(value: unknown): ForeignTag[] {
         name: t.name.trim(),
         ...(typeof t.color === 'string' ? { color: t.color } : {}),
         ...(typeof t.icon === 'string' ? { icon: t.icon } : {}),
+        ...(typeof t.parent === 'string' && t.parent.trim() ? { parent: t.parent.trim() } : {}),
       });
     }
   }
@@ -762,7 +770,7 @@ export class Repository {
         [
           input.id, input.ownerId, input.place.id, input.comment ?? '', input.commentVisibility ?? 'friends',
           input.status ?? null, input.priceLevel ?? null, validRating(input.rating), normalizeLangTag(input.commentLang),
-          trColumn(input.commentTr), JSON.stringify(parseTheirTags(input.theirTags ?? []).map((t) => (t.color || t.icon ? t : t.name))), input.createdAt,
+          trColumn(input.commentTr), JSON.stringify(parseTheirTags(input.theirTags ?? []).map((t) => (t.color || t.icon || t.parent ? t : t.name))), input.createdAt,
           input.updatedAt, snapshotJson(input.place),
         ],
       );
@@ -924,7 +932,7 @@ export class Repository {
         continue;
       }
       for (const t of parseTheirTags(parsed)) {
-        out.push({ personId: r.owner_id, saveId: r.id, placeId: r.place_id, name: t.name, color: t.color ?? null, icon: t.icon ?? null });
+        out.push({ personId: r.owner_id, saveId: r.id, placeId: r.place_id, name: t.name, color: t.color ?? null, icon: t.icon ?? null, ...(t.parent ? { parent: t.parent } : {}) });
       }
     }
     return out;

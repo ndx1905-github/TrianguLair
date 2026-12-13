@@ -21,7 +21,7 @@ export interface MapPin extends LatLon {
   colors: string[];
   /** Icon SVG path (24x24 viewBox). */
   iconPath: string;
-  /** Friends-only place: lighter / translucent pin. */
+  /** Lighter, translucent pin (previews: the places not chosen). The main map draws friends' places in full colour. */
   faded: boolean;
   /** Outside the active filter: grey, translucent and smaller (spec "Filtered display"). */
   greyed: boolean;

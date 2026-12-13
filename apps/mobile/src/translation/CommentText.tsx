@@ -38,6 +38,7 @@ export function CommentText({
   versions,
   style,
   quoted = false,
+  numberOfLines,
   testID,
 }: {
   text: string;
@@ -47,6 +48,8 @@ export function CommentText({
   style?: StyleProp<TextStyle>;
   /** Shown between quotation marks (the friends section). */
   quoted?: boolean;
+  /** Folded to this many lines (a long comment on the card); absent: all of it. */
+  numberOfLines?: number;
   testID?: string;
 }) {
   const c = useUiColors();
@@ -90,7 +93,7 @@ export function CommentText({
 
   return (
     <View style={styles.root} testID={testID}>
-      <Text style={style} maxFontSizeMultiplier={2} {...langProps(bodyLang)} testID={testID ? `${testID}-text` : undefined}>
+      <Text style={style} maxFontSizeMultiplier={2} numberOfLines={numberOfLines} {...langProps(bodyLang)} testID={testID ? `${testID}-text` : undefined}>
         {q(body)}
       </Text>
       {showingVersion || showingTranslation ? (

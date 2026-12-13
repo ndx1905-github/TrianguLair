@@ -69,8 +69,20 @@ export interface PlaceFacts {
 export interface FriendTagRef {
   /** `friendTagKey(personId, name)`. */
   key: string;
+  /**
+   * The same tag across friends (`friendTagGroupKey`: folded name, and the parent's when known): what
+   * the filter panel shows as one chip and filters on. Absent: `key`.
+   */
+  group?: string;
   personId: string;
   name: string;
+  /**
+   * Its parent: the friend's tree, other friends', or "Restaurant" for a cuisine (`buildFriendTagIndex`).
+   * Null or absent: top-level.
+   */
+  parent?: string | null;
+  /** `friendTagGroupKey(parent)`: choosing the parent's chip finds it too. */
+  parentGroup?: string;
   /** The author's color (null: none received). */
   color: string | null;
   icon: string | null;

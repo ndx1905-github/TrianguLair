@@ -18,6 +18,7 @@ import {
 } from '../places/filters';
 import type { AppTag } from '../places/model';
 import { PATH_SEPARATOR } from '../tags/tree';
+import { FRIEND_TAG_ID, friendPickerTags } from '../tags/friendTags';
 import { nextThemeMode } from '../theme/themeMode';
 import { WhoseRow, WhoseSummaryPill, useWhoseFiltered } from '../sync/FriendsPicker';
 import { TagPicker } from './TagPicker';
@@ -33,8 +34,6 @@ interface Props {
   showTheme?: boolean;
   /** All my active tags (labels of sub-tags and of the summary pills). */
   tags?: readonly AppTag[];
-  /** Display name of a friend (their tags). */
-  personName?: (personId: string) => string;
   onManageTags?: () => void;
   /** Settings button next to the theme button (map screen). */
   onSettings?: () => void;
@@ -57,7 +56,7 @@ const SUB_DIMS: SubDimension[] = ['kinds', 'cuisines', 'museums', 'shops'];
  * matching places and "Clear filters". Collapses into one summary line: one
  * pill per active filter with a cross, and "Filters (n)" to expand again.
  */
-export function FilterBar({ summary, filter, onChange, open, onOpenChange, showTheme = true, tags, personName, onManageTags, onSettings, settingsBadge, maxHeight, onSearch }: Props) {
+export function FilterBar({ summary, filter, onChange, open, onOpenChange, showTheme = true, tags, onManageTags, onSettings, settingsBadge, maxHeight, onSearch }: Props) {
   const c = useUiColors();
   const tr = useI18n();
   const { t } = tr;
@@ -68,10 +67,14 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, showT
   const tagById = new Map(allTags.map((tag) => [tag.id, tag]));
   const counts = new Map(summary.tags.map((x) => [x.tag.id, x.count]));
   const friendByKey = new Map(summary.friendTags.map((f) => [f.key, f]));
-  const who = (id: string) => personName?.(id) ?? id;
+  // Friends' tags in the same picker as mine (FRIEND_TAG_ID ids filter on `friendTags`).
+  const pickerTags = [...summary.tags.map((x) => x.tag), ...friendPickerTags(summary.friendTags)];
+  const pickerCounts = new Map<string, number>([...counts, ...summary.friendTags.map((f) => [FRIEND_TAG_ID + f.key, f.count] as const)]);
+  const pickerSelected = [...filter.tagIds, ...(filter.friendTags ?? []).map((k) => FRIEND_TAG_ID + k)];
 
   const set = (f: FilterState) => onChange(f);
   const toggleTag = (id: string) => set({ ...filter, tagIds: toggleIn(filter.tagIds, id) });
+  const togglePicked = (id: string) => (id.startsWith(FRIEND_TAG_ID) ? set(toggleValue(filter, 'friendTags', id.slice(FRIEND_TAG_ID.length))) : toggleTag(id));
   const toggleCriterion = (k: Criterion) => set({ ...filter, criteria: toggleIn(filter.criteria, k) });
   const clear = () => set({ ...EMPTY_FILTER });
 
@@ -191,7 +194,7 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, showT
         >
           <WhoseSummaryPill />
           {pills.map((p) => {
-            const { label, color } = pillLabel(p, { tagById, friendTag: (k) => { const f = friendByKey.get(k); return f ? { ...f, personName: who(f.personId) } : undefined; } }, tr);
+            const { label, color } = pillLabel(p, { tagById, friendTag: (k) => friendByKey.get(k) }, tr);
             return (
               <Pill
                 key={p.key}
@@ -210,46 +213,30 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, showT
       {open && (
         <ScrollView style={{ maxHeight: maxHeight ?? 420 }} contentContainerStyle={{ paddingBottom: 4 }} keyboardShouldPersistTaps="handled" testID="filter-panel">
           <WhoseRow />
-          {summary.tags.length > 0 && (
+          {(summary.tags.length > 0 || summary.friendTags.length > 0) && (
             <View style={styles.pickerRow} testID="filter-row-tags">
               <Text style={[styles.rowLabel, { color: c.textMuted }]} maxFontSizeMultiplier={1.8}>
                 {t('fb.section.tags')}
               </Text>
+              {/* My tags and my friends' in one tree: a friend's sub-tag only inside its parent. */}
               <TagPicker
-                tags={summary.tags.map((x) => x.tag)}
-                selected={filter.tagIds}
-                onToggle={toggleTag}
-                counts={counts}
+                tags={pickerTags}
+                selected={pickerSelected}
+                onToggle={togglePicked}
+                counts={pickerCounts}
                 horizontal={!wide}
-                searchable={summary.tags.length > 8}
-                chipTestID={(tag) => `filter-tag-${tag.name}`}
+                searchable={pickerTags.length > 8}
+                chipTestID={(tag) => (tag.id.startsWith(FRIEND_TAG_ID) ? `filter-friendtag-${tag.name}` : `filter-tag-${tag.name}`)}
                 chipLabel={(it) => {
                   const name = it.path.join(PATH_SEPARATOR);
-                  const count = counts.get(it.tag.id) ?? 0;
-                  const base = t('filters.tagA11y', { name, count });
+                  const count = pickerCounts.get(it.tag.id) ?? 0;
+                  const base = it.tag.id.startsWith(FRIEND_TAG_ID) ? t('fb.friendTagA11y', { name, count }) : t('filters.tagA11y', { name, count });
                   return it.state === 'partial' ? `${base}. ${t('picker.partialA11y', { name: it.tag.name, count: it.selectedBelow })}` : base;
                 }}
                 testID="filter-tags"
               />
             </View>
           )}
-          {summary.friendTags.length > 0 &&
-            row(
-              'friendTags',
-              t('fb.section.friendTags'),
-              summary.friendTags.map((f) => (
-                <Pill
-                  key={f.key}
-                  label={t('fb.friendTag', { name: f.name, person: who(f.personId) })}
-                  {...(f.color ? { color: f.color } : {})}
-                  count={f.count}
-                  selected={(filter.friendTags ?? []).includes(f.key)}
-                  onPress={() => set(toggleValue(filter, 'friendTags', f.key))}
-                  accessibilityLabel={t('fb.friendTagA11y', { name: f.name, person: who(f.personId), count: f.count })}
-                  testID={`filter-friendtag-${f.name}`}
-                />
-              )),
-            )}
           {summary.categories.length > 0 &&
             row(
               'category',

@@ -173,7 +173,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: triangulair-nextcloud
-          path: build/nextcloud/triangulair-*.tar.gz
+          path: build/nextcloud/TrianguLair-nextcloud-app-*.tar.gz
           if-no-files-found: error
           retention-days: 7
       - name: Install Chromium for Playwright
@@ -216,8 +216,8 @@ jobs:
       - name: Extract it
         run: |
           cd build/nextcloud
-          test "$(tar tzf triangulair-*.tar.gz | cut -d/ -f1 | sort -u)" = triangulair
-          tar xzf triangulair-*.tar.gz
+          test "$(tar tzf TrianguLair-nextcloud-app-*.tar.gz | cut -d/ -f1 | sort -u)" = triangulair
+          tar xzf TrianguLair-nextcloud-app-*.tar.gz
       - name: Nextcloud 28 (oldest supported)
         run: bash nextcloud/tests/smoke.sh nextcloud:28-apache
       - name: Latest Nextcloud

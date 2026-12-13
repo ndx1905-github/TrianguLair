@@ -162,7 +162,7 @@ function SettingsScreen() {
             <Button kind="secondary" label={t('sync.settingsRow')} onPress={() => router.push('/sync')} testID="settings-sync" />
           </Section>
 
-          <BrowserStorageSection kitPending={identity.kitPending} />
+          <BrowserStorageSection kitPending={identity.kitPending} storageConnected={!!storage.state.current} />
 
           <Section title={t('settings.friends')}>
             <Muted>{t('settings.friendsHelp')}</Muted>

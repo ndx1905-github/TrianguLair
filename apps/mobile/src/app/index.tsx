@@ -271,7 +271,6 @@ function MapScreen() {
           open={barOpen}
           onOpenChange={onBarOpenChange}
           tags={tags}
-          personName={(id) => repo.getPerson(id)?.displayName || id}
           onManageTags={() => router.push('/tags')}
           onSettings={() => router.push('/settings')}
           settingsBadge={protect !== 'none'}
