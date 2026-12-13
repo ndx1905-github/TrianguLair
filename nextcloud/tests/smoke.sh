@@ -68,7 +68,8 @@ if ! grep -q "^HTTP/1.1 200" "$TMP/h"; then
   sed -e 's/<[^>]*>/ /g' "$TMP/index.html" | tr -s ' \n' ' ' | cut -c1-600; echo
   for u in "$BASE/index.php/apps/triangulair/api/v1/config" "$W/sw.js"; do echo "   $u: $(curl -sS -o /dev/null -w '%{http_code}' "$u")"; done
   occ app:list | grep -A1 -i triangulair || true
-  docker exec "$NAME" sh -c 'tail -n 20 /var/www/html/data/nextcloud.log' || true
+  occ router:list triangulair 2>&1 | head -n 20 || true
+  docker exec "$NAME" sh -c 'tail -n 20 /var/www/html/data/nextcloud.log 2>/dev/null; ls -la /var/www/html/custom_apps' || true
 fi
 csp=$(header "$TMP/h" content-security-policy)
 check "page: HTTP 200" grep -q "^HTTP/1.1 200" "$TMP/h"
