@@ -30,6 +30,9 @@ sudo -u www-data tar xzf /tmp/triangulair-<version>.tar.gz
 sudo -u www-data php ../occ app:enable triangulair
 ```
 
+If the app's pages answer "Page not found" right after enabling it (seen on Nextcloud 35 with APCu), restart the
+web server or PHP-FPM once: its memory cache still holds the routes from before.
+
 To update, replace the folder with the new one and run `occ upgrade` if Nextcloud asks for it. Nextcloud's code
 integrity check only covers its own apps and signed ones, so an unsigned archive shows no warning.
 
