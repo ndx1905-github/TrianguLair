@@ -27,6 +27,9 @@ sideloading) and an installable web app; releases on the
 
 The web app hands out links at its own address; the phone apps learn that address when added from the web app, or in
 Settings › Friends. Hosting it next to Nextcloud on YunoHost: [docs/self-host-web.md](docs/self-host-web.md).
+Or install it as a **Nextcloud app** (Nextcloud 28 to 35): it opens from the Nextcloud menu, keeps your places in a
+folder of your files with nothing to set up, and adds your phone with a QR code:
+[docs/nextcloud-app.md](docs/nextcloud-app.md).
 
 ## Principles
 
@@ -50,6 +53,7 @@ Settings › Friends. Hosting it next to Nextcloud on YunoHost: [docs/self-host-
 | `packages/import` | Import (Google Takeout, Mapstr, Pin Drop, KML, CSV) and GeoJSON export |
 | `packages/sync` | Sync and sharing: publishing, friends, lists, devices, photos |
 | `apps/mobile` | Expo / React Native app (iOS, Android, and an installable web app) |
+| `nextcloud` | The Nextcloud app (PHP), which serves the web app ([docs/nextcloud-app.md](docs/nextcloud-app.md)) |
 | `docs/SPEC.md` | Full specification — the source of truth |
 | `docs/TASKS.md` | Spec broken down into tasks |
 | `docs/spec-coverage.md` | What the spec promises compared with what is implemented |
@@ -96,7 +100,7 @@ installable web app (offline, sub-path, updates), French and dark mode.
 ## Releases
 
 Builds are published as GitHub Releases (APK for Android, unsigned .ipa for iPhone sideloading, the web app as two
-zips, for the root of a domain and for `/triangulair/`, SHA-256 checksums)
+zips, for the root of a domain and for `/triangulair/`, the Nextcloud app archive, SHA-256 checksums)
 by the manual *Release* workflow (`.github/workflows/release.yml`), with the matching [CHANGELOG.md](CHANGELOG.md)
 section as notes. Installing them: [docs/beta-testing.md](docs/beta-testing.md),
 [docs/run-on-android.md](docs/run-on-android.md), [docs/run-on-iphone.md](docs/run-on-iphone.md). Hosting the web app

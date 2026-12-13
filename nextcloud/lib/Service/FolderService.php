@@ -1,0 +1,176 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-License-Identifier: MPL-2.0
+ */
+
+namespace OCA\TrianguLair\Service;
+
+use OCA\TrianguLair\AppInfo\Application;
+use OCP\Constants;
+use OCP\Files\Folder;
+use OCP\Files\IRootFolder;
+use OCP\Files\NotFoundException;
+use OCP\IConfig;
+use OCP\IURLGenerator;
+use OCP\Share\IManager;
+use OCP\Share\IShare;
+use OCP\Util;
+use Psr\Log\LoggerInterface;
+
+/**
+ * The user's TrianguLair folder (a folder of their files, "TrianguLair" by default) and its
+ * read-only public link, the read address friends' apps use (anonymous WebDAV of the link,
+ * `public.php/dav/files/<token>/`, Nextcloud 29 and later).
+ *
+ * The administrator's sharing rules are respected, never worked around: links not allowed, a
+ * password required on links (friends' apps cannot read through it) and Nextcloud before 29 are
+ * reported as a problem the app and the settings explain; an enforced expiry date is applied by
+ * Nextcloud and reported with the link.
+ */
+class FolderService {
+	public function __construct(
+		private IRootFolder $rootFolder,
+		private IManager $shareManager,
+		private IConfig $config,
+		private IURLGenerator $urlGenerator,
+		private LoggerInterface $logger,
+	) {
+	}
+
+	/** "TrianguLair", "Apps/Places": relative to the user's files, no "..", no hidden segment. */
+	public static function validFolder(string $path): ?string {
+		$path = trim(str_replace('\\', '/', $path), " \t/");
+		if ($path === '' || mb_strlen($path) > 200) {
+			return null;
+		}
+		$segments = explode('/', $path);
+		foreach ($segments as $s) {
+			$s = trim($s);
+			if ($s === '' || $s === '.' || $s === '..' || str_starts_with($s, '.') || preg_match('/[\x00-\x1f\x7f*?"<>|:]/', $s)) {
+				return null;
+			}
+		}
+		return implode('/', array_map('trim', $segments));
+	}
+
+	public function folder(string $uid): string {
+		$v = $this->config->getUserValue($uid, Application::APP_ID, 'folder', '');
+		return self::validFolder($v) ?? Application::DEFAULT_FOLDER;
+	}
+
+	public function setFolder(string $uid, string $path): string {
+		$valid = self::validFolder($path);
+		if ($valid === null) {
+			throw new \InvalidArgumentException('invalid folder');
+		}
+		$this->config->setUserValue($uid, Application::APP_ID, 'folder', $valid);
+		return $valid;
+	}
+
+	/** WebDAV address of the folder, ending with "/". */
+	public function davUrl(string $uid): string {
+		$path = implode('/', array_map('rawurlencode', explode('/', $this->folder($uid))));
+		return $this->urlGenerator->getAbsoluteURL('/remote.php/dav/files/' . rawurlencode($uid) . '/' . $path . '/');
+	}
+
+	/** The folder, created when missing (segment by segment). */
+	public function ensureFolder(string $uid): Folder {
+		$node = $this->rootFolder->getUserFolder($uid);
+		foreach (explode('/', $this->folder($uid)) as $segment) {
+			if ($node->nodeExists($segment)) {
+				$next = $node->get($segment);
+				if (!$next instanceof Folder) {
+					throw new \RuntimeException('not a folder');
+				}
+				$node = $next;
+			} else {
+				$node = $node->newFolder($segment);
+			}
+		}
+		return $node;
+	}
+
+	private function existingFolder(string $uid): ?Folder {
+		try {
+			$node = $this->rootFolder->getUserFolder($uid)->get($this->folder($uid));
+			return $node instanceof Folder ? $node : null;
+		} catch (NotFoundException) {
+			return null;
+		}
+	}
+
+	/** A problem the administrator's rules cause before any link is made, or null. */
+	private function policyProblem(): ?string {
+		if (!$this->shareManager->shareApiAllowLinks()) {
+			return 'linksDisabled';
+		}
+		if ($this->shareManager->shareApiLinkEnforcePassword()) {
+			return 'passwordEnforced';
+		}
+		return null;
+	}
+
+	/** A read-only, password-less, downloadable, unexpired public link of the folder. */
+	private function usableShare(string $uid, Folder $folder): ?IShare {
+		foreach ($this->shareManager->getSharesBy($uid, IShare::TYPE_LINK, $folder, false, -1, 0) as $share) {
+			$expires = $share->getExpirationDate();
+			if ($share->getPermissions() === Constants::PERMISSION_READ
+				&& ($share->getPassword() === null || $share->getPassword() === '')
+				&& !$share->getHideDownload()
+				&& ($expires === null || $expires > new \DateTime())) {
+				return $share;
+			}
+		}
+		return null;
+	}
+
+	/** @return array{readUrl: ?string, shareUrl: ?string, expiration: ?string, problem: ?string} */
+	private function describe(?IShare $share, ?string $problem): array {
+		$token = $share?->getToken();
+		$publicDav = (int)(Util::getVersion()[0] ?? 0) >= 29;
+		if ($token !== null && !$publicDav) {
+			$problem ??= 'publicDavMissing';
+		}
+		return [
+			'readUrl' => $token !== null && $publicDav ? $this->urlGenerator->getAbsoluteURL('/public.php/dav/files/' . $token . '/') : null,
+			'shareUrl' => $token !== null ? $this->urlGenerator->linkToRouteAbsolute('files_sharing.sharecontroller.showShare', ['token' => $token]) : null,
+			'expiration' => $share?->getExpirationDate()?->format('Y-m-d'),
+			'problem' => $problem,
+		];
+	}
+
+	/** The state of the link, nothing created. */
+	public function shareStatus(string $uid): array {
+		$folder = $this->existingFolder($uid);
+		$share = $folder !== null ? $this->usableShare($uid, $folder) : null;
+		return $this->describe($share, $share === null ? $this->policyProblem() : null);
+	}
+
+	/** The folder and its link, created (or made again) when missing. */
+	public function ensureShare(string $uid): array {
+		$problem = $this->policyProblem();
+		if ($problem !== null) {
+			return $this->describe(null, $problem);
+		}
+		try {
+			$folder = $this->ensureFolder($uid);
+			$share = $this->usableShare($uid, $folder);
+			if ($share === null) {
+				$share = $this->shareManager->newShare();
+				$share->setNode($folder)
+					->setShareType(IShare::TYPE_LINK)
+					->setPermissions(Constants::PERMISSION_READ)
+					->setSharedBy($uid);
+				$share = $this->shareManager->createShare($share);
+			}
+			return $this->describe($share, null);
+		} catch (\Throwable $e) {
+			$this->logger->warning('TrianguLair: could not make the public link of the folder', ['exception' => $e, 'app' => Application::APP_ID]);
+			$message = $e->getMessage() . ' ' . (method_exists($e, 'getHint') ? (string)$e->getHint() : '');
+			return $this->describe(null, stripos($message, 'password') !== false ? 'passwordEnforced' : 'failed');
+		}
+	}
+}

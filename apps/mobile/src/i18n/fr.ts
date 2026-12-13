@@ -16,6 +16,7 @@ import { translationFr } from './translation.fr';
 import { searchFr } from './search.fr';
 import { linksFr } from './links.fr';
 import { osmLinkFr } from './osmLink.fr';
+import { nextcloudFr } from './nextcloud.fr';
 
 /** Français. */
 export const fr: Messages = {
@@ -44,6 +45,8 @@ export const fr: Messages = {
   ...searchFr,
   // "Open a link" (any kind of TrianguLair link), kept in its own file.
   ...linksFr,
+  // The web app inside the Nextcloud app, kept in its own file.
+  ...nextcloudFr,
 
   'common.back': 'Retour',
   'common.cancel': 'Annuler',

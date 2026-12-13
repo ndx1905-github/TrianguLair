@@ -40,9 +40,11 @@ export interface WebDavConfig {
   conditionalWrites: boolean;
   /**
    * Nextcloud helper fields, to show the form again. `userId`: the account id of the WebDAV path
-   * when it differs from the login name `user` (Login Flow v2 with an email login, LDAP).
+   * when it differs from the login name `user` (Login Flow v2 with an email login, LDAP). `session`:
+   * written with the browser's Nextcloud session by the page inside the Nextcloud app (no password,
+   * src/nextcloud/storage.ts).
    */
-  nextcloud?: { server: string; user: string; shareLink: string; userId?: string };
+  nextcloud?: { server: string; user: string; shareLink: string; userId?: string; session?: true };
 }
 
 export interface S3Config {
@@ -437,7 +439,15 @@ export function parseConfig(v: unknown): StorageConfig {
       readUrl: shareRead ?? readUrl,
       conditionalWrites,
       ...(nc && typeof nc === 'object'
-        ? { nextcloud: { server: str(nc, 'server'), user: str(nc, 'user'), shareLink: str(nc, 'shareLink'), ...(typeof nc['userId'] === 'string' && nc['userId'] ? { userId: nc['userId'] } : {}) } }
+        ? {
+            nextcloud: {
+              server: str(nc, 'server'),
+              user: str(nc, 'user'),
+              shareLink: str(nc, 'shareLink'),
+              ...(typeof nc['userId'] === 'string' && nc['userId'] ? { userId: nc['userId'] } : {}),
+              ...(nc['session'] === true ? { session: true as const } : {}),
+            },
+          }
         : {}),
     };
   }

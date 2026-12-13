@@ -10,6 +10,8 @@ import { DataGate } from '../../components/DataGate';
 import { Banner, Button } from '../../components/ui';
 import { useUiColors } from '../../hooks/useUiColors';
 import { useI18n } from '../../i18n';
+import { NEXTCLOUD_BUILD } from '../../nextcloud/env';
+import { NextcloudStorageCard } from '../../nextcloud/NextcloudStorage';
 import { protocolOf, writeAddressOf } from '../../storage/config';
 import { runConnectionTest, type TestStep } from '../../storage/connectionTest';
 import { Muted, Section, StorageScreen, TestResults } from '../../storage/components';
@@ -87,6 +89,8 @@ function StorageOverview() {
           </>
         )}
       </Section>
+
+      {NEXTCLOUD_BUILD && <NextcloudStorageCard />}
 
       {storage.state.previous.length > 0 && (
         <Section title={t('storage.previous')}>

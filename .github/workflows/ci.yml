@@ -162,6 +162,20 @@ jobs:
         run: |
           npm run export:web:pwa:fixtures
           node scripts/check-pwa.mjs dist-pwa /triangulair
+      # The Nextcloud app (docs/nextcloud-app.md): PHP syntax, and the archive with the web app built
+      # for it (one export for every Nextcloud; nextcloud/scripts/build.mjs checks it: no inline
+      # script, no eval, base path placeholder, service worker precache list).
+      - name: Nextcloud app (PHP lint, archive)
+        run: |
+          find ../../nextcloud -name '*.php' -print0 | xargs -0 -n1 php -l
+          npm run build:nextcloud
+      - name: Upload the Nextcloud app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: triangulair-nextcloud
+          path: build/nextcloud/triangulair-*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
       - name: End-to-end tests (T-119)
@@ -182,3 +196,29 @@ jobs:
             apps/mobile/playwright-report/
             apps/mobile/test-results/
           retention-days: 7
+
+  # The Nextcloud app in a real Nextcloud (official Docker images, oldest supported and latest):
+  # installed with occ, its routes checked with curl (nextcloud/tests/smoke.sh). Not a required check.
+  nextcloud:
+    name: nextcloud app (docker)
+    needs: app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the Nextcloud app
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: triangulair-nextcloud
+          path: build/nextcloud
+      - name: Extract it
+        run: |
+          cd build/nextcloud
+          test "$(tar tzf triangulair-*.tar.gz | cut -d/ -f1 | sort -u)" = triangulair
+          tar xzf triangulair-*.tar.gz
+      - name: Nextcloud 28 (oldest supported)
+        run: bash nextcloud/tests/smoke.sh nextcloud:28-apache
+      - name: Latest Nextcloud
+        run: bash nextcloud/tests/smoke.sh nextcloud:apache

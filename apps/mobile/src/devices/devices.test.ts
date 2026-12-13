@@ -277,6 +277,36 @@ describe('link + code', () => {
     expect(receiver.state.phase).toBe('waiting');
   });
 
+  it('a new device with write access (a phone added from the Nextcloud app) drops its request; the old device picks it up and checks it the same way', async () => {
+    const a = await anna();
+    const sender = new LinkSender(a.deps());
+    await sender.start();
+    const { s, receiver, w } = await linkRound(a, sender, 'Anna’s phone');
+    const slot = parseDeviceLink(s.link).slot;
+    // A damaged request file is removed, the transfer keeps waiting for the real one.
+    await a.storage.put(slotFiles(slot).request, new Uint8Array(80));
+    await sender.poll();
+    expect(sender.state).toMatchObject({ phase: 'waiting', error: 'bad-link' });
+    expect(await files(a)).toEqual([slotFiles(slot).blob]);
+    await receiver.dropRequest(a.storage);
+    expect((await files(a)).sort()).toEqual([slotFiles(slot).blob, slotFiles(slot).request].sort());
+    await sender.poll();
+    const q = sender.state;
+    if (q.phase !== 'request') throw new Error(q.phase);
+    expect(q.device.name).toBe('Anna’s phone');
+    expect(q.device.fingerprint).toBe(w.fingerprint);
+    // The digits still decide.
+    await sender.approve({ kind: 'primary' }, '0000' === lastDigits(w.fingerprint) ? '0001' : '0000');
+    expect(sender.state).toMatchObject({ phase: 'request', error: 'digits' });
+    await sender.approve({ kind: 'primary' }, lastDigits(w.fingerprint));
+    expect(sender.state.phase).toBe('sent');
+    await receiver.poll();
+    expect(receiver.state.phase).toBe('approved');
+    expect(await files(a)).toEqual([]);
+    await sender.poll();
+    expect(sender.state).toMatchObject({ phase: 'done', name: 'Anna’s phone' });
+  });
+
   it('expires after 15 minutes on both sides; cancelling deletes the files', async () => {
     let now = Date.parse('2026-11-08T10:00:00Z');
     const a = await anna();

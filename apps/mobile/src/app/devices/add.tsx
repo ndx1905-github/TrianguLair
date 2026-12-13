@@ -24,6 +24,9 @@ import { classifyLink } from '../../links/classify';
 import type { OpenNotice } from '../../links/notice';
 import { OpenNoticeView } from '../../links/OpenNoticeView';
 import { useOpenLink } from '../../links/useOpenLink';
+import { NEXTCLOUD_BUILD } from '../../nextcloud/env';
+import { pairUrl } from '../../nextcloud/pairing';
+import { useNextcloud } from '../../nextcloud/state';
 import { CopyBlock, Field, MasterKeyPrompt, Muted, StorageScreen } from '../../storage/components';
 import { useStorage } from '../../storage/StorageProvider';
 import { StorageNeeded } from '../../storage/useStorageForSharing';
@@ -195,6 +198,69 @@ function LinkWay({ deps }: { deps: OldDeviceDeps }) {
   );
 }
 
+/**
+ * "Add my phone" (Nextcloud app only, src/nextcloud/pairing.ts): the link + code transfer as one QR
+ * code of the app's public route on this Nextcloud. The phone gets its own app password there
+ * (Login Flow v2) and drops its request next to the invitation, so this screen goes straight to the
+ * number check.
+ */
+function PhoneWay({ deps, web }: { deps: OldDeviceDeps; web: string }) {
+  const { t } = useI18n();
+  const c = useUiColors();
+  const [sender, setSender] = useState(() => new LinkSender(deps));
+  const s = useMachine(sender)!;
+  const [now, setNow] = useState(Date.now());
+  const poll = useCallback(async () => {
+    await sender.poll();
+    setNow(Date.now());
+  }, [sender]);
+  usePoll(s.phase === 'waiting' || s.phase === 'request' || s.phase === 'sent', poll);
+  useEffect(() => {
+    if (sender.state.phase === 'idle') void sender.start();
+    return () => {
+      if (sender.state.phase !== 'idle') void sender.cancel();
+    };
+  }, [sender]);
+
+  if (s.phase === 'idle' || s.phase === 'creating') return <ActivityIndicator color={c.accent} />;
+  if (s.phase === 'refused') return <Refused device={s.device} />;
+  if (s.phase === 'sent') {
+    return (
+      <View style={styles.row}>
+        <ActivityIndicator color={c.accent} />
+        <Muted testID="add-sent">{t('add.sent', { name: s.name })}</Muted>
+      </View>
+    );
+  }
+  if (s.phase === 'done' || s.phase === 'expired' || s.phase === 'cancelled' || s.phase === 'failed') {
+    return (
+      <>
+        <Ended phase={s.phase} {...(s.phase === 'done' && { name: s.name })} />
+        {s.phase !== 'done' && <Button kind="secondary" label={t('add.again')} onPress={() => setSender(new LinkSender(deps))} testID="add-again" />}
+      </>
+    );
+  }
+  if (s.phase === 'request' || s.phase === 'approving') {
+    return <Confirm device={s.device} {...(s.phase === 'request' && s.error && { error: s.error })} busy={s.phase === 'approving'} onApprove={(m, d) => void sender.approve(m, d)} onRefuse={() => void sender.refuse()} />;
+  }
+  const minutes = Math.max(1, Math.ceil((s.expiresAt - now) / 60_000));
+  const url = pairUrl(web, s.link, s.code);
+  return (
+    <View style={{ gap: 12 }} testID="add-phone">
+      <Muted>{t('nextcloud.phone.lead')}</Muted>
+      <QrCode value={url} label={t('nextcloud.phone.qrLabel')} testID="add-phone-qr" />
+      <Muted>{t('nextcloud.phone.steps')}</Muted>
+      <Muted testID="add-expires">{t('add.link.expires', { count: minutes })}</Muted>
+      <View style={styles.row}>
+        <ActivityIndicator color={c.accent} />
+        <Muted>{t('nextcloud.phone.waiting')}</Muted>
+      </View>
+      <Muted>{t('nextcloud.phone.revoke')}</Muted>
+      <Button kind="secondary" label={t('add.cancel')} onPress={() => void sender.cancel()} testID="add-cancel" />
+    </View>
+  );
+}
+
 function QrWay({ deps }: { deps: OldDeviceDeps }) {
   const { t } = useI18n();
   const [sender, setSender] = useState(() => new QrSender(deps));
@@ -267,7 +333,11 @@ function AddScreen() {
   const { t } = useI18n();
   const deps = useDeps();
   const params = useLocalSearchParams<{ way?: string }>();
-  const [way, setWay] = useState<'qr' | 'link'>(params.way === 'link' ? 'link' : 'qr');
+  const nc = useNextcloud();
+  // The Nextcloud app, logged in: "My phone" first (src/nextcloud/pairing.ts).
+  const phoneWeb = NEXTCLOUD_BUILD && nc.urls && nc.config?.user ? nc.urls.web : null;
+  const [way, setWay] = useState<'phone' | 'qr' | 'link'>(params.way === 'link' ? 'link' : params.way === 'qr' || !NEXTCLOUD_BUILD ? 'qr' : 'phone');
+  const shown = way === 'phone' && !phoneWeb ? 'qr' : way;
   return (
     <StorageScreen title={t('add.deviceTitle')} testID="add-screen">
       <Muted>{t('add.lead')}</Muted>
@@ -277,14 +347,15 @@ function AddScreen() {
         <>
           <Segmented
             options={[
+              ...(phoneWeb ? [{ value: 'phone' as const, label: t('nextcloud.phone.way') }] : []),
               { value: 'qr' as const, label: t('add.way.qr') },
               { value: 'link' as const, label: t('add.way.link') },
             ]}
-            value={way}
+            value={shown}
             onChange={setWay}
             testID="add-way"
           />
-          {way === 'qr' ? <QrWay key="qr" deps={deps} /> : <LinkWay key="link" deps={deps} />}
+          {shown === 'phone' && phoneWeb ? <PhoneWay key="phone" deps={deps} web={phoneWeb} /> : shown === 'qr' ? <QrWay key="qr" deps={deps} /> : <LinkWay key="link" deps={deps} />}
         </>
       )}
     </StorageScreen>
