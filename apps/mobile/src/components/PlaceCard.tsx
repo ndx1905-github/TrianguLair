@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { parseOsmPlaceId, shownName, type SavePatch } from '@triangulair/data';
+import { parseOsmPlaceId, pickNewTagColor, shownName, type SavePatch } from '@triangulair/data';
+import { isFollowId } from '@triangulair/sync';
 import { localityNamesOf } from '@triangulair/import';
 import type { Photo } from '@triangulair/osm';
 
@@ -26,7 +27,10 @@ import { LinkOsmSection } from './LinkOsmSection';
 import type { Candidate } from '../places/add';
 import { setLinked, useLinked } from '../places/linkUndo';
 import { SaveEditor, type SaveFields } from './SaveEditor';
-import { FriendsSection } from '../sync/FriendsSection';
+import { FriendsSection, friendSavesOf, namesPreview } from '../sync/FriendsSection';
+import { usePhotosService } from '../photos/usePhotos';
+import { copyFriendPhotos, createPlannedTags, friendTagColor, planAddFromFriends } from '../places/friendCard';
+import { friendTagPath } from '../tags/friendTags';
 import { PhotoGallery } from '../photos/PhotoGallery';
 import { CommentsSection } from './CommentsSection';
 import { CuisineSection } from './CuisineSection';
@@ -58,6 +62,12 @@ export type CardMode = 'read' | 'manage';
  *   and short. Name and kind, my status and rating on one line, my comment and my friends'
  *   (`CommentsSection`), only the tags this place has, the closure notice, today's opening and
  *   the address on one line each, Directions, photos, who else has it. Not mine: "Add to my places".
+ * - A friend's place reads the same (same sections, same order): "Place · Saved by Alex" under the
+ *   name, everyone's comments at the top ("Alex's comment", their rating), their tags in their
+ *   colours and with their path ("Restaurant › Thaï"), the opening hours, address and the place's
+ *   practical details, website and phone (there is no "Edit" for it), Directions, their shared
+ *   photos; then who saved it and "Add to my places", which copies what they shared
+ *   (places/friendCard.ts). Saved by several friends: each one's tags under their own comment.
  * - Manage ("Edit"): everything. The full info (happy hour, practical chips, website, phone, OSM
  *   details), the tag picker, status, rating, price, comment editing and its visibility, sharing,
  *   lists, "Report closed" and the trash. "Done" goes back to reading.
@@ -81,6 +91,11 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
     return s && s.deletedAt === null ? s : null;
   }, [repo, placeId, version]);
   const info = useMemo(() => (place ? placeInfoOf(place) : null), [place]);
+  // Friends who saved it (most recent first) and their tags on it.
+  const friendSaves = useMemo(() => friendSavesOf(repo.savesForPlace(placeId), repo.meId), [repo, placeId, version]);
+  const friendTagRows = useMemo(() => repo.friendTags().filter((r) => r.placeId === placeId), [repo, placeId, version]);
+  const photoSvc = usePhotosService();
+  const [photoCopy, setPhotoCopy] = useState<{ busy: boolean; failed: number } | null>(null);
   const nameDisplay = useNameDisplay();
   const now = new Date();
   const card = place ? cardInfo(place, info, now, tr, tr.region) : null;
@@ -92,6 +107,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
   useEffect(() => {
     setMode('read');
     setConfirmDelete(false);
+    setPhotoCopy(null);
   }, [placeId]);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [offline, setOffline] = useState(false);
@@ -179,9 +195,34 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
     });
   };
 
+  const friendName = (id: string) =>
+    isFollowId(id) ? t('sharing.asSource', { name: repo.getPerson(id)?.displayName || t('sharing.unnamed') }) : repo.getPerson(id)?.displayName || t('card.aFriend');
+  // Copies what my friends shared (places/friendCard.ts): their comment quoted and "Only me", their
+  // tags as mine (created when missing, in their colour), rating, price level, then their photos.
   const addToMine = () => {
     const facts = lookup(placeId);
-    mutate((s) => s.putSave({ place, tagIds: facts?.tagIds ?? [], mainTagId: facts?.tagIds[0] ?? null }));
+    const plan = planAddFromFriends(
+      friendSaves.map((s) => ({ save: s, name: friendName(s.ownerId), tags: friendTagRows.filter((r) => r.saveId === s.id) })),
+      tags,
+      repo.tagMappings(),
+      facts?.tagIds ?? [],
+    );
+    mutate((s) => {
+      const tagIds = createPlannedTags(plan, (i) => s.createTag({ ...i, color: i.color ?? pickNewTagColor(s.repo.tags(), { parentId: i.parentId ?? null, name: i.name }) }));
+      s.putSave({
+        place,
+        tagIds,
+        mainTagId: tagIds[0] ?? null,
+        ...(plan.comment && { comment: plan.comment, commentVisibility: plan.commentVisibility, ...(plan.commentLang && { commentLang: plan.commentLang }) }),
+        rating: plan.rating,
+        priceLevel: plan.priceLevel,
+      });
+    });
+    const shared = photoSvc ? photoSvc.list(placeId).filter((p) => !p.mine) : [];
+    if (photoSvc && shared.length) {
+      setPhotoCopy({ busy: true, failed: 0 });
+      void copyFriendPhotos(photoSvc, placeId, shared, (fn) => mutate(() => fn())).then((r) => setPhotoCopy({ busy: false, failed: r.failed }));
+    }
     // Just saved: straight to editing (tags, status), as after adding a place.
     setMode('manage');
   };
@@ -270,9 +311,13 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
               {shown.original}
             </Text>
           ) : null}
-          <Text style={[styles.meta, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
+          <Text style={[styles.meta, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="card-subtitle">
             {card.category}
-            {save ? ` · ${t('card.inMyPlaces')}` : ''}
+            {save
+              ? ` · ${t('card.inMyPlaces')}`
+              : friendSaves.length > 0
+                ? ` · ${t('card.atFriends', { names: namesPreview([...new Set(friendSaves.map((x) => friendName(x.ownerId)))], t) })}`
+                : ''}
           </Text>
         </View>
         {save && (
@@ -314,6 +359,9 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
         </View>
       )}
 
+      {/* Everyone's comments first, right under the name (mine, then each friend's). */}
+      <CommentsSection placeId={placeId} myComment={save?.comment ?? ''} myLang={save?.commentLang ?? null} friendTags={!save && friendSaves.length > 1} />
+
       {save && (save.status || save.rating !== null) ? (
         <View style={styles.summary} testID="card-summary">
           {save.status ? (
@@ -329,8 +377,6 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
           {save.rating !== null ? <RatingBadge value={save.rating} testID="card-my-rating" /> : null}
         </View>
       ) : null}
-
-      <CommentsSection placeId={placeId} myComment={save?.comment ?? ''} myLang={save?.commentLang ?? null} />
 
       {manage ? (
         <>
@@ -384,6 +430,16 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
           <DirectionsSection place={place} />
 
           <PhotoGallery placeId={placeId} mine={!!save} />
+          {photoCopy?.busy && (
+            <Text style={{ color: c.textMuted, fontSize: 13, marginTop: 6 }} maxFontSizeMultiplier={2} testID="photos-copying">
+              {t('card.photosCopying')}
+            </Text>
+          )}
+          {photoCopy && !photoCopy.busy && photoCopy.failed > 0 && (
+            <View style={{ marginTop: 6 }}>
+              <Banner tone="warning" testID="photos-not-copied">{t('card.photosNotCopied', { count: photoCopy.failed })}</Banner>
+            </View>
+          )}
 
           <OsmPhotos photos={photos} />
           {offline && (
@@ -474,6 +530,14 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
               ))}
             </View>
           )}
+          {!save && friendSaves.length === 1 && friendTagRows.length > 0 && (
+            // One friend's place: their tags where mine would be, in their colours, with their path.
+            <View style={styles.wrap} testID="card-tags" accessibilityLabel={t('card.friendTagsA11y', { name: friendName(friendSaves[0]!.ownerId) })}>
+              {friendTagRows.map((tag) => (
+                <Pill key={friendTagPath(tag)} label={friendTagPath(tag)} color={friendTagColor(tag, tag.personId, tags, repo.tagMappings())} testID={`card-tag-${tag.name}`} />
+              ))}
+            </View>
+          )}
           <ClosureSection place={place} mine={!!save} />
           {card.opening && (
             <Text style={[styles.opening, { color: toneColor }]} numberOfLines={1} maxFontSizeMultiplier={2} testID="opening-line">
@@ -485,6 +549,31 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
               {card.address}
             </Text>
           )}
+          {!save && (
+            // A friend's place has no "Edit": its practical details, website and phone are here.
+            <>
+              {card.happyHour && (
+                <Text style={[styles.line, { color: c.text }]} maxFontSizeMultiplier={2} testID="happy-hour">
+                  🍹 {card.happyHour}
+                </Text>
+              )}
+              {card.chips.length > 0 && (
+                <View style={styles.wrap} testID="card-details">
+                  {card.chips.map((chip) => (
+                    <Pill key={chip.key} label={chip.label} />
+                  ))}
+                </View>
+              )}
+              {(card.website || card.phone) && (
+                <View style={[styles.wrap, { marginTop: 10 }]} testID="card-links">
+                  {card.website && (
+                    <Button kind="secondary" label={t('card.website')} onPress={() => void Linking.openURL(card.website!.startsWith('http') ? card.website! : `https://${card.website}`)} />
+                  )}
+                  {card.phone && <Button kind="secondary" label={t('card.call')} onPress={() => void Linking.openURL(`tel:${card.phone!.replace(/\s/g, '')}`)} />}
+                </View>
+              )}
+            </>
+          )}
           <DirectionsSection place={place} compact />
           <PhotoGallery placeId={placeId} mine={!!save} readOnly />
           <OsmPhotos photos={photos} />
@@ -495,8 +584,13 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
             </Text>
           )}
           {!save && (
-            <View style={{ marginTop: 16 }}>
+            <View style={{ marginTop: 16, gap: 6 }}>
               <Button label={t('card.addToMine')} onPress={addToMine} testID="add-to-mine" />
+              {friendSaves.length > 0 && (
+                <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2} testID="add-to-mine-help">
+                  {t('card.addToMineHelp')}
+                </Text>
+              )}
             </View>
           )}
         </>

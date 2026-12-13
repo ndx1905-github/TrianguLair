@@ -6,7 +6,6 @@ export const enFiltersTags: Messages = {
   'nav.tagsA11y': 'Manage my tags',
 
   'fb.section.tags': 'Tags',
-  'fb.section.friendTags': 'My friends’ tags',
   'fb.section.category': 'Category',
   'fb.section.sub': 'In {name}',
   'fb.section.practical': 'Practical',
@@ -22,8 +21,7 @@ export const enFiltersTags: Messages = {
   'fb.textPill': '“{text}”',
   'fb.manageTags': 'Manage tags',
   'fb.unknown': { one: '{count} without the info', other: '{count} without the info' },
-  'fb.friendTag': '{name} · {person}',
-  'fb.friendTagA11y': { one: '{name}, tag of {person}, {count} place', other: '{name}, tag of {person}, {count} places' },
+  'fb.friendTagA11y': { one: '{name}, a friend’s tag, {count} place', other: '{name}, a friend’s tag, {count} places' },
   'fb.charge': 'Entry ≤ €{max}',
   'fb.summaryA11y': 'Active filters',
   'fb.done': 'Done',

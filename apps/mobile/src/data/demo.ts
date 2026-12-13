@@ -40,7 +40,7 @@ export interface DemoPlace {
   lon: number;
   /** Ordered: the first tag is the main one. */
   tags: TagId[];
-  /** false = only saved by a friend (drawn faded). */
+  /** false = only saved by a friend (drawn with the friend’s dot). */
   ownerIsMe: boolean;
   /** Also saved by the demo friend. */
   alsoFriend?: boolean;

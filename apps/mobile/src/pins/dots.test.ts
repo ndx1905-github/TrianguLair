@@ -80,6 +80,8 @@ describe('pins of friends\' places', () => {
     const pin = buildPin({ facts: facts({ friendIds: ['ben', 'lea'] }), match: 'match' }, { tagIds: [], criteria: [] }, [], new Map(), false, colorOf);
     expect(pin.dots).toEqual({ colors: ['#3B82F6', '#EF4444'], more: 0 });
     expect(pinClusterColor(pin)).toBe(pin.colors[0]);
+    // A friend's place is drawn like mine, in full colour (not faded): its dots tell it apart.
+    expect(pin.faded).toBe(false);
     const mine = buildPin({ facts: facts({ mine: true, friendIds: ['lea'] }), match: 'match' }, { tagIds: [], criteria: [] }, [], new Map(), false, colorOf);
     expect(mine.dots?.colors).toEqual(['#EF4444']);
     expect(mine.faded).toBe(false);
@@ -93,5 +95,31 @@ describe('pins of friends\' places', () => {
     const onMaps = (n: string[]) => `on the maps of ${n.join(' and ')}`;
     expect(pinLabel(facts({ friendIds: ['ben', 'lea'] }), names, onMaps)).toBe('Le Perchoir, on the maps of Ben and Léa');
     expect(pinLabel(facts({}), names, onMaps)).toBe('Le Perchoir');
+  });
+});
+
+describe("friends' places in full colour", () => {
+  it('a friend’s unmapped tag gives the pin its colour and icon, not faded', () => {
+    const pin = buildPin(
+      { facts: facts({ friendIds: ['lea'], friendTags: [{ key: 'lea\nrooftop', group: 'g:rooftop', personId: 'lea', name: 'Rooftop', color: '#0891B2', icon: 'view' }] }), match: 'match' },
+      { tagIds: [], criteria: [] },
+      [],
+      new Map(),
+      false,
+      colorOf,
+    );
+    expect(pin.colors).toEqual(['#0891B2']);
+    expect(pin.faded).toBe(false);
+    expect(pin.dots?.colors).toEqual(['#EF4444']);
+    // Chosen in the filter by its chip (one chip across friends: its group).
+    const chosen = buildPin(
+      { facts: facts({ friendIds: ['lea'], friendTags: [{ key: 'lea\nrooftop', group: 'g:rooftop', personId: 'lea', name: 'Rooftop', color: '#0891B2', icon: 'view' }] }), match: 'match' },
+      { tagIds: [], criteria: [], friendTags: ['g:rooftop'] },
+      [],
+      new Map(),
+      true,
+      colorOf,
+    );
+    expect(chosen.colors).toEqual(['#0891B2']);
   });
 });

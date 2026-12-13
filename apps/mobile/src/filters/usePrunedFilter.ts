@@ -14,7 +14,12 @@ export function usePrunedFilter(): void {
   const friendTags = useFriendTags();
   const { filter, setFilter } = useAppState();
   useEffect(() => {
-    const keys = new Set(friendTags.entries.filter((e) => !e.match).map((e) => e.key));
+    // The filter holds friends' tags by group (one chip across friends: friendTagGroupKey).
+    const keys = new Set<string>();
+    for (const slot of friendTags.byPlace.values()) for (const u of slot.unmapped) {
+      keys.add(u.group ?? u.key);
+      if (u.parentGroup) keys.add(u.parentGroup);
+    }
     const next = pruneUnknownTags(filter, new Set(byId.keys()), keys);
     if (next !== filter) setFilter(next);
   }, [byId, friendTags, filter, setFilter]);

@@ -14,6 +14,9 @@ describe('owner publishes, friend reads', () => {
     s.putSave({ place: point(3, 'Bistro'), comment: 'only me', commentVisibility: 'private' });
     const tag = s.createTag({ name: 'Pizza', color: '#EF4444', icon: 'pizza' });
     s.addSaveTag('osm:node/1', tag);
+    const resto = s.createTag({ name: 'Restaurant', color: '#F97316' });
+    const thai = s.createTag({ name: 'Thai', parentId: resto, color: '#22C55E', icon: 'restaurant' });
+    s.addSaveTag('osm:node/1', thai);
     expect((await alice.engine.sync()).ok).toBe(true);
     expect((await bob.engine.sync()).ok).toBe(true);
     await befriend(w, alice, bob);
@@ -28,7 +31,11 @@ describe('owner publishes, friend reads', () => {
     expect([...saves.keys()]).toEqual(['osm:node/1', 'osm:node/3']);
     expect(saves.get('osm:node/1')).toEqual({ comment: 'Great pizza', status: 'favorite', rating: 5 });
     expect(saves.get('osm:node/3')!.comment).toBe(''); // private comment not shared
-    expect(bob.store.repo.friendTags()).toMatchObject([{ name: 'Pizza', color: '#EF4444', icon: 'pizza' }]);
+    expect(bob.store.repo.friendTags()).toMatchObject([
+      { name: 'Pizza', color: '#EF4444', icon: 'pizza' },
+      // A sub-tag keeps its place in the author's tree (shown as "Restaurant › Thai").
+      { name: 'Thai', color: '#22C55E', icon: 'restaurant', parent: 'Restaurant' },
+    ]);
     // The private place's name never reached Bob's database at all.
     expect(bob.store.repo.getPlace('osm:node/2')).toBeNull();
     // Single pin, "1 friend".

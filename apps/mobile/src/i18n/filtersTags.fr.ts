@@ -6,7 +6,6 @@ export const frFiltersTags: Messages = {
   'nav.tagsA11y': 'Gérer mes tags',
 
   'fb.section.tags': 'Tags',
-  'fb.section.friendTags': 'Tags de mes amis',
   'fb.section.category': 'Catégorie',
   'fb.section.sub': 'Dans {name}',
   'fb.section.practical': 'Pratique',
@@ -22,8 +21,7 @@ export const frFiltersTags: Messages = {
   'fb.textPill': '« {text} »',
   'fb.manageTags': 'Gérer les tags',
   'fb.unknown': { one: '{count} sans l’info', other: '{count} sans l’info' },
-  'fb.friendTag': '{name} · {person}',
-  'fb.friendTagA11y': { one: '{name}, tag de {person}, {count} lieu', other: '{name}, tag de {person}, {count} lieux' },
+  'fb.friendTagA11y': { one: '{name}, tag d’un ami, {count} lieu', other: '{name}, tag d’un ami, {count} lieux' },
   'fb.charge': 'Entrée ≤ {max} €',
   'fb.summaryA11y': 'Filtres actifs',
   'fb.done': 'OK',

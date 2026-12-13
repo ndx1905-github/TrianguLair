@@ -21,12 +21,12 @@ devices and says so in its settings.
 
 ## Install by hand
 
-The app is not in the Nextcloud app store yet. Each GitHub Release has `triangulair-<version>.tar.gz` (unsigned for
+The app is not in the Nextcloud app store yet. Each GitHub Release has `TrianguLair-nextcloud-app-<version>.tar.gz` (unsigned for
 now), one folder `triangulair`:
 
 ```sh
 cd /var/www/nextcloud/custom_apps          # your server's apps folder for custom apps
-sudo -u www-data tar xzf /tmp/triangulair-<version>.tar.gz
+sudo -u www-data tar xzf /tmp/TrianguLair-nextcloud-app-<version>.tar.gz
 sudo -u www-data php ../occ app:enable triangulair
 ```
 
@@ -39,7 +39,7 @@ integrity check only covers its own apps and signed ones, so an unsigned archive
 Build the archive from source (Node 22):
 
 ```sh
-cd apps/mobile && npm ci --workspaces=false && npm run build:nextcloud   # → build/nextcloud/triangulair-<version>.tar.gz
+cd apps/mobile && npm ci --workspaces=false && npm run build:nextcloud   # → build/nextcloud/TrianguLair-nextcloud-app-<version>.tar.gz
 ```
 
 ### Remove

@@ -172,7 +172,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The Nextcloud app (docs/nextcloud-app.md): triangulair-<version>.tar.gz, one folder `triangulair`
+  # The Nextcloud app (docs/nextcloud-app.md): TrianguLair-nextcloud-app-<version>.tar.gz, one folder `triangulair`
   # to extract into the server's custom_apps folder. Unsigned for now (install by hand).
   nextcloud:
     name: Nextcloud app
@@ -215,15 +215,15 @@ jobs:
           umask 077
           key="$(mktemp)"
           printf '%s\n' "$NC_APP_SIGNING_KEY" > "$key"
-          openssl dgst -sha512 -sign "$key" "../../build/nextcloud/triangulair-$VERSION.tar.gz" | openssl base64 -A > "../../build/nextcloud/triangulair-$VERSION.tar.gz.sig"
+          openssl dgst -sha512 -sign "$key" "../../build/nextcloud/TrianguLair-nextcloud-app-$VERSION.tar.gz" | openssl base64 -A > "../../build/nextcloud/TrianguLair-nextcloud-app-$VERSION.tar.gz.sig"
           rm -f "$key"
       - name: Upload the Nextcloud app
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: TrianguLair-nextcloud-${{ github.sha }}
           path: |
-            build/nextcloud/triangulair-*.tar.gz
-            build/nextcloud/triangulair-*.tar.gz.sig
+            build/nextcloud/TrianguLair-nextcloud-app-*.tar.gz
+            build/nextcloud/TrianguLair-nextcloud-app-*.tar.gz.sig
           if-no-files-found: error
           retention-days: 7
 
@@ -274,7 +274,7 @@ jobs:
           cp dl/android/TrianguLair.apk "release/TrianguLair-$VERSION.apk"
           cp dl/ios/TrianguLair-unsigned.ipa "release/TrianguLair-$VERSION-unsigned.ipa"
           cp "dl/web/TrianguLair-web-$VERSION.zip" "dl/web/TrianguLair-web-$VERSION-root.zip" release/
-          cp dl/nextcloud/triangulair-*.tar.gz* release/
+          cp dl/nextcloud/TrianguLair-nextcloud-app-*.tar.gz* release/
           (cd release && sha256sum -- *.apk *.ipa *.zip *.tar.gz > SHA256SUMS.txt)
           cat release/SHA256SUMS.txt
           {
@@ -286,7 +286,7 @@ jobs:
             echo "- \`TrianguLair-$VERSION-unsigned.ipa\`: iPhone, unsigned: install it with Sideloadly or AltStore and a free Apple ID (re-sign every 7 days)."
             echo "- \`TrianguLair-web-$VERSION-root.zip\`: the web app (installable, works offline) for the root of a domain, e.g. https://triangulair.example.org/. Host it yourself: see docs/self-host-web.md. On an iPhone: Safari › Share › Add to Home Screen, no re-signing."
             echo "- \`TrianguLair-web-$VERSION.zip\`: the same, built for the sub-path /triangulair/, e.g. https://cloud.example.org/triangulair/."
-            echo "- \`triangulair-$VERSION.tar.gz\`: the Nextcloud app (Nextcloud 28 to 35): extract it into the server's custom_apps folder, then \`occ app:enable triangulair\`. See docs/nextcloud-app.md."
+            echo "- \`TrianguLair-nextcloud-app-$VERSION.tar.gz\`: the Nextcloud app (Nextcloud 28 to 35): extract it into the server's custom_apps folder, then \`occ app:enable triangulair\`. See docs/nextcloud-app.md."
             echo "- \`SHA256SUMS.txt\`: SHA-256 checksums (\`sha256sum -c SHA256SUMS.txt\`)."
             echo
             echo '```'
@@ -324,7 +324,7 @@ jobs:
             "release/TrianguLair-$VERSION-unsigned.ipa" \
             "release/TrianguLair-web-$VERSION.zip" \
             "release/TrianguLair-web-$VERSION-root.zip" \
-            "release/triangulair-$VERSION.tar.gz" \
-            $(ls release/triangulair-*.tar.gz.sig 2>/dev/null) \
+            "release/TrianguLair-nextcloud-app-$VERSION.tar.gz" \
+            $(ls release/TrianguLair-nextcloud-app-*.tar.gz.sig 2>/dev/null) \
             release/SHA256SUMS.txt
           gh release view "v$VERSION" --json url --jq '"Release: " + .url' >> "$GITHUB_STEP_SUMMARY"

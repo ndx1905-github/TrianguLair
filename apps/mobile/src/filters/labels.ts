@@ -33,7 +33,7 @@ export const euros = (n: number) => '€'.repeat(n);
 
 export interface PillLabelContext {
   tagById: ReadonlyMap<string, AppTag>;
-  friendTag: (key: string) => { name: string; color: string | null; personName: string } | undefined;
+  friendTag: (key: string) => { name: string; parent?: string | null; color: string | null } | undefined;
 }
 
 /** Label (and dot color) of a pill of the collapsed summary. */
@@ -45,7 +45,7 @@ export function pillLabel(p: ActivePill, ctx: PillLabelContext, tr: Translator):
     }
     case 'friendTag': {
       const f = ctx.friendTag(p.value);
-      return f ? { label: tr.t('fb.friendTag', { name: f.name, person: f.personName }), ...(f.color ? { color: f.color } : {}) } : { label: '?' };
+      return f ? { label: f.parent ? `${f.parent} › ${f.name}` : f.name, ...(f.color ? { color: f.color } : {}) } : { label: '?' };
     }
     case 'category':
       return { label: groupLabel(p.value as CategoryGroup, tr) };

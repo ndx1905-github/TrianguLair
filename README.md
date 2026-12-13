@@ -28,7 +28,8 @@ sideloading) and an installable web app; releases on the
 The web app hands out links at its own address; the phone apps learn that address when added from the web app, or in
 Settings › Friends. Hosting it next to Nextcloud on YunoHost: [docs/self-host-web.md](docs/self-host-web.md).
 Or install it as a **Nextcloud app** (Nextcloud 28 to 35): it opens from the Nextcloud menu, keeps your places in a
-folder of your files with nothing to set up, and adds your phone with a QR code:
+folder of your files with nothing to set up, and adds your phone with a QR code. Each release has it as
+`TrianguLair-nextcloud-app-<version>.tar.gz` (one folder, `triangulair`, to extract into `custom_apps`):
 [docs/nextcloud-app.md](docs/nextcloud-app.md).
 
 ## Principles

@@ -15,6 +15,7 @@ import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { UNTAGGED_COLOR } from '../theme/tags';
 import { useFriendColors } from './friendColors';
+import { friendTagPath } from '../tags/friendTags';
 import { onlyFriend, setSelection } from './friendsSelection';
 import { Avatar, FriendDot } from './FriendsPicker';
 import { langProps } from '../translation/CommentText';
@@ -42,11 +43,11 @@ export function FriendsSection({ placeId, initiallyOpen = false }: { placeId: st
   const colorOf = useFriendColors();
   const saves = useMemo(() => friendSavesOf(repo.savesForPlace(placeId), repo.meId), [repo, placeId, version]);
   const tags = useMemo(() => {
-    const m = new Map<string, { name: string; color: string | null }[]>();
+    const m = new Map<string, { name: string; parent: string | null; color: string | null }[]>();
     for (const r of repo.friendTags()) {
       if (r.placeId !== placeId) continue;
       const list = m.get(r.personId) ?? [];
-      list.push({ name: r.name, color: r.color });
+      list.push({ name: r.name, parent: r.parent ?? null, color: r.color });
       m.set(r.personId, list);
     }
     return m;
@@ -147,7 +148,7 @@ export function FriendsSection({ placeId, initiallyOpen = false }: { placeId: st
               {theirTags.length > 0 && (
                 <View style={styles.tags} accessibilityLabel={t('friends.theirTags')}>
                   {theirTags.map((tag) => (
-                    <Pill key={tag.name} label={tag.name} color={tag.color ?? UNTAGGED_COLOR} />
+                    <Pill key={friendTagPath(tag)} label={friendTagPath(tag)} color={tag.color ?? UNTAGGED_COLOR} />
                   ))}
                 </View>
               )}

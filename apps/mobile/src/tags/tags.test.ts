@@ -3,7 +3,9 @@ import type { FriendTagRow } from '@triangulair/data';
 
 import type { AppTag } from '../places/model';
 import { PALETTE } from '../theme/tags';
-import { buildFriendTagIndex, friendTagKey, normalizeTagName, resolveFriendTag } from './friendTags';
+import { buildFriendTagIndex, friendPickerTags, friendTagGroupKey, friendTagKey, FRIEND_TAG_ID, isCuisineName, normalizeTagName, resolveFriendTag } from './friendTags';
+import { pickerModel } from './picker';
+import { matchPlace, summarize, expandTagSelection, type FilterablePlace } from '../places/filters';
 import { colorDeltaE, shadesOf, tagColorDistance } from '@triangulair/data';
 
 import { applyCuisinePlans } from './cuisine';
@@ -184,13 +186,84 @@ describe("friends' tags", () => {
     const idx = buildFriendTagIndex(rows, TAGS, [], (id) => (id === 'lea' ? 'Léa' : id));
     expect(idx.byPlace.get('p1')).toEqual({
       mapped: ['b'],
-      unmapped: [{ key: friendTagKey('lea', 'Rooftop'), personId: 'lea', name: 'Rooftop', color: PALETTE.violet, icon: 'view' }],
+      unmapped: [{ key: friendTagKey('lea', 'Rooftop'), group: friendTagGroupKey('Rooftop'), personId: 'lea', name: 'Rooftop', color: PALETTE.violet, icon: 'view' }],
     });
     expect(idx.entries.map((e) => [e.name, e.count, e.match?.tagId ?? null, e.clashWith])).toEqual([
       ['Rooftop', 2, null, 'b'], // same violet as my Bar
       ['Bars', 1, 'b', null],
     ]);
     expect(idx.entries[0]!.personName).toBe('Léa');
+  });
+});
+
+describe("friends' tags: one chip per tag across friends, sub-tags only inside their parent", () => {
+  const MY = [tag('r', 'Restaurant'), tag('th', 'Thaï', 'r'), tag('s', 'Snack', null, PALETTE.amber)];
+  const rows: FriendTagRow[] = [
+    // Léa's tree says the path; Sam's older app sends the name only; Max uses another spelling.
+    { personId: 'lea', saveId: 's1', placeId: 'p1', name: 'Italienne', color: PALETTE.green, icon: 'restaurant', parent: 'Restaurant' },
+    { personId: 'sam', saveId: 's2', placeId: 'p1', name: 'italienne', color: null, icon: null },
+    { personId: 'max', saveId: 's3', placeId: 'p2', name: 'ITALIENNE', color: PALETTE.blue, icon: null },
+    // A name of one of my sub-tags: mapped to mine (already in its place).
+    { personId: 'sam', saveId: 's4', placeId: 'p3', name: 'thai', color: null, icon: null },
+    // A known cuisine without a path: under Restaurant.
+    { personId: 'max', saveId: 's5', placeId: 'p4', name: 'Française', color: PALETTE.blue, icon: null },
+    // Someone else's tree: "Sorties › Concerts" (no such parent of mine).
+    { personId: 'lea', saveId: 's6', placeId: 'p5', name: 'Concerts', color: PALETTE.pink, icon: 'music', parent: 'Sorties' },
+    // Neither: top level.
+    { personId: 'lea', saveId: 's7', placeId: 'p6', name: 'Rooftop', color: PALETTE.cyan, icon: 'view' },
+  ];
+  const idx = buildFriendTagIndex(rows, MY, [], (id) => id);
+
+  it('knows cuisines in both languages, not the kinds of places', () => {
+    expect(isCuisineName('Thaï')).toBe(true);
+    expect(isCuisineName('Italian')).toBe(true);
+    expect(isCuisineName('Française')).toBe(true);
+    expect(isCuisineName('Boulangerie')).toBe(false);
+    expect(isCuisineName('Rooftop')).toBe(false);
+  });
+
+  it('groups by name and path, maps my sub-tags, nests cuisines under Restaurant', () => {
+    const g = (place: string) => idx.byPlace.get(place)!;
+    const italian = friendTagGroupKey('Italienne', 'Restaurant');
+    expect(g('p1').unmapped.map((u) => u.group)).toEqual([italian, italian]);
+    expect(g('p2').unmapped[0]!.group).toBe(italian);
+    // Under my Restaurant: the place is found there too.
+    expect(g('p1').mapped).toEqual(['r']);
+    expect(g('p3')).toEqual({ mapped: ['th'], unmapped: [] });
+    expect(g('p4').unmapped[0]).toMatchObject({ name: 'Française', parent: 'Restaurant' });
+    expect(g('p5').unmapped[0]).toMatchObject({ parent: 'Sorties', parentGroup: friendTagGroupKey('Sorties') });
+    expect(g('p6').unmapped[0]!.parent).toBeUndefined();
+  });
+
+  it('the filter summary: no friend names, one count per place, the friends\' parent as a chip', () => {
+    const places: FilterablePlace[] = ['p1', 'p2', 'p4', 'p5', 'p6'].map((id) => ({
+      tagIds: idx.byPlace.get(id)!.mapped,
+      info: null,
+      mine: false,
+      friendTags: idx.byPlace.get(id)!.unmapped,
+    }));
+    const sum = summarize(places, { tagIds: [], criteria: [] }, MY, new Date(2026, 9, 24, 12));
+    const chips = new Map(sum.friendTags.map((c) => [c.name, c]));
+    expect(chips.get('Italienne')).toMatchObject({ count: 2, parentTagId: 'r', parentKey: null, color: PALETTE.green });
+    expect(chips.get('Française')).toMatchObject({ count: 1, parentTagId: 'r' });
+    expect(chips.get('Sorties')).toMatchObject({ count: 1, parentKey: null, parentTagId: null });
+    expect(chips.get('Concerts')).toMatchObject({ count: 1, parentKey: friendTagGroupKey('Sorties') });
+    expect(chips.get('Rooftop')).toMatchObject({ count: 1, parentKey: null, parentTagId: null });
+    expect(sum.tags.find((x) => x.tag.id === 'r')?.count).toBe(3);
+
+    // In the picker, merged with mine: sub-tags only inside their parent.
+    const model = pickerModel([...MY, ...friendPickerTags(sum.friendTags)], []);
+    const top = model.levels.get('')!.map((it) => it.tag.name).sort();
+    expect(top).toEqual(['Restaurant', 'Rooftop', 'Snack', 'Sorties']);
+    expect(model.levels.get('r')!.map((it) => it.tag.name).sort()).toEqual(['Française', 'Italienne', 'Thaï']);
+    expect(model.levels.get(FRIEND_TAG_ID + friendTagGroupKey('Sorties'))!.map((it) => it.tag.name)).toEqual(['Concerts']);
+
+    // Choosing the friends' parent finds its sub-tags' places; choosing the merged chip, every friend's.
+    const ctx = (f: { tagIds: string[] }) => ({ tagSet: expandTagSelection(f.tagIds, MY), now: new Date() });
+    const f1 = { tagIds: [], criteria: [], friendTags: [friendTagGroupKey('Sorties')] };
+    expect(places.map((p) => matchPlace(p, f1, ctx(f1)))).toEqual(['nomatch', 'nomatch', 'nomatch', 'match', 'nomatch']);
+    const f2 = { tagIds: [], criteria: [], friendTags: [friendTagGroupKey('Italienne', 'Restaurant')] };
+    expect(places.map((p) => matchPlace(p, f2, ctx(f2)))).toEqual(['match', 'match', 'nomatch', 'nomatch', 'nomatch']);
   });
 });
 

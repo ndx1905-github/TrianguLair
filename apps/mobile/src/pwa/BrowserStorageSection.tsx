@@ -3,6 +3,11 @@
  * promised to keep this site's data (`navigator.storage.persisted()`), how much it holds, a button
  * to ask again (`persist()`), how to install the app on an iPhone, and why the recovery kit matters
  * more here: a browser can clear its data, and with it this device's keys and places.
+ *
+ * With a storage connected (Nextcloud or any other), what this browser holds is a local copy: the
+ * places are saved, encrypted, on that storage. Clearing the browser then loses only this device's
+ * keys, which the recovery kit (or another paired device) brings back, so the "not guaranteed"
+ * warning gives way to that explanation.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Platform, Text, View } from 'react-native';
@@ -20,7 +25,7 @@ function isAppleMobile(): boolean {
   return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1);
 }
 
-export function BrowserStorageSection({ kitPending }: { kitPending: boolean }) {
+export function BrowserStorageSection({ kitPending, storageConnected = false }: { kitPending: boolean; storageConnected?: boolean }) {
   const c = useUiColors();
   const { t, locale } = useI18n();
   const router = useRouter();
@@ -42,9 +47,25 @@ export function BrowserStorageSection({ kitPending }: { kitPending: boolean }) {
   return (
     <View style={{ gap: 10 }} testID="settings-browser-storage">
       <SectionTitle>{t('pwa.storage')}</SectionTitle>
-      <Text style={{ color: info.persisted === false ? c.warning : c.text, fontSize: 14 }} maxFontSizeMultiplier={2} testID="settings-browser-persisted">
-        {info.persisted === true ? t('pwa.storage.persisted') : info.persisted === false ? t('pwa.storage.notPersisted') : t('pwa.storage.unknown')}
-      </Text>
+      {info.persisted === false && storageConnected ? (
+        <View style={{ gap: 6 }} testID="settings-browser-local-copy">
+          <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2} testID="settings-browser-persisted">
+            {t('pwa.storage.localCopy')}
+          </Text>
+          <Text style={muted} maxFontSizeMultiplier={2}>
+            {t('pwa.storage.localCopyKeys')}
+          </Text>
+          {!kitPending && (
+            <View style={{ alignSelf: 'flex-start' }}>
+              <Button kind="secondary" label={t('pwa.storage.kitOpen')} onPress={() => router.push('/kit')} testID="settings-browser-local-copy-kit" />
+            </View>
+          )}
+        </View>
+      ) : (
+        <Text style={{ color: info.persisted === false ? c.warning : c.text, fontSize: 14 }} maxFontSizeMultiplier={2} testID="settings-browser-persisted">
+          {info.persisted === true ? t('pwa.storage.persisted') : info.persisted === false ? t('pwa.storage.notPersisted') : t('pwa.storage.unknown')}
+        </Text>
+      )}
       {info.usage !== null && info.quota !== null && (
         <Text style={muted} maxFontSizeMultiplier={2} testID="settings-browser-usage">
           {t('pwa.storage.usage', { usage: formatBytes(info.usage, locale), quota: formatBytes(info.quota, locale) })}

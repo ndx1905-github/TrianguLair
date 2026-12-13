@@ -38,6 +38,7 @@ import {
 } from '@triangulair/osm';
 import type { PriceLevel, SaveStatus } from '@triangulair/data';
 
+import { friendTagGroupKey, myParentTag, type FriendTagChip } from '../tags/friendTags';
 import { foldText } from '../tags/text';
 import type { AppTag, PlaceFacts } from './model';
 
@@ -297,7 +298,7 @@ export function matchPlace(p: FilterablePlace, f: FilterState, ctx: FilterContex
   const ft = f.friendTags ?? [];
   if (f.tagIds.length > 0 || ft.length > 0) {
     const mineHit = f.tagIds.length > 0 && p.tagIds.some((t) => ctx.tagSet.has(t));
-    const friendHit = ft.length > 0 && (p.friendTags ?? []).some((t) => ft.includes(t.key));
+    const friendHit = ft.length > 0 && (p.friendTags ?? []).some((t) => ft.includes(t.group ?? t.key) || (!!t.parentGroup && ft.includes(t.parentGroup)));
     if (!mineHit && !friendHit) return 'nomatch';
   }
 
@@ -368,8 +369,13 @@ export interface Counted<T> {
 export interface FilterSummary {
   /** My tags used by the displayed places, with their number of places (sub-tags included). */
   tags: { tag: AppTag; count: number }[];
-  /** Friends' unmapped tags on the displayed places. */
-  friendTags: { key: string; name: string; color: string | null; personId: string; count: number }[];
+  /**
+   * Friends' unmapped tags on the displayed places, one per tag across friends (`key`: its group,
+   * `friendTagGroupKey`), with no friend's name: how many displayed places carry it. A sub-tag
+   * names where it sits (`parentTagId`: one of my tags; `parentKey`: the friends' parent chip,
+   * listed too, counting the places of its sub-tags).
+   */
+  friendTags: FriendTagChip[];
   categories: Counted<CategoryGroup>[];
   /** Sub-filters, counted among the places of the chosen categories (all places when none is chosen). */
   kinds: Counted<CategoryId>[];
@@ -416,7 +422,7 @@ export function summarize(
   const shown = places.filter((p) => p.status !== 'closed' || ps.includes('closed'));
   const tagSets = new Map(tags.map((t) => [t.id, expandTagSelection([t.id], tags)]));
   const tagCounts = new Map<string, number>();
-  const friendTagInfo = new Map<string, { key: string; name: string; color: string | null; personId: string }>();
+  const friendTagInfo = new Map<string, Omit<FriendTagChip, 'count'> & { virtual?: boolean }>();
   const friendCounts = new Map<string, number>();
   const groups = new Map<CategoryGroup, number>();
   const sub = { kinds: new Map<string, number>(), cuisines: new Map<string, number>(), museums: new Map<string, number>(), shops: new Map<string, number>() };
@@ -437,9 +443,30 @@ export function summarize(
       const set = tagSets.get(t.id)!;
       if (p.tagIds.some((id) => set.has(id))) bump(tagCounts, t.id);
     }
+    const seen = new Set<string>();
+    const count = (g: string) => {
+      // One place counts once, however many of its friends have the tag.
+      if (!seen.has(g)) bump(friendCounts, g);
+      seen.add(g);
+    };
     for (const ft of p.friendTags ?? []) {
-      friendTagInfo.set(ft.key, { key: ft.key, name: ft.name, color: ft.color, personId: ft.personId });
-      bump(friendCounts, ft.key);
+      const g = ft.group ?? ft.key;
+      const parent = ft.parent ?? null;
+      const mineAbove = parent ? myParentTag(parent, tags) : null;
+      const parentKey = parent && !mineAbove ? (ft.parentGroup ?? friendTagGroupKey(parent)) : null;
+      const prev = friendTagInfo.get(g);
+      // The first friend's spelling and colour; a later one fills what it lacks (a colour, an icon).
+      if (!prev || prev.virtual) {
+        friendTagInfo.set(g, { key: g, name: prev?.name ?? ft.name, parent, parentKey, parentTagId: mineAbove?.id ?? null, color: ft.color ?? prev?.color ?? null, icon: ft.icon ?? prev?.icon ?? null });
+      } else if (!prev.color || !prev.icon) {
+        friendTagInfo.set(g, { ...prev, color: prev.color ?? ft.color, icon: prev.icon ?? ft.icon });
+      }
+      count(g);
+      if (parentKey) {
+        // The friends' parent ("Restaurant" when I have no such tag): a chip of its own, holding its sub-tags.
+        if (!friendTagInfo.has(parentKey)) friendTagInfo.set(parentKey, { key: parentKey, name: parent!, parent: null, parentKey: null, parentTagId: null, color: ft.color, icon: ft.icon, virtual: true });
+        count(parentKey);
+      }
     }
     const facts = { category: p.category ?? null, info: p.info };
     const cat = categoryOf(facts);
@@ -486,7 +513,7 @@ export function summarize(
       .filter((t) => (tagCounts.get(t.id) ?? 0) > 0 || f.tagIds.includes(t.id))
       .map((tag) => ({ tag, count: tagCounts.get(tag.id) ?? 0 })),
     friendTags: [...friendTagInfo.values()]
-      .map((x) => ({ ...x, count: friendCounts.get(x.key) ?? 0 }))
+      .map(({ virtual: _v, ...x }) => ({ ...x, count: friendCounts.get(x.key) ?? 0 }))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
     categories: counted(groups, cats, CATEGORY_GROUPS),
     kinds: counted(sub.kinds as Map<CategoryId, number>, f.kinds ?? []),

@@ -7,6 +7,16 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **A friend's place card looks like mine**: "Place · Saved by Alex", everyone's comments together at the top under their author ("Alex's comment", rating, long ones folded), their tags in their colours with their path ("Restaurant › Thaï"), practical details, website and phone; several friends: each one's tags under their comment.
+- **Friends' pins in full colour** with the tag colours and icons, like mine (no longer faded); the friend's dot tells them apart.
+- **"Add to my places" copies what the friend shared**: their comment (quoted, signed, only me), their tags (matched to mine by name and path, missing ones created in their colour), rating, price level and shared photos (as "Only me" copies).
+- **Friends' tags in the filter panel**: one chip per tag across friends, without their names, among my tags; a sub-tag only inside its parent (their path, or Restaurant for a cuisine).
+- **Friends' sub-tags keep their parent**: the parent's name already published with a tag is now kept by the reader (saves cached before show it once the friend's place changes).
+- **Storage in this browser, with a storage connected**: says it is a local copy (places are on your storage, encrypted) and that only this device's keys are here, kept by the recovery kit or another device; the "not guaranteed" warning stays when no storage is connected.
+- **The Nextcloud app's release file is now `TrianguLair-nextcloud-app-<version>.tar.gz`** (its folder is still `triangulair`).
+
 ## [0.9.0-beta.26] - 2026-12-13
 
 TrianguLair as a Nextcloud app: from the Nextcloud menu, storage with nothing to set up, phone added by QR code.

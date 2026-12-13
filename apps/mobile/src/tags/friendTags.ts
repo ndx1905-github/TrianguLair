@@ -9,15 +9,60 @@
  * (3. by OSM category, done for the place itself: `tagsByCategory`).
  * With no match it keeps its author's color and icon, and is listed in the
  * "My friends' tags" section, where it can be filtered on, mapped or adopted.
+ *
+ * In the filter panel, the same unmapped tag of several friends is one chip
+ * (`group`: folded name, and its parent's when the author's tree says it, so
+ * "Restaurant › Thaï" of Léa and "Thai" of Sam are one chip), with no friend's
+ * name on it: whose place it is shows on the card. A friend's sub-tag whose
+ * parent is one of my tags also gives the place that tag of mine
+ * ("Restaurant"), so it is found under it, and its chip reads "Restaurant › Thaï".
+ *
+ * A sub-tag is only ever shown inside its parent (the picker's drill-down), never also at the top
+ * level. Its parent is, in order: the one its author's tree gives; the one other friends give the
+ * same tag (when they agree); "Restaurant" (my restaurant tag's name when I have one) for a known
+ * cuisine ("Thaï", "Italian": the cuisine list of `cuisine.ts`). A tag with the name of one of my
+ * sub-tags is mapped to it (it is mine then, already in its place). Only the others are top-level.
  */
 import type { FriendTagRow, TagMappingRecord } from '@triangulair/data';
 
 import type { AppTag, FriendTagRef } from '../places/model';
+import { isIconName, UNTAGGED_COLOR } from '../theme/tags';
+import { CUISINE_NAMES, restaurantTag } from './cuisine';
 import { foldText } from './text';
 
 /** Stable key of a friend's tag: the person and the folded name. */
 export function friendTagKey(personId: string, name: string): string {
   return `${personId}\n${foldText(name)}`;
+}
+
+/**
+ * The key of one tag across friends (filter chips): its normalized name, and its parent's when known.
+ * Prefixed so that it never equals a per-person key (`friendTagKey`) remembered by an older filter.
+ */
+export function friendTagGroupKey(name: string, parent?: string | null): string {
+  const p = parent ? normalizeTagName(parent) : '';
+  return `g:${normalizeTagName(name)}${p ? `\n${p}` : ''}`;
+}
+
+/** "Restaurant › Thaï" (the author's path), or the name alone. */
+export function friendTagPath(t: { name: string; parent?: string | null }, separator = ' › '): string {
+  return t.parent ? `${t.parent}${separator}${t.name}` : t.name;
+}
+
+/** Cuisine names that are kinds of places of their own, never nested under "Restaurant" by name alone. */
+const NOT_ONLY_CUISINE = new Set(['bakery', 'coffee_shop', 'ice_cream', 'bubble_tea', 'breakfast', 'brunch', 'dessert', 'donut']);
+let cuisineNames: Set<string> | null = null;
+
+/** Whether a tag name is a known cuisine (English, French or the OSM value): "Thaï", "Italienne", "sushi". */
+export function isCuisineName(name: string): boolean {
+  if (!cuisineNames) {
+    cuisineNames = new Set<string>();
+    for (const [value, n] of Object.entries(CUISINE_NAMES)) {
+      if (NOT_ONLY_CUISINE.has(value)) continue;
+      for (const x of [value.replace(/_/g, ' '), n.en, n.fr]) cuisineNames.add(normalizeTagName(x));
+    }
+  }
+  return cuisineNames.has(normalizeTagName(name));
 }
 
 /** Synonyms, English and French, folded and singular → canonical word. */
@@ -81,6 +126,8 @@ export function resolveFriendTag(
   name: string,
   myTags: readonly AppTag[],
   mappings: readonly TagMappingRecord[],
+  /** The tag's parent in the friend's tree, when known: a tag of mine under the same parent comes first. */
+  parent?: string | null,
 ): FriendTagMatch {
   const active = new Set(myTags.map((t) => t.id));
   const key = foldText(name);
@@ -88,9 +135,12 @@ export function resolveFriendTag(
   if (manual) return { tagId: manual.myTagId, via: 'manual' };
   const n = normalizeTagName(name);
   if (!n) return null;
-  // Prefer a top-level tag when a sub-tag has the same name.
+  // The same path first (when the friend's tree says it), then a top-level tag, then any.
   const hits = myTags.filter((t) => normalizeTagName(t.name) === n);
-  const best = hits.find((t) => !t.parentId) ?? hits[0];
+  const pn = parent ? normalizeTagName(parent) : '';
+  const byId = new Map(myTags.map((t) => [t.id, t]));
+  const samePath = pn ? hits.find((t) => t.parentId && normalizeTagName(byId.get(t.parentId)?.name ?? '') === pn) : undefined;
+  const best = samePath ?? hits.find((t) => !t.parentId) ?? hits[0];
   return best ? { tagId: best.id, via: 'name' } : null;
 }
 
@@ -100,6 +150,8 @@ export interface FriendTagEntry {
   personName: string;
   /** The name as the friend wrote it. */
   name: string;
+  /** Its parent in the friend's tree (null: top-level or not known). */
+  parent: string | null;
   color: string | null;
   icon: string | null;
   /** Places of this friend carrying the tag. */
@@ -125,16 +177,37 @@ export function buildFriendTagIndex(
   const byPlace = new Map<string, { mapped: string[]; unmapped: FriendTagRef[] }>();
   const entries = new Map<string, FriendTagEntry>();
   const colorOwner = new Map(myTags.map((t) => [t.color.toUpperCase(), t.id]));
+  // A tag received without its parent (an older friend's app, or a cache from before parents were
+  // kept) joins the chip of the same name when the friends who say a parent all say the same one.
+  const parentsOf = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (!r.parent) continue;
+    const n = normalizeTagName(r.name);
+    const set = parentsOf.get(n) ?? new Set<string>();
+    set.add(normalizeTagName(r.parent));
+    parentsOf.set(n, set);
+  }
+  const knownParent = new Map<string, string>();
+  for (const r of rows) {
+    const n = normalizeTagName(r.name);
+    if (r.parent && parentsOf.get(n)?.size === 1 && !knownParent.has(n)) knownParent.set(n, r.parent);
+  }
+  // A known cuisine goes under "Restaurant" (my restaurant tag's name when I have one).
+  const restaurantName = restaurantTag(myTags)?.name ?? 'Restaurant';
+  const parentOf = (r: FriendTagRow): string | null =>
+    r.parent ?? knownParent.get(normalizeTagName(r.name)) ?? (isCuisineName(r.name) && normalizeTagName(r.name) !== normalizeTagName(restaurantName) ? restaurantName : null);
+  const groupOf = (r: FriendTagRow) => friendTagGroupKey(r.name, parentOf(r));
   for (const r of rows) {
     const key = friendTagKey(r.personId, r.name);
     let e = entries.get(key);
     if (!e) {
-      const match = resolveFriendTag(r.personId, r.name, myTags, mappings);
+      const match = resolveFriendTag(r.personId, r.name, myTags, mappings, r.parent);
       e = {
         key,
         personId: r.personId,
         personName: personName(r.personId),
         name: r.name,
+        parent: r.parent ?? null,
         color: r.color,
         icon: r.icon,
         count: 0,
@@ -148,7 +221,19 @@ export function buildFriendTagIndex(
     if (e.match) {
       if (!slot.mapped.includes(e.match.tagId)) slot.mapped.push(e.match.tagId);
     } else if (!slot.unmapped.some((u) => u.key === key)) {
-      slot.unmapped.push({ key, personId: r.personId, name: r.name, color: r.color, icon: r.icon });
+      const parent = parentOf(r);
+      slot.unmapped.push({
+        key,
+        group: groupOf(r),
+        personId: r.personId,
+        name: r.name,
+        ...(parent ? { parent, parentGroup: friendTagGroupKey(parent) } : {}),
+        color: r.color,
+        icon: r.icon,
+      });
+      // "Restaurant › Thaï" where "Restaurant" is one of my tags: the place is found under mine too.
+      const up = parent ? myParentTag(parent, myTags) : null;
+      if (up && !slot.mapped.includes(up.id)) slot.mapped.push(up.id);
     }
     byPlace.set(r.placeId, slot);
   }
@@ -156,4 +241,44 @@ export function buildFriendTagIndex(
     (a, b) => Number(!!a.match) - Number(!!b.match) || b.count - a.count || a.name.localeCompare(b.name),
   );
   return { byPlace, entries: list };
+}
+
+/** One of friends' tags as the filter summary counts it (`FilterSummary.friendTags`). */
+export interface FriendTagChip {
+  key: string;
+  name: string;
+  parent: string | null;
+  /** The parent's chip (`friendTagGroupKey(parent)`), when the parent is not one of my tags. */
+  parentKey: string | null;
+  /** The tag of mine it sits under (its parent is mine). */
+  parentTagId: string | null;
+  color: string | null;
+  icon: string | null;
+  count: number;
+}
+
+/** Prefix of a friends' tag in the picker (it filters on `FilterState.friendTags`, not `tagIds`). */
+export const FRIEND_TAG_ID = 'ft:';
+
+/** My tag a friend's parent name stands for (same name: a top-level one first), or null. */
+export function myParentTag(parent: string, myTags: readonly AppTag[]): AppTag | null {
+  const n = normalizeTagName(parent);
+  const hits = myTags.filter((t) => normalizeTagName(t.name) === n);
+  return hits.find((t) => !t.parentId) ?? hits[0] ?? null;
+}
+
+/**
+ * Friends' tags as tags of the filter picker, merged into my tree: a sub-tag inside its parent (one
+ * of my tags, or the friends' parent tag, itself a chip), never also at the top level. Ids are
+ * `FRIEND_TAG_ID` + the chip's key; colours and icons are their authors'.
+ */
+export function friendPickerTags(chips: readonly FriendTagChip[]): AppTag[] {
+  return chips.map((c) => ({
+    id: FRIEND_TAG_ID + c.key,
+    name: c.name,
+    color: c.color ?? UNTAGGED_COLOR,
+    icon: isIconName(c.icon) ? c.icon : 'fallback',
+    parentId: c.parentTagId ?? (c.parentKey ? FRIEND_TAG_ID + c.parentKey : null),
+    osmCategories: [],
+  }));
 }
