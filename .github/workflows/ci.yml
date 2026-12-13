@@ -218,6 +218,17 @@ jobs:
           cd build/nextcloud
           test "$(tar tzf TrianguLair-nextcloud-app-*.tar.gz | cut -d/ -f1 | sort -u)" = triangulair
           tar xzf TrianguLair-nextcloud-app-*.tar.gz
+      # The app store's structure rules: its schema for info.xml (the built one, with the release
+      # version), no tests or hidden files in the archive, the release notes at the top.
+      - name: App store checks (info.xml schema, archive contents)
+        run: |
+          sudo apt-get install -y --no-install-recommends libxml2-utils >/dev/null
+          curl -fsS --retry 3 -o "$RUNNER_TEMP/info.xsd" https://apps.nextcloud.com/schema/apps/info.xsd
+          xmllint --noout --schema "$RUNNER_TEMP/info.xsd" build/nextcloud/triangulair/appinfo/info.xml
+          cd build/nextcloud
+          if tar tzf TrianguLair-nextcloud-app-*.tar.gz | grep -E '(^|/)(\.[^/]+|tests)(/|$)'; then exit 1; fi
+          tar tzf TrianguLair-nextcloud-app-*.tar.gz | grep -qx 'triangulair/CHANGELOG.md'
+          tar tzf TrianguLair-nextcloud-app-*.tar.gz | grep -qx 'triangulair/l10n/fr.json'
       - name: Nextcloud 28 (oldest supported)
         run: bash nextcloud/tests/smoke.sh nextcloud:28-apache
       - name: Latest Nextcloud

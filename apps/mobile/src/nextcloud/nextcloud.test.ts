@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { writeAdapter } from '../storage/adapters';
 import { parseConfig } from '../storage/config';
 import { base64Utf8, ensureNextcloudShare, fetchNextcloudConfig, nextcloudHeaders, parseNextcloudConfig } from './config';
-import { isDarkColor } from './embed';
+import { hostLanguage, isDarkColor } from './embed';
 import { nextcloudUrls, WEB_ROUTE } from './env';
 import { pairManifestUrl, pairReference, pairUrl, parsePairReference } from './pairing';
 import { appPasswordFetch, sessionFetch, setSessionToken } from './session';
@@ -240,5 +240,29 @@ describe('storage settings', () => {
     expect(folderChanged(c, { ...user, folder: 'Places', davUrl: `${urls.server}/remote.php/dav/files/alice/Places/` })).toBe(true);
     expect(folderChanged(null, user)).toBe(false);
     expect(folderChanged({ kind: 'https', readUrl: 'https://pub.example/' }, user)).toBe(false);
+  });
+});
+
+describe("the Nextcloud page's language (app language \"auto\")", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const inFrame = (lang: string | null) => {
+    const parent = { document: { documentElement: { getAttribute: (n: string) => (n === 'lang' ? lang : null) } } };
+    vi.stubGlobal('window', { parent, self: {} });
+  };
+
+  it('reads <html lang> of the Nextcloud page around the frame', () => {
+    inFrame('fr');
+    expect(hostLanguage()).toBe('fr');
+    inFrame('pt_BR');
+    expect(hostLanguage()).toBe('pt-BR');
+  });
+
+  it('null outside Nextcloud, or with no usable lang', () => {
+    vi.stubGlobal('window', undefined);
+    expect(hostLanguage()).toBeNull();
+    inFrame(null);
+    expect(hostLanguage()).toBeNull();
+    inFrame('"><script>');
+    expect(hostLanguage()).toBeNull();
   });
 });

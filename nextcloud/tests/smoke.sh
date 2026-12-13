@@ -3,7 +3,8 @@
 # and checks its routes with curl: the web app's Content Security Policy, the base path replaced,
 # the service worker's narrow scope, caching, the SPA fallback, the iPhone pairing manifest, the
 # config with and without an account, the folder's public link read anonymously over public
-# WebDAV, the personal setting, and a clean removal. Not a required check (CI job "nextcloud app
+# WebDAV and its CORS for friends (reads of that link only), the personal setting and its French
+# translation, and a clean removal. Not a required check (CI job "nextcloud app
 # (docker)"); run it by hand with Docker:
 #
 #   (cd apps/mobile && npm run build:nextcloud) && bash nextcloud/tests/smoke.sh nextcloud:30-apache
@@ -38,6 +39,13 @@ occ() { docker exec -u www-data "$NAME" php occ "$@"; }
 header() { # <file> <name>: a response header's value
   grep -i "^$2:" "$1" | head -n1 | cut -d: -f2- | tr -d '\r' | sed 's/^ *//'
 }
+FRIEND='https://friend.example.org'
+cors() { # <method> <url> [curl args...]: the response headers of a request from a friend's origin, in $TMP/c
+  local m="$1" u="$2"; shift 2
+  curl -sS -o /dev/null -D "$TMP/c" -X "$m" -H "Origin: $FRIEND" "$@" "$u" || true
+}
+acao_is_star() { [ "$(header "$TMP/c" access-control-allow-origin)" = '*' ] && [ "$(grep -ci '^access-control-allow-origin:' "$TMP/c")" = 1 ] && ! grep -qi '^access-control-allow-credentials:' "$TMP/c"; }
+no_cors() { ! grep -qi '^access-control-' "$TMP/c"; }
 
 echo "== $IMAGE"
 docker run -d --name "$NAME" -p "$PORT:80" \
@@ -150,6 +158,49 @@ if [ "${version:-0}" -ge 29 ]; then
     curl -fsS -u "$ADMIN:$PASS" -T "$TMP/m.json" "$BASE/remote.php/dav/files/$ADMIN/TrianguLair/probe.json" >/dev/null
     read_url="${read_url/http:\/\/localhost\//$BASE/}"
     check "share: file read anonymously at the read address" sh -c "curl -fsS '${read_url}probe.json' | grep -q start_url"
+
+    # CORS for friends' apps on another origin (lib/Dav/FriendsCorsPlugin.php): reads of this
+    # link only, never writes, never another link.
+    cors OPTIONS "${read_url}probe.json" -H 'Access-Control-Request-Method: PROPFIND' -H 'Access-Control-Request-Headers: depth, x-requested-with'
+    check "CORS: preflight of a read answered (2xx)" grep -Eq '^HTTP/[0-9.]+ 20[04]' "$TMP/c"
+    check "CORS: preflight has ACAO * once, no credentials" acao_is_star
+    check "CORS: preflight allows GET, HEAD, PROPFIND" sh -c "grep -i '^access-control-allow-methods:' $TMP/c | grep -q 'GET, HEAD, PROPFIND, OPTIONS'"
+    check "CORS: preflight allows Depth and Range" sh -c "grep -i '^access-control-allow-headers:' $TMP/c | grep -qi 'Depth, Range'"
+    check "CORS: preflight never allows writes" sh -c "! grep -i '^access-control-allow-methods:' $TMP/c | grep -Eq 'PUT|DELETE|MOVE|COPY|MKCOL|PROPPATCH|POST'"
+    cors GET "${read_url}probe.json"
+    check "CORS: GET 200" sh -c "grep -Eq '^HTTP/[0-9.]+ 200' $TMP/c"
+    check "CORS: GET has ACAO *, no credentials" acao_is_star
+    check "CORS: GET exposes ETag, Content-Length, Last-Modified" sh -c "grep -i '^access-control-expose-headers:' $TMP/c | grep -q 'ETag.*Content-Length.*Last-Modified'"
+    cors HEAD "${read_url}probe.json" -I
+    check "CORS: HEAD has ACAO *" acao_is_star
+    cors GET "${read_url}missing.json"
+    check "CORS: a missing file (404) still has ACAO * (the reader must see the 404)" sh -c "grep -Eq '^HTTP/[0-9.]+ 404' $TMP/c && grep -qi '^access-control-allow-origin: \\*' $TMP/c"
+    cors PROPFIND "$read_url" -H 'Depth: 1' -H 'X-Requested-With: XMLHttpRequest'
+    check "CORS: PROPFIND 207 with ACAO *" sh -c "grep -Eq '^HTTP/[0-9.]+ 207' $TMP/c && grep -qi '^access-control-allow-origin: \\*' $TMP/c"
+    cors OPTIONS "${read_url}x.json" -H 'Access-Control-Request-Method: PUT'
+    check "CORS: preflight of a PUT gets no CORS header" no_cors
+    cors OPTIONS "${read_url}probe.json" -H 'Access-Control-Request-Method: DELETE'
+    check "CORS: preflight of a DELETE gets no CORS header" no_cors
+    cors PUT "${read_url}x.json" -H 'X-Requested-With: XMLHttpRequest' --data-binary x
+    check "CORS: PUT gets no CORS header" no_cors
+    cors DELETE "${read_url}probe.json" -H 'X-Requested-With: XMLHttpRequest'
+    check "CORS: DELETE gets no CORS header" no_cors
+    check "CORS: the file is still there (read-only link)" sh -c "curl -fsS '${read_url}probe.json' | grep -q start_url"
+
+    # Another link of the same account (not the TrianguLair folder): no CORS at all.
+    curl -fsS -u "$ADMIN:$PASS" -X MKCOL "$BASE/remote.php/dav/files/$ADMIN/Other" >/dev/null
+    curl -fsS -u "$ADMIN:$PASS" -T "$TMP/m.json" "$BASE/remote.php/dav/files/$ADMIN/Other/probe.json" >/dev/null
+    other=$(curl -fsS -u "$ADMIN:$PASS" -H 'OCS-APIRequest: true' -H 'Accept: application/json' -X POST \
+      -d 'path=/Other&shareType=3&permissions=1' "$BASE/ocs/v2.php/apps/files_sharing/api/v1/shares" | jq -r '.ocs.data.token // empty')
+    if [ -n "$other" ]; then
+      check "another link: readable anonymously" sh -c "curl -fsS '$BASE/public.php/dav/files/$other/probe.json' | grep -q start_url"
+      cors GET "$BASE/public.php/dav/files/$other/probe.json"
+      check "another link: GET gets no CORS header" no_cors
+      cors OPTIONS "$BASE/public.php/dav/files/$other/probe.json" -H 'Access-Control-Request-Method: GET'
+      check "another link: preflight gets no CORS header" no_cors
+    else
+      ko "another link: could not be made"
+    fi
   else
     ko "share: no read address"
   fi
@@ -163,7 +214,16 @@ curl -sS -u "$ADMIN:$PASS" -b "$TMP/jar2" -c "$TMP/jar2" -H "requesttoken: $toke
 check "settings: folder saved" jq -e '.user.folder == "Apps/Places" and (.user.davUrl | endswith("/Apps/Places/"))' "$TMP/settings.json"
 code=$(curl -sS -o /dev/null -w '%{http_code}' -u "$ADMIN:$PASS" -b "$TMP/jar2" -c "$TMP/jar2" -H "requesttoken: $token" -H 'Content-Type: application/json' -X PUT -d '{"folder":"../x"}' "$BASE/index.php/apps/triangulair/api/v1/settings")
 [ "$code" = 400 ] && ok "settings: \"../x\" refused" || ko "settings: \"../x\" answered $code"
+if [ "${version:-0}" -ge 29 ] && [ -n "${read_url:-}" ]; then
+  # Friends keep the old read address until the owner's app publishes the new one.
+  cors GET "${read_url}probe.json"
+  check "CORS: the previous folder's link keeps ACAO * after a folder change" acao_is_star
+fi
 check "settings page renders" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' | grep -q 'triangulair-settings'"
+# Translations (l10n/fr.json): the same page in French.
+occ user:setting "$ADMIN" core lang fr >/dev/null
+check "settings page in French" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' | grep -q 'Partage avec vos amis'"
+occ user:setting "$ADMIN" core lang en >/dev/null
 
 # Login Flow v2 on the same server (what a phone starts).
 check "Login Flow v2 answers" sh -c "curl -fsS -X POST -H 'Accept: application/json' '$BASE/index.php/login/v2' | grep -q '\"poll\"'"

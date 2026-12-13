@@ -152,6 +152,9 @@ Where it applies:
 - `/public.php/dav/…`: your **public share link**, through which friends read your encrypted files.
   Readable from **any** address (`Access-Control-Allow-Origin: *`, read only: `GET` and `HEAD`), so
   that friends who use the web app, on any server, can read it. Everything there is encrypted.
+  **With the TrianguLair Nextcloud app installed, leave this part out** (the two `+public` blocks
+  below): the app sends these headers itself, for the TrianguLair link only
+  ([nextcloud-app.md](nextcloud-app.md#cors-for-friends)), and a second rule would duplicate them.
 
 ### 3.1 Add the rule
 

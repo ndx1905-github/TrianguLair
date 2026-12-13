@@ -3,25 +3,77 @@
   TrianguLair for Nextcloud. SPDX-License-Identifier: MPL-2.0
   The version is set from apps/mobile/app.json (or the release version) by scripts/build.mjs.
   max-version: the latest Nextcloud release (35) + 1.
+  Validated in CI against the app store's schema, https://apps.nextcloud.com/schema/apps/info.xsd
+  (xmllint). Release notes: the archive's CHANGELOG.md (the app store reads the version's section).
 -->
 <info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
       xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
 	<id>triangulair</id>
 	<name>TrianguLair</name>
+	<name lang="fr">TrianguLair</name>
 	<summary>Your favorite places, shared with your friends, end-to-end encrypted.</summary>
+	<summary lang="fr">Vos lieux préférés, partagés avec vos amis, chiffrés de bout en bout.</summary>
 	<description><![CDATA[TrianguLair keeps your favorite places (restaurants, shops, walks…) on a map, with your notes, and shares them with the friends you choose. Everything is encrypted on your devices before it is stored: your Nextcloud only keeps encrypted files.
 
-- Your places are kept in a folder of your Nextcloud files (TrianguLair by default), with nothing to set up.
-- Your friends read what you share through a read-only public link of that folder.
-- Add your phone with a QR code: it gets its own app password, which you can revoke at any time.
+- **Nothing to set up**: your places are kept in a folder of your Nextcloud files (TrianguLair by default).
+- **Share with friends**: they read what you share through a read-only public link of that folder, from their own TrianguLair, wherever it runs (the app answers their browsers' cross-origin requests for that link only).
+- **Your phone in one scan**: add it with a QR code; it gets its own app password, which you can revoke at any time.
+- Follows your Nextcloud's language and light or dark theme.
 
-The map and the place search use third-party services, called by your browser: OpenFreeMap (base map), Overpass, Photon and Nominatim (OpenStreetMap data and search), Wikimedia (photos of places), and your own Ollama server if you set one for translations. See the privacy section of the app's settings.]]></description>
+Friends reading your places need Nextcloud 29 or later (public WebDAV of links).
+
+## Privacy
+
+Your places, notes, photos and lists are **end-to-end encrypted** on your devices: neither your Nextcloud nor anyone else can read them. The app has no server of its own and sends nothing to its authors.
+
+To show the map and find places, **your browser calls these third-party services directly**. They see your IP address and what is needed for the request, never your places or your account:
+
+- **OpenFreeMap** (tiles.openfreemap.org): the base map; sees the map area you look at.
+- **Overpass and OpenStreetMap** (overpass-api.de and its public mirrors, api.openstreetmap.org): place data around the area you look at.
+- **Photon and Nominatim** (photon.komoot.io, nominatim.openstreetmap.org): search; see the text you search and the map area.
+- **Wikimedia Commons and Wikidata**: photos of places; see which place's photo is shown.
+- **Your own Ollama server**, only if you set one: the comments you ask to translate.
+
+Your administrator can restrict these addresses (see the documentation).]]></description>
+	<description lang="fr"><![CDATA[TrianguLair garde vos lieux préférés (restaurants, boutiques, balades…) sur une carte, avec vos notes, et les partage avec les amis que vous choisissez. Tout est chiffré sur vos appareils avant d’être stocké : votre Nextcloud ne garde que des fichiers chiffrés.
+
+- **Rien à configurer** : vos lieux sont gardés dans un dossier de vos fichiers Nextcloud (TrianguLair par défaut).
+- **Partage avec vos amis** : ils lisent ce que vous partagez par un lien public en lecture seule de ce dossier, depuis leur propre TrianguLair, où qu’il tourne (l’application répond aux requêtes cross-origin de leurs navigateurs pour ce lien seulement).
+- **Votre téléphone en un scan** : ajoutez-le avec un QR code ; il reçoit son propre mot de passe d’application, révocable à tout moment.
+- Suit la langue et le thème clair ou sombre de votre Nextcloud.
+
+Pour lire vos lieux, vos amis ont besoin de Nextcloud 29 ou plus récent (WebDAV public des liens).
+
+## Confidentialité
+
+Vos lieux, notes, photos et listes sont **chiffrés de bout en bout** sur vos appareils : ni votre Nextcloud ni personne d’autre ne peut les lire. L’application n’a pas de serveur à elle et n’envoie rien à ses auteurs.
+
+Pour afficher la carte et trouver des lieux, **votre navigateur appelle directement ces services tiers**. Ils voient votre adresse IP et ce qu’il faut pour la requête, jamais vos lieux ni votre compte :
+
+- **OpenFreeMap** (tiles.openfreemap.org) : le fond de carte ; voit la zone de carte affichée.
+- **Overpass et OpenStreetMap** (overpass-api.de et ses miroirs publics, api.openstreetmap.org) : les données des lieux de la zone affichée.
+- **Photon et Nominatim** (photon.komoot.io, nominatim.openstreetmap.org) : la recherche ; voient le texte recherché et la zone de carte.
+- **Wikimedia Commons et Wikidata** : les photos des lieux ; voient la photo de quel lieu est affichée.
+- **Votre propre serveur Ollama**, seulement si vous en indiquez un : les commentaires que vous demandez à traduire.
+
+Votre administrateur peut restreindre ces adresses (voir la documentation).]]></description>
 	<version>0.9.0</version>
 	<licence>MPL-2.0</licence>
-	<author>TrianguLair contributors</author>
+	<author homepage="https://github.com/ndx1905-github/TrianguLair">TrianguLair contributors</author>
 	<namespace>TrianguLair</namespace>
+	<documentation>
+		<user>https://github.com/ndx1905-github/TrianguLair/blob/main/docs/nextcloud-app.md</user>
+		<admin>https://github.com/ndx1905-github/TrianguLair/blob/main/docs/nextcloud-app.md</admin>
+		<developer>https://github.com/ndx1905-github/TrianguLair/blob/main/docs/nextcloud-app.md#how-it-works</developer>
+	</documentation>
 	<category>social</category>
 	<category>organization</category>
+	<website>https://github.com/ndx1905-github/TrianguLair</website>
+	<bugs>https://github.com/ndx1905-github/TrianguLair/issues</bugs>
+	<repository type="git">https://github.com/ndx1905-github/TrianguLair.git</repository>
+	<screenshot>https://raw.githubusercontent.com/ndx1905-github/TrianguLair/main/docs/screenshots/nextcloud-map.png</screenshot>
+	<screenshot>https://raw.githubusercontent.com/ndx1905-github/TrianguLair/main/docs/screenshots/nextcloud-place.png</screenshot>
+	<screenshot>https://raw.githubusercontent.com/ndx1905-github/TrianguLair/main/docs/screenshots/nextcloud-settings.png</screenshot>
 	<dependencies>
 		<php min-version="8.1"/>
 		<nextcloud min-version="28" max-version="36"/>

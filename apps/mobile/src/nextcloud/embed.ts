@@ -49,6 +49,20 @@ export function isEmbedded(): boolean {
   return host() !== null;
 }
 
+/**
+ * The language of the Nextcloud page around (`<html lang="fr">`, the user's Nextcloud language),
+ * null when not in Nextcloud. Used when the app's language is "auto" (src/i18n).
+ */
+export function hostLanguage(): string | null {
+  const h = host();
+  try {
+    const lang = (h?.document.documentElement as { getAttribute?: (n: string) => string | null } | undefined)?.getAttribute?.('lang');
+    return lang && /^[a-z]{2,3}([-_][a-z0-9]+)*$/i.test(lang) ? lang.replace('_', '-') : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The Nextcloud theme of the page around: true dark, false light, null not in Nextcloud (or unknown). */
 export function hostIsDark(): boolean | null {
   const h = host();

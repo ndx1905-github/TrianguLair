@@ -8,10 +8,13 @@ declare(strict_types=1);
 
 namespace OCA\TrianguLair\AppInfo;
 
+use OCA\TrianguLair\Listener\SabreListener;
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
 use OCP\AppFramework\Bootstrap\IRegistrationContext;
+use OCP\BeforeSabrePubliclyLoadedEvent;
+use OCP\SabrePluginEvent;
 
 class Application extends App implements IBootstrap {
 	public const APP_ID = 'triangulair';
@@ -25,6 +28,9 @@ class Application extends App implements IBootstrap {
 
 	public function register(IRegistrationContext $context): void {
 		// Controllers, services and settings are found by autowiring and appinfo/info.xml.
+		// CORS for friends reading a TrianguLair folder's public link (lib/Dav/FriendsCorsPlugin.php).
+		$context->registerEventListener(BeforeSabrePubliclyLoadedEvent::class, SabreListener::class);
+		$context->registerEventListener(SabrePluginEvent::class, SabreListener::class);
 	}
 
 	public function boot(IBootContext $context): void {
