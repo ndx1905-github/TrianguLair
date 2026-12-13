@@ -57,6 +57,11 @@ echo "   Nextcloud $version"
 docker cp "$APP" "$NAME:/var/www/html/custom_apps/triangulair"
 docker exec "$NAME" chown -R www-data:www-data /var/www/html/custom_apps/triangulair
 occ app:enable triangulair
+# The web server's own memory cache (APCu) may still hold the route list from before the app was
+# enabled (seen on Nextcloud 35, where `occ router:list` lists the routes but the web answers 404):
+# restart it, as after an upgrade.
+docker restart "$NAME" >/dev/null
+for _ in $(seq 1 60); do curl -fsS "$BASE/status.php" >/dev/null 2>&1 && break; sleep 2; done
 check "app enabled" sh -c "docker exec -u www-data $NAME php occ app:list --output=json | grep -q '\"triangulair\"'"
 
 W="$BASE/index.php/apps/triangulair/web"
