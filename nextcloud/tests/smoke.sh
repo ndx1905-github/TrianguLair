@@ -118,7 +118,8 @@ code=$(curl -sS -o "$TMP/page.html" -w '%{http_code}' -u "$ADMIN:$PASS" "$BASE/i
 [ "$code" = 200 ] && ok "Nextcloud page: 200" || ko "Nextcloud page: $code"
 check "Nextcloud page: the frame" grep -q 'id="triangulair-frame" src="/index.php/apps/triangulair/web/"' "$TMP/page.html"
 
-# Config: anonymous, then with the account (Basic auth, as a phone's app password).
+# Config: anonymous, then with the account (Basic auth, as a phone's app password). The cookie jar
+# follows the session Nextcloud renews at each Basic-auth login (its CSRF token lives in it).
 check "config anonymous: no user" sh -c "curl -fsS '$BASE/index.php/apps/triangulair/api/v1/config' | jq -e '.app == \"triangulair\" and .user == null'"
 curl -fsS -u "$ADMIN:$PASS" -H 'X-Requested-With: XMLHttpRequest' -c "$TMP/jar2" "$BASE/index.php/apps/triangulair/api/v1/config" -o "$TMP/config.json"
 check "config with an account: uid" jq -e --arg u "$ADMIN" '.user.uid == $u' "$TMP/config.json"
@@ -126,7 +127,7 @@ check "config with an account: WebDAV folder" jq -e --arg u "$ADMIN" '.user.davU
 
 # The public link (POST share, with the session's CSRF token).
 token=$(jq -r '.user.requestToken' "$TMP/config.json")
-curl -sS -u "$ADMIN:$PASS" -b "$TMP/jar2" -H "requesttoken: $token" -H 'X-Requested-With: XMLHttpRequest' -X POST "$BASE/index.php/apps/triangulair/api/v1/share" -o "$TMP/share.json" -w '%{http_code}\n' > "$TMP/share.code" || true
+curl -sS -u "$ADMIN:$PASS" -b "$TMP/jar2" -c "$TMP/jar2" -H "requesttoken: $token" -H 'X-Requested-With: XMLHttpRequest' -X POST "$BASE/index.php/apps/triangulair/api/v1/share" -o "$TMP/share.json" -w '%{http_code}\n' > "$TMP/share.code" || true
 echo "   share: HTTP $(cat "$TMP/share.code") $(cat "$TMP/share.json")"
 if [ "${version:-0}" -ge 29 ]; then
   read_url=$(jq -r '.share.readUrl // empty' "$TMP/share.json")
@@ -144,10 +145,10 @@ else
 fi
 
 # The personal setting: another folder.
-curl -sS -u "$ADMIN:$PASS" -b "$TMP/jar2" -H "requesttoken: $token" -H 'X-Requested-With: XMLHttpRequest' -H 'Content-Type: application/json' \
+curl -sS -u "$ADMIN:$PASS" -b "$TMP/jar2" -c "$TMP/jar2" -H "requesttoken: $token" -H 'X-Requested-With: XMLHttpRequest' -H 'Content-Type: application/json' \
   -X PUT -d '{"folder":"Apps/Places"}' "$BASE/index.php/apps/triangulair/api/v1/settings" -o "$TMP/settings.json" || true
 check "settings: folder saved" jq -e '.user.folder == "Apps/Places" and (.user.davUrl | endswith("/Apps/Places/"))' "$TMP/settings.json"
-code=$(curl -sS -o /dev/null -w '%{http_code}' -u "$ADMIN:$PASS" -b "$TMP/jar2" -H "requesttoken: $token" -H 'Content-Type: application/json' -X PUT -d '{"folder":"../x"}' "$BASE/index.php/apps/triangulair/api/v1/settings")
+code=$(curl -sS -o /dev/null -w '%{http_code}' -u "$ADMIN:$PASS" -b "$TMP/jar2" -c "$TMP/jar2" -H "requesttoken: $token" -H 'Content-Type: application/json' -X PUT -d '{"folder":"../x"}' "$BASE/index.php/apps/triangulair/api/v1/settings")
 [ "$code" = 400 ] && ok "settings: \"../x\" refused" || ko "settings: \"../x\" answered $code"
 check "settings page renders" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' | grep -q 'triangulair-settings'"
 

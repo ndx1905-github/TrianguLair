@@ -40,7 +40,8 @@ cd apps/mobile && npm ci --workspaces=false && npm run build:nextcloud   # → b
 
 ### Remove
 
-`occ app:remove triangulair` deletes the app and its settings (every user's folder choice and Ollama address). Your
+`occ app:remove triangulair` deletes the app and its settings (every user's folder choice and Ollama address;
+Nextcloud runs the app's uninstall step when it is disabled, too, so disabling it also resets them). Your
 users' TrianguLair folders are their own files (encrypted) and are kept, with their public links: each user decides
 what to delete. Phones' app passwords stay in Settings › Security › Devices & sessions until revoked.
 

@@ -14,7 +14,7 @@ use OCP\Migration\IOutput;
 use OCP\Migration\IRepairStep;
 
 /**
- * Run when the app is removed (`occ app:remove triangulair`): deletes the app's settings and every
+ * Run when the app is disabled or removed (Nextcloud runs uninstall steps on both): deletes the app's settings and every
  * user's TrianguLair preferences (folder, Ollama server). The users' TrianguLair folders are their
  * own files (encrypted) and are kept, with their public links: each user decides what to delete.
  * Phones' app passwords are Nextcloud's own (Settings › Security › Devices & sessions).
