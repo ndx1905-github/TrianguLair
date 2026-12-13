@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.27] - 2026-12-13
+
+Friends' places look like mine: same card, comments together at the top, full-colour pins, tags merged without names, "Add to my places" copies everything shared.
+
 ### Changed
 
 - **A friend's place card looks like mine**: "Place · Saved by Alex", everyone's comments together at the top under their author ("Alex's comment", rating, long ones folded), their tags in their colours with their path ("Restaurant › Thaï"), practical details, website and phone; several friends: each one's tags under their comment.
