@@ -1,0 +1,27 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+#triangulair-settings .triangulair-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+#triangulair-settings .triangulair-row input[type='text'],
+#triangulair-settings .triangulair-row input[type='url'] {
+	width: 320px;
+	max-width: 100%;
+}
+
+#triangulair-settings .triangulair-msg {
+	color: var(--color-text-maxcontrast);
+}
+
+#triangulair-settings .triangulair-msg.error {
+	color: var(--color-error);
+}
+
+#triangulair-settings .triangulair-hosts {
+	list-style: disc;
+	margin-inline-start: 24px;
+	color: var(--color-text-maxcontrast);
+}

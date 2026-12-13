@@ -72,6 +72,7 @@ import { slotFiles } from '../devices/channel';
 import { JOURNAL_KEY, addEntry, diffSaves, markReverted, ownSaves, revertChange, type JournalEntry, type SaveMap } from '../devices/journal';
 import { MAX_CONTACT_NAME, VALUE_CONTACT_NAMES, VALUE_PROFILE, VALUE_STORAGE } from '../devices/sessions';
 import { parseConfig, sameWriteTarget, type StorageConfig } from '../storage/config';
+import { isSessionConfig } from '../nextcloud/storage';
 import type { OpenInvitationSummary, StorageAccess, StorageMoveHooks } from '../storage/interfaces';
 import type { SyncKeys } from './keys';
 import { confirmInFilter } from '../lists/sharing';
@@ -396,7 +397,8 @@ export class SyncController implements StorageMoveHooks {
       written[key] = c;
     };
     const cfg = this.d.access.config();
-    if (cfg) put(VALUE_STORAGE, cfg);
+    // Settings that write with the browser's Nextcloud session hold no credentials for other devices.
+    if (cfg && !isSessionConfig(cfg)) put(VALUE_STORAGE, cfg);
     const name = this.d.author?.();
     if (name) put(VALUE_PROFILE, { name });
     const names = this.contactNames(engine);
@@ -443,7 +445,8 @@ export class SyncController implements StorageMoveHooks {
   private async afterOwn(engine: SyncEngine, report: SyncReport): Promise<void> {
     const own = engine.own;
     const cfg = this.d.access.config();
-    if (!own || !cfg || !this.d.onStorageValue || report.wiped) return;
+    // The browser's Nextcloud session needs no credentials from the vault (src/nextcloud/storage.ts).
+    if (!own || !cfg || !this.d.onStorageValue || report.wiped || isSessionConfig(cfg)) return;
     let value: unknown;
     const auth = report.problems.some((p) => p.about === 'own' && p.problem.kind === 'auth');
     if (auth) {
@@ -463,7 +466,7 @@ export class SyncController implements StorageMoveHooks {
     } catch {
       return;
     }
-    if (!sameWriteTarget(next, cfg) || canonicalize(next as never) === canonicalize(cfg as never)) return;
+    if (isSessionConfig(next) || !sameWriteTarget(next, cfg) || canonicalize(next as never) === canonicalize(cfg as never)) return;
     const written = this.d.state.get<Record<string, string>>(WRITTEN_KEY) ?? {};
     if (!auth && written[VALUE_STORAGE] !== canonicalize(cfg as never)) return; // my own change, not written yet
     try {
@@ -584,7 +587,7 @@ export class SyncController implements StorageMoveHooks {
       // The app values are reset to this device's (devices review F-01): what a lost device planted goes.
       const values: Record<string, unknown> = {};
       const cfg = this.d.access.config();
-      if (cfg) values[VALUE_STORAGE] = cfg;
+      if (cfg && !isSessionConfig(cfg)) values[VALUE_STORAGE] = cfg;
       const name = this.d.author?.();
       if (name) values[VALUE_PROFILE] = { name };
       const names = this.contactNames(engine);

@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<!--
+  TrianguLair for Nextcloud. SPDX-License-Identifier: MPL-2.0
+  The version is set from apps/mobile/app.json (or the release version) by scripts/build.mjs.
+  max-version: the latest Nextcloud release (35) + 1.
+-->
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
+	<id>triangulair</id>
+	<name>TrianguLair</name>
+	<summary>Your favorite places, shared with your friends, end-to-end encrypted.</summary>
+	<description><![CDATA[TrianguLair keeps your favorite places (restaurants, shops, walks…) on a map, with your notes, and shares them with the friends you choose. Everything is encrypted on your devices before it is stored: your Nextcloud only keeps encrypted files.
+
+- Your places are kept in a folder of your Nextcloud files (TrianguLair by default), with nothing to set up.
+- Your friends read what you share through a read-only public link of that folder.
+- Add your phone with a QR code: it gets its own app password, which you can revoke at any time.
+
+The map and the place search use third-party services, called by your browser: OpenFreeMap (base map), Overpass, Photon and Nominatim (OpenStreetMap data and search), Wikimedia (photos of places), and your own Ollama server if you set one for translations. See the privacy section of the app's settings.]]></description>
+	<version>0.9.0</version>
+	<licence>MPL-2.0</licence>
+	<author>TrianguLair contributors</author>
+	<namespace>TrianguLair</namespace>
+	<category>social</category>
+	<category>organization</category>
+	<dependencies>
+		<php min-version="8.1"/>
+		<nextcloud min-version="28" max-version="36"/>
+	</dependencies>
+	<repair-steps>
+		<uninstall>
+			<step>OCA\TrianguLair\Migration\Uninstall</step>
+		</uninstall>
+	</repair-steps>
+	<settings>
+		<personal>OCA\TrianguLair\Settings\Personal</personal>
+		<personal-section>OCA\TrianguLair\Settings\PersonalSection</personal-section>
+	</settings>
+	<navigations>
+		<navigation>
+			<name>TrianguLair</name>
+			<route>triangulair.page.index</route>
+			<icon>app.svg</icon>
+		</navigation>
+	</navigations>
+</info>

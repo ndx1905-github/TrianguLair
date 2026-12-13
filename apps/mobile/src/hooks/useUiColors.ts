@@ -2,6 +2,8 @@ import { createContext, createElement, useContext, useEffect, useMemo, useState,
 import { useColorScheme } from 'react-native';
 
 import { getSetting, setSetting } from '../data/deviceSettings';
+import { hostIsDark } from '../nextcloud/embed';
+import { NEXTCLOUD_BUILD } from '../nextcloud/env';
 import { DARK, LIGHT, type UiColors } from '../theme/colors';
 import { resolveDark, type ThemeMode } from '../theme/themeMode';
 
@@ -19,8 +21,23 @@ function savedMode(): ThemeMode {
 }
 
 /** Holds the theme preference (auto / light / dark), kept per device. */
+/**
+ * Inside the Nextcloud page (Nextcloud build in a frame of it): Nextcloud's theme stands for the
+ * system's, so "Auto" follows the light or dark theme chosen in Nextcloud (src/nextcloud/embed.ts).
+ */
+function useHostScheme(): 'dark' | 'light' | null {
+  const [host] = useState<'dark' | 'light' | null>(() => {
+    if (!NEXTCLOUD_BUILD) return null;
+    const dark = hostIsDark();
+    return dark === null ? null : dark ? 'dark' : 'light';
+  });
+  return host;
+}
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const system = useColorScheme();
+  const host = useHostScheme();
+  const scheme = useColorScheme();
+  const system = host ?? scheme;
   const [mode, setModeState] = useState<ThemeMode>(savedMode);
   const value = useMemo(
     () => ({

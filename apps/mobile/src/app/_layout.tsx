@@ -12,6 +12,8 @@ import { ThemeProvider, useIsDark, useUiColors } from '../hooks/useUiColors';
 import { I18nProvider } from '../i18n';
 import { IdentityProvider } from '../identity/IdentityProvider';
 import { LockProvider } from '../identity/LockGate';
+import { NextcloudAutoStorage } from '../nextcloud/NextcloudStorage';
+import { NEXTCLOUD_BUILD } from '../nextcloud/env';
 import { StatusBarBand } from '../pwa/StatusBarBand';
 import { PwaUpdatePrompt } from '../pwa/UpdatePrompt';
 import { SaveFailedPrompt } from '../data/SaveFailedPrompt';
@@ -74,6 +76,7 @@ export default function RootLayout() {
                     <ClipboardLinkPrompt />
                     <PwaUpdatePrompt />
                     <SaveFailedPrompt />
+                    {NEXTCLOUD_BUILD && <NextcloudAutoStorage />}
                   </LockProvider>
                 </ContactsProvider>
               </AppStateProvider>

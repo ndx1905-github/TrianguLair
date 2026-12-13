@@ -256,11 +256,18 @@ export class LinkSender extends Machine<LinkSenderState> {
     }
   }
 
-  /** The new device picked its approval up (it deletes the file): list it now. */
+  /**
+   * The new device picked its approval up (it deletes the file): list it now. While waiting, also
+   * looks for a request the new device dropped next to the invitation itself (`transfer/<slot>.req`):
+   * a phone added from the Nextcloud app can write to my storage with its own app password before
+   * it has my keys (src/nextcloud/pairing.ts), so there is no link to send back. It is checked
+   * exactly as a pasted request link: the number on both screens decides.
+   */
   async poll(): Promise<void> {
     const s = this.s;
     if (s.phase === 'waiting' || s.phase === 'request') {
-      if (this.now() >= s.expiresAt) await this.expire();
+      if (this.now() >= s.expiresAt) return this.expire();
+      if (s.phase === 'waiting' && this.key) await this.pollRequestFile();
       return;
     }
     if (s.phase !== 'sent') return;
@@ -270,6 +277,20 @@ export class LinkSender extends Machine<LinkSenderState> {
       return; // try again
     }
     if (this.now() >= s.expiresAt) await this.expire();
+  }
+
+  private async pollRequestFile(): Promise<void> {
+    const path = slotFiles(this.slot).request;
+    let g;
+    try {
+      g = await this.d.storage.get(path, { maxBytes: MAX_FILE });
+    } catch {
+      return; // try again
+    }
+    if (!g || this.s.phase !== 'waiting') return;
+    this.received(encodeRequestLink(this.slot, g.data));
+    // Not a request of this transfer: removed, so that the next one can come.
+    if (this.s.phase === 'waiting') await quietDelete(this.d.storage, path);
   }
 
   private async finish(): Promise<void> {
@@ -469,6 +490,8 @@ export async function readVaultValues(adapter: StorageAdapter, sharing: SharingK
   try {
     const v = book.value<unknown>(VALUE_STORAGE, trust)?.value;
     storage = v ? parseConfig(v) : null;
+    // Written with a browser's Nextcloud session (src/nextcloud): no credentials to take.
+    if (storage?.kind === 'webdav' && storage.nextcloud?.session) storage = null;
   } catch {
     storage = null;
   }
@@ -535,6 +558,18 @@ export class LinkReceiver extends Machine<LinkReceiverState> {
     const sealed = sealRequest({ device: pub.device, box: pub.box, name: this.deviceName }, invite.key, invite.slot);
     this.ctx = { invite, reader };
     this.set({ phase: 'waiting', requestLink: encodeRequestLink(invite.slot, sealed), fingerprint: this.fingerprint });
+  }
+
+  /**
+   * While waiting, with write access to the storage already (a phone added from the Nextcloud app,
+   * src/nextcloud/pairing.ts): drops the request next to the invitation, where the old device looks
+   * for it (`LinkSender.poll`), instead of a link the user sends back.
+   */
+  async dropRequest(storage: StorageAdapter): Promise<void> {
+    const s = this.s;
+    if (s.phase !== 'waiting' || !this.ctx) return;
+    const r = parseRequestLink(s.requestLink);
+    await storage.put(slotFiles(r.slot).request, r.sealed, { contentType: 'application/octet-stream' });
   }
 
   /** Looks for the old device's approval (every few seconds while waiting). */

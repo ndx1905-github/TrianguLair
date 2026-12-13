@@ -9,9 +9,10 @@ name: Release
 #    0.9.0-beta.1, its numeric core 0.9.0 (iOS only accepts digits and dots there);
 # 2. builds the Android APK and the unsigned iOS .ipa with native-android.yml and native-ios.yml,
 #    and the installable web app (PWA, docs/self-host-web.md) twice: for a sub-path (/triangulair/)
-#    and for the root of a domain;
+#    and for the root of a domain,
+#    and the Nextcloud app archive (docs/nextcloud-app.md);
 # 3. creates the tag v<version> on the commit it built and a GitHub Release with the APK, the
-#    .ipa, the two web zips, SHA256SUMS.txt and the CHANGELOG.md section as notes.
+#    .ipa, the two web zips, the Nextcloud app, SHA256SUMS.txt and the CHANGELOG.md section as notes.
 #
 # A tag created with the GITHUB_TOKEN does not trigger other workflows, so the tag does not start
 # a second pair of native builds. Uses macOS minutes (the iOS build): run it only to publish.
@@ -171,9 +172,64 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The Nextcloud app (docs/nextcloud-app.md): triangulair-<version>.tar.gz, one folder `triangulair`
+  # to extract into the server's custom_apps folder. Unsigned for now (install by hand).
+  nextcloud:
+    name: Nextcloud app
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - run: npm ci --workspaces=false
+      - name: PHP lint
+        run: find ../../nextcloud -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Build the archive
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: npm run build:nextcloud -- --version "$VERSION"
+      # Optional, later: the app store's signature of the archive. Runs only when a repository secret
+      # NC_APP_SIGNING_KEY holds the app's private key (PEM, from the app store's certificate
+      # request); without it the archive is published unsigned. No secret is created by this workflow.
+      - name: Is there a signing key?
+        id: signing
+        env:
+          NC_APP_SIGNING_KEY: ${{ secrets.NC_APP_SIGNING_KEY }}
+        run: if [ -n "$NC_APP_SIGNING_KEY" ]; then echo "enabled=yes" >> "$GITHUB_OUTPUT"; fi
+      - name: Sign the archive (only with the NC_APP_SIGNING_KEY secret)
+        if: steps.signing.outputs.enabled == 'yes'
+        env:
+          NC_APP_SIGNING_KEY: ${{ secrets.NC_APP_SIGNING_KEY }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          umask 077
+          key="$(mktemp)"
+          printf '%s\n' "$NC_APP_SIGNING_KEY" > "$key"
+          openssl dgst -sha512 -sign "$key" "../../build/nextcloud/triangulair-$VERSION.tar.gz" | openssl base64 -A > "../../build/nextcloud/triangulair-$VERSION.tar.gz.sig"
+          rm -f "$key"
+      - name: Upload the Nextcloud app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: TrianguLair-nextcloud-${{ github.sha }}
+          path: |
+            build/nextcloud/triangulair-*.tar.gz
+            build/nextcloud/triangulair-*.tar.gz.sig
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: Tag and GitHub Release
-    needs: [prepare, android, ios, web]
+    needs: [prepare, android, ios, web, nextcloud]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -198,6 +254,12 @@ jobs:
           name: TrianguLair-web-${{ github.sha }}
           path: dl/web
 
+      - name: Download the Nextcloud app
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: TrianguLair-nextcloud-${{ github.sha }}
+          path: dl/nextcloud
+
       - name: Download the release notes
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -212,7 +274,8 @@ jobs:
           cp dl/android/TrianguLair.apk "release/TrianguLair-$VERSION.apk"
           cp dl/ios/TrianguLair-unsigned.ipa "release/TrianguLair-$VERSION-unsigned.ipa"
           cp "dl/web/TrianguLair-web-$VERSION.zip" "dl/web/TrianguLair-web-$VERSION-root.zip" release/
-          (cd release && sha256sum -- *.apk *.ipa *.zip > SHA256SUMS.txt)
+          cp dl/nextcloud/triangulair-*.tar.gz* release/
+          (cd release && sha256sum -- *.apk *.ipa *.zip *.tar.gz > SHA256SUMS.txt)
           cat release/SHA256SUMS.txt
           {
             cat dl/notes/notes.md
@@ -223,6 +286,7 @@ jobs:
             echo "- \`TrianguLair-$VERSION-unsigned.ipa\`: iPhone, unsigned: install it with Sideloadly or AltStore and a free Apple ID (re-sign every 7 days)."
             echo "- \`TrianguLair-web-$VERSION-root.zip\`: the web app (installable, works offline) for the root of a domain, e.g. https://triangulair.example.org/. Host it yourself: see docs/self-host-web.md. On an iPhone: Safari › Share › Add to Home Screen, no re-signing."
             echo "- \`TrianguLair-web-$VERSION.zip\`: the same, built for the sub-path /triangulair/, e.g. https://cloud.example.org/triangulair/."
+            echo "- \`triangulair-$VERSION.tar.gz\`: the Nextcloud app (Nextcloud 28 to 35): extract it into the server's custom_apps folder, then \`occ app:enable triangulair\`. See docs/nextcloud-app.md."
             echo "- \`SHA256SUMS.txt\`: SHA-256 checksums (\`sha256sum -c SHA256SUMS.txt\`)."
             echo
             echo '```'
@@ -260,5 +324,7 @@ jobs:
             "release/TrianguLair-$VERSION-unsigned.ipa" \
             "release/TrianguLair-web-$VERSION.zip" \
             "release/TrianguLair-web-$VERSION-root.zip" \
+            "release/triangulair-$VERSION.tar.gz" \
+            $(ls release/triangulair-*.tar.gz.sig 2>/dev/null) \
             release/SHA256SUMS.txt
           gh release view "v$VERSION" --json url --jq '"Release: " + .url' >> "$GITHUB_STEP_SUMMARY"
