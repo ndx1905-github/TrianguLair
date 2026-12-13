@@ -7,6 +7,12 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.26] - 2026-12-13
+
+TrianguLair as a Nextcloud app: from the Nextcloud menu, storage with nothing to set up, phone added by QR code.
+
+### Added
+
 - **TrianguLair as a Nextcloud app (Nextcloud 28 to 35)**: opens from the Nextcloud menu, keeps your places in a folder of your files with nothing to set up, and adds your phone with a QR code and its own revocable app password ([docs/nextcloud-app.md](docs/nextcloud-app.md)).
 
 ## [0.9.0-beta.25] - 2026-12-07
