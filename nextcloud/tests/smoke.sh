@@ -20,15 +20,11 @@ TMP="$(mktemp -d)"
 failures=0
 
 [ -f "$APP/appinfo/info.xml" ] && [ -f "$APP/web/index.html" ] || { echo "Build the app first: cd apps/mobile && npm run build:nextcloud"; exit 1; }
-# A copy the container may delete (occ app:remove), readable by its web server.
-mkdir -p "$TMP/apps"
-cp -r "$APP" "$TMP/apps/triangulair"
-chmod -R a+rwX "$TMP/apps"
 
 cleanup() {
   if [ "$failures" -gt 0 ]; then docker logs "$NAME" 2>&1 | tail -n 40 || true; fi
   docker rm -f "$NAME" >/dev/null 2>&1 || true
-  rm -rf "$TMP" 2>/dev/null || sudo rm -rf "$TMP" 2>/dev/null || true
+  rm -rf "$TMP"
 }
 trap cleanup EXIT
 
@@ -46,8 +42,7 @@ header() { # <file> <name>: a response header's value
 echo "== $IMAGE"
 docker run -d --name "$NAME" -p "$PORT:80" \
   -e SQLITE_DATABASE=nextcloud -e NEXTCLOUD_ADMIN_USER="$ADMIN" -e NEXTCLOUD_ADMIN_PASSWORD="$PASS" \
-  -e NEXTCLOUD_TRUSTED_DOMAINS=localhost \
-  -v "$TMP/apps/triangulair:/var/www/html/custom_apps/triangulair" "$IMAGE" >/dev/null
+  -e NEXTCLOUD_TRUSTED_DOMAINS=localhost "$IMAGE" >/dev/null
 
 for _ in $(seq 1 120); do
   if curl -fsS "$BASE/status.php" 2>/dev/null | grep -q '"installed":true'; then break; fi
@@ -57,6 +52,10 @@ curl -fsS "$BASE/status.php" | grep -q '"installed":true' || { ko "Nextcloud did
 version=$(curl -fsS "$BASE/status.php" | sed -n 's/.*"version":"\([0-9]*\)\..*/\1/p')
 echo "   Nextcloud $version"
 
+# Copied in once Nextcloud is installed (a volume there would leave custom_apps to root), owned by
+# the web server, as an administrator extracting the archive would (occ app:remove deletes it).
+docker cp "$APP" "$NAME:/var/www/html/custom_apps/triangulair"
+docker exec "$NAME" chown -R www-data:www-data /var/www/html/custom_apps/triangulair
 occ app:enable triangulair
 check "app enabled" sh -c "docker exec -u www-data $NAME php occ app:list --output=json | grep -q '\"triangulair\"'"
 
