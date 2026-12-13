@@ -127,6 +127,58 @@ class FolderService {
 		return null;
 	}
 
+	/** Tokens of the folder links the app handed out, newest last (kept across folder changes). */
+	private const TOKENS_KEY = 'share_tokens';
+	private const TOKENS_KEPT = 10;
+
+	/** @return list<string> */
+	private function knownTokens(string $uid): array {
+		$v = json_decode($this->config->getUserValue($uid, Application::APP_ID, self::TOKENS_KEY, '[]'), true);
+		return is_array($v) ? array_values(array_filter($v, 'is_string')) : [];
+	}
+
+	private function rememberToken(string $uid, ?IShare $share): void {
+		$token = $share?->getToken();
+		if ($token === null || $token === '') {
+			return;
+		}
+		$tokens = $this->knownTokens($uid);
+		if (in_array($token, $tokens, true)) {
+			return;
+		}
+		$tokens[] = $token;
+		$this->config->setUserValue($uid, Application::APP_ID, self::TOKENS_KEY, json_encode(array_slice($tokens, -self::TOKENS_KEPT)));
+	}
+
+	/**
+	 * Whether a public link is one friends' apps read: a read-only, password-less, downloadable,
+	 * unexpired link (Nextcloud refuses expired ones) of the owner's TrianguLair folder, or a link
+	 * the app handed out before the owner chose another folder (friends keep the old read address
+	 * until the owner's app publishes the new one). Used for CORS (lib/Dav/FriendsCorsPlugin.php).
+	 */
+	public function isFriendsShare(string $token): bool {
+		try {
+			$share = $this->shareManager->getShareByToken($token);
+		} catch (\Throwable) {
+			return false;
+		}
+		if ($share->getShareType() !== IShare::TYPE_LINK
+			|| $share->getPermissions() !== Constants::PERMISSION_READ
+			|| ($share->getPassword() !== null && $share->getPassword() !== '')
+			|| $share->getHideDownload()) {
+			return false;
+		}
+		$owner = $share->getSharedBy();
+		if (in_array($token, $this->knownTokens($owner), true)) {
+			return true;
+		}
+		try {
+			return $this->existingFolder($owner)?->getId() === $share->getNodeId();
+		} catch (\Throwable) {
+			return false;
+		}
+	}
+
 	/** @return array{readUrl: ?string, shareUrl: ?string, expiration: ?string, problem: ?string} */
 	private function describe(?IShare $share, ?string $problem): array {
 		$token = $share?->getToken();
@@ -146,6 +198,7 @@ class FolderService {
 	public function shareStatus(string $uid): array {
 		$folder = $this->existingFolder($uid);
 		$share = $folder !== null ? $this->usableShare($uid, $folder) : null;
+		$this->rememberToken($uid, $share);
 		return $this->describe($share, $share === null ? $this->policyProblem() : null);
 	}
 
@@ -166,6 +219,7 @@ class FolderService {
 					->setSharedBy($uid);
 				$share = $this->shareManager->createShare($share);
 			}
+			$this->rememberToken($uid, $share);
 			return $this->describe($share, null);
 		} catch (\Throwable $e) {
 			$this->logger->warning('TrianguLair: could not make the public link of the folder', ['exception' => $e, 'app' => Application::APP_ID]);

@@ -11,6 +11,11 @@ Nextcloud and wires it to it:
 - **Add your phone with a QR code**: Settings › Devices › Add a device › My phone. The phone opens TrianguLair from
   your Nextcloud, gets **its own app password** with one tap ("Grant access"), and your computer confirms with the
   number shown on the phone.
+- **Friends read your shared places from anywhere**: the app answers the CORS requests of friends' browsers for
+  your TrianguLair folder's public link, so friends whose TrianguLair runs on another address can read it, with no
+  server rule to add (see [CORS for friends](#cors-for-friends)).
+- **In your language**: the settings page and messages follow your Nextcloud language (English and French for now),
+  and the web app inside Nextcloud uses it too when its own language is "Automatic".
 - **A public address** for phones and friends: `https://cloud.example.org/index.php/apps/triangulair/web/` (with
   your Nextcloud's address). The links TrianguLair hands out (invitations, lists) use it.
 
@@ -21,7 +26,7 @@ devices and says so in its settings.
 
 ## Install by hand
 
-The app is not in the Nextcloud app store yet. Each GitHub Release has `TrianguLair-nextcloud-app-<version>.tar.gz` (unsigned for
+The app is not in the Nextcloud app store yet (see [App store readiness](#app-store-readiness)). Each GitHub Release has `TrianguLair-nextcloud-app-<version>.tar.gz` (unsigned for
 now), one folder `triangulair`:
 
 ```sh
@@ -86,6 +91,50 @@ occ config:app:set triangulair csp_extra_hosts --value="https://ollama.example.o
 
 Each user can also add their own Ollama server in Nextcloud › Settings › TrianguLair.
 
+## CORS for friends
+
+Friends' apps read your folder's public link anonymously over public WebDAV,
+`https://cloud.example.org/public.php/dav/files/<token>/…` (Nextcloud 29 and later). When their TrianguLair runs on
+another address (another Nextcloud, a self-hosted web app), their browser only lets it read the answers if your
+server sends CORS headers. The app sends them itself (`lib/Dav/FriendsCorsPlugin.php`):
+
+- **only for the links the app made for a TrianguLair folder**: the folder's current read-only, password-less link,
+  or a link the app handed out for a previous folder (friends keep the old address until your app publishes the new
+  one). Any other public link of your Nextcloud gets no CORS header;
+- **only for reading**: `GET`, `HEAD`, `PROPFIND` get `Access-Control-Allow-Origin: *` and
+  `Access-Control-Expose-Headers: ETag, OC-ETag, Content-Length, Content-Range, Content-Type, Last-Modified,
+  Accept-Ranges, DAV`; their preflight (`OPTIONS` asking for one of them) is answered `204` with
+  `Access-Control-Allow-Methods: GET, HEAD, PROPFIND, OPTIONS`, `Access-Control-Allow-Headers: Depth, Range,
+  If-None-Match, If-Modified-Since, Content-Type, X-Requested-With` and `Access-Control-Max-Age: 3600`. Writes
+  (`PUT`, `DELETE`, `MOVE`…) and their preflight get no CORS header, so a browser refuses them from another origin;
+- never `Access-Control-Allow-Credentials`: friends' apps send no password and no cookie (the reader uses plain
+  `GET` and `HEAD`, without any header that needs a preflight). The folder holds only encrypted files.
+
+How: a Sabre plugin added to Nextcloud's public WebDAV server. On Nextcloud 31 and later through
+`OCP\BeforeSabrePubliclyLoadedEvent`, which `public.php/dav` dispatches before authentication, so the preflight is
+answered there. On Nextcloud 29 and 30, `public.php/dav` does not dispatch that event (only the older
+`public.php/webdav` does), so the plugin is added through `OCP\SabrePluginEvent`, which that server dispatches once
+the link is authenticated; the preflight is then answered before Sabre's own `OPTIONS`. (A preflight is never
+needed by the reader itself; on those versions it also requires the default "allow outgoing federated shares"
+setting, as any non-`GET` anonymous request to `public.php/dav` does.) An app route serving the files was not needed.
+
+**If you added a CORS rule for `/public.php/dav/` to your web server by hand** (earlier versions of this guide or of
+[self-host-web.md](self-host-web.md)), remove it: with nginx's `add_header` the header would be sent twice, which
+browsers reject, and the rule opened every public link, not only TrianguLair's. Keep the rules for
+`/remote.php/dav/` and OCS if a standalone web app writes to this Nextcloud.
+
+## Translations
+
+The PHP side (settings page, messages, the page inside Nextcloud) uses Nextcloud's translation system:
+`$l->t('…')` in `lib/` and `templates/`, translations in `l10n/<lang>.json` (and `l10n/<lang>.js`, the same in
+Nextcloud's script format). English is the source language; French is in `l10n/fr.*`. `npm run build:nextcloud`
+fails if a translated string has no French translation or if the two files differ. The app store listing (name,
+summary, description) has an English and a French version in `appinfo/info.xml` (`lang="fr"`).
+
+The web app inside Nextcloud uses the user's Nextcloud language (the `lang` of the Nextcloud page around it) when its
+own language is "Automatic", before the browser's languages; a language the web app does not have falls back to
+those.
+
 ## Phones
 
 1. On the computer, in TrianguLair: **Settings › Devices › Add a device › My phone**. A QR code is shown for 15
@@ -128,5 +177,36 @@ longer write to your folder. To also stop it from reading what it already has, d
 - `cd apps/mobile && npm run build:nextcloud`: builds the archive and checks it (no inline script, no `eval`, the
   placeholder base path everywhere, the service worker's file list).
 - `bash nextcloud/tests/smoke.sh nextcloud:30-apache`: installs the built app in a real Nextcloud (Docker) and checks
-  its routes (CSP, service worker scope, caching, config, public link read anonymously, settings, removal). CI runs
-  it on Nextcloud 28 and on the latest Nextcloud (job "nextcloud app (docker)", not a required check).
+  its routes (CSP, service worker scope, caching, config, public link read anonymously, CORS for friends: preflight
+  and reads of the TrianguLair link from `https://friend.example.org`, none on another link or for writes, settings
+  and their French translation, removal). CI runs it on Nextcloud 28 and on the latest Nextcloud (job "nextcloud app
+  (docker)", not a required check), after validating the built `info.xml` against the app store's schema
+  (`xmllint`) and checking the archive's contents.
+- `packages/storage/test/nextcloud-cors.test.ts`: the friend-side reader against those CORS answers, with a fetch that
+  plays a browser's CORS rules.
+
+## App store readiness
+
+Done:
+
+- `appinfo/info.xml`: name, summary and description in English and French, with a privacy section (the third-party
+  services the browser calls and what they see); categories `social` and `organization`; website, bug tracker,
+  repository and documentation links; author "TrianguLair contributors"; screenshots
+  (`docs/screenshots/nextcloud-*.png`, from the fixture build with invented places, through raw.githubusercontent.com
+  on `main`); validated against https://apps.nextcloud.com/schema/apps/info.xsd in CI.
+- The archive: one top-level folder `triangulair`, no `.git`, no tests, no build scripts; `CHANGELOG.md` at its top
+  (the app store shows the published version's section as release notes); `LICENSE`.
+- Translations through Nextcloud's l10n system; Nextcloud 28 to 35 (`max-version` 36).
+
+Left (by the maintainers, not in this repository):
+
+1. **Certificate**: create a private key and a certificate signing request for the app id `triangulair` and submit it
+   to https://github.com/nextcloud/app-certificate-requests (pull request); keep the key secret (a CI secret for
+   signing releases).
+2. **App store account**: log in at https://apps.nextcloud.com (GitHub login) and **register the app id**
+   (`triangulair`) with the certificate and a signature of the app id.
+3. **Sign and upload each release**: sign the app's code before archiving (`occ integrity:sign-app`, which writes
+   `appinfo/signature.json`; Nextcloud checks it for apps from the store), sign the archive
+   (`openssl dgst -sha512 -sign triangulair.key TrianguLair-nextcloud-app-<version>.tar.gz | openssl base64`), and give
+   the store the release's download URL (the GitHub Release asset) with that signature, by hand or from the release
+   workflow through the store's API.

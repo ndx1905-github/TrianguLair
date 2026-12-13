@@ -7,6 +7,7 @@ import { Platform } from 'react-native';
 
 import { FORCED_LOCALE } from '../config';
 import { getSetting, setSetting } from '../data/deviceSettings';
+import { hostLanguage } from '../nextcloud/embed';
 import { pickLocale, translate, type Locale, type Messages, type Params } from './core';
 import { en } from './en';
 import { fr } from './fr';
@@ -47,6 +48,9 @@ function deviceTags(): string[] {
     } catch {
       // ignore
     }
+    // Inside Nextcloud: the user's Nextcloud language first (the page around the frame).
+    const nc = hostLanguage();
+    if (nc) tags.push(nc);
     if (typeof navigator !== 'undefined') tags.push(...(navigator.languages ?? []), navigator.language);
   }
   try {

@@ -26,7 +26,8 @@ const appDir = join(repo, 'apps', 'mobile');
 
 /** Must be WebAssets::PLACEHOLDER. */
 export const PLACEHOLDER = '/triangulair-nextcloud-base';
-const APP_FILES = ['appinfo', 'lib', 'templates', 'js', 'css', 'img'];
+// What the archive holds (tests/ and scripts/ stay out: the app store wants only the app).
+const APP_FILES = ['appinfo', 'lib', 'templates', 'js', 'css', 'img', 'l10n'];
 
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);
@@ -122,15 +123,39 @@ if (!cfg || cfg.base !== PLACEHOLDER) fail('sw.js: unexpected base path');
 for (const f of cfg.files) if (!files.includes(f)) fail(`sw.js precaches a missing file: ${f}`);
 if (!readFileSync(indexPath, 'utf8').includes(`src="${PLACEHOLDER}/_expo/static/js/web/entry-`)) fail('index.html does not load the app from the placeholder base path');
 
-// 5. The app folder and its archive.
+// 5. Translations (l10n/<lang>.json for PHP, .js for scripts, Nextcloud's format): every string the
+// PHP side translates ($l->t('…') in lib/ and templates/) has a French translation, both files agree.
+{
+  const sources = new Set();
+  for (const d of ['lib', 'templates']) {
+    for (const f of listFiles(join(ncDir, d)).filter((x) => x.endsWith('.php'))) {
+      for (const m of readFileSync(join(ncDir, d, f), 'utf8').matchAll(/\$l->t\('((?:[^'\\]|\\.)*)'/g)) sources.add(m[1].replace(/\\(.)/g, '$1'));
+    }
+  }
+  for (const lang of ['fr']) {
+    const json = JSON.parse(readFileSync(join(ncDir, 'l10n', `${lang}.json`), 'utf8'));
+    const js = readFileSync(join(ncDir, 'l10n', `${lang}.js`), 'utf8');
+    const m = /^OC\.L10N\.register\(\s*"triangulair",\s*(\{[\s\S]*\}),\s*"([^"]*)"\);\s*$/.exec(js);
+    if (!m) fail(`l10n/${lang}.js: not OC.L10N.register("triangulair", {…}, "…")`);
+    if (JSON.stringify(JSON.parse(m[1])) !== JSON.stringify(json.translations) || m[2] !== json.pluralForm) fail(`l10n/${lang}.js and l10n/${lang}.json differ`);
+    const missing = [...sources].filter((s) => !json.translations[s]);
+    if (missing.length) fail(`l10n/${lang}.json: no translation for ${missing.map((s) => JSON.stringify(s)).join(', ')}`);
+  }
+}
+
+// 6. The app folder and its archive.
 const target = join(out, 'triangulair');
 rmSync(target, { recursive: true, force: true });
 mkdirSync(target, { recursive: true });
 for (const d of APP_FILES) cpSync(join(ncDir, d), join(target, d), { recursive: true });
 cpSync(join(repo, 'LICENSE'), join(target, 'LICENSE'));
+// The app store shows the section of the version it publishes as the release notes.
+cpSync(join(repo, 'CHANGELOG.md'), join(target, 'CHANGELOG.md'));
 cpSync(exportDir, join(target, 'web'), { recursive: true });
 const infoPath = join(target, 'appinfo', 'info.xml');
 writeFileSync(infoPath, readFileSync(infoPath, 'utf8').replace(/<version>[^<]*<\/version>/, `<version>${version}</version>`));
+
+for (const f of listFiles(target)) if (f.split('/').some((seg) => seg.startsWith('.') || seg === 'tests')) fail(`unexpected file in the archive: ${f}`);
 
 const archive = join(out, `TrianguLair-nextcloud-app-${version}.tar.gz`);
 rmSync(archive, { force: true });

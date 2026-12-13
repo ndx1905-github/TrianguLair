@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Nextcloud app: automatic CORS for friends**: friends whose TrianguLair runs on another address read the TrianguLair folder's public link with no server rule; only that link, only reads (GET, HEAD, PROPFIND and their preflight), never other links or writes. Remove any manual `/public.php/dav/` CORS rule from your web server.
+- **Nextcloud app in your language**: the settings page and messages use Nextcloud's translations (English, French), and the web app inside Nextcloud follows the Nextcloud language when its own is "Automatic".
+- **Nextcloud app ready for the app store**: English and French listing with a privacy section, links, screenshots, `info.xml` validated against the store's schema in CI, release notes in the archive, no tests in it.
+
 ## [0.9.0-beta.27] - 2026-12-13
 
 Friends' places look like mine: same card, comments together at the top, full-colour pins, tags merged without names, "Add to my places" copies everything shared.
