@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.30] - 2026-12-17
+
+Unnamed map places can be tapped; delete a place or mark it "not on OpenStreetMap" from the review; add it to OpenStreetMap; existence status (exists, closed, to check, seen on site) with a filter and a weekly re-check.
+
 - **Every base map icon is tappable when linking to OpenStreetMap**: on the one-by-one review's small map and in "Pick on the map", an icon drawn without a label (no name on OpenStreetMap, or its label hidden by another) is tappable too: the nearest icon within 12 px, on every places layer; an unnamed one shows as "Unnamed café" with its distance, is found on OpenStreetMap by its position and category (not by name), and keeps my name once linked.
 - **Delete a place from the review and the picker**: "Delete this place" in the one-by-one review and in "Link to OpenStreetMap…" (confirmed; the usual trash, with its undo).
 - **"Not on OpenStreetMap", remembered on all my devices**: the mark is stored on my save and synced; the automatic matching never proposes the place again (until "Propose again"), and it shows "Not found — to check".
