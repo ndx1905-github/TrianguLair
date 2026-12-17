@@ -44,4 +44,17 @@ describe('existence of a place', () => {
     expect(needsVisit({ kind: 'exists' })).toBe(false);
     expect(needsVisit(null)).toBe(false);
   });
+
+  it('temporarily closed (works, hours off, an opening date ahead), with the reopening date; acknowledged signs still describe it', () => {
+    const temp = { ...sig('temporarily_closed'), data: { reason: 'opening_date', reopening: '2027-06-15' } } as ClosureSignal;
+    expect(existenceOf({ place: { ...linked, status: 'maybe_closed' }, signals: [temp] })).toEqual({ kind: 'temporarilyClosed', reopening: '2027-06-15' });
+    expect(existenceOf({ place: { ...linked, status: 'maybe_closed' }, signals: [sig('opening_hours_off')] })).toEqual({ kind: 'temporarilyClosed', reopening: null });
+    // "Got it": the status is open again, the sign is kept, marked.
+    expect(existenceOf({ place: linked, signals: [{ ...temp, acknowledged: true }] })).toEqual({ kind: 'temporarilyClosed', reopening: '2027-06-15' });
+    expect(existenceOf({ place: linked, signals: [{ ...sig('lifecycle_prefix'), acknowledged: true }] })).toEqual({ kind: 'closed', confirmed: false });
+    // Gone for good wins over temporary; "I saw it open" afterwards wins over both.
+    expect(existenceOf({ place: { ...linked, status: 'maybe_closed' }, signals: [temp, sig('deleted')] })!.kind).toBe('closed');
+    expect(existenceOf({ place: { ...linked, seenOpenAt: DEC }, signals: [{ ...temp, acknowledged: true }] })).toEqual({ kind: 'seen', at: DEC });
+    expect(needsVisit({ kind: 'temporarilyClosed', reopening: null })).toBe(false);
+  });
 });

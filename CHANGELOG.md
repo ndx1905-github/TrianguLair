@@ -7,6 +7,9 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Edit the shape of a zone**: "Edit shape" on the card of a zone of mine opens the zone editor on its current outline: move a point, tap an edge to add one, remove one, undo, move the whole zone; a multi-part zone one part at a time (others kept), a street as an open path (or converted to an area); saved and synced like other fields (friends' and OpenStreetMap zones stay read-only).
+- **Temporarily closed places, and closure flags that stay answered**: hours `off`, an `opening_date` ahead, construction tags or a `disused:` tag with a works note read "Temporarily closed — reopening planned on <date>" (not "closed or gone"); "Got it", "Still open" and "I saw it open" are stored with a fingerprint of the closure-related OSM tags, so the same flag never comes back until those tags change.
+
 ## [0.9.0-beta.30] - 2026-12-17
 
 Unnamed map places can be tapped; delete a place or mark it "not on OpenStreetMap" from the review; add it to OpenStreetMap; existence status (exists, closed, to check, seen on site) with a filter and a weekly re-check.

@@ -12,7 +12,7 @@ import { shownName, type PlaceRecord, type SaveRecord } from '@triangulair/data'
 import { noteText, osmEditUrls, type CreatedNote } from '@triangulair/osm';
 
 import { readSignals } from '../closure/glue';
-import { signalDate } from '../closure/labels';
+import { osmDate, signalDate } from '../closure/labels';
 import { resolveClosure } from '../closure/run';
 import { useData } from '../data/DataProvider';
 import { useUiColors } from '../hooks/useUiColors';
@@ -55,6 +55,10 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
         return t('existence.exists');
       case 'closed':
         return t(x.confirmed ? 'existence.closedConfirmed' : 'existence.closed');
+      case 'temporarilyClosed': {
+        const date = osmDate(x.reopening, tr.locale);
+        return date ? t('existence.temporarilyClosedUntil', { date }) : t('existence.temporarilyClosed');
+      }
       case 'unverified':
         return t('existence.unverified');
       case 'seen':
@@ -87,7 +91,7 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
   return (
     <View style={styles.box} testID="card-existence-section">
       {e && (
-        <Text style={{ color: e.kind === 'closed' || e.kind === 'unverified' ? c.text : c.textMuted, fontSize: 14 }} maxFontSizeMultiplier={2} testID="card-existence" {...dataSet({ kind: e.kind })}>
+        <Text style={{ color: e.kind === 'closed' || e.kind === 'temporarilyClosed' || e.kind === 'unverified' ? c.text : c.textMuted, fontSize: 14 }} maxFontSizeMultiplier={2} testID="card-existence" {...dataSet({ kind: e.kind })}>
           {text(e)}
         </Text>
       )}
@@ -99,7 +103,8 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
             onPress={() => {
               const now = Date.now();
               mutate((s) => s.updateSave(place.id, { seenOpenAt: now }));
-              if (place.status === 'maybe_closed') resolveClosure(place, 'still_open', mutate);
+              // Seen open: answers any closure flag (also one I acknowledged) until the OSM tags change.
+              if (place.status === 'maybe_closed' || readSignals(place).length > 0) resolveClosure(place, 'still_open', mutate);
               setSawNow(true);
             }}
             testID="card-saw-open"

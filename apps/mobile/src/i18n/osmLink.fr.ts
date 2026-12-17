@@ -199,6 +199,8 @@ export const osmLinkFr: Messages = {
   'existence.closed': 'Fermé ou disparu',
   'existence.closedConfirmed': 'Fermé (confirmé)',
   'existence.unverified': 'Introuvable — à vérifier',
+  'existence.temporarilyClosed': 'Fermé temporairement',
+  'existence.temporarilyClosedUntil': 'Fermé temporairement — réouverture prévue le {date}',
   'existence.seen': 'Vu sur place le {date}',
   'existence.sawOpen': 'Je l’ai vu ouvert',
   'existence.sawOpenDone': 'Noté : vu ouvert aujourd’hui.',

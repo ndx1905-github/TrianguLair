@@ -6,6 +6,8 @@
  * - `closed`: closed or gone, from the closed-place check (closure/glue.ts): confirmed closed, or
  *   maybe closed by a hard sign (the object deleted or not found, a lifecycle prefix `disused:`,
  *   `was:`, `abandoned:`, `demolished:`, `razed:`…, a vacant shop, an end date past);
+ * - `temporarilyClosed`: closed for a while (works, renovation, hours `off`, an `opening_date`
+ *   ahead), with the planned reopening date when OpenStreetMap gives one; never "to check";
  * - `unverified`: not found on OpenStreetMap, or marked "not on OpenStreetMap", and not confirmed;
  * - `seen`: seen open on site on a date ("I saw it open", mine or a friend's), after any sign of
  *   a closure: it wins over the others.
@@ -16,7 +18,12 @@
 import type { PlaceRecord } from '@triangulair/data';
 import type { ClosureSignal } from '@triangulair/osm';
 
-export type Existence = { kind: 'exists' } | { kind: 'closed'; confirmed: boolean } | { kind: 'unverified' } | { kind: 'seen'; at: number };
+export type Existence =
+  | { kind: 'exists' }
+  | { kind: 'closed'; confirmed: boolean }
+  | { kind: 'temporarilyClosed'; reopening: string | null }
+  | { kind: 'unverified' }
+  | { kind: 'seen'; at: number };
 
 /** Signs of the closed-place check that say the place is gone (not only that something changed). */
 const HARD = new Set<ClosureSignal['code']>(['deleted', 'not_found', 'not_found_nearby', 'lifecycle_prefix', 'lifecycle_tag', 'shop_vacant', 'end_date_past', 'user_report', 'friend_report']);
@@ -40,12 +47,16 @@ const since = (signals: readonly ClosureSignal[]) => {
 export function existenceOf(i: ExistenceInput): Existence | null {
   const p = i.place;
   if (p.kind === 'zone') return null;
-  const signals = i.signals ?? [];
+  const all = i.signals ?? [];
+  // The signals that describe it: those waiting for an answer, and those I acknowledged ("Got it").
+  const signals = all.filter((s) => s.acknowledged || p.status === 'maybe_closed');
   const hard = signals.some((s) => HARD.has(s.code));
-  const closed = p.status === 'closed' || (p.status === 'maybe_closed' && hard);
+  const closed = p.status === 'closed' || hard;
+  const temp = signals.filter((s) => s.code === 'temporarily_closed' || s.code === 'opening_hours_off');
   const seen = Math.max(p.seenOpenAt ?? 0, i.friendsSeenAt ?? 0);
   if (seen > 0 && p.status !== 'closed' && seen >= since(signals)) return { kind: 'seen', at: seen };
   if (closed) return { kind: 'closed', confirmed: p.status === 'closed' };
+  if (temp.length > 0) return { kind: 'temporarilyClosed', reopening: temp.find((s) => s.data?.reopening)?.data?.reopening ?? null };
   if (p.osmType) return { kind: 'exists' };
   if (p.osmAbsentAt || i.notFound) return { kind: 'unverified' };
   return null;

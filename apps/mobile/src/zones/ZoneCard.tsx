@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import type { AreaGeometry, SavePatch } from '@triangulair/data';
 import type { LineString, MultiLineString } from 'geojson';
 
@@ -13,6 +14,7 @@ import { useI18n } from '../i18n';
 import { STREET_BUFFER_M } from '../lists/listLogic';
 import { formatDistance } from '../places/card';
 import { useAppState } from '../state/AppState';
+import { isEditableGeometry } from './editShape';
 import { bufferLines } from './raster';
 import { linesLengthM, linesOf } from './streets';
 
@@ -50,6 +52,7 @@ export function ZoneCard({ placeId, onClose, onDeleted, onOpenPlace }: Props) {
   const { repo, mutate, version } = useData();
   const { tags } = useTags();
   const { setTrashed } = useAppState();
+  const router = useRouter();
   const place = useMemo(() => repo.getPlace(placeId), [repo, placeId, version]);
   const save = useMemo(() => {
     const s = repo.getMySaveForPlace(placeId);
@@ -179,6 +182,12 @@ export function ZoneCard({ placeId, onClose, onDeleted, onOpenPlace }: Props) {
             // Typing only updates the field; the comment is saved when the field is left.
             if (save && text !== save.comment) mutate((st) => st.updateSave(placeId, { comment: text }));
           }} />
+          {!place.osmType && isEditableGeometry(place.geometry) && (
+            // My own zone (not one from OSM): its shape can be changed in the zone editor.
+            <View style={{ marginTop: 16 }}>
+              <Button kind="secondary" label={`✎ ${t('zoneCard.editShape')}`} onPress={() => router.push({ pathname: '/zone/edit', params: { id: placeId } })} testID="zone-edit-shape" />
+            </View>
+          )}
           <View style={{ marginTop: 20 }}>
             {confirmDelete ? (
               <View style={{ gap: 8 }}>
