@@ -464,3 +464,41 @@ describe('checkLink (a link already made, today’s rules)', () => {
     expect(checkLink(place('Red Heron Sintrana'), c('Heron Marvila', 0, 'amenity=bar')).concerns).toEqual(['partial-name']);
   });
 });
+
+describe('multilingual names and the base map', () => {
+  const at = { lat: 43.2961, lon: 5.3699 };
+  const poi = (name: string, dLat: number, extra: Partial<OsmCandidate> = {}): OsmCandidate => ({
+    ref: { type: 'node', id: Math.round(dLat * 1e6) + 7 },
+    name,
+    lat: at.lat + dLat,
+    lon: at.lon,
+    category: 'tourism=museum',
+    ...extra,
+  });
+
+  it('matches my name against name:fr, alt_name, official_name, old_name, short_name', () => {
+    const mine = place('Salles du Musée de la Mer', at.lat, at.lon);
+    const m = classify(mine, [poi('Sea Museum Rooms', 0.0002, { tags: { name: 'Sea Museum Rooms', 'name:fr': 'Salles du Musée de la Mer', tourism: 'museum' } })]);
+    expect(m.kind).toBe('matched');
+    expect(m.candidates[0]!.similarity).toBeGreaterThanOrEqual(0.95);
+    for (const key of ['alt_name', 'official_name', 'old_name', 'short_name', 'name:it']) {
+      const r = classify(mine, [poi('Sea Museum Rooms', 0.0002, { tags: { name: 'Sea Museum Rooms', [key]: 'Salles du Musée de la Mer' } })]);
+      expect(r.candidates[0]?.similarity ?? 0, key).toBeGreaterThan(0.85);
+    }
+    // Without the names: only a place nearby.
+    expect(classify(mine, [poi('Sea Museum Rooms', 0.0002)]).kind).toBe('manual');
+  });
+
+  it('boosts a place of the base map within 50 m whose name matches', () => {
+    const mine = place('Galerie Brindille', at.lat, at.lon);
+    const plain = classify(mine, [poi('Atelier Galerie Brindille Nord', 0.0003)]);
+    const tile = classify(mine, [poi('Atelier Galerie Brindille Nord', 0.0003, { fromBaseMap: true })]);
+    expect(tile.candidates[0]!.similarity).toBeCloseTo(Math.min(1, plain.candidates[0]!.similarity + 0.08), 5);
+    // Farther than 50 m, or no name in common: no boost.
+    const far = classify(mine, [poi('Atelier Galerie Brindille Nord', 0.001, { fromBaseMap: true })]);
+    const farPlain = classify(mine, [poi('Atelier Galerie Brindille Nord', 0.001)]);
+    expect(far.candidates[0]!.similarity).toBeCloseTo(farPlain.candidates[0]!.similarity, 5);
+    const other = classify(mine, [poi('Boulangerie Zéphyr', 0.0002, { fromBaseMap: true })]);
+    expect(other.candidates.every((c) => c.nearby)).toBe(true);
+  });
+});

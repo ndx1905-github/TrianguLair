@@ -28,6 +28,29 @@ export interface BasePoi {
    * in the Latin alphabet: its Latin forms (names.ts).
    */
   names?: Record<string, string>;
+  /**
+   * The tile's names in other languages and its other names, whatever the script (`name:fr`,
+   * `name:en`, `name_int`…, as OSM keys: `name:xx`, `int_name`), to match my name against them.
+   */
+  variants?: Record<string, string>;
+}
+
+/** At most this many name variants are kept from a tile feature. */
+const MAX_VARIANTS = 16;
+
+/** The tile feature's other names as OSM keys (`name_en` → `name:en`, `name_int` → `int_name`), none when they are all its name. */
+export function tileVariants(props: Record<string, unknown>, name: string): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  let n = 0;
+  for (const [k, v] of Object.entries(props)) {
+    if (n >= MAX_VARIANTS) break;
+    if (typeof v !== 'string' || !v.trim() || v.trim() === name) continue;
+    const key = k === 'name_int' ? 'int_name' : /^name_[a-z]{2,3}$/.test(k) ? `name:${k.slice(5)}` : k;
+    if (!/^(int_name|name:latin|name:nonlatin|name:[a-z]{2,3}(?:-[A-Za-z]+)?|alt_name|official_name|old_name|short_name)$/.test(key) || key in out) continue;
+    out[key] = v.trim();
+    n++;
+  }
+  return n ? out : undefined;
 }
 
 /** At most this many other names are kept from a tile feature. */
@@ -115,7 +138,8 @@ export function basePoiFromFeature(f: FeatureLike): BasePoi | null {
   const lat = Number(c?.[1]);
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   const names = tileNames(p, name);
-  return { name, lat, lon, osmCategory: osmCategoryOf(p.class, p.subclass), ref: osmRefFromTileId(f.id), ...(names ? { names } : {}) };
+  const variants = tileVariants(p, name);
+  return { name, lat, lon, osmCategory: osmCategoryOf(p.class, p.subclass), ref: osmRefFromTileId(f.id), ...(names ? { names } : {}), ...(variants ? { variants } : {}) };
 }
 
 /** The add screen's route parameters for a tapped place. */
@@ -128,16 +152,17 @@ export function basePoiParams(poi: BasePoi): Record<string, string> {
     ...(poi.osmCategory ? { cat: poi.osmCategory } : {}),
     ...(poi.ref ? { osm: `${poi.ref.type}/${poi.ref.id}` } : {}),
     ...(poi.names ? { names: JSON.stringify(poi.names) } : {}),
+    ...(poi.variants ? { variants: JSON.stringify(poi.variants) } : {}),
   };
 }
 
-function parseNames(v: string | undefined): Record<string, string> | undefined {
+function parseNames(v: string | undefined, max = MAX_NAMES): Record<string, string> | undefined {
   if (!v || v.length > 2000) return undefined;
   try {
     const o = JSON.parse(v) as unknown;
     if (!o || typeof o !== 'object' || Array.isArray(o)) return undefined;
     const out: Record<string, string> = {};
-    for (const [k, x] of Object.entries(o).slice(0, MAX_NAMES)) if ((k === 'int_name' || /^name[:_]/.test(k)) && typeof x === 'string') out[k] = x;
+    for (const [k, x] of Object.entries(o).slice(0, max)) if ((k === 'int_name' || /^(alt|official|old|short)_name$/.test(k) || /^name[:_]/.test(k)) && typeof x === 'string') out[k] = x;
     return Object.keys(out).length ? out : undefined;
   } catch {
     return undefined;
@@ -145,7 +170,7 @@ function parseNames(v: string | undefined): Record<string, string> | undefined {
 }
 
 /** Back from the route parameters (null unless they describe a tapped place). */
-export function basePoiFromParams(p: { poi?: string; name?: string; lat?: string; lon?: string; cat?: string; osm?: string; names?: string }): BasePoi | null {
+export function basePoiFromParams(p: { poi?: string; name?: string; lat?: string; lon?: string; cat?: string; osm?: string; names?: string; variants?: string }): BasePoi | null {
   if (p.poi !== '1') return null;
   const name = (p.name ?? '').trim();
   const lat = Number(p.lat);
@@ -160,6 +185,7 @@ export function basePoiFromParams(p: { poi?: string; name?: string; lat?: string
     osmCategory: p.cat && /^[a-z_]+=[a-z0-9_;:-]+$/.test(p.cat) ? p.cat : null,
     ref: m && Number.isSafeInteger(id) && id > 0 ? { type: m[1] as OsmType, id } : null,
     ...(parseNames(p.names) ? { names: parseNames(p.names)! } : {}),
+    ...(parseNames(p.variants, MAX_VARIANTS) ? { variants: parseNames(p.variants, MAX_VARIANTS)! } : {}),
   };
 }
 

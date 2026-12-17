@@ -34,7 +34,7 @@ import { buildPin } from '../pins/build';
 import { categoryLabel, formatDistance } from '../places/card';
 import { categoryOf, EMPTY_FILTER } from '../places/filters';
 import { applyLinks, linkRecordsOf, matchWithTiles, placesInScope, searchByName, undoLinks, type LinkBatch, type LinkCandidate, type MatchKind } from '../osmLink/match';
-import { currentOf, forget, forgetLinks, keep, nextOf, progressOf, reconsider, recordLinks, refusedOf, reviewQueue, skip, withMatches, type StoredCandidate, type StoredMatch } from '../osmLink/review';
+import { currentOf, forget, forgetLinks, keep, keepLinks, nextOf, progressOf, reconsider, recordLinks, refusedOf, reviewQueue, skip, withMatches, type StoredCandidate, type StoredMatch } from '../osmLink/review';
 import { osmClient } from '../osm/client';
 import { CANDIDATE_COLOR, MIN_LABELLED_LINE_PX, SHOWN_COLOR, candidateDetails, candidatePinId, mineDetails, pixelsApart, reviewCamera, reviewMapModel } from '../osmLink/reviewMap';
 import { networkKey, tilePlaces, useBulkMatch } from '../osmLink/useBulkMatch';
@@ -43,6 +43,8 @@ import { Muted, StorageScreen } from '../storage/components';
 import { iconPath } from '../theme/tags';
 import { shownOsmName, withOriginal, type NameDisplay } from '../places/names';
 import { useNameDisplay } from '../places/useNames';
+import type { BasePoi } from '../places/basePoi';
+import { ManualLink, pickTapped, type ManualMode } from '../osmLink/ManualLink';
 
 type Mode = 'list' | 'queue';
 /** Which places the review shows: all, or one line of the bulk tool's summary. */
@@ -102,7 +104,20 @@ const MAP_HEIGHT = 220;
  * and joined to my place by a dashed line with the distance. The camera fits them again whenever
  * the place, its candidates, the candidate shown or the map's size change (reviewMap.ts).
  */
-function CandidatesMap({ place, candidates, chosen, onChoose }: { place: PlaceRecord; candidates: readonly StoredCandidate[]; chosen: number; onChoose: (i: number) => void }) {
+function CandidatesMap({
+  place,
+  candidates,
+  chosen,
+  onChoose,
+  onBasePoiPress,
+}: {
+  place: PlaceRecord;
+  candidates: readonly StoredCandidate[];
+  chosen: number;
+  onChoose: (i: number) => void;
+  /** A place of the base map tapped: offered as a candidate. */
+  onBasePoiPress?: (poi: BasePoi) => void;
+}) {
   const c = useUiColors();
   const tr = useI18n();
   const dark = useIsDark();
@@ -165,6 +180,7 @@ function CandidatesMap({ place, candidates, chosen, onChoose }: { place: PlaceRe
           shapes={model.shapes}
           selectedPinId={model.selectedPinId}
           onPinPress={onPinPress}
+          {...(onBasePoiPress && { onBasePoiPress })}
           onRegionChange={setRegion}
         />
       )}
@@ -211,6 +227,9 @@ function Legend({ mineColor, hasCandidates }: { mineColor: string; hasCandidates
           </View>
         </>
       )}
+      <Text style={text} maxFontSizeMultiplier={1.6} testID="osm-review-tap-hint">
+        {t('osmReview.tapHint')}
+      </Text>
     </View>
   );
 }
@@ -431,12 +450,16 @@ function ReviewQueue({
   onKeep,
   onNext,
   onFound,
+  onManualLinked,
 }: {
   queue: string[];
   current: string | null;
   placeOf: (id: string) => PlaceRecord | null;
   matches: Record<string, StoredMatch>;
-  onLink: (id: string, candidate: StoredCandidate) => void;
+  /** `manual`: a place of the map I tapped (a link made by hand). */
+  onLink: (id: string, candidate: StoredCandidate, manual: boolean) => void;
+  /** Linked with "Pick on the map" / "Search another name". */
+  onManualLinked: (r: { from: PlaceRecord; to: string; name: string }) => void;
   onKeep: (id: string) => void;
   onNext: (id: string) => void;
   /** A candidate was found in the base map's tiles for this place (it stays in the list shown). */
@@ -451,6 +474,11 @@ function ReviewQueue({
   const [chosen, setChosen] = useState<{ id: string | null; i: number }>({ id: null, i: 0 });
   const [width, setWidth] = useState(0);
   const { repo } = useData();
+  // "Pick on the map" / "Search another name" open for this place.
+  const [manual, setManual] = useState<{ id: string; mode: ManualMode } | null>(null);
+  // Places of the map tapped (`type/id`, by place): linking one is a link made by hand.
+  const [tapped, setTapped] = useState<Record<string, string[]>>({});
+  const [tapping, setTapping] = useState<{ id: string; name: string; failed: boolean } | null>(null);
   const place = current ? placeOf(current) : null;
   const storedKind = current ? matches[current]?.kind : undefined;
   // Not found, or not checked: the small map loads the base map's tiles around the place; once
@@ -485,6 +513,29 @@ function ReviewQueue({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [place?.id, fromTiles, repo]);
   if (!current || !place) return <Muted testID="osm-review-empty">{t('osmReview.empty')}</Muted>;
+  // A place of the base map tapped on the small map: the candidate shown (first), to link at once.
+  const onTap = (poi: BasePoi) => {
+    const id = place.id;
+    setTapping({ id, name: poi.name, failed: false });
+    const isMine = (pid: string) => {
+      const save = repo.getMySaveForPlace(pid);
+      return !!save && save.deletedAt === null;
+    };
+    void pickTapped(poi, place, isMine)
+      .catch(() => null)
+      .then((cand) => {
+        if (!cand) return setTapping({ id, name: poi.name, failed: true });
+        setTapping(null);
+        const key = `${cand.ref.type}/${cand.ref.id}`;
+        setTapped((cur) => ({ ...cur, [id]: [...(cur[id] ?? []).filter((k) => k !== key), key] }));
+        updateReview((s) => {
+          const prior = (s.matches[id]?.candidates ?? []).filter((x) => `${x.ref.type}/${x.ref.id}` !== key);
+          return withMatches(s, [{ placeId: id, name: place.name, lat: place.lat, lon: place.lon, kind: 'doubtful', candidates: [cand, ...prior] }], Date.now());
+        });
+        setChosen({ id, i: 0 });
+        onFound?.(id);
+      });
+  };
   const candidates = matches[current]?.candidates ?? [];
   const i = chosen.id === current ? Math.min(chosen.i, Math.max(0, candidates.length - 1)) : 0;
   const cand = candidates[i];
@@ -498,8 +549,11 @@ function ReviewQueue({
       <View onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} style={{ gap: 8 }}>
         <Muted testID="osm-review-position">{t('osmReview.position', { n: queue.indexOf(current) + 1, total: queue.length })}</Muted>
         <Strong testID="osm-review-name">{place.name}</Strong>
-        <CandidatesMap place={place} candidates={candidates} chosen={i} onChoose={choose} />
+        <CandidatesMap place={place} candidates={candidates} chosen={i} onChoose={choose} onBasePoiPress={onTap} />
         <Legend mineColor={mineColor} hasCandidates={candidates.length > 0} />
+        {tapping?.id === current && (
+          <Muted testID="osm-review-tapping">{tapping.failed ? t('manualLink.unresolved', { name: tapping.name }) : t('manualLink.resolving', { name: tapping.name })}</Muted>
+        )}
         <View style={{ flexDirection: wide ? 'row' : 'column', gap: 8, alignItems: 'stretch' }} testID="osm-review-details">
           <View style={wide ? styles.half : undefined}>
             <MinePanel place={place} color={mineColor} />
@@ -538,11 +592,36 @@ function ReviewQueue({
           <Muted testID="osm-review-no-candidate">{matches[current] ? t('osmReview.noCandidate') : t('osmReview.notSearched')}</Muted>
         )}
         <View style={styles.wrap}>
-          {cand && <Button label={t('osmReview.link', { name: candidateDetails(cand, i, nameDisplay).name })} onPress={() => onLink(current, cand)} testID="osm-review-link" />}
+          {cand && (
+            <Button
+              label={t('osmReview.link', { name: candidateDetails(cand, i, nameDisplay).name })}
+              onPress={() => onLink(current, cand, (tapped[current] ?? []).includes(`${cand.ref.type}/${cand.ref.id}`))}
+              testID="osm-review-link"
+            />
+          )}
           {candidates.length > 1 && <Button kind="secondary" label={t('osmReview.another')} onPress={() => choose((i + 1) % candidates.length)} testID="osm-review-another" />}
           <Button kind="secondary" label={t('osmReview.keep')} onPress={() => onKeep(current)} testID="osm-review-keep" />
           <Button kind="secondary" label={t('osmReview.next')} onPress={() => onNext(current)} testID="osm-review-next" />
         </View>
+        {storedKind !== 'confident' &&
+          (manual?.id === current ? (
+            <ManualLink
+              key={`${current}:${manual.mode}`}
+              place={place}
+              via="review"
+              initialMode={manual.mode}
+              onClose={() => setManual(null)}
+              onLinked={(r) => {
+                setManual(null);
+                onManualLinked(r);
+              }}
+            />
+          ) : (
+            <View style={styles.wrap} testID="osm-review-manual">
+              <Button kind="secondary" label={t('manualLink.modeMap')} onPress={() => setManual({ id: current, mode: 'map' })} testID="osm-review-pick-map" />
+              <Button kind="secondary" label={t('manualLink.modeSearch')} onPress={() => setManual({ id: current, mode: 'search' })} testID="osm-review-search-other" />
+            </View>
+          ))}
       </View>
     </Card>
   );
@@ -591,13 +670,16 @@ function OsmReviewScreen() {
   const notSearched = queue.filter((id) => !review.matches[id]);
   const notFound = shown.filter((id) => kindOf(review.matches, id) === 'none');
 
-  const link = (pairs: { id: string; candidate: Omit<LinkCandidate, 'tags'> }[]) => {
+  const link = (pairs: { id: string; candidate: Omit<LinkCandidate, 'tags'> }[], manual = false) => {
     const choices = pairs.map((p) => ({ from: placeOf(p.id), to: p.candidate })).filter((x): x is { from: PlaceRecord; to: LinkCandidate } => !!x.from);
     if (choices.length === 0) return;
     const after = current ? nextOf(shown, current) : null;
     const b = mutate((s) => applyLinks(s, choices));
     updateReview((s) => {
-      const next = recordLinks(forget(s, b.links.map((l) => l.from.id)), linkRecordsOf(b, { auto: false, via: 'review', at: Date.now() }));
+      const records = linkRecordsOf(b, { auto: false, via: 'review', at: Date.now() }).map((r) => (manual ? { ...r, manual: true as const } : r));
+      const linked = recordLinks(forget(s, b.links.map((l) => l.from.id)), records);
+      // A place of the map I tapped: linked by hand, checked and kept at once.
+      const next = manual ? keepLinks(linked, records.map((r) => r.to)) : linked;
       return pairs.some((p) => p.id === current) ? { ...next, current: after } : next;
     });
     setBatch(b);
@@ -776,7 +858,12 @@ function OsmReviewScreen() {
           current={current}
           placeOf={placeOf}
           matches={review.matches}
-          onLink={(id, candidate) => link([{ id, candidate }])}
+          onLink={(id, candidate, manual) => link([{ id, candidate }], manual)}
+          onManualLinked={({ from, to, name }) => {
+            const after = nextOf(shown, from.id);
+            updateReview((s) => ({ ...s, current: after === from.id ? null : after }));
+            setBatch({ links: [{ from, to, name }] });
+          }}
           onKeep={(id) => {
             const after = nextOf(shown, id);
             updateReview((s) => ({ ...keep(s, [id]), current: after }));

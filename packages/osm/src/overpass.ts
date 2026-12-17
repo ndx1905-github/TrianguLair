@@ -198,18 +198,71 @@ export function nameRegex(text: string): string {
   return [...text.trim().slice(0, 60)].map((ch) => (/[\p{L}\p{N} ]/u.test(ch) ? ch : '.')).join('');
 }
 
+/** Accented forms of the Latin letters (lower case; the upper case ones are added). */
+const ACCENTS: Record<string, string> = {
+  a: 'àáâãäåāăą',
+  c: 'çćĉċč',
+  d: 'ďđ',
+  e: 'èéêëēĕėęě',
+  g: 'ĝğġģ',
+  h: 'ĥħ',
+  i: 'ìíîïĩīĭįı',
+  j: 'ĵ',
+  k: 'ķ',
+  l: 'ĺļľŀł',
+  n: 'ñńņň',
+  o: 'òóôõöøōŏő',
+  r: 'ŕŗř',
+  s: 'śŝşšș',
+  t: 'ţťŧț',
+  u: 'ùúûüũūŭůűų',
+  w: 'ŵ',
+  y: 'ýÿŷ',
+  z: 'źżž',
+};
+
+/** The letter without its accent (`é` → `e`), lower case. */
+function baseLetter(ch: string): string {
+  return ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+/**
+ * As `nameRegex`, but each Latin letter matches its accented and upper-case forms too
+ * (`Odeon` finds `Odéon`, `ODÉON`, `odeon`), apostrophes and hyphens match any character, and
+ * spaces match any run of spaces or punctuation. For a manual search by name.
+ */
+export function foldedNameRegex(text: string): string {
+  const words = text.trim().slice(0, 60).split(/[\s'’\-]+/).filter(Boolean);
+  return words
+    .map((w) =>
+      [...w]
+        .map((ch) => {
+          if (!/[\p{L}\p{N}]/u.test(ch)) return '.';
+          const b = baseLetter(ch);
+          const acc = b.length === 1 ? ACCENTS[b] : undefined;
+          if (!acc) return /[a-z]/.test(b) ? `[${b}${b.toUpperCase()}]` : ch;
+          return `[${b}${b.toUpperCase()}${acc}${acc.toUpperCase()}]`;
+        })
+        .join(''),
+    )
+    .join('.{0,3}');
+}
+
 /** Named places whose name contains `text` (case-insensitive) in a bbox. */
 /** The keys searched by name: `name`, `int_name`, `name:en`, `name:latin`, `name:xx-Latn…`. */
 const NAME_KEYS = '^(name|int_name|name:en|name:latin|name:[a-z]{2,3}-Latn.*)$';
+/** A manual search (`fold`): every name of the object, in any language, its other and former names. */
+const ALL_NAME_KEYS = '^(name|int_name|alt_name|official_name|short_name|old_name|loc_name|name:.*)$';
 
-export function buildNameInBBoxQuery(text: string, b: BBox, limit = 30, timeoutSec = 8): string {
+export function buildNameInBBoxQuery(text: string, b: BBox, limit = 30, timeoutSec = 8, fold = false): string {
   assertBBox(b);
-  const re = nameRegex(text);
+  const re = fold ? foldedNameRegex(text) : nameRegex(text);
   if (!re.trim()) throw new InvalidArgumentError('Empty search text');
   const bb = [b.south, b.west, b.north, b.east].map((n) => fmtCoord(n)).join(',');
   const n = Math.max(1, Math.floor(limit));
   // The name, or one of its Latin forms (a place named in Greek is found as "Mirmitzeli" when OSM has it).
-  return [`[out:json][timeout:${timeoutSec}];`, `(${POI_KEYS.map((k) => `nwr(${bb})[~"${NAME_KEYS}"~"${re}",i][${k}];`).join('')});`, `out tags center ${n};`].join('\n');
+  const keys = fold ? ALL_NAME_KEYS : NAME_KEYS;
+  return [`[out:json][timeout:${timeoutSec}];`, `(${POI_KEYS.map((k) => `nwr(${bb})[~"${keys}"~"${re}",i][${k}];`).join('')});`, `out tags center ${n};`].join('\n');
 }
 
 export interface RacedQueryOptions extends RequestOptions {
@@ -442,13 +495,13 @@ export class OverpassClient {
   }
 
   /** Named places whose name contains `text` in a small bbox (the visible area), raced on two endpoints. */
-  async searchNameInBBox(text: string, bbox: BBox, opts: RacedQueryOptions & { center?: LatLon; limit?: number } = {}): Promise<NearbyPlace[]> {
+  async searchNameInBBox(text: string, bbox: BBox, opts: RacedQueryOptions & { center?: LatLon; limit?: number; fold?: boolean } = {}): Promise<NearbyPlace[]> {
     assertBBox(bbox);
     const area = (bbox.north - bbox.south) * Math.abs(bbox.east - bbox.west);
     if (area > MAX_BBOX_DEG2) throw new InvalidArgumentError('Area too large for an Overpass query; zoom in');
     const limit = opts.limit ?? 30;
     const timeoutSec = Math.max(3, Math.ceil((opts.timeoutMs ?? 9_000) / 1000));
-    const r = await this.queryRaced(buildNameInBBoxQuery(text, bbox, limit, timeoutSec), opts);
+    const r = await this.queryRaced(buildNameInBBoxQuery(text, bbox, limit, timeoutSec, opts.fold === true), opts);
     return rankByDistance(r.elements, opts.center ?? bboxCenter(bbox), limit);
   }
 
