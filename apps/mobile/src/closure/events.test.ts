@@ -120,4 +120,14 @@ describe('closed-place news (What’s new)', () => {
     expect(translate('fr', fr, en, 'wn.closureImport', { count: 3 })).toBe('3 lieux importés n’existent peut-être plus d’après OpenStreetMap');
     expect(translate('en', en, en, 'wn.type.closures')).toBe('Closed?');
   });
+  it('places that may now be on OpenStreetMap (weekly re-check): one entry of mine, under "Closed?"', () => {
+    const kv = new MemoryStateStore();
+    const log = new ClosureEventLog(kv);
+    expect(log.recordOsmFound([], T0)).toBeNull();
+    const e = log.recordOsmFound([{ placeId: 'local:a', name: 'Kiosque' }, { placeId: 'local:b', name: 'Fontaine' }], T0)!;
+    expect(e).toMatchObject({ kind: 'osmFound', owner: OWN_ENTRY_OWNER, count: 2, placeIds: ['local:a', 'local:b'], name: 'Kiosque, Fontaine' });
+    const wn = new WhatsNewLog(kv);
+    expect(filterEntries(wn.entries(), { type: 'closures', owner: null }).map((x) => x.kind)).toEqual(['osmFound']);
+    expect(translate('fr', fr, en, 'whatsNew.osmFound', { count: 2, names: 'Kiosque, Fontaine' })).toBe('2 de mes lieux sont peut-être maintenant sur OpenStreetMap : Kiosque, Fontaine');
+  });
 });

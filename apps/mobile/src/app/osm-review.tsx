@@ -33,7 +33,9 @@ import { LAST_IMPORT_KEY } from '../importExport/logic';
 import { buildPin } from '../pins/build';
 import { categoryLabel, formatDistance } from '../places/card';
 import { categoryOf, EMPTY_FILTER } from '../places/filters';
-import { applyLinks, linkRecordsOf, matchWithTiles, placesInScope, searchByName, undoLinks, type LinkBatch, type LinkCandidate, type MatchKind } from '../osmLink/match';
+import { applyLinks, keptIds, linkRecordsOf, markNotOnOsm, matchWithTiles, placesInScope, searchByName, undoLinks, type LinkBatch, type LinkCandidate, type MatchKind } from '../osmLink/match';
+import { PlaceActions } from '../osmLink/PlaceActions';
+import { TrashUndo } from '../components/TrashUndo';
 import { currentOf, forget, forgetLinks, keep, keepLinks, nextOf, progressOf, reconsider, recordLinks, refusedOf, reviewQueue, skip, withMatches, type StoredCandidate, type StoredMatch } from '../osmLink/review';
 import { osmClient } from '../osm/client';
 import { CANDIDATE_COLOR, MIN_LABELLED_LINE_PX, SHOWN_COLOR, candidateDetails, candidatePinId, mineDetails, pixelsApart, reviewCamera, reviewMapModel } from '../osmLink/reviewMap';
@@ -45,6 +47,7 @@ import { shownOsmName, withOriginal, type NameDisplay } from '../places/names';
 import { useNameDisplay } from '../places/useNames';
 import type { BasePoi } from '../places/basePoi';
 import { ManualLink, pickTapped, type ManualMode } from '../osmLink/ManualLink';
+import { unnamedLabel } from '../osmLink/manual';
 
 type Mode = 'list' | 'queue';
 /** Which places the review shows: all, or one line of the bulk tool's summary. */
@@ -180,7 +183,7 @@ function CandidatesMap({
           shapes={model.shapes}
           selectedPinId={model.selectedPinId}
           onPinPress={onPinPress}
-          {...(onBasePoiPress && { onBasePoiPress })}
+          {...(onBasePoiPress && { onBasePoiPress, unnamedPois: true })}
           onRegionChange={setRegion}
         />
       )}
@@ -516,15 +519,16 @@ function ReviewQueue({
   // A place of the base map tapped on the small map: the candidate shown (first), to link at once.
   const onTap = (poi: BasePoi) => {
     const id = place.id;
-    setTapping({ id, name: poi.name, failed: false });
+    const label = poi.unnamed ? unnamedLabel(poi.osmCategory, tr) : poi.name;
+    setTapping({ id, name: label, failed: false });
     const isMine = (pid: string) => {
       const save = repo.getMySaveForPlace(pid);
       return !!save && save.deletedAt === null;
     };
-    void pickTapped(poi, place, isMine)
+    void pickTapped(poi, place, isMine, tr)
       .catch(() => null)
       .then((cand) => {
-        if (!cand) return setTapping({ id, name: poi.name, failed: true });
+        if (!cand) return setTapping({ id, name: label, failed: true });
         setTapping(null);
         const key = `${cand.ref.type}/${cand.ref.id}`;
         setTapped((cur) => ({ ...cur, [id]: [...(cur[id] ?? []).filter((k) => k !== key), key] }));
@@ -600,9 +604,10 @@ function ReviewQueue({
             />
           )}
           {candidates.length > 1 && <Button kind="secondary" label={t('osmReview.another')} onPress={() => choose((i + 1) % candidates.length)} testID="osm-review-another" />}
-          <Button kind="secondary" label={t('osmReview.keep')} onPress={() => onKeep(current)} testID="osm-review-keep" />
+          <Button kind="secondary" label={t('placeActions.notOnOsm')} onPress={() => onKeep(current)} testID="osm-review-keep" />
           <Button kind="secondary" label={t('osmReview.next')} onPress={() => onNext(current)} testID="osm-review-next" />
         </View>
+        <PlaceActions place={place} testPrefix="osm-review" />
         {storedKind !== 'confident' &&
           (manual?.id === current ? (
             <ManualLink
@@ -655,7 +660,9 @@ function OsmReviewScreen() {
   const byId = useMemo(() => new globalThis.Map(places.map((p) => [p.id, p])), [places]);
   const placeOf = (id: string) => byId.get(id) ?? null;
   const ids = useMemo(() => places.map((p) => p.id), [places]);
-  const queue = useMemo(() => reviewQueue(review, ids), [review, ids]);
+  // Kept as mine: on this device, or marked "not on OpenStreetMap" (synced from any of my devices).
+  const reviewAll = useMemo(() => ({ ...review, kept: keptIds(review.kept, places) }), [review, places]);
+  const queue = useMemo(() => reviewQueue(reviewAll, ids), [reviewAll, ids]);
   const counts = useMemo(() => {
     const n: Record<MatchKind, number> = { confident: 0, doubtful: 0, none: 0, failed: 0 };
     for (const id of queue) n[kindOf(review.matches, id)]++;
@@ -666,7 +673,17 @@ function OsmReviewScreen() {
     [queue, show, review.matches, pinned],
   );
   const current = currentOf(review, shown);
-  const progress = progressOf(review, ids);
+  const progress = progressOf(reviewAll, ids);
+  /** "Not on OpenStreetMap": kept as my points, on every device (my saves), never proposed again. */
+  const keepPlaces = (list: readonly string[]) => {
+    updateReview((s) => keep(s, list));
+    mutate((s) => markNotOnOsm(s, list, true));
+  };
+  /** Proposed again (undo, "Propose again"). */
+  const reconsiderPlaces = (list: readonly string[]) => {
+    updateReview((s) => reconsider(s, list));
+    mutate((s) => markNotOnOsm(s, list, false));
+  };
   const notSearched = queue.filter((id) => !review.matches[id]);
   const notFound = shown.filter((id) => kindOf(review.matches, id) === 'none');
 
@@ -692,7 +709,7 @@ function OsmReviewScreen() {
   };
   const keepAll = () => {
     const list = [...notFound];
-    updateReview((s) => keep(s, list));
+    keepPlaces(list);
     setKeptAll(list);
   };
   const searchName = async (p: PlaceRecord) => {
@@ -727,7 +744,7 @@ function OsmReviewScreen() {
           disabled={n === 'searching'}
           testID={`osm-review-search-name-${p.name}`}
         />
-        <Button kind="secondary" label={t('osmReview.keepOne')} onPress={() => updateReview((s) => keep(s, [id]))} testID={`osm-review-keep-${p.name}`} />
+        <Button kind="secondary" label={t('osmReview.keepOne')} onPress={() => keepPlaces([id])} testID={`osm-review-keep-${p.name}`} />
         {n && n !== 'searching' && (
           <Text style={{ color: c.textMuted, fontSize: 13, flexShrink: 1 }} maxFontSizeMultiplier={2} testID={`osm-review-name-result-${p.name}`}>
             {n === 'nothing' ? t('osmReview.searchNameNothing') : n === 'failed' ? t('osmReview.searchNameFailed') : t('osmReview.searchNameFound', { count: n.found })}
@@ -740,6 +757,7 @@ function OsmReviewScreen() {
   return (
     <StorageScreen title={t('osmReview.title')} testID="osm-review-screen">
       <Muted>{t('osmReview.help')}</Muted>
+      <TrashUndo />
       <Muted testID="osm-review-progress">{t('osmReview.progress', { open: queue.length, kept: progress.kept })}</Muted>
       {batch && (
         <View style={styles.wrap} testID="osm-review-done">
@@ -758,7 +776,7 @@ function OsmReviewScreen() {
             kind="secondary"
             label={t('card.undo')}
             onPress={() => {
-              updateReview((s) => reconsider(s, keptAll));
+              reconsiderPlaces(keptAll);
               setKeptAll(null);
             }}
             testID="osm-review-kept-undo"
@@ -788,9 +806,9 @@ function OsmReviewScreen() {
         </Banner>
       )}
       {run.status === 'error' && <Banner tone="warning">{t('osmLink.error')}</Banner>}
-      {review.kept.length > 0 && show === 'all' && (
+      {reviewAll.kept.length > 0 && show === 'all' && (
         <View style={styles.wrap}>
-          <Button kind="secondary" label={t('osmReview.reconsider', { count: progress.kept })} onPress={() => updateReview((s) => reconsider(s, s.kept))} testID="osm-review-reconsider" />
+          <Button kind="secondary" label={t('osmReview.reconsider', { count: progress.kept })} onPress={() => reconsiderPlaces(reviewAll.kept)} testID="osm-review-reconsider" />
         </View>
       )}
       <View style={styles.wrap} accessibilityRole="radiogroup" testID="osm-review-filter">
@@ -845,7 +863,7 @@ function OsmReviewScreen() {
           matches={review.matches}
           onLink={(list) => link(list.map((id) => ({ id, candidate: suggestionOf(review.matches[id])! })).filter((x) => !!x.candidate))}
           onSkip={(list) => updateReview((s) => skip(s, list))}
-          onKeep={(list) => updateReview((s) => keep(s, list))}
+          onKeep={(list) => keepPlaces(list)}
           onOpen={(id) => {
             updateReview((s) => ({ ...s, current: id }));
             setMode('queue');
@@ -866,7 +884,8 @@ function OsmReviewScreen() {
           }}
           onKeep={(id) => {
             const after = nextOf(shown, id);
-            updateReview((s) => ({ ...keep(s, [id]), current: after }));
+            keepPlaces([id]);
+            updateReview((s) => ({ ...s, current: after }));
           }}
           onNext={(id) => {
             const after = nextOf(shown, id);

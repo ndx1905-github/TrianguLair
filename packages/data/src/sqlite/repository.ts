@@ -141,6 +141,8 @@ export interface ForeignSaveInput {
   commentLang?: string | null;
   /** The friend's versions of the comment in other languages (cleaned with `cleanCommentTr`). */
   commentTr?: Readonly<Record<string, string>> | null;
+  /** When the friend saw it open on site (ms; null: never). */
+  seenOpenAt?: number | null;
   /**
    * The friend's tags on this save, as received: a name, or a name with the
    * color and icon chosen by its author (shown until I map it to one of mine).
@@ -238,6 +240,8 @@ type SaveRow = {
   custom_name: string | null;
   comment_lang: string | null;
   comment_tr: string | null;
+  osm_absent_at: number | null;
+  seen_open_at: number | null;
   sharing: string;
   main_tag_id: string | null;
   created_at: number;
@@ -245,6 +249,9 @@ type SaveRow = {
   deleted_at: number | null;
   tag_ids: string | null;
 };
+
+/** A date as stored (ms): a positive number, anything else is none. */
+const validTime = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : null);
 
 /** A rating as stored: a whole number of stars from 1 to 5, anything else is none. */
 const validRating = (r: unknown): Rating | null =>
@@ -328,6 +335,8 @@ function rowToSave(r: SaveRow): SaveRecord {
     customName: r.custom_name,
     commentLang: r.comment_lang,
     commentTr: trFromColumn(r.comment_tr),
+    osmAbsentAt: r.osm_absent_at ?? null,
+    seenOpenAt: r.seen_open_at ?? null,
     sharing: r.sharing as Sharing,
     mainTagId: r.main_tag_id,
     tagIds: r.tag_ids ? r.tag_ids.split(',') : [],
@@ -338,7 +347,7 @@ function rowToSave(r: SaveRow): SaveRecord {
 }
 
 const SAVE_COLUMNS = `s.id, s.owner_id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.rating, s.custom_name, s.comment_lang, s.comment_tr,
-  s.sharing, s.main_tag_id, s.created_at, s.updated_at, s.deleted_at,
+  s.osm_absent_at, s.seen_open_at, s.sharing, s.main_tag_id, s.created_at, s.updated_at, s.deleted_at,
   (SELECT group_concat(tag_id) FROM (SELECT st.tag_id FROM save_tags st JOIN tags t ON t.id = st.tag_id
      WHERE st.save_id = s.id AND t.active = 1 ORDER BY st.position, t.name, t.id)) AS tag_ids`;
 
@@ -547,13 +556,16 @@ export class Repository {
   }
 
   getPlace(id: string): PlaceRecord | null {
-    const r = this.db.get<PlaceRow & { my_name: string | null }>(
-      `SELECT p.*, (SELECT s.custom_name FROM saves s WHERE s.place_id = p.id AND s.owner_id = ?) AS my_name FROM places p WHERE p.id = ?`,
+    const r = this.db.get<PlaceRow & { my_name: string | null; my_absent: number | null; my_seen: number | null }>(
+      `SELECT p.*, s.custom_name AS my_name, s.osm_absent_at AS my_absent, s.seen_open_at AS my_seen
+       FROM places p LEFT JOIN saves s ON s.place_id = p.id AND s.owner_id = ? WHERE p.id = ?`,
       [this.meId, id],
     );
     if (!r) return null;
     const place = rowToPlace(r);
     if (r.my_name) place.myName = r.my_name;
+    if (r.my_absent) place.osmAbsentAt = r.my_absent;
+    if (r.my_seen) place.seenOpenAt = r.my_seen;
     return place;
   }
 
@@ -623,15 +635,17 @@ export class Repository {
     const prevPlace = this.db.get<{ place_id: string }>(`SELECT place_id FROM saves WHERE id = ?`, [save.id]);
     this.db.run(
       `INSERT INTO saves (id, owner_id, place_id, comment, comment_visibility, status, price_level, rating, custom_name, comment_lang, comment_tr,
-         sharing, main_tag_id, their_tags, created_at, updated_at, deleted_at, place_snapshot)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
+         osm_absent_at, seen_open_at, sharing, main_tag_id, their_tags, created_at, updated_at, deleted_at, place_snapshot)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET place_id = excluded.place_id, comment = excluded.comment,
          comment_visibility = excluded.comment_visibility, status = excluded.status, price_level = excluded.price_level,
-         rating = excluded.rating, custom_name = excluded.custom_name, comment_lang = excluded.comment_lang, comment_tr = excluded.comment_tr, sharing = excluded.sharing, main_tag_id = excluded.main_tag_id, created_at = excluded.created_at,
+         rating = excluded.rating, custom_name = excluded.custom_name, comment_lang = excluded.comment_lang, comment_tr = excluded.comment_tr,
+         osm_absent_at = excluded.osm_absent_at, seen_open_at = excluded.seen_open_at, sharing = excluded.sharing, main_tag_id = excluded.main_tag_id, created_at = excluded.created_at,
          updated_at = excluded.updated_at, deleted_at = excluded.deleted_at, place_snapshot = excluded.place_snapshot`,
       [
         save.id, save.ownerId, save.placeId, save.comment, save.commentVisibility, save.status, save.priceLevel,
-        save.rating ?? null, cleanCustomName(save.customName), normalizeLangTag(save.commentLang), trColumn(save.commentTr), save.sharing, save.mainTagId, save.createdAt, save.updatedAt, save.deletedAt, snapshotJson(place),
+        save.rating ?? null, cleanCustomName(save.customName), normalizeLangTag(save.commentLang), trColumn(save.commentTr),
+        save.osmAbsentAt ?? null, save.seenOpenAt ?? null, save.sharing, save.mainTagId, save.createdAt, save.updatedAt, save.deletedAt, snapshotJson(place),
       ],
     );
     this.db.run(`DELETE FROM save_tags WHERE save_id = ?`, [save.id]);
@@ -760,17 +774,17 @@ export class Repository {
       this.upsertPlaceSnapshot(input.place, { foreignOwner: input.ownerId });
       this.db.run(
         `INSERT INTO saves (id, owner_id, place_id, comment, comment_visibility, status, price_level, rating, comment_lang, comment_tr,
-           sharing, main_tag_id, their_tags, created_at, updated_at, deleted_at, place_snapshot)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'friends', NULL, ?, ?, ?, NULL, ?)
+           seen_open_at, sharing, main_tag_id, their_tags, created_at, updated_at, deleted_at, place_snapshot)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'friends', NULL, ?, ?, ?, NULL, ?)
          ON CONFLICT (id) DO UPDATE SET place_id = excluded.place_id, comment = excluded.comment,
            comment_visibility = excluded.comment_visibility, status = excluded.status,
            price_level = excluded.price_level, rating = excluded.rating, comment_lang = excluded.comment_lang,
-           comment_tr = excluded.comment_tr, their_tags = excluded.their_tags, created_at = excluded.created_at,
+           comment_tr = excluded.comment_tr, seen_open_at = excluded.seen_open_at, their_tags = excluded.their_tags, created_at = excluded.created_at,
            updated_at = excluded.updated_at, deleted_at = NULL, place_snapshot = excluded.place_snapshot`,
         [
           input.id, input.ownerId, input.place.id, input.comment ?? '', input.commentVisibility ?? 'friends',
           input.status ?? null, input.priceLevel ?? null, validRating(input.rating), normalizeLangTag(input.commentLang),
-          trColumn(input.commentTr), JSON.stringify(parseTheirTags(input.theirTags ?? []).map((t) => (t.color || t.icon || t.parent ? t : t.name))), input.createdAt,
+          trColumn(input.commentTr), validTime(input.seenOpenAt), JSON.stringify(parseTheirTags(input.theirTags ?? []).map((t) => (t.color || t.icon || t.parent ? t : t.name))), input.createdAt,
           input.updatedAt, snapshotJson(input.place),
         ],
       );
@@ -1312,7 +1326,7 @@ export class Repository {
     return canonicalJson({
       saves: q(
         `SELECT s.id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.rating, s.custom_name, s.comment_lang, s.comment_tr,
-           s.sharing, s.main_tag_id, s.created_at, s.updated_at, s.deleted_at FROM saves s WHERE s.owner_id = ? ORDER BY s.id`,
+           s.osm_absent_at, s.seen_open_at, s.sharing, s.main_tag_id, s.created_at, s.updated_at, s.deleted_at FROM saves s WHERE s.owner_id = ? ORDER BY s.id`,
         [this.meId],
       ),
       saveTags: q(

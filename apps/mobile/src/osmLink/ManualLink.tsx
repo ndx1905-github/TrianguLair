@@ -3,8 +3,9 @@
  * one-by-one review): when the automatic matching missed it, I link my place to an OpenStreetMap
  * object myself (manual.ts).
  *
- * - Pick on the map: my place on a map; I tap a place of the base map (its OSM reference from the
- *   tile, or found again around the tap by its name) or one of the numbered OpenStreetMap places
+ * - Pick on the map: my place on a map; I tap a place of the base map, named or not (its OSM
+ *   reference from the tile, or found again around the tap by its name, or by its position and
+ *   category when drawn without one: "Unnamed café") or one of the numbered OpenStreetMap places
  *   within 150 m (also listed under the map, whatever their name);
  * - Search another name: a text (my name at first) searched around my place (Overpass, accents and
  *   case ignored, then Photon), the results with their distance.
@@ -15,7 +16,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import type { PlaceRecord } from '@triangulair/data';
+import { shownName, type PlaceRecord } from '@triangulair/data';
 
 import Map from '../components/map/Map';
 import { loadedBaseFeatures } from '../components/map/baseFeatures';
@@ -30,7 +31,7 @@ import { useI18n } from '../i18n';
 import { osmClient } from '../osm/client';
 import { buildPin } from '../pins/build';
 import { fromNearby } from '../places/add';
-import { categoryLabel, formatDistance } from '../places/card';
+import { categoryLabel, formatDistance, type Translator } from '../places/card';
 import { EMPTY_FILTER, categoryOf } from '../places/filters';
 import { candidateOfPhoton, candidateOfPoi, tilePoisNear } from '../places/localSearch';
 import { shownOsmName, withOriginal } from '../places/names';
@@ -40,6 +41,7 @@ import {
   MANUAL_SEARCH_RADIUS_M,
   PICK_RADIUS_M,
   RESOLVE_RADIUS_M,
+  UNNAMED_RESOLVE_RADIUS_M,
   customNameAfter,
   linkByHand,
   manualLinkRecord,
@@ -48,10 +50,14 @@ import {
   pickOf,
   poiPickable,
   resolveTapped,
+  resolveUnnamed,
   searchBBox,
+  tagOf,
+  unnamedLabel,
   type Pickable,
 } from './manual';
 import type { LinkCandidate } from './match';
+import { PlaceActions } from './PlaceActions';
 import { forget, recordManualLink, type LinkRecord } from './review';
 import { candidatePinId, osmUrl, reviewMapModel } from './reviewMap';
 import { updateReview } from './useReview';
@@ -66,12 +72,25 @@ const isMineOf = (repo: ReturnType<typeof useData>['repo']) => (id: string) => {
   return !!s && s.deletedAt === null;
 };
 
-/** A place of the base map tapped: an OSM pick, its reference from the tile or found again by its name around the tap. */
-export async function pickTapped(poi: BasePoi, place: PlaceRecord, isMine: (id: string) => boolean, signal?: AbortSignal): Promise<LinkCandidate | null> {
+/**
+ * A place of the base map tapped: an OSM pick, its reference from the tile or found again around
+ * the tap, by its name, or (drawn without a name) by its position and category: then "Unnamed café".
+ */
+export async function pickTapped(poi: BasePoi, place: PlaceRecord, isMine: (id: string) => boolean, tr: Translator, signal?: AbortSignal): Promise<LinkCandidate | null> {
+  const nodes = (list: Awaited<ReturnType<ReturnType<typeof osmClient>['overpass']['nearbyFast']>>) => list.map(fromNearby).filter((x): x is NonNullable<typeof x> => x !== null);
+  if (poi.unnamed) {
+    const hit: Pickable | null = poi.ref
+      ? candidateOfPoi(poi, null)
+      : resolveUnnamed(poi, nodes(await osmClient().overpass.atSpot(poi, { radius: UNNAMED_RESOLVE_RADIUS_M, tag: tagOf(poi.osmCategory), limit: 20, timeoutMs: 8_000, ...(signal && { signal }) })));
+    if (!hit) return null;
+    const c = pickOf(place, hit, isMine);
+    // Named on OpenStreetMap after all (not on the tile): that name.
+    return c && !hit.name.trim() ? { ...c, name: unnamedLabel(hit.osmCategory ?? poi.osmCategory, tr), unnamed: true } : c;
+  }
   const base = poiPickable(poi, candidateOfPoi(poi, null));
   if (poi.ref) return pickOf(place, base, isMine);
   const around = await osmClient().overpass.nearbyFast(poi, { radius: RESOLVE_RADIUS_M, limit: 30, timeoutMs: 8_000, ...(signal && { signal }) });
-  const hit = resolveTapped(poi, around.map(fromNearby).filter((x): x is NonNullable<typeof x> => x !== null));
+  const hit = resolveTapped(poi, nodes(around));
   return hit ? pickOf(place, { ...hit, ...(poi.variants && { variants: poi.variants }) }, isMine) : null;
 }
 
@@ -83,9 +102,11 @@ interface Props {
   initialMode?: ManualMode;
   onLinked: (r: { from: PlaceRecord; to: string; name: string }) => void;
   onClose: () => void;
+  /** "Delete this place" done (the place went to the trash). */
+  onDeleted?: () => void;
 }
 
-export function ManualLink({ place, via, initialMode = 'map', onLinked, onClose }: Props) {
+export function ManualLink({ place, via, initialMode = 'map', onLinked, onClose, onDeleted }: Props) {
   const c = useUiColors();
   const tr = useI18n();
   const { t } = tr;
@@ -152,15 +173,16 @@ export function ManualLink({ place, via, initialMode = 'map', onLinked, onClose 
     ctrl.current?.abort();
     const ac = new AbortController();
     ctrl.current = ac;
-    setResolving(poi.name);
+    const label = poi.unnamed ? unnamedLabel(poi.osmCategory, tr) : poi.name;
+    setResolving(label);
     setUnresolved(null);
-    void pickTapped(poi, place, isMine, ac.signal)
+    void pickTapped(poi, place, isMine, tr, ac.signal)
       .then((p) => {
         if (ac.signal.aborted) return;
         if (p) pick(p);
-        else setUnresolved(poi.name);
+        else setUnresolved(label);
       })
-      .catch(() => !ac.signal.aborted && setUnresolved(poi.name))
+      .catch(() => !ac.signal.aborted && setUnresolved(label))
       .finally(() => !ac.signal.aborted && setResolving(null));
   };
 
@@ -194,7 +216,7 @@ export function ManualLink({ place, via, initialMode = 'map', onLinked, onClose 
     setSearchStatus('done');
   };
 
-  const choice = picked ? nameChoiceOf(place, picked.name) : null;
+  const choice = picked ? nameChoiceOf(place, picked.name, !!picked.unnamed) : null;
   const confirm = () => {
     if (!picked || !choice) return;
     const custom = customNameAfter(choice, keepMine);
@@ -202,7 +224,7 @@ export function ManualLink({ place, via, initialMode = 'map', onLinked, onClose 
     if (!to) return;
     const now = Date.now();
     updateReview((s) => recordManualLink(forget(s, [place.id]), manualLinkRecord(place, to, picked, via, now), place.osmType ? place.id : undefined));
-    onLinked({ from: place, to, name: custom ?? picked.name });
+    onLinked({ from: place, to, name: custom ?? (picked.unnamed ? shownName(place) : picked.name) });
   };
 
   const model = useMemo(() => {
@@ -229,9 +251,10 @@ export function ManualLink({ place, via, initialMode = 'map', onLinked, onClose 
   }, [place, nearby, picked, lookup, tags, byId, nameDisplay, t, tr]);
 
   const line = (x: LinkCandidate) => {
-    const name = withOriginal(shownOsmName(x.name, null, nameDisplay));
-    const cat = x.category ? categoryOf({ category: x.category, info: null }) : null;
-    const parts = [name, cat ? categoryLabel(cat.id, tr) : x.category, formatDistance(x.distanceM, tr)].filter(Boolean);
+    const name = x.unnamed ? x.name : withOriginal(shownOsmName(x.name, null, nameDisplay));
+    // "Unnamed café" tells its category already.
+    const cat = x.category && !x.unnamed ? categoryOf({ category: x.category, info: null }) : null;
+    const parts = [name, cat ? categoryLabel(cat.id, tr) : x.unnamed ? null : x.category, formatDistance(x.distanceM, tr)].filter(Boolean);
     return `${parts.join(' · ')}${x.alreadyMine ? ` · ${t('osmReview.alreadyMine')}` : ''}`;
   };
   const isPicked = (x: LinkCandidate) => !!picked && picked.ref.type === x.ref.type && picked.ref.id === x.ref.id;
@@ -251,7 +274,7 @@ export function ManualLink({ place, via, initialMode = 'map', onLinked, onClose 
     </Pressable>
   );
 
-  const name = withOriginal(shownOsmName(picked?.name ?? '', null, nameDisplay));
+  const name = picked?.unnamed ? picked.name : withOriginal(shownOsmName(picked?.name ?? '', null, nameDisplay));
   return (
     <View style={[styles.box, { borderColor: c.border, backgroundColor: c.surfaceAlt }]} testID="manual-link">
       <Text style={{ color: c.text, fontSize: 15, fontWeight: '700' }} maxFontSizeMultiplier={2} accessibilityRole="header">
@@ -284,6 +307,7 @@ export function ManualLink({ place, via, initialMode = 'map', onLinked, onClose 
                 if (hit) pick(hit);
               }}
               onBasePoiPress={onTap}
+              unnamedPois
             />
             <MapAttribution bottom={4} right={6} />
           </View>
@@ -335,7 +359,7 @@ export function ManualLink({ place, via, initialMode = 'map', onLinked, onClose 
             {name}
           </Text>
           <Text style={[styles.muted, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="manual-link-picked-details">
-            {[picked.category ? (categoryOf({ category: picked.category, info: null }) ? categoryLabel(categoryOf({ category: picked.category, info: null })!.id, tr) : picked.category) : null, t('manualLink.distance', { distance: formatDistance(picked.distanceM, tr) ?? '' })].filter(Boolean).join(' · ')}
+            {[picked.category && !picked.unnamed ? (categoryOf({ category: picked.category, info: null }) ? categoryLabel(categoryOf({ category: picked.category, info: null })!.id, tr) : picked.category) : null, t('manualLink.distance', { distance: formatDistance(picked.distanceM, tr) ?? '' })].filter(Boolean).join(' · ')}
           </Text>
           {picked.alreadyMine && <Text style={[styles.muted, { color: c.text }]}>{t('manualLink.alreadyMine')}</Text>}
           <Pressable onPress={() => void Linking.openURL(osmUrl(picked.ref))} accessibilityRole="link" testID="manual-link-osm">
@@ -343,6 +367,11 @@ export function ManualLink({ place, via, initialMode = 'map', onLinked, onClose 
               {t('osmReview.viewOsm')}
             </Text>
           </Pressable>
+          {choice.unnamed && (
+            <Text style={[styles.muted, { color: c.text }]} maxFontSizeMultiplier={2} testID="manual-link-unnamed-keep">
+              {t('manualLink.unnamedKeep', { name: choice.mine ?? '' })}
+            </Text>
+          )}
           {choice.differ && (
             <View style={{ gap: 4 }} accessibilityRole="radiogroup">
               {[true, false].map((keep) => (
@@ -367,6 +396,7 @@ export function ManualLink({ place, via, initialMode = 'map', onLinked, onClose 
       <View style={styles.wrap}>
         <Button kind="secondary" label={t('manualLink.close')} onPress={onClose} testID="manual-link-close" />
       </View>
+      <PlaceActions place={place} onDeleted={onDeleted ?? onClose} onNotOnOsm={onClose} testPrefix="manual-link" />
     </View>
   );
 }

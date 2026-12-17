@@ -6,7 +6,8 @@
  * state (local database), so a remote wipe erases it with the rest.
  *
  * My own places that may no longer exist according to OpenStreetMap (closed-place check, import)
- * are listed with them: they come from their own log (`closure/events.ts`, same local database).
+ * are listed with them, and those not on OpenStreetMap that the weekly re-check may now find there
+ * (osmLink/recheck.ts): they come from their own log (`closure/events.ts`, same local database).
  *
  * Pure apart from the small key-value store it is given; unit-tested.
  */
@@ -15,7 +16,7 @@ import type { FriendReport, SyncStateStore } from '@triangulair/sync';
 
 import { ClosureEventLog } from '../closure/events';
 
-export type WhatsNewKind = 'added' | 'comment' | 'status' | 'photo' | 'followed' | 'key' | 'moved' | 'identity' | 'closure' | 'closureImport';
+export type WhatsNewKind = 'added' | 'comment' | 'status' | 'photo' | 'followed' | 'key' | 'moved' | 'identity' | 'closure' | 'closureImport' | 'osmFound';
 
 export interface WhatsNewEntry {
   id: string;
@@ -43,7 +44,7 @@ export type WhatsNewType = 'all' | 'places' | 'comments' | 'statuses' | 'photos'
 
 /** My own entries (not a friend's): no avatar, no friend chip. */
 export function isOwnEntry(e: Pick<WhatsNewEntry, 'kind'>): boolean {
-  return e.kind === 'closure' || e.kind === 'closureImport';
+  return e.kind === 'closure' || e.kind === 'closureImport' || e.kind === 'osmFound';
 }
 
 export interface RecordContext {

@@ -31,7 +31,7 @@ import { AmenitiesLoader } from './amenitiesOverpass';
 import { DEFAULT_LABELS, localizeTextField, showsName } from './latinLabels';
 import { isOwnStyleName, triangulairStyle } from './triangulairStyle';
 import { GLYPH_NAMES, GLYPH_PIXEL_RATIO, GLYPH_SIZE, glyphImageId, rasterizeGlyph } from './poiGlyphs';
-import { basePoiFromFeature } from '../../places/basePoi';
+import { nearestBasePoi } from '../../places/basePoi';
 import { osmClient } from '../../osm/client';
 import { clusterBubbleSize, clusterColors } from './cluster';
 import { LongPressDetector } from './longPress';
@@ -188,7 +188,7 @@ function makeClusterElement(c: MapCluster, onPress: (id: string) => void): HTMLE
 }
 
 /** Pixels around a tap within which a place of the base map is taken. */
-const POI_TAP_RADIUS = 10;
+const POI_TAP_RADIUS = 12;
 
 /** The glyph images of the overlays (after every style load: a new style has none). */
 function addGlyphImages(m: GLMap): void {
@@ -221,6 +221,7 @@ export default function Map({
   onLongPress,
   onMapPress,
   onBasePoiPress,
+  unnamedPois,
   onRegionChange,
   onUserMoveStart,
   shapes = [],
@@ -239,8 +240,8 @@ export default function Map({
   const [baseStatus, setBaseStatus] = useState<BaseMapStatus>(fallbackRef.current.status());
 
   // Latest callbacks, so map listeners registered once always call the current props.
-  const cb = useRef({ onPinPress, onLongPress, onMapPress, onBasePoiPress, onRegionChange, onClusterPress, onUserMoveStart, onShapePress });
-  cb.current = { onPinPress, onLongPress, onMapPress, onBasePoiPress, onRegionChange, onClusterPress, onUserMoveStart, onShapePress };
+  const cb = useRef({ onPinPress, onLongPress, onMapPress, onBasePoiPress, onRegionChange, onClusterPress, onUserMoveStart, onShapePress, unnamedPois });
+  cb.current = { onPinPress, onLongPress, onMapPress, onBasePoiPress, onRegionChange, onClusterPress, onUserMoveStart, onShapePress, unnamedPois };
   const shapesRef = useRef(shapes);
   shapesRef.current = shapes;
   const overlays = baseMap.overlays ?? { pois: false, toilets: false, water: false, transit: false };
@@ -445,23 +446,25 @@ export default function Map({
         if (!poiLayers.length) return undefined;
         const r = POI_TAP_RADIUS;
         const zoom = m.getZoom();
-        return m
-          .queryRenderedFeatures(
+        return nearestBasePoi(
+          m.queryRenderedFeatures(
             [
               [point.x - r, point.y - r],
               [point.x + r, point.y + r],
             ],
             { layers: poiLayers },
           )
-          // Ours are hidden by opacity below their zoom: not tappable then.
-          .filter((f) => !(f.layer.id === POI_DOT || f.layer.id === POI_LABEL) || poiShownAt(f.properties?.rank, zoom))
-          .map((f) => {
-            const poi = basePoiFromFeature({ id: f.id, properties: f.properties, geometry: f.geometry as { type: string; coordinates: unknown } });
-            const at = poi ? m.project([poi.lon, poi.lat]) : null;
-            return poi && at ? { poi, d: Math.hypot(at.x - point.x, at.y - point.y) } : null;
-          })
-          .filter((x): x is NonNullable<typeof x> => x !== null)
-          .sort((a, b) => a.d - b.d)[0]?.poi;
+          ,
+          (poi) => {
+            const at = m.project([poi.lon, poi.lat]);
+            return at ? Math.hypot(at.x - point.x, at.y - point.y) : null;
+          },
+          {
+            unnamed: !!cb.current.unnamedPois,
+            // Ours are hidden by opacity below their zoom: not tappable then.
+            shown: (f) => !(f.layer.id === POI_DOT || f.layer.id === POI_LABEL) || poiShownAt(f.properties?.rank, zoom),
+          },
+        ) ?? undefined;
       };
       map.on('click', (e) => {
         // The release of a long press is not also a tap.

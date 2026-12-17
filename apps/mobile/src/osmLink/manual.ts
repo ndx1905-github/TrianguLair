@@ -3,8 +3,9 @@
  * it ("Link to OpenStreetMap…" on the card, "Pick on the map" / "Search another name" in the
  * one-by-one review):
  *
- * - picked on the map: a place of the base map tapped (its OSM reference from the tile; when the
- *   tile has none, found again around the tapped point by its name: `resolveTapped`), or one of
+ * - picked on the map: a place of the base map tapped, named or not (its OSM reference from the
+ *   tile; when the tile has none, found again around the tapped point by its name, `resolveTapped`,
+ *   or, drawn without a name, by its position and category, `resolveUnnamed`), or one of
  *   the OpenStreetMap places within `PICK_RADIUS_M` listed under the map;
  * - searched by another name: a free text, searched around my place (Overpass, accents and case
  *   ignored, then Photon), the results with their distance (`mergePicks`, `queryMatches`);
@@ -17,9 +18,11 @@
  */
 import { haversineM, shownName, type DataStore, type PlaceRecord } from '@triangulair/data';
 import { localityNamesOf, scoreCandidate, type OsmCandidate } from '@triangulair/import';
+import { categoryForTag } from '@triangulair/osm';
 
 import type { Candidate } from '../places/add';
 import type { BasePoi } from '../places/basePoi';
+import { categoryLabel, type Translator } from '../places/card';
 import { snapshotFor, toImported, type LinkCandidate } from './match';
 import type { LinkRecord } from './review';
 
@@ -29,6 +32,42 @@ export const PICK_RADIUS_M = 150;
 export const MANUAL_SEARCH_RADIUS_M = 2000;
 /** A tapped place of the base map without an OSM reference: found again by its name this close to the tap (m). */
 export const RESOLVE_RADIUS_M = 80;
+
+/** A tapped place of the base map drawn without a name: the OSM object of its category this close to its point (m). */
+export const UNNAMED_RESOLVE_RADIUS_M = 25;
+
+/** `amenity=cafe` → `{ key: 'amenity', value: 'cafe' }` (null when not of this form). */
+export function tagOf(osmCategory: string | null | undefined): { key: string; value: string } | null {
+  const m = /^([a-z_:]+)=([a-z0-9_;:-]+)$/.exec(osmCategory ?? '');
+  return m ? { key: m[1]!, value: m[2]! } : null;
+}
+
+/** The label of an OSM place without a name: "Unnamed café" / "Café sans nom" (its category, localized). */
+export function unnamedLabel(osmCategory: string | null | undefined, tr: Translator): string {
+  const tag = tagOf(osmCategory);
+  const id = tag ? categoryForTag(tag.key, tag.value) : null;
+  const raw = id && id !== 'other' ? categoryLabel(id, tr) : tag ? tag.value.replace(/_/g, ' ') : null;
+  if (!raw) return tr.t('manualLink.unnamedPlace');
+  const category = tr.locale.startsWith('en') ? raw.toLowerCase() : raw.charAt(0).toUpperCase() + raw.slice(1);
+  return tr.t('manualLink.unnamed', { category });
+}
+
+/**
+ * A tapped place of the base map drawn without a name (and without an OSM reference in its tile):
+ * the OSM object of the same category (`key=value`; any place when the tile tells none) nearest its
+ * point within `UNNAMED_RESOLVE_RADIUS_M`, those without a name first (it is drawn without one).
+ * Found by position, never by name; null when there is none.
+ */
+export function resolveUnnamed(poi: Pick<BasePoi, 'lat' | 'lon' | 'osmCategory'>, found: readonly Pickable[]): Pickable | null {
+  const tag = tagOf(poi.osmCategory);
+  const same = (c: Pickable) => !tag || c.osmCategory === poi.osmCategory || c.tags?.[tag.key] === tag.value;
+  const near = found
+    .filter((c) => c.ref && same(c))
+    .map((c) => ({ c, d: haversineM(poi, c), named: c.name.trim() ? 1 : 0 }))
+    .filter((x) => x.d <= UNNAMED_RESOLVE_RADIUS_M)
+    .sort((a, b) => a.named - b.named || a.d - b.d);
+  return near[0]?.c ?? null;
+}
 
 /** Lower case, no accents, letters and digits only, single spaces (`L’Odéon-10` → `l odeon 10`). */
 export function foldText(s: string): string {
@@ -140,14 +179,20 @@ export interface NameChoice {
   osm: string;
   /** The names differ (accents, case and punctuation aside): the choice is offered. */
   differ: boolean;
+  /** The OSM place has no name: my name stays, no choice offered. */
+  unnamed?: true;
 }
 
-export function nameChoiceOf(place: Pick<PlaceRecord, 'osmType' | 'name' | 'myName'>, osmName: string): NameChoice {
+export function nameChoiceOf(place: Pick<PlaceRecord, 'osmType' | 'name' | 'myName'>, osmName: string, unnamed = false): NameChoice {
+  if (unnamed) return { mine: shownName(place), osm: '', differ: false, unnamed: true };
   const mine = place.osmType ? place.myName?.trim() || null : place.name.trim() || null;
   return { mine, osm: osmName, differ: mine !== null && foldText(mine) !== foldText(osmName) };
 }
 
-/** The custom name my save gets after the link: mine when I keep it (and it differs), else none. */
+/**
+ * The custom name my save gets after the link: mine when I keep it (and it differs), else none.
+ * An OSM place without a name takes my name as its own (`snapshotFor`): no custom name needed.
+ */
 export function customNameAfter(choice: NameChoice, keepMine: boolean): string | null {
   return choice.differ && keepMine ? choice.mine : null;
 }

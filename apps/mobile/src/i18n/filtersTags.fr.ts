@@ -49,6 +49,7 @@ export const frFiltersTags: Messages = {
 
   'placeStatus.maybe_closed': 'Peut-être fermé',
   'placeStatus.closed': 'Fermé',
+  'placeStatus.to_check': 'À vérifier sur place',
   'visibilityFilter.private': 'Privés',
   'visibilityFilter.shared': 'Partagés',
   'visibilityFilter.friendsOnly': 'Lieux de mes amis',

@@ -193,6 +193,19 @@ export function buildNearbyFastQuery(center: LatLon, radius: number, limit = 50,
   return [`[out:json][timeout:${timeoutSec}];`, `(${POI_KEYS.map((k) => `nwr(${at})[name][${k}];`).join('')});`, `out tags center ${n};`].join('\n');
 }
 
+/**
+ * The places at a spot whatever their name (a place of the base map drawn without one): those of
+ * this `key=value` (or of any place key) within `radius` m, with their centre.
+ */
+export function buildAtSpotQuery(center: LatLon, radius: number, tag: { key: string; value: string } | null, limit = 20, timeoutSec = 8): string {
+  assertLatLon(center);
+  const at = `around:${Math.round(radius)},${fmtCoord(center.lat)},${fmtCoord(center.lon)}`;
+  const n = Math.max(1, Math.floor(limit));
+  const ok = (s: string) => /^[a-z0-9_:;-]+$/.test(s);
+  const sel = tag && ok(tag.key) && ok(tag.value) ? [`nwr(${at})["${tag.key}"="${tag.value}"];`] : POI_KEYS.map((k) => `nwr(${at})[${k}];`);
+  return [`[out:json][timeout:${timeoutSec}];`, `(${sel.join('')});`, `out tags center ${n};`].join('\n');
+}
+
 /** Letters, digits and spaces of a search text; anything else matches any character (no QL or regex injection). */
 export function nameRegex(text: string): string {
   return [...text.trim().slice(0, 60)].map((ch) => (/[\p{L}\p{N} ]/u.test(ch) ? ch : '.')).join('');
@@ -491,6 +504,15 @@ export class OverpassClient {
     const limit = opts.limit ?? 50;
     const timeoutSec = Math.max(3, Math.ceil((opts.timeoutMs ?? 9_000) / 1000));
     const r = await this.queryRaced(buildNearbyFastQuery(center, radius, limit, timeoutSec), opts);
+    return rankByDistance(r.elements, center, limit, radius);
+  }
+
+  /** The places at a spot, named or not (`buildAtSpotQuery`), raced on two endpoints, nearest first. */
+  async atSpot(center: LatLon, opts: NearbyFastOptions & { tag?: { key: string; value: string } | null } = {}): Promise<NearbyPlace[]> {
+    const radius = Math.min(Math.max(opts.radius ?? 25, 1), 200);
+    const limit = opts.limit ?? 20;
+    const timeoutSec = Math.max(3, Math.ceil((opts.timeoutMs ?? 9_000) / 1000));
+    const r = await this.queryRaced(buildAtSpotQuery(center, radius, opts.tag ?? null, limit, timeoutSec), opts);
     return rankByDistance(r.elements, center, limit, radius);
   }
 

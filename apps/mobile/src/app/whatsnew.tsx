@@ -99,6 +99,8 @@ function WhatsNewScreen() {
         return t('wn.closure', { place });
       case 'closureImport':
         return t('wn.closureImport', { count: e.count ?? e.placeIds?.length ?? 0 });
+      case 'osmFound':
+        return t('whatsNew.osmFound', { count: e.count ?? e.placeIds?.length ?? 0, names: e.name ?? '' });
     }
   };
   /** Second line: the reason of a closure entry, or the friend's comment. */
@@ -112,6 +114,11 @@ function WhatsNewScreen() {
   };
 
   const open = (e: WhatsNewEntry) => {
+    // Places that may now be on OpenStreetMap: their review (link them, or not).
+    if (e.kind === 'osmFound' && e.placeIds?.length) {
+      router.push({ pathname: '/osm-review', params: { ids: e.placeIds.join(',') } });
+      return;
+    }
     if (e.placeId && repo.getPlace(e.placeId)) {
       focusPlace(e.placeId);
       router.dismissTo('/');

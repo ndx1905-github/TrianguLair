@@ -13,6 +13,7 @@ import {
   AMENITIES_SOURCE,
   OVERLAY_BEFORE,
   POI_DOT,
+  POI_LABEL,
   POI_MIN_ZOOM,
   POI_TAP_LAYERS,
   analyzeStyle,
@@ -26,7 +27,7 @@ import {
 import { AmenitiesLoader, type AmenityFeatures } from './amenitiesOverpass';
 import { PoiDuplicates } from './poiDuplicates';
 import { registerBaseFeatures } from './baseFeatures';
-import { basePoiFromFeature, type BasePoi } from '../../places/basePoi';
+import { nearestBasePoi, type BasePoi } from '../../places/basePoi';
 import { haversineM } from '@triangulair/data';
 import { osmClient } from '../../osm/client';
 import { clusterBubbleSize, clusterColors } from './cluster';
@@ -128,27 +129,12 @@ const GLYPH_IMAGES = {
 } as const;
 
 /** Pixels around a tap within which a place of the base map is taken. */
-const POI_TAP_RADIUS = 10;
+const POI_TAP_RADIUS = 12;
 
 type QueryFeature = { id?: unknown; properties?: Record<string, unknown> | null; geometry?: { type?: string; coordinates?: unknown } | null };
 
-/** The tapped place nearest to the tap, if any. */
-function nearestPoi(features: QueryFeature[], at: { lat: number; lon: number }, zoom: number | null, ours: boolean): BasePoi | null {
-  let best: BasePoi | null = null;
-  let bestD = Infinity;
-  for (const f of features) {
-    // Ours are hidden by opacity below their zoom: not tappable then.
-    if (ours && zoom !== null && !poiShownAt(f.properties?.rank, zoom) && f.properties?.class !== 'railway') continue;
-    const poi = basePoiFromFeature(f);
-    if (!poi) continue;
-    const d = haversineM(at, poi);
-    if (d < bestD) {
-      best = poi;
-      bestD = d;
-    }
-  }
-  return best;
-}
+/** Our layers faded out by rank below their zoom (not tappable then). */
+const RANKED = new Set<string>([POI_DOT, POI_LABEL]);
 
 /** Ignore a map press right after a pin press (both can fire on some platforms). */
 const PIN_PRESS_GUARD_MS = 350;
@@ -264,6 +250,7 @@ export default function Map({
   onLongPress,
   onMapPress,
   onBasePoiPress,
+  unnamedPois,
   onRegionChange,
   onUserMoveStart,
   shapes = [],
@@ -352,12 +339,13 @@ export default function Map({
     };
   }, [overpassAmenities]);
 
-  /** A tap: a place of the base map under it (ours first, then the style's own), else the map. */
+  /** A tap: the place of the base map nearest to it (ours or the style's own), else the map. */
   const handleMapPress = (lat: number, lon: number, x: number, y: number) => {
     const ours = POI_TAP_LAYERS.filter((id) => overlayList.some((l) => l.id === id));
-    const theirs = info?.poiLayerIds ?? [];
+    const ranked = ours.filter((id) => RANKED.has(id));
+    const others = [...ours.filter((id) => !RANKED.has(id)), ...(info?.poiLayerIds ?? [])];
     const map = mapRef.current;
-    if (!onBasePoiPress || !map || (ours.length === 0 && theirs.length === 0)) return onMapPress?.({ lat, lon });
+    if (!onBasePoiPress || !map || ranked.length + others.length === 0) return onMapPress?.({ lat, lon });
     const r = POI_TAP_RADIUS;
     const box: [[number, number], [number, number]] = [
       [x - r, y - r],
@@ -365,9 +353,11 @@ export default function Map({
     ];
     const zoom = lastRegion.current?.zoom ?? null;
     void (async () => {
-      let poi: BasePoi | null = null;
-      if (ours.length) poi = nearestPoi((await map.queryRenderedFeatures(box, { layers: ours })) as QueryFeature[], { lat, lon }, zoom, true);
-      if (!poi && theirs.length) poi = nearestPoi((await map.queryRenderedFeatures(box, { layers: theirs })) as QueryFeature[], { lat, lon }, zoom, false);
+      const query = async (layers: string[]) => (layers.length ? ((await map.queryRenderedFeatures(box, { layers })) as QueryFeature[]) : []);
+      // Every places layer at once (ours, the style's own), named or not when asked: the nearest wins.
+      const [a, b] = await Promise.all([query(ranked), query(others)]);
+      const shownA = a.filter((f) => zoom === null || poiShownAt(f.properties?.rank, zoom) || f.properties?.class === 'railway');
+      const poi = nearestBasePoi([...shownA, ...b], (p) => haversineM({ lat, lon }, p), { unnamed: !!unnamedPois });
       if (poi) onBasePoiPress(poi);
       else onMapPress?.({ lat, lon });
     })().catch(() => onMapPress?.({ lat, lon }));

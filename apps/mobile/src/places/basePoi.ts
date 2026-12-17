@@ -16,7 +16,10 @@ import type { OsmRef, OsmType, PlaceInfo } from '@triangulair/osm';
 import { annotate, type Candidate, type KnownState } from './add';
 
 export interface BasePoi {
+  /** Empty for a place drawn without a name (`unnamed`). */
   name: string;
+  /** Drawn without a name (an unnamed `amenity=cafe`…): only the pickers of a link to OSM take it. */
+  unnamed?: true;
   lat: number;
   lon: number;
   /** `key=value` (null when the class is not one we can tell). */
@@ -126,20 +129,56 @@ interface FeatureLike {
   geometry?: { type?: string; coordinates?: unknown } | null;
 }
 
-/** A tapped tile feature to a place to add; null when it has no name or no point. */
-export function basePoiFromFeature(f: FeatureLike): BasePoi | null {
+/** The amenities layer's kinds (amenitiesOverpass.ts) as OSM categories. */
+const AMENITY_KINDS: Record<string, string> = { toilets: 'amenity=toilets', drinking_water: 'amenity=drinking_water' };
+
+/**
+ * A tapped feature (a tile's place, or the amenities layer's `{ id: 'node/1', kind }`) to a place;
+ * null when it has no point, or no name unless `unnamed` (then its name is empty, `unnamed` set).
+ */
+export function basePoiFromFeature(f: FeatureLike, opts: { unnamed?: boolean } = {}): BasePoi | null {
   const p = f.properties ?? {};
   const raw = p.name ?? p['name:latin'];
   const name = typeof raw === 'string' ? raw.trim() : '';
-  if (!name) return null;
+  if (!name && !opts.unnamed) return null;
   const g = f.geometry;
   const c = g?.type === 'Point' && Array.isArray(g.coordinates) ? (g.coordinates as unknown[]) : null;
   const lon = Number(c?.[0]);
   const lat = Number(c?.[1]);
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  const kind = typeof p.kind === 'string' ? AMENITY_KINDS[p.kind] : undefined;
+  const refMatch = typeof p.id === 'string' ? /^(node|way|relation)\/(\d+)$/.exec(p.id) : null;
+  const ref: OsmRef | null = refMatch ? { type: refMatch[1] as OsmType, id: Number(refMatch[2]) } : osmRefFromTileId(f.id);
+  const osmCategory = kind ?? osmCategoryOf(p.class, p.subclass);
+  if (!name) return { name: '', unnamed: true, lat, lon, osmCategory, ref };
   const names = tileNames(p, name);
   const variants = tileVariants(p, name);
-  return { name, lat, lon, osmCategory: osmCategoryOf(p.class, p.subclass), ref: osmRefFromTileId(f.id), ...(names ? { names } : {}), ...(variants ? { variants } : {}) };
+  return { name, lat, lon, osmCategory, ref, ...(names ? { names } : {}), ...(variants ? { variants } : {}) };
+}
+
+/**
+ * The place drawn nearest to a tap among the features under it (all the places layers, within a
+ * few pixels): named or not (`unnamed`), whatever the layer; `shown` leaves out those not drawn.
+ * The same feature from two layers (a dot and its glyph) counts once.
+ */
+export function nearestBasePoi<F extends FeatureLike>(
+  features: readonly F[],
+  distanceOf: (poi: BasePoi) => number | null,
+  opts: { unnamed?: boolean; shown?: (f: F) => boolean } = {},
+): BasePoi | null {
+  let best: BasePoi | null = null;
+  let bestD = Infinity;
+  for (const f of features) {
+    if (opts.shown && !opts.shown(f)) continue;
+    const poi = basePoiFromFeature(f, { unnamed: !!opts.unnamed });
+    if (!poi) continue;
+    const d = distanceOf(poi);
+    // A named place wins a tie with an unnamed one at the same spot.
+    if (d === null || !(d < bestD || (d === bestD && best?.unnamed && !poi.unnamed))) continue;
+    best = poi;
+    bestD = d;
+  }
+  return best;
 }
 
 /** The add screen's route parameters for a tapped place. */

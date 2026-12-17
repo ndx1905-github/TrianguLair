@@ -7,17 +7,21 @@
  * places due (last check over a month old, never-checked first), so every
  * saved OSM place is checked again about once a month. Places newly found
  * "maybe closed" go to What's new (`events.ts`); then the grouped notice, at
- * most once a month.
+ * most once a month. Once a week, the places not on OpenStreetMap are searched
+ * again (osmLink/recheck.ts): those found go to What's new too.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import { osmLookupFromClient } from '@triangulair/import';
 
 import { useData } from '../data/DataProvider';
 import { getSetting, setSetting } from '../data/deviceSettings';
 import { osmClient } from '../osm/client';
 import { classifyOsmError } from '../osm/errors';
 import { LAST_NOTICE_KEY, noticeFor, RUN_EVERY_MS } from './glue';
-import { runDueChecks } from './run';
+import { RECHECK_KEY, recheckDue, runRecheck } from '../osmLink/recheck';
+import { reviewState, updateReview } from '../osmLink/useReview';
+import { closureLogOf, runDueChecks } from './run';
 
 export interface ClosureNoticeState {
   places: { id: string; name: string }[];
@@ -60,6 +64,17 @@ export function useClosureCheck(): { notice: ClosureNoticeState | null; dismiss:
     try {
       await runDueChecks(repoRef.current, osmClient(), mutateRef.current, c.signal);
       if (!c.signal.aborted) setSetting(LAST_RUN_KEY, String(Date.now()));
+      if (!c.signal.aborted && recheckDue(Number(getSetting(RECHECK_KEY) ?? 0), Date.now())) {
+        await runRecheck({
+          repo: repoRef.current,
+          lookup: osmLookupFromClient(osmClient()),
+          review: reviewState,
+          updateReview,
+          record: (found, now) => mutateRef.current((store) => closureLogOf(store).recordOsmFound(found, now)),
+          signal: c.signal,
+        });
+        if (!c.signal.aborted) setSetting(RECHECK_KEY, String(Date.now()));
+      }
     } catch (e) {
       // Offline or services busy: try again next time the app opens.
       if (classifyOsmError(e) !== 'aborted') console.warn('closed-place check skipped', e);

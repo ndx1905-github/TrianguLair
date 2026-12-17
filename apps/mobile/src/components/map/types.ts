@@ -88,6 +88,8 @@ export interface MapViewProps {
   onMapPress?: (at: LatLon) => void;
   /** Tap on a place of the base map (a shop, a restaurant… of the tiles): offers to add it. */
   onBasePoiPress?: (poi: BasePoi) => void;
+  /** A place drawn without a name is tappable too (its name empty, `unnamed`): the pickers of a link to OSM. */
+  unnamedPois?: boolean;
   /** Zones, street segments, drafts and candidate shapes drawn under the pins. */
   shapes?: MapShape[];
   /** Tap on a pressable shape (zone area, candidate neighbourhood or street). */

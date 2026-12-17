@@ -22,7 +22,9 @@
  * `[lon, lat]`; the OSM identity is the place id), `comment` (Y.Text),
  * `commentVisibility`, `commentLang` (BCP-47 tag of the comment's language),
  * `status`, `priceLevel`, `rating`, `customName` (my name for the place, an
- * OSM place's display name override), `mainTagId`, `createdAt`,
+ * OSM place's display name override), `osmAbsentAt` (when I marked it "not
+ * on OpenStreetMap": never proposed again by the automatic matching),
+ * `seenOpenAt` (when I saw it open on site), `mainTagId`, `createdAt`,
  * `updatedAt`, and keyed elements: `t:<tagId>` (tag set), `tr:<lang>` (my
  * version of the comment in that language, a plain string), `m:<mediaId>`
  * (photo metadata), `u:<mediaId>` (where that photo is on my storage, its key;
@@ -109,7 +111,7 @@ const BASE_CLIENT = 0;
 const SEP = '\n';
 
 /** Scalar keys and element prefixes of a save entry that this version knows (others are preserved and copied). */
-const SAVE_KEYS = new Set(['place', 'comment', 'commentVisibility', 'commentLang', 'status', 'priceLevel', 'rating', 'customName', 'mainTagId', 'createdAt', 'updatedAt']);
+const SAVE_KEYS = new Set(['place', 'comment', 'commentVisibility', 'commentLang', 'status', 'priceLevel', 'rating', 'customName', 'osmAbsentAt', 'seenOpenAt', 'mainTagId', 'createdAt', 'updatedAt']);
 const TAG = 't:';
 /** My version of the comment in another language (`tr:<lang>`, a string; last writer wins per language). */
 const TRANSLATION = 'tr:';
@@ -555,6 +557,10 @@ export interface SaveInput {
   commentLang?: string | null;
   /** My versions of the comment in other languages (lang.ts limits). */
   commentTr?: Readonly<Record<string, string>>;
+  /** When I marked it "not on OpenStreetMap" (ms; null: not marked). */
+  osmAbsentAt?: number | null;
+  /** When I saw it open on site (ms; null: never). */
+  seenOpenAt?: number | null;
   /** Default "friends" (spec). */
   sharing?: Sharing;
   tagIds?: readonly string[];
@@ -586,6 +592,10 @@ export interface SavePatch {
    * are left as they are.
    */
   commentTr?: Readonly<Record<string, string | null>>;
+  /** When I marked it "not on OpenStreetMap" (ms; null: no longer, the key is removed). */
+  osmAbsentAt?: number | null;
+  /** When I saw it open on site (ms; null: none, the key is removed). */
+  seenOpenAt?: number | null;
   sharing?: Sharing;
   mainTagId?: string | null;
   /** Manual places and drawn zones only: rename, move, redraw. */
@@ -729,6 +739,16 @@ function checkRating(r: Rating | null): Rating | null {
   if (r !== null && ![1, 2, 3, 4, 5].includes(r)) throw new TypeError(`invalid rating: ${String(r)}`);
   return r;
 }
+function checkTime(v: number | null, what: string): number | null {
+  if (v === null) return null;
+  if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) throw new TypeError(`invalid ${what}: ${String(v)}`);
+  return Math.round(v);
+}
+/** A date (ms) of a save entry: a positive number, anything else (absent, unreadable) is none. */
+export function readTime(m: YMap, key: 'osmAbsentAt' | 'seenOpenAt'): number | null {
+  const v = m.get(key);
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
+}
 /**
  * The rating of a save entry: a whole number of stars from 1 to 5, anything
  * else (absent, or a value this version cannot read) is "no rating".
@@ -860,6 +880,8 @@ export class DocTx {
       const rating = checkRating(input.rating ?? null);
       const customName = checkCustomName(input.customName ?? null);
       const commentLang = checkLang(input.commentLang ?? null);
+      const osmAbsentAt = checkTime(input.osmAbsentAt ?? null, 'osmAbsentAt');
+      const seenOpenAt = checkTime(input.seenOpenAt ?? null, 'seenOpenAt');
       const tr = checkTr(null, input.commentTr ?? {});
       const sharing = check(input.sharing ?? 'friends', SHARINGS, 'sharing');
       const tags = [...new Set(input.tagIds ?? [])];
@@ -874,6 +896,8 @@ export class DocTx {
       if (rating !== null) e.set('rating', rating);
       if (customName !== null) e.set('customName', customName);
       if (commentLang !== null) e.set('commentLang', commentLang);
+      if (osmAbsentAt !== null) e.set('osmAbsentAt', osmAbsentAt);
+      if (seenOpenAt !== null) e.set('seenOpenAt', seenOpenAt);
       writeTr(e, tr);
       if (sharing !== 'friends') e.set(SHARING + this.me, sharing);
       if (main !== null) e.set('mainTagId', main);
@@ -891,6 +915,8 @@ export class DocTx {
       ...(input.customName !== undefined && { customName: input.customName }),
       ...(input.commentLang !== undefined && { commentLang: input.commentLang }),
       ...(input.commentTr !== undefined && { commentTr: input.commentTr }),
+      ...(input.osmAbsentAt !== undefined && { osmAbsentAt: input.osmAbsentAt }),
+      ...(input.seenOpenAt !== undefined && { seenOpenAt: input.seenOpenAt }),
       ...(input.sharing !== undefined && { sharing: input.sharing }),
       ...(input.mainTagId !== undefined && { mainTagId: input.mainTagId }),
     });
@@ -912,6 +938,8 @@ export class DocTx {
     const customName = patch.customName === undefined ? undefined : checkCustomName(patch.customName);
     const commentLang = patch.commentLang === undefined ? undefined : checkLang(patch.commentLang);
     const tr = patch.commentTr === undefined ? null : checkTr(s, patch.commentTr);
+    const osmAbsentAt = patch.osmAbsentAt === undefined ? undefined : checkTime(patch.osmAbsentAt, 'osmAbsentAt');
+    const seenOpenAt = patch.seenOpenAt === undefined ? undefined : checkTime(patch.seenOpenAt, 'seenOpenAt');
     const sharing = patch.sharing === undefined ? undefined : check(patch.sharing, SHARINGS, 'sharing');
     let place: PlaceSnapshot | null = null;
     if (patch.name !== undefined || patch.geometry !== undefined || patch.edge !== undefined || patch.category !== undefined) {
@@ -947,6 +975,12 @@ export class DocTx {
       if (commentLang === null) {
         if (s.has('commentLang')) s.delete('commentLang');
       } else if (s.get('commentLang') !== commentLang) s.set('commentLang', commentLang);
+    }
+    for (const [k, v] of [['osmAbsentAt', osmAbsentAt], ['seenOpenAt', seenOpenAt]] as const) {
+      if (v === undefined) continue;
+      if (v === null) {
+        if (s.has(k)) s.delete(k);
+      } else if (s.get(k) !== v) s.set(k, v);
     }
     if (tr) writeTr(s, tr);
     if (sharing !== undefined) mvSet(new Slots(s, SHARING), this.me, sharing);
@@ -1072,6 +1106,8 @@ export class DocTx {
     const fromPrice = getNum(from, 'priceLevel') as PriceLevel | null;
     const fromRating = readRating(from);
     const fromLang = readCommentLang(from);
+    // Seen open on site follows; "not on OpenStreetMap" does not (it is on OSM now).
+    const fromSeen = readTime(from, 'seenOpenAt');
     // My name for the place follows to an OSM place; a manual place carries its own name.
     const fromCustom = target.osmType !== null ? readCustomName(from) : null;
     let dest = saveEntry(this.doc, target.id);
@@ -1085,6 +1121,7 @@ export class DocTx {
         rating: fromRating,
         customName: fromCustom,
         commentLang: fromLang,
+        seenOpenAt: fromSeen,
         sharing: readSharing(from),
         tagIds: fromTags,
         mainTagId: fromMain,
@@ -1104,6 +1141,7 @@ export class DocTx {
       if (readRating(t) === null && fromRating !== null) t.set('rating', fromRating);
       if (readCustomName(t) === null && fromCustom !== null) t.set('customName', fromCustom);
       if (readCommentLang(t) === null && fromLang !== null) t.set('commentLang', fromLang);
+      if (fromSeen !== null && (readTime(t, 'seenOpenAt') ?? 0) < fromSeen) t.set('seenOpenAt', fromSeen);
       if (readSharing(from) === 'private') mvSet(new Slots(t, SHARING), this.me, 'private');
       // The comments are joined: the joined text keeps the most restrictive of their audiences.
       const audience = (v: string | null) => (v === 'private' ? 0 : v === 'public' ? 2 : 1);
@@ -1455,7 +1493,7 @@ function fold(w: YMap, l: YMap, lk: string): void {
   const wc = getText(w, 'comment');
   const lc = getText(l, 'comment');
   if (lc && !wc.includes(lc)) w.set('comment', new Y.Text(wc ? `${wc}\n\n${lc}` : lc));
-  for (const k of ['status', 'priceLevel', 'rating', 'customName', 'mainTagId', 'commentVisibility', 'commentLang'] as const) {
+  for (const k of ['status', 'priceLevel', 'rating', 'customName', 'osmAbsentAt', 'seenOpenAt', 'mainTagId', 'commentVisibility', 'commentLang'] as const) {
     if (w.get(k) == null && l.get(k) != null) w.set(k, l.get(k));
   }
   const lc0 = getNum(l, 'createdAt');
