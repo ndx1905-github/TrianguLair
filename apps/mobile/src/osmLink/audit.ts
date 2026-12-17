@@ -60,7 +60,8 @@ export function auditLink(p: PlaceRecord, s: Pick<ReviewState, 'links' | 'linksK
   const osmName = p.osmTags?.name ?? rec?.osmName ?? p.name;
   // My name: remembered here; or my own name for it (a custom name, or the import's, kept as the place's name).
   const mine = rec?.from.name ?? (p.myName && !same(p.myName, osmName) ? p.myName : !same(p.name, osmName) ? p.name : null);
-  const kept = s.linksKept.includes(p.id);
+  // Linked by hand: I chose it, it is never listed as suspicious.
+  const kept = s.linksKept.includes(p.id) || rec?.manual === true;
   const auto = rec ? rec.auto : null;
   const base = { placeId: p.id, mine, osmName, kept, auto, ...(rec && { before: rec.from }) };
   if (mine === null) return { ...base, distanceM: null, verdict: 'unknown', concerns: [], shared: [] };

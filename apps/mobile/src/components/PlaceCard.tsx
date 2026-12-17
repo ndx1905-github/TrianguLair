@@ -24,6 +24,7 @@ import { ClosureSection } from './ClosureSection';
 import { DirectionsSection } from './DirectionsSection';
 import { ListsSection } from './ListsSection';
 import { LinkOsmSection } from './LinkOsmSection';
+import { ManualLink } from '../osmLink/ManualLink';
 import type { Candidate } from '../places/add';
 import { setLinked, useLinked } from '../places/linkUndo';
 import { SaveEditor, type SaveFields } from './SaveEditor';
@@ -104,6 +105,8 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
   useEffect(() => setComment(save?.comment ?? ''), [save?.id, save?.comment]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [mode, setMode] = useState<CardMode>('read');
+  // "Link to OpenStreetMap…": picked by hand (osmLink/ManualLink.tsx), for the place shown.
+  const [manualFor, setManualFor] = useState<string | null>(null);
   useEffect(() => {
     setMode('read');
     setConfirmDelete(false);
@@ -383,7 +386,31 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
           {save && place.kind !== 'zone' && (
             <NameField placeName={osmName} customName={save.customName ?? null} osm={!!place.osmType} onCommit={rename} />
           )}
-          {save && !place.osmType && place.kind !== 'zone' && !isKept(place.id) && <LinkOsmSection place={place} onLink={linkToOsm} />}
+          {save && !place.osmType && place.kind !== 'zone' && !isKept(place.id) && manualFor !== placeId && <LinkOsmSection place={place} onLink={linkToOsm} />}
+          {save && place.kind === 'place' && place.geometry.type === 'Point' &&
+            (manualFor === placeId ? (
+              <ManualLink
+                place={place}
+                via="card"
+                onClose={() => setManualFor(null)}
+                onLinked={({ from, to, name: linkedName }) => {
+                  setManualFor(null);
+                  setLinked({ from, to, name: linkedName });
+                  showPlace(to);
+                }}
+              />
+            ) : (
+              <View style={{ gap: 6, marginTop: 10 }} testID="card-manual-link-section">
+                {!place.osmType && (
+                  <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2}>
+                    {t('manualLink.help')}
+                  </Text>
+                )}
+                <View style={styles.wrap}>
+                  <Button kind="secondary" label={place.osmType ? t('manualLink.change') : t('manualLink.open')} onPress={() => setManualFor(placeId)} testID="card-manual-link" />
+                </View>
+              </View>
+            ))}
           {save && place.osmType && <CuisineSection key={placeId} place={place} save={save} />}
           {save && place.osmType && place.kind === 'place' && (
             <View style={{ gap: 6, marginTop: 10 }} testID="card-unlink-section">

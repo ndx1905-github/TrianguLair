@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AbortError, HttpError, InvalidArgumentError, TimeoutError } from '../src/errors.ts';
 import { MemoryCache } from '../src/http/cache.ts';
 import { raceFirst } from '../src/http/race.ts';
-import { OverpassClient, buildNameInBBoxQuery, buildNearbyFastQuery, nameRegex } from '../src/overpass.ts';
+import { OverpassClient, buildNameInBBoxQuery, buildNearbyFastQuery, foldedNameRegex, nameRegex } from '../src/overpass.ts';
 import { NominatimClient, PhotonClient, PlaceSearch, SearchSession } from '../src/search.ts';
 import { fakeClock, fakeFetch, fixture, json, testHttp } from './support/fake.ts';
 
@@ -77,6 +77,19 @@ describe('Overpass: fast queries raced on two endpoints', () => {
     const q = buildNameInBBoxQuery('Le "Bar"', { south: 48.85, west: 2.35, north: 48.86, east: 2.36 });
     expect(q).toContain('nwr(48.85,2.35,48.86,2.36)[~"^(name|int_name|name:en|name:latin|name:[a-z]{2,3}-Latn.*)$"~"Le .Bar.",i][amenity];');
     expect(() => buildNameInBBoxQuery('  ', { south: 48.85, west: 2.35, north: 48.86, east: 2.36 })).toThrow(InvalidArgumentError);
+  });
+
+  it('folded name search: accents, case and punctuation do not matter, nothing injected', () => {
+    const re = foldedNameRegex('Odéon');
+    expect(re).toBe('[oOòóôõöøōŏőÒÓÔÕÖØŌŎŐ][dDďđĎĐ][eEèéêëēĕėęěÈÉÊËĒĔĖĘĚ][oOòóôõöøōŏőÒÓÔÕÖØŌŎŐ][nNñńņňÑŃŅŇ]');
+    const js = new RegExp(re, 'i');
+    for (const s of ['Odeon', 'ODÉON', 'Le Bar de l’Odéon', 'odèon']) expect(js.test(s), s).toBe(true);
+    expect(js.test('Oden')).toBe(false);
+    // Words joined by up to three characters of anything (spaces, apostrophes, hyphens).
+    expect(new RegExp(foldedNameRegex("L'Écume des jours"), 'i').test('L’Ecume des Jours')).toBe(true);
+    expect(foldedNameRegex('x"];out;')).toBe('[xX]...[oOòóôõöøōŏőÒÓÔÕÖØŌŎŐ][uUùúûüũūŭůűųÙÚÛÜŨŪŬŮŰŲ][tTţťŧțŢŤŦȚ].');
+    const q = buildNameInBBoxQuery('Le 10', { south: 48.85, west: 2.35, north: 48.86, east: 2.36 }, 30, 8, true);
+    expect(q).toContain('[~"^(name|int_name|alt_name|official_name|short_name|old_name|loc_name|name:.*)$"~"[lLĺļľŀłĹĻĽĿŁ][eEèéêëēĕėęěÈÉÊËĒĔĖĘĚ].{0,3}10",i][amenity];');
   });
 
   it('asks two endpoints at once; the first answer wins, the slow request is aborted', async () => {

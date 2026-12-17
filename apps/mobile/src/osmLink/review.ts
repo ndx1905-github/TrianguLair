@@ -40,6 +40,11 @@ export interface LinkRecord {
   via: 'bulk' | 'review' | 'card' | 'import';
   /** The localities the OSM place told when linked (its tags may not be on this device). */
   localities?: string[];
+  /**
+   * Linked by hand ("Link to OpenStreetMap…": picked on the map or found by another name):
+   * confirmed by me, never questioned again by the check of my links.
+   */
+  manual?: true;
 }
 
 /**
@@ -153,6 +158,7 @@ export function parseReview(text: string | null): ReviewState {
         auto: l.auto === true,
         via: (['bulk', 'review', 'card', 'import'] as const).includes(l.via) ? l.via : 'bulk',
         ...(strings(l.localities).length > 0 && { localities: strings(l.localities) }),
+        ...(l.manual === true && { manual: true as const }),
       };
     }
     return {
@@ -314,4 +320,17 @@ export function forgetLinks(s: ReviewState, osmPlaceIds: readonly string[]): Rev
 /** These links were checked and are right: not listed as suspicious again. */
 export function keepLinks(s: ReviewState, osmPlaceIds: readonly string[]): ReviewState {
   return { ...s, linksKept: [...new Set([...s.linksKept, ...osmPlaceIds])] };
+}
+
+/**
+ * A link made by hand: remembered as the others (so "Unlink" and the check of my links find my
+ * place before it), and marked as checked and kept at once (I chose it: never questioned again).
+ * When my save was already on another OSM place (a link changed), what this device remembered of
+ * my place before the first link is kept, and the former link forgotten.
+ */
+export function recordManualLink(s: ReviewState, link: LinkRecord & { to: string }, formerOsmPlaceId?: string): ReviewState {
+  const former = formerOsmPlaceId ? s.links[formerOsmPlaceId] : undefined;
+  const rec: LinkRecord & { to: string } = { ...link, ...(former && { from: former.from }), auto: false, manual: true };
+  const base = formerOsmPlaceId && formerOsmPlaceId !== link.to ? forgetLinks(s, [formerOsmPlaceId]) : s;
+  return keepLinks(recordLinks(base, [rec]), [link.to]);
 }

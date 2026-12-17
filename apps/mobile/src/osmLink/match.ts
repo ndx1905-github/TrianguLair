@@ -103,7 +103,17 @@ export function toImported(p: Pick<PlaceRecord, 'id' | 'name' | 'lat' | 'lon' | 
 /** A place of the base map as a candidate of the engine (only those with an OSM reference). */
 export function tileCandidate(p: BasePoi): OsmCandidate | null {
   if (!p.ref || !p.name.trim()) return null;
-  return { ref: { type: p.ref.type, id: p.ref.id }, name: p.name, lat: p.lat, lon: p.lon, category: p.osmCategory };
+  // Its names in other languages (the tile's `name:xx`…): my name is compared with each of them.
+  const names = { ...p.names, ...p.variants };
+  return {
+    ref: { type: p.ref.type, id: p.ref.id },
+    name: p.name,
+    lat: p.lat,
+    lon: p.lon,
+    category: p.osmCategory,
+    ...(Object.keys(names).length > 0 && { tags: { name: p.name, ...names } }),
+    fromBaseMap: true,
+  };
 }
 
 const refKey = (r: { type: string; id: number }) => `${r.type}/${r.id}`;
@@ -142,7 +152,8 @@ function lite(c: ScoredCandidate, isMine: (placeId: string) => boolean): LinkCan
     lon: c.lon,
     category: c.category,
     ...(c.address && { address: c.address }),
-    ...(c.tags && { tags: c.tags }),
+    // A place of the base map's tags are only its names: not the OSM object's tags (the card's cache).
+    ...(c.tags && !c.fromBaseMap && { tags: c.tags }),
     similarity: Math.round(c.similarity * 100) / 100,
     distanceM: Math.round(c.distanceM ?? 0),
     ...(isMine(`osm:${c.ref.type}/${c.ref.id}`) && { alreadyMine: true }),

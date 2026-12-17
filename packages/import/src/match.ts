@@ -38,6 +38,12 @@ export interface OsmCandidate {
   address?: string;
   /** Raw OSM tags (cached on the place card when saved). */
   tags?: Record<string, string>;
+  /**
+   * Drawn on the base map near my pin (the app's vector tiles): a name match within
+   * `MATCH_RULES.baseMapBoostM` counts a little more (`MATCH_RULES.baseMapBoost`). Its `tags`, if
+   * any, are only the tile's names (not the OSM object's tags).
+   */
+  fromBaseMap?: true;
 }
 
 export interface SearchHit {
@@ -199,6 +205,10 @@ export const MATCH_RULES = {
    * a café or a shop is where my pin is, a park or a museum may be large.
    */
   plausibleDistanceM: { small: 350, hotel: 400, large: 600 },
+  /** A place of the base map this close whose name (or one of its names) matches… */
+  baseMapBoostM: 50,
+  /** …gains this much similarity (at most 1). */
+  baseMapBoost: 0.08,
 } as const;
 
 const LARGE_CATEGORY = /^(tourism=(museum|attraction|zoo|theme_park|gallery|viewpoint|camp_site)|leisure=|historic=|natural=|boundary=|landuse=|amenity=(university|college|hospital|marketplace|place_of_worship|theatre|arts_centre)|building=|railway=|aeroway=|public_transport=)/;
@@ -291,6 +301,10 @@ export function scoreCandidate(
     }
   }
   const distanceM = p.lat !== undefined && p.lon !== undefined ? haversineM({ lat: p.lat, lon: p.lon }, c) : null;
+  // Drawn on the base map right by my pin, with a name in common: very likely the one.
+  if (c.fromBaseMap && !why.nearby && similarity > 0 && distanceM !== null && distanceM <= MATCH_RULES.baseMapBoostM) {
+    similarity = Math.min(1, similarity + MATCH_RULES.baseMapBoost);
+  }
   const eff = distanceM === null ? 0 : effectiveDistance(c, distanceM);
   const wide = MATCH_RULES.wideDistanceM;
   // Distance costs up to 0.25 at the edge of the wide radius; the category is a tie-breaker.
