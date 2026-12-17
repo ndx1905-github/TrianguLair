@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.29] - 2026-12-17
+
+Link a place to OpenStreetMap by hand: tap a place on the map or search another name, from the card and the one-by-one review.
+
 - **Link a place to OpenStreetMap by hand**: when the automatic matching missed it, "Link to OpenStreetMap…" on the card ("Change the OpenStreetMap place" when linked) and in the one-by-one review: pick a place on the map (tap the base map, or one of the places within 150 m) or search another name around the place (accents ignored); my name can be kept; such links are never questioned by the link check, and "Unlink" works. The review's small map also takes a tap on a base map place, and the matching compares my name with the base map's names in other languages (`name:fr`, `name:en`…), with a boost within 50 m.
 
 ## [0.9.0-beta.28] - 2026-12-13
