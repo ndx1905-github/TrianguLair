@@ -7,6 +7,12 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Every base map icon is tappable when linking to OpenStreetMap**: on the one-by-one review's small map and in "Pick on the map", an icon drawn without a label (no name on OpenStreetMap, or its label hidden by another) is tappable too: the nearest icon within 12 px, on every places layer; an unnamed one shows as "Unnamed café" with its distance, is found on OpenStreetMap by its position and category (not by name), and keeps my name once linked.
+- **Delete a place from the review and the picker**: "Delete this place" in the one-by-one review and in "Link to OpenStreetMap…" (confirmed; the usual trash, with its undo).
+- **"Not on OpenStreetMap", remembered on all my devices**: the mark is stored on my save and synced; the automatic matching never proposes the place again (until "Propose again"), and it shows "Not found — to check".
+- **Add a missing place to OpenStreetMap**: on the card of a place of mine not linked, an anonymous OSM note at its position (the exact text shown before it is sent) or the iD editor opened there, with a reminder never to copy from Google Maps or other proprietary maps.
+- **Existence of a place, "I saw it open" and "To check on site"**: the card says whether a place exists, is closed or gone, is not found (to check), or was seen on site on a date ("I saw it open", shared with my friends); a new "To check on site" filter; once a week, my places not linked are searched again and those now on OpenStreetMap are listed in What's new.
+
 ## [0.9.0-beta.29] - 2026-12-17
 
 Link a place to OpenStreetMap by hand: tap a place on the map or search another name, from the card and the one-by-one review.

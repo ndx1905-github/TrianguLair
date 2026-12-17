@@ -63,6 +63,8 @@ export interface PlaceFacts {
   friendCount?: number;
   /** Those friends' ids, by name: the dots on the pin and "On the maps of" on the card. */
   friendIds?: string[];
+  /** "To check on site": closed or gone, or not found on OpenStreetMap and not seen open (existence.ts). */
+  toCheck?: boolean;
 }
 
 /** A friend's tag not mapped to one of mine, on one place. */

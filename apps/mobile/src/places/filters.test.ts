@@ -218,6 +218,12 @@ describe('my data: status, closed places, visibility, price, text', () => {
     expect(run(base({ status: 'maybe_closed' }), { tagIds: [], criteria: [], placeStatuses: ['maybe_closed'] })).toBe('match');
   });
 
+  it('"To check on site": closed or gone, or not found and not seen open (existence.ts)', () => {
+    expect(run(base({ toCheck: true }), { tagIds: [], criteria: [], placeStatuses: ['to_check'] })).toBe('match');
+    expect(run(base({}), { tagIds: [], criteria: [], placeStatuses: ['to_check'] })).toBe('nomatch');
+    expect(run(base({ status: 'maybe_closed', toCheck: true }), { tagIds: [], criteria: [], placeStatuses: ['maybe_closed', 'to_check'] })).toBe('match');
+  });
+
   it('text: every word, accents and case ignored', () => {
     const p = base({ searchText: 'le baron rouge oysters on sunday morning bar' });
     expect(run(p, { tagIds: [], criteria: [], text: 'Oysters  BARON' })).toBe('match');

@@ -5,11 +5,15 @@
  */
 import { describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
-import { DataStore } from '@triangulair/data';
+import { DataStore, haversineM } from '@triangulair/data';
 
 import { SqlJsDriver } from '../data/sqljsDriver';
 import type { Candidate } from '../places/add';
-import { basePoiFromFeature, type BasePoi } from '../places/basePoi';
+import { basePoiFromFeature, nearestBasePoi, type BasePoi } from '../places/basePoi';
+import type { Translator } from '../places/card';
+import { translate } from '../i18n/core';
+import { en } from '../i18n/en';
+import { fr } from '../i18n/fr';
 import { auditLinks, linkedPlaces } from './audit';
 import {
   customNameAfter,
@@ -22,9 +26,12 @@ import {
   poiPickable,
   queryMatches,
   resolveTapped,
+  resolveUnnamed,
   searchBBox,
+  tagOf,
+  unnamedLabel,
 } from './manual';
-import { matchWithTiles, tileCandidate, unlinkPlaces } from './match';
+import { keptIds, linkablePlaces, markNotOnOsm, matchWithTiles, placesInScope, tileCandidate, unlinkPlaces } from './match';
 import { emptyReview, forgetLinks, parseReview, recordManualLink } from './review';
 
 async function store(): Promise<DataStore> {
@@ -227,5 +234,102 @@ describe('linking by hand', () => {
     expect(r.linksKept).toEqual([to2]);
     // Already on it: nothing to do.
     expect(linkByHand(s, s.repo.getPlace(to2)!, second, null)).toBeNull();
+  });
+});
+
+const tr = (locale: 'en' | 'fr'): Translator => {
+  const dict = locale === 'en' ? en : fr;
+  return { locale, t: (k, p) => translate(locale, dict, en, k, p), has: (k) => k in dict || k in en };
+};
+
+describe('a place of the base map drawn without a name', () => {
+  const cup = { id: 0, properties: { class: 'cafe', subclass: 'cafe', rank: 30 }, geometry: pt(AT.lat + 0.00005, AT.lon) };
+  const named = { id: 92000000201, properties: { name: 'Chez Dix', class: 'bar', subclass: 'bar', rank: 1 }, geometry: pt(AT.lat + 0.0003, AT.lon) };
+  const dist = (p: BasePoi) => Math.round(haversineM(AT, p));
+
+  it('is tappable in the pickers (its name empty, its category kept), never elsewhere', () => {
+    expect(basePoiFromFeature(cup)).toBeNull();
+    expect(basePoiFromFeature(cup, { unnamed: true })).toEqual({ name: '', unnamed: true, lat: AT.lat + 0.00005, lon: AT.lon, osmCategory: 'amenity=cafe', ref: null });
+    // The amenities layer (toilets, drinking water from Overpass): its reference and kind.
+    expect(basePoiFromFeature({ properties: { id: 'node/77', kind: 'toilets' }, geometry: pt(AT.lat, AT.lon) }, { unnamed: true })).toMatchObject({ unnamed: true, osmCategory: 'amenity=toilets', ref: { type: 'node', id: 77 } });
+  });
+
+  it('the nearest place drawn under the tap wins, named or not, whatever the layer; hidden ones left out', () => {
+    expect(nearestBasePoi([named, cup], dist, { unnamed: true })).toMatchObject({ unnamed: true, osmCategory: 'amenity=cafe' });
+    // Outside the pickers: only the named ones, as before.
+    expect(nearestBasePoi([named, cup], dist)).toMatchObject({ name: 'Chez Dix' });
+    // A named place whose label collided away is still the place tapped, by its name.
+    expect(nearestBasePoi([cup, { ...named, geometry: cup.geometry }], dist, { unnamed: true })).toMatchObject({ name: 'Chez Dix' });
+    expect(nearestBasePoi([named, cup], dist, { unnamed: true, shown: (f) => f !== cup })).toMatchObject({ name: 'Chez Dix' });
+    expect(nearestBasePoi([], dist, { unnamed: true })).toBeNull();
+  });
+
+  it('"Unnamed café" / "Café sans nom": its category, localized', () => {
+    expect(unnamedLabel('amenity=cafe', tr('en'))).toBe('Unnamed café');
+    expect(unnamedLabel('amenity=cafe', tr('fr'))).toBe('Café sans nom');
+    expect(unnamedLabel('amenity=bicycle_parking', tr('fr'))).toMatch(/ sans nom$/);
+    expect(unnamedLabel(null, tr('en'))).toBe('Unnamed place');
+    expect(unnamedLabel(null, tr('fr'))).toBe('Lieu sans nom');
+    expect(tagOf('amenity=cafe')).toEqual({ key: 'amenity', value: 'cafe' });
+    expect(tagOf('nope')).toBeNull();
+  });
+
+  it('found again by position and category (not by name): the unnamed one of its category nearest, within 25 m', () => {
+    const poi = { lat: AT.lat, lon: AT.lon, osmCategory: 'amenity=cafe' };
+    const cafe = candidate(10, '', 0.0001, { osmCategory: 'amenity=cafe' });
+    const namedCafe = candidate(11, 'Café Voisin', 0.00005, { osmCategory: 'amenity=cafe' });
+    const bar = candidate(12, '', 0.00002, { osmCategory: 'amenity=bar' });
+    const far = candidate(13, '', 0.0004, { osmCategory: 'amenity=cafe' });
+    expect(resolveUnnamed(poi, [namedCafe, bar, far, cafe])!.ref).toEqual({ type: 'node', id: 10 });
+    // Its tags tell the category too.
+    expect(resolveUnnamed(poi, [{ ...cafe, osmCategory: 'shop=coffee', tags: { amenity: 'cafe', shop: 'coffee' } }])!.ref!.id).toBe(10);
+    // Only a named one of its category: that one.
+    expect(resolveUnnamed(poi, [namedCafe, bar])!.name).toBe('Café Voisin');
+    expect(resolveUnnamed(poi, [bar, far])).toBeNull();
+    // No category on the tile: the nearest place.
+    expect(resolveUnnamed({ ...poi, osmCategory: null }, [far, bar])!.ref!.id).toBe(12);
+  });
+
+  it('linked: my place keeps my name (no "use the OSM name" choice), the OSM identity and position', async () => {
+    const choice = nameChoiceOf({ osmType: null, name: 'Mon café' }, 'Unnamed café', true);
+    expect(choice).toEqual({ mine: 'Mon café', osm: '', differ: false, unnamed: true });
+    expect(customNameAfter(choice, true)).toBeNull();
+    const s = await store();
+    s.putSave({ place: { id: 'local:baaa0020', name: 'Mon café', geometry: pt(AT.lat, AT.lon) }, comment: 'Good espresso' });
+    const from = s.repo.getPlace('local:baaa0020')!;
+    const raw = pickOf(from, candidate(10, '', 0.0001, { osmCategory: 'amenity=cafe', tags: { amenity: 'cafe' } }))!;
+    const pick = { ...raw, name: 'Unnamed café', unnamed: true as const };
+    const to = linkByHand(s, from, pick, customNameAfter(choice, true))!;
+    expect(to).toBe('osm:node/10');
+    expect(s.repo.getPlace(to)).toMatchObject({ name: 'Mon café', lat: AT.lat + 0.0001 });
+    expect(s.repo.getMySaveForPlace(to)).toMatchObject({ comment: 'Good espresso' });
+    // Already on an OSM place with my own name: that name.
+    const onOsm = s.repo.getPlace(to)!;
+    const again = { ...pickOf(onOsm, candidate(14, '', 0.0002, { osmCategory: 'amenity=cafe' }))!, name: 'Unnamed café', unnamed: true as const };
+    const to2 = linkByHand(s, onOsm, again, customNameAfter(nameChoiceOf(onOsm, again.name, true), true))!;
+    expect(s.repo.getPlace(to2)).toMatchObject({ name: 'Mon café' });
+  });
+});
+
+describe('"Not on OpenStreetMap", persisted on my save', () => {
+  it('written to my document (synced), never proposed again by the automatic matching, proposed again on demand', async () => {
+    const s = await store();
+    s.putSave({ place: { id: 'local:baaa0030', name: 'Kiosque', geometry: pt(AT.lat, AT.lon) } });
+    s.putSave({ place: { id: 'local:baaa0031', name: 'Fontaine', geometry: pt(AT.lat, AT.lon + 0.001) } });
+    expect(markNotOnOsm(s, ['local:baaa0030', 'local:gone'], true, 1234)).toBe(1);
+    expect(markNotOnOsm(s, ['local:baaa0030'], true)).toBe(0);
+    expect(s.repo.getMySaveForPlace('local:baaa0030')!.osmAbsentAt).toBe(1234);
+    // A second device of mine gets it with the document.
+    const other = await store();
+    other.merge(s.exportDoc());
+    expect(other.repo.getPlace('local:baaa0030')!.osmAbsentAt).toBe(1234);
+    // The automatic passes (a kept set given) leave it out; the review lists it (as kept).
+    expect(placesInScope(other.repo, null, new Set()).map((p) => p.id)).toEqual(['local:baaa0031']);
+    expect(placesInScope(other.repo, null).map((p) => p.id).sort()).toEqual(['local:baaa0030', 'local:baaa0031']);
+    expect(keptIds(['local:x'], placesInScope(other.repo, null))).toEqual(['local:x', 'local:baaa0030']);
+    expect(linkablePlaces([other.repo.getPlace('local:baaa0030')], { kept: new Set() })).toEqual([]);
+    // Proposed again.
+    expect(markNotOnOsm(s, ['local:baaa0030'], false)).toBe(1);
+    expect(s.repo.getMySaveForPlace('local:baaa0030')!.osmAbsentAt).toBeNull();
   });
 });

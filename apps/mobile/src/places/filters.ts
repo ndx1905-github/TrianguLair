@@ -19,7 +19,9 @@
  * - My data: status, visibility (only me / shared / friends' places), price
  *   level, text. "Also at my friends'" is a criterion that is never unknown.
  * - Places confirmed closed are hidden unless the "Closed" status is chosen
- *   (spec "Closed place detection", step 4); "Maybe closed" narrows to them.
+ *   (spec "Closed place detection", step 4); "Maybe closed" narrows to them;
+ *   "To check on site": closed or gone, or not found on OpenStreetMap and not
+ *   seen open (existence.ts).
  *
  * A criterion is offered when at least one displayed place has the
  * information; its count is the number of displayed places satisfying it.
@@ -56,8 +58,8 @@ export const CATEGORY_GROUPS = ['food_drink', 'shopping', 'culture', 'nature', '
 
 export type StatusOption = SaveStatus | 'none';
 export const STATUS_OPTIONS: readonly StatusOption[] = ['favorite', 'to_try', 'tried', 'none'];
-export type PlaceStatusOption = 'maybe_closed' | 'closed';
-export const PLACE_STATUS_OPTIONS: readonly PlaceStatusOption[] = ['maybe_closed', 'closed'];
+export type PlaceStatusOption = 'maybe_closed' | 'closed' | 'to_check';
+export const PLACE_STATUS_OPTIONS: readonly PlaceStatusOption[] = ['maybe_closed', 'closed', 'to_check'];
 export type VisibilityOption = 'private' | 'shared' | 'friendsOnly';
 export const VISIBILITY_OPTIONS: readonly VisibilityOption[] = ['private', 'shared', 'friendsOnly'];
 export const PRICE_LEVELS: readonly PriceLevel[] = [1, 2, 3, 4];
@@ -282,7 +284,7 @@ export interface FilterContext {
 }
 
 export type FilterablePlace = Pick<PlaceFacts, 'tagIds' | 'info'> &
-  Partial<Pick<PlaceFacts, 'category' | 'friends' | 'mine' | 'status' | 'saveStatus' | 'sharing' | 'priceLevel' | 'searchText' | 'friendTags'>>;
+  Partial<Pick<PlaceFacts, 'category' | 'friends' | 'mine' | 'status' | 'saveStatus' | 'sharing' | 'priceLevel' | 'searchText' | 'friendTags' | 'toCheck'>>;
 
 function visibilityOf(p: FilterablePlace): VisibilityOption {
   if (p.mine === false) return 'friendsOnly';
@@ -293,7 +295,7 @@ export function matchPlace(p: FilterablePlace, f: FilterState, ctx: FilterContex
   // Closed places: hidden unless asked for.
   const ps = f.placeStatuses ?? [];
   if (p.status === 'closed' && !ps.includes('closed')) return 'hidden';
-  if (ps.length > 0 && !ps.includes(p.status as PlaceStatusOption)) return 'nomatch';
+  if (ps.length > 0 && !ps.includes(p.status as PlaceStatusOption) && !(p.toCheck && ps.includes('to_check'))) return 'nomatch';
 
   const ft = f.friendTags ?? [];
   if (f.tagIds.length > 0 || ft.length > 0) {
@@ -437,6 +439,7 @@ export function summarize(
 
   for (const p of places) {
     if (p.status === 'maybe_closed' || p.status === 'closed') bump(placeStatuses, p.status);
+    if (p.toCheck && (p.status !== 'closed' || ps.includes('closed'))) bump(placeStatuses, 'to_check');
   }
   for (const p of shown) {
     for (const t of tags) {

@@ -55,8 +55,8 @@ export const OVERLAY_LAYER_IDS = [
   STATION_DOT,
   STATION_LABEL,
 ] as const;
-/** Our layers a tap on a place of the base map can hit (basePoi.ts). */
-export const POI_TAP_LAYERS = [POI_DOT, POI_LABEL, STATION_DOT] as const;
+/** Our layers a tap on a place of the base map can hit (basePoi.ts), every icon we draw. */
+export const POI_TAP_LAYERS = [POI_DOT, POI_LABEL, STATION_DOT, WC_BADGE, WC_LABEL, WATER_BADGE, WATER_ICON] as const;
 
 export const POI_MIN_ZOOM = 15;
 export const POI_LABEL_MIN_ZOOM = 16;

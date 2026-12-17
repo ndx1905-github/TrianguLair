@@ -49,6 +49,7 @@ export const enFiltersTags: Messages = {
 
   'placeStatus.maybe_closed': 'Maybe closed',
   'placeStatus.closed': 'Closed',
+  'placeStatus.to_check': 'To check on site',
   'visibilityFilter.private': 'Private',
   'visibilityFilter.shared': 'Shared',
   'visibilityFilter.friendsOnly': 'Friends’ places',

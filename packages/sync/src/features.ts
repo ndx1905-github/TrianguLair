@@ -29,6 +29,10 @@
  * visibility rule). A payload declares the minor only when one of its places
  * has them, so an older reader reads it leniently, without them. In the
  * public file they are a foreign member of the feature (public-lists.ts).
+ *
+ * `seen_open` (places minor 4): when the owner saw the place open on site
+ * ("I saw it open", an ISO date). Only in friends' packs, declared only when
+ * one of its places has it: an older reader reads the pack leniently.
  */
 import {
   assertValidGeometry,
@@ -68,7 +72,8 @@ export const PLACES_VERSION = 1;
  * Minor 3: `comment_lang` and `comment_tr` on a place (declared only when one of its places has
  * them; an older reader then reads the pack leniently, without them).
  */
-export const PLACES_MINOR = 3;
+/** Minor 4: `seen_open` on a place (friends' packs only; declared only when one of its places has it). */
+export const PLACES_MINOR = 4;
 /**
  * Reader limits (checked before projecting anything). The writer puts at
  * most `capacity` places in a pack (default 200, never more than this).
@@ -109,6 +114,8 @@ export interface PlaceFeature {
     price_level?: PriceLevel;
     /** The owner's rating, 1 to 5 stars (minor 2; friends' packs only). */
     rating?: Rating;
+    /** When the owner saw it open on site, ISO date (minor 4; friends' packs only). */
+    seen_open?: string;
     tags?: TagOut[];
     /** Personal photos (minor 1), oldest first. */
     photos?: PhotoRef[];
@@ -127,6 +134,8 @@ export interface OwnItem {
   status: SaveStatus | null;
   priceLevel: PriceLevel | null;
   rating: Rating | null;
+  /** When I saw it open on site (ms; null: never). */
+  seenOpenAt: number | null;
   /** Language of the comment (null: unknown). */
   commentLang: string | null;
   /** My versions of the comment in other languages. */
@@ -184,11 +193,11 @@ export function readOwnItems(repo: Repository): OwnItem[] {
   return repo.db
     .all<{
       id: string; place_id: string; comment: string; comment_visibility: CommentVisibility; status: SaveStatus | null;
-      price_level: PriceLevel | null; rating: Rating | null; comment_lang: string | null; comment_tr: string | null; custom_name: string | null; sharing: 'private' | 'friends'; created_at: number; updated_at: number;
+      price_level: PriceLevel | null; rating: Rating | null; seen_open_at: number | null; comment_lang: string | null; comment_tr: string | null; custom_name: string | null; sharing: 'private' | 'friends'; created_at: number; updated_at: number;
       snap: string | null; osm_fields: string; name: string; category: string | null; kind: 'place' | 'zone';
       edge: 'sharp' | 'blurred'; geom: string; pstatus: string; address: string | null;
     }>(
-      `SELECT s.id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.rating, s.comment_lang, s.comment_tr, s.custom_name, s.sharing, s.created_at,
+      `SELECT s.id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.rating, s.seen_open_at, s.comment_lang, s.comment_tr, s.custom_name, s.sharing, s.created_at,
          s.updated_at, s.place_snapshot AS snap, p.osm_fields, p.name, p.category, p.kind, p.edge, p.geom, p.status AS pstatus, p.address
        FROM saves s JOIN places p ON p.id = s.place_id
        WHERE s.owner_id = ? AND s.deleted_at IS NULL ORDER BY s.place_id`,
@@ -209,6 +218,7 @@ export function readOwnItems(repo: Repository): OwnItem[] {
         status: r.status,
         priceLevel: r.price_level,
         rating: r.rating,
+        seenOpenAt: r.seen_open_at ?? null,
         commentLang: normalizeLangTag(r.comment_lang),
         commentTr: r.comment_tr ? cleanCommentTr(JSON.parse(r.comment_tr)) : {},
         createdAt: r.created_at,
@@ -265,6 +275,7 @@ export function featureFor(item: OwnItem, audience: 'friends' | 'public', opts: 
   if (item.status) props.status = item.status;
   if (item.priceLevel) props.price_level = item.priceLevel;
   if (audience === 'friends' && item.rating) props.rating = item.rating;
+  if (audience === 'friends' && item.seenOpenAt) props.seen_open = iso(item.seenOpenAt);
   if (item.tags.length && (audience === 'friends' || opts.tagNames)) {
     props.tags = item.tags.map((t) => {
       const o: TagOut = { ...t, name: clean(t.name, 100) };
@@ -302,7 +313,9 @@ export function featureHash(f: PlaceFeature): string {
 }
 
 export function placesCollection(features: PlaceFeature[]): Uint8Array {
-  const minor = features.some(hasCommentLang)
+  const minor = features.some((f) => f.properties.seen_open !== undefined)
+    ? { minor: 4 }
+    : features.some(hasCommentLang)
     ? { minor: 3 }
     : features.some((f) => f.properties.rating !== undefined)
       ? { minor: 2 }
@@ -315,7 +328,7 @@ export function placesCollection(features: PlaceFeature[]): Uint8Array {
 // ------------------------------------------------------------------ reader side
 
 const STATUSES = new Set(['to_try', 'tried', 'favorite']);
-const PROPS = new Set(['name', 'category', 'kind', 'edge', 'comment', 'comment_visibility', 'comment_lang', 'comment_tr', 'status', 'price_level', 'rating', 'tags', 'photos', 'created', 'updated']);
+const PROPS = new Set(['name', 'category', 'kind', 'edge', 'comment', 'comment_visibility', 'comment_lang', 'comment_tr', 'status', 'price_level', 'rating', 'seen_open', 'tags', 'photos', 'created', 'updated']);
 const TAG_KEYS = new Set(['name', 'color', 'icon', 'parent']);
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/;
 
@@ -415,6 +428,10 @@ export function parseFeatureArray(features: unknown, lenient: boolean, opts: { f
       if (!opts.friendsPack) fail('rating is not allowed here');
       if (![1, 2, 3, 4, 5].includes(p.rating as number)) fail('bad rating');
     }
+    if (p.seen_open !== undefined) {
+      if (!opts.friendsPack) fail('seen_open is not allowed here');
+      date(p.seen_open, 'seen_open');
+    }
     if (p.tags !== undefined) {
       if (!Array.isArray(p.tags) || p.tags.length > MAX_TAGS) fail('bad tags');
       for (const t of p.tags) {
@@ -472,6 +489,7 @@ export function toForeignSave(owner: string, f: PlaceFeature, now: number = Date
     status: p.status ?? null,
     priceLevel: p.price_level ?? null,
     rating: p.rating ?? null,
+    seenOpenAt: p.seen_open !== undefined ? clamp(p.seen_open) : null,
     commentLang: p.comment_lang ?? null,
     commentTr: p.comment_tr ?? null,
     theirTags,

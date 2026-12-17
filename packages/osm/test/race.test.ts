@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AbortError, HttpError, InvalidArgumentError, TimeoutError } from '../src/errors.ts';
 import { MemoryCache } from '../src/http/cache.ts';
 import { raceFirst } from '../src/http/race.ts';
-import { OverpassClient, buildNameInBBoxQuery, buildNearbyFastQuery, foldedNameRegex, nameRegex } from '../src/overpass.ts';
+import { OverpassClient, buildAtSpotQuery, buildNameInBBoxQuery, buildNearbyFastQuery, foldedNameRegex, nameRegex } from '../src/overpass.ts';
 import { NominatimClient, PhotonClient, PlaceSearch, SearchSession } from '../src/search.ts';
 import { fakeClock, fakeFetch, fixture, json, testHttp } from './support/fake.ts';
 
@@ -70,6 +70,17 @@ describe('Overpass: fast queries raced on two endpoints', () => {
     expect(q).toContain('nwr(around:150,48.859,2.362)[name][amenity];');
     expect(q).toContain('nwr(around:150,48.859,2.362)[name][shop];');
     expect(q.split('\n')[2]).toBe('out tags center 50;');
+  });
+
+  it('a spot, named or not: its key=value (no name required), or any place key; no injection', () => {
+    const q = buildAtSpotQuery(center, 25, { key: 'amenity', value: 'cafe' }, 10, 8);
+    expect(q).toContain('(nwr(around:25,48.859,2.362)["amenity"="cafe"];);');
+    expect(q).not.toContain('[name]');
+    expect(q.split('\n')[2]).toBe('out tags center 10;');
+    const any = buildAtSpotQuery(center, 25, { key: 'amenity', value: 'x"];out;' });
+    expect(any).toContain('nwr(around:25,48.859,2.362)[amenity];');
+    expect(any).toContain('nwr(around:25,48.859,2.362)[shop];');
+    expect(any).not.toContain('out;"');
   });
 
   it('name search: the text cannot inject QL or regular expressions', () => {

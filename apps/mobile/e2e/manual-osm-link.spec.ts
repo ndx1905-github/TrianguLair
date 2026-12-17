@@ -1,8 +1,8 @@
 /**
  * Linking one of my places to OpenStreetMap by hand, when the automatic matching missed it: from
  * the card ("Link to OpenStreetMap…": search another name, pick on the map) and from the one-by-one
- * review (a place of the base map tapped on its small map). The link keeps my name when I choose
- * so, is never listed as suspicious by the check of my links, and can be undone ("Unlink").
+ * review (a place of the base map tapped on its small map, named or drawn without a name: found
+ * again by its position and category). The link keeps my name when I choose so, is never listed as suspicious by the check of my links, and can be undone ("Unlink").
  * The OSM services and the base map's tiles are answered here (`triangulair:e2e.osmLive`).
  */
 import type { Locator, Page, Route } from '@playwright/test';
@@ -19,12 +19,17 @@ const LE10 = { type: 'node', id: 9_200_000_010, lat: BARON.lat + 0.0004, lon: BA
 const CAFE = { type: 'node', id: 9_200_000_011, lat: BARON.lat - 0.0003, lon: BARON.lon + 0.0002, tags: { amenity: 'cafe', name: 'Café Témoin' } };
 /** A place drawn on the base map 13 m north of my place (OpenFreeMap's id: osm id × 10 + 1). */
 const DIX_OSM = 9_200_000_020;
+/** A café drawn without a name (no name on OSM, no reference in the tile) 12 m south-east of my place. */
+const CUP_AT = { lat: BARON.lat - 0.00008, lon: BARON.lon + 0.0001 };
+const CUP = { type: 'node', id: 9_200_000_030, lat: CUP_AT.lat + 0.00001, lon: CUP_AT.lon, tags: { amenity: 'cafe' } };
 const TILE_FEATURES: MockFeature[] = [
   { layer: 'poi', id: DIX_OSM * 10 + 1, point: [BARON.lon, BARON.lat + 0.00012], properties: { name: 'Chez Dix', 'name:fr': 'Chez Dix', class: 'bar', subclass: 'bar', rank: 1 } },
+  { layer: 'poi', point: [CUP_AT.lon, CUP_AT.lat], properties: { class: 'cafe', subclass: 'cafe', rank: 40 } },
 ];
 
-async function world(page: Page): Promise<{ nameQueries: string[] }> {
+async function world(page: Page): Promise<{ nameQueries: string[]; spotQueries: string[] }> {
   const nameQueries: string[] = [];
+  const spotQueries: string[] = [];
   await page.addInitScript(() => localStorage.setItem('triangulair:e2e.osmLive', '1'));
   await page.route('https://tiles.openfreemap.org/planet/test/**', (r) => {
     const m = /\/(\d+)\/(\d+)\/(\d+)\.pbf$/.exec(new URL(r.request().url()).pathname);
@@ -40,6 +45,11 @@ async function world(page: Page): Promise<{ nameQueries: string[] }> {
       const els = /\[lL[^\]]*\]\[eE[^\]]*\]\.\{0,3\}10/.test(body) ? [LE10] : [];
       return r.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify({ elements: els }) });
     }
+    // A place drawn without a name, found again by its position and category (no name required).
+    if (/\["amenity"="cafe"\]/.test(body) && !/\[name\]/.test(body)) {
+      spotQueries.push(body);
+      return r.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify({ elements: [CUP] }) });
+    }
     if (/\(id:/.test(body)) return r.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify({ elements: [LE10, CAFE].filter((e) => body.includes(String(e.id))) }) });
     // Around my place (the places nearby, the bulk search): no name in common with mine.
     return r.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify({ elements: [LE10, CAFE] }) });
@@ -47,7 +57,7 @@ async function world(page: Page): Promise<{ nameQueries: string[] }> {
   await page.route('https://photon.komoot.io/**', (r) =>
     r.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify({ type: 'FeatureCollection', features: [] }) }),
   );
-  return { nameQueries };
+  return { nameQueries, spotQueries };
 }
 
 async function openPicker(page: Page): Promise<Locator> {
@@ -145,6 +155,40 @@ test('card: a place of the base map tapped on the picker’s map is the one pick
   await expect(picker.getByTestId('manual-link-picked-name')).toHaveText('Chez Dix');
 });
 
+test('card: a café drawn without a name on the picker’s map is tappable: "Unnamed café", found by its position, linked with my name', async ({ page }) => {
+  const { spotQueries } = await world(page);
+  const picker = await openPicker(page);
+  const map = picker.getByTestId('manual-link-map');
+  await expect(map.locator('canvas')).toBeVisible();
+  await map.scrollIntoViewIfNeeded();
+  const box = (await map.boundingBox())!;
+  // At zoom 18 around my place (MapLibre: 512 px tiles).
+  const metersPerPx = (40_075_016 * Math.cos((BARON.lat * Math.PI) / 180)) / (512 * 2 ** 18);
+  const dx = ((CUP_AT.lon - BARON.lon) * 111_320 * Math.cos((BARON.lat * Math.PI) / 180)) / metersPerPx;
+  const dy = ((CUP_AT.lat - BARON.lat) * 111_320) / metersPerPx;
+  await expect
+    .poll(
+      async () => {
+        await page.mouse.click(box.x + box.width / 2 + dx, box.y + box.height / 2 - dy);
+        return picker.getByTestId('manual-link-picked').getAttribute('data-osm-ref', { timeout: 1500 }).catch(() => null);
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(`node/${CUP.id}`);
+  expect(spotQueries.length).toBeGreaterThan(0);
+  const picked = picker.getByTestId('manual-link-picked');
+  await expect(picked.getByTestId('manual-link-picked-name')).toHaveText('Unnamed café');
+  await expect(picked.getByTestId('manual-link-picked-details')).toContainText('from my place');
+  // No name on OpenStreetMap: mine stays, no "Use the OpenStreetMap name".
+  await expect(picked.getByTestId('manual-link-unnamed-keep')).toContainText('my name “Le Baron Rouge” stays');
+  await expect(picked.getByTestId('manual-link-osm-name')).toHaveCount(0);
+  await picked.getByTestId('manual-link-confirm').click();
+  const card = page.getByTestId('place-card');
+  await expect(card).toContainText('Linked to “Le Baron Rouge” (OpenStreetMap).');
+  await expect(card.getByRole('heading').first()).toHaveText('Le Baron Rouge');
+  await expect(card).toContainText('Oysters on Sunday morning.');
+});
+
 async function openReview(page: Page): Promise<Locator> {
   await page.goto(autostart('/osm-review?show=failed'));
   await page.getByTestId('osm-review-open-Le Baron Rouge').click();
@@ -203,4 +247,53 @@ test('review: "Search another name" links the place found; undo', async ({ page 
   // Back among the places not linked.
   await page.getByTestId('osm-review-mode').getByText('List').click();
   await expect(page.getByTestId('osm-review-list').getByTestId('osm-review-row-Le Baron Rouge')).toBeVisible();
+});
+
+test('review: "Delete this place" (confirmed) moves it to the trash; undo brings it back', async ({ page }) => {
+  await world(page);
+  const card = await openReview(page);
+  await card.getByTestId('osm-review-delete').click();
+  await expect(card.getByTestId('osm-review-confirm-delete')).toContainText('Delete “Le Baron Rouge”?');
+  await card.getByTestId('osm-review-delete-yes').click();
+  await expect(page.getByTestId('trash-notice')).toContainText('“Le Baron Rouge” moved to the trash.');
+  await expect(page.getByTestId('osm-review-name')).not.toHaveText('Le Baron Rouge');
+  await page.getByTestId('trash-undo').click();
+  await expect(page.getByTestId('trash-notice')).toHaveCount(0);
+  await page.getByTestId('osm-review-mode').getByText('List').click();
+  await expect(page.getByTestId('osm-review-list').getByTestId('osm-review-row-Le Baron Rouge')).toBeVisible();
+});
+
+test('review: "Not on OpenStreetMap" keeps it unlinked, never proposed again; the card: to check, add to OpenStreetMap (a note), I saw it open', async ({ page }) => {
+  await world(page);
+  const notes: string[] = [];
+  await page.route('https://api.openstreetmap.org/api/0.6/notes.json', (r) => {
+    notes.push(r.request().postData() ?? '');
+    return r.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify({ type: 'Feature', properties: { id: 4242 } }) });
+  });
+  const card = await openReview(page);
+  await expect(card.getByTestId('osm-review-keep')).toHaveText('Not on OpenStreetMap');
+  await card.getByTestId('osm-review-keep').click();
+  await expect(page.getByTestId('osm-review-progress')).toContainText('1 kept as your own points');
+  await savedOnDevice(page);
+  // Not in the automatic passes any more.
+  await page.goto(autostart('/osm-review?show=failed'));
+  await expect(page.getByTestId('osm-review-open-Le Baron Rouge')).toHaveCount(0);
+
+  await openMap(page);
+  await openPin(page, BARON.id, BARON.lat, BARON.lon);
+  const pc = page.getByTestId('place-card');
+  await expect(pc.getByTestId('card-existence')).toHaveText('Not found — to check');
+  await pc.getByTestId('card-add-osm').click();
+  const add = pc.getByTestId('add-osm');
+  await expect(add.getByTestId('add-osm-licence')).toContainText('Never copy anything from Google Maps');
+  await expect(add.getByTestId('add-osm-note-text')).toHaveText('Missing place: Le Baron Rouge\nBar\nSeen on site (noted with TrianguLair, from what I know first hand).');
+  await expect(add.getByTestId('add-osm-editor')).toBeVisible();
+  await add.getByTestId('add-osm-note-send').click();
+  await expect(add.getByTestId('add-osm-note-sent')).toContainText('Note sent.');
+  expect(notes).toHaveLength(1);
+  expect(decodeURIComponent(notes[0]!)).toContain('text=Missing place: Le Baron Rouge');
+  expect(notes[0]).toContain(`lat=${BARON.lat.toFixed(7)}`);
+
+  await pc.getByTestId('card-saw-open').click();
+  await expect(pc.getByTestId('card-existence')).toHaveText(/^Seen on site on /);
 });

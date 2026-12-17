@@ -65,7 +65,7 @@ export class ClosureEventLog {
 
   entries(): WhatsNewEntry[] {
     const v = this.kv.get<WhatsNewEntry[]>(CLOSURE_LOG_KEY);
-    return Array.isArray(v) ? v.filter((e) => !!e && typeof e === 'object' && typeof e.at === 'number' && (e.kind === 'closure' || e.kind === 'closureImport')) : [];
+    return Array.isArray(v) ? v.filter((e) => !!e && typeof e === 'object' && typeof e.at === 'number' && (e.kind === 'closure' || e.kind === 'closureImport' || e.kind === 'osmFound')) : [];
   }
 
   flagged(): Flagged {
@@ -103,6 +103,25 @@ export class ClosureEventLog {
     const fresh = this.takeNew(found, resolutions, now).map((d, i) => entryOf(d, now, i));
     this.add([...fresh].reverse());
     return fresh;
+  }
+
+  /**
+   * The weekly re-check of my places not on OpenStreetMap (osmLink/recheck.ts): those it may now
+   * find there, as one entry ("May now be on OpenStreetMap: …"); none when there is none.
+   */
+  recordOsmFound(found: readonly { placeId: string; name: string }[], now: number): WhatsNewEntry | null {
+    if (found.length === 0) return null;
+    const entry: WhatsNewEntry = {
+      id: `${now.toString(36)}-0-osmFound`,
+      owner: OWN_ENTRY_OWNER,
+      kind: 'osmFound',
+      at: now,
+      count: found.length,
+      placeIds: found.slice(0, MAX_IDS).map((f) => f.placeId),
+      name: found.slice(0, 3).map((f) => f.name).join(', '),
+    };
+    this.add([entry]);
+    return entry;
   }
 
   /** An import: one grouped entry ("N imported places…"), or a single place's own entry. */

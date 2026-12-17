@@ -5,7 +5,10 @@
 import { useMemo } from 'react';
 import { latinForms, type BBox, type PlaceSource } from '@triangulair/data';
 
+import { readSignals } from '../closure/glue';
+import { reviewState } from '../osmLink/useReview';
 import { tagsByCategory } from '../pins/build';
+import { existenceOf, needsVisit } from '../places/existence';
 import { placeFacts, toAppTag, type AppTag, type PlaceFacts } from '../places/model';
 import { useNameDisplay } from '../places/useNames';
 import { buildFriendTagIndex, type FriendTagIndex } from '../tags/friendTags';
@@ -89,6 +92,9 @@ export function useFactsLookup(): (placeId: string, friends?: boolean) => PlaceF
         const hasFriends = others.length > 0;
         facts = placeFacts(place, live, hasFriends, active, nameDisplay);
         facts.friendCount = others.length;
+        // "To check on site" (places/existence.ts): closed or gone, or not found and not seen open.
+        const friendsSeenAt = Math.max(0, ...others.map((o) => o.seenOpenAt ?? 0));
+        if (needsVisit(existenceOf({ place, signals: readSignals(place), notFound: reviewState().matches[placeId]?.kind === 'none', friendsSeenAt }))) facts.toCheck = true;
         facts.friendIds = [...new Set(others.map((s) => s.ownerId))].sort(byName);
         if (!facts.mine) {
           // A friend's place takes my tags: through their tags (mapping, name), then its OSM category

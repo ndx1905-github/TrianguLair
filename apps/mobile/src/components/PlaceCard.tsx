@@ -21,6 +21,7 @@ import { useNameDisplay } from '../places/useNames';
 import { placeInfoOf } from '../places/model';
 import { useAppState } from '../state/AppState';
 import { ClosureSection } from './ClosureSection';
+import { ExistenceSection } from './ExistenceSection';
 import { DirectionsSection } from './DirectionsSection';
 import { ListsSection } from './ListsSection';
 import { LinkOsmSection } from './LinkOsmSection';
@@ -386,13 +387,17 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
           {save && place.kind !== 'zone' && (
             <NameField placeName={osmName} customName={save.customName ?? null} osm={!!place.osmType} onCommit={rename} />
           )}
-          {save && !place.osmType && place.kind !== 'zone' && !isKept(place.id) && manualFor !== placeId && <LinkOsmSection place={place} onLink={linkToOsm} />}
+          {save && !place.osmType && place.kind !== 'zone' && !isKept(place.id) && !place.osmAbsentAt && manualFor !== placeId && <LinkOsmSection place={place} onLink={linkToOsm} />}
           {save && place.kind === 'place' && place.geometry.type === 'Point' &&
             (manualFor === placeId ? (
               <ManualLink
                 place={place}
                 via="card"
                 onClose={() => setManualFor(null)}
+                onDeleted={() => {
+                  setManualFor(null);
+                  onDeleted?.();
+                }}
                 onLinked={({ from, to, name: linkedName }) => {
                   setManualFor(null);
                   setLinked({ from, to, name: linkedName });
@@ -566,6 +571,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
             </View>
           )}
           <ClosureSection place={place} mine={!!save} />
+          <ExistenceSection place={place} save={save} friendSaves={friendSaves} />
           {card.opening && (
             <Text style={[styles.opening, { color: toneColor }]} numberOfLines={1} maxFontSizeMultiplier={2} testID="opening-line">
               {card.opening.text}

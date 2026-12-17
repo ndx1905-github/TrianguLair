@@ -334,6 +334,17 @@ const V8 = `
 ALTER TABLE media ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
 `;
 
+/**
+ * Version 9: "not on OpenStreetMap" (`osm_absent_at`, my saves: never proposed
+ * again by the matching) and "seen open on site" (`seen_open_at`, my saves and
+ * friends'), dates in ms. The projection is rebuilt after the upgrade
+ * (PROJECTION_VERSION 9).
+ */
+const V9 = `
+ALTER TABLE saves ADD COLUMN osm_absent_at INTEGER;
+ALTER TABLE saves ADD COLUMN seen_open_at INTEGER;
+`;
+
 const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -384,6 +395,12 @@ const MIGRATIONS: readonly Migration[] = [
     version: 8,
     up(db) {
       db.exec(V8);
+    },
+  },
+  {
+    version: 9,
+    up(db) {
+      db.exec(V9);
     },
   },
 ];

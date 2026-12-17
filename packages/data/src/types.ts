@@ -87,6 +87,10 @@ export interface PlaceRecord extends PlaceSnapshot {
    * (`shownName`). `name` stays the place's own (OSM) name.
    */
   myName?: string;
+  /** My save's `osmAbsentAt` (marked "not on OpenStreetMap"), when I saved it. */
+  osmAbsentAt?: number;
+  /** My save's `seenOpenAt` (seen open on site), when I saved it. */
+  seenOpenAt?: number;
 }
 
 /**
@@ -146,6 +150,10 @@ export interface SaveRecord {
   commentLang?: string | null;
   /** Versions of the comment in other languages, by language tag (absent: none). See lang.ts. */
   commentTr?: Readonly<Record<string, string>>;
+  /** When I marked it "not on OpenStreetMap" (ms): never proposed again by the matching. My saves only. */
+  osmAbsentAt?: number | null;
+  /** When its owner saw it open on site (ms; null or absent: never). */
+  seenOpenAt?: number | null;
   sharing: Sharing;
   mainTagId: string | null;
   /** Main tag first, then the others by name. */

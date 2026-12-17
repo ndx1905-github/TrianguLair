@@ -56,6 +56,8 @@ export interface LinkCandidate {
   nearby?: true;
   /** The localities it tells (`addr:city`, `addr:suburb`…): kept without its tags, to check a link later. */
   localities?: string[];
+  /** No name on OpenStreetMap: `name` is only a label ("Unnamed café"); linked, my place keeps my name. */
+  unnamed?: true;
 }
 
 /** One of my places and what OpenStreetMap has for it; `candidates[0]` is the suggestion. */
@@ -76,14 +78,40 @@ export interface MatchSummary {
   failed: number;
 }
 
-/** My places that can be linked: saved by me (not in the trash), points not linked to OSM. */
+/**
+ * My places that can be linked: saved by me (not in the trash), points not linked to OSM. With
+ * `kept`, without the places I keep as mine: those of this device's review and those I marked
+ * "not on OpenStreetMap" (my save's `osmAbsentAt`, synced: never proposed again on any device).
+ */
 export function linkablePlaces(
   places: readonly (PlaceRecord | null)[],
   opts: { kept?: ReadonlySet<string> } = {},
 ): PlaceRecord[] {
   return places.filter(
-    (p): p is PlaceRecord => !!p && !p.osmType && p.kind === 'place' && p.geometry.type === 'Point' && !opts.kept?.has(p.id),
+    (p): p is PlaceRecord =>
+      !!p && !p.osmType && p.kind === 'place' && p.geometry.type === 'Point' && !(opts.kept && (opts.kept.has(p.id) || !!p.osmAbsentAt)),
   );
+}
+
+/** The places I keep as mine: this device's review, and those marked "not on OpenStreetMap" (synced). */
+export function keptIds(reviewKept: readonly string[], places: readonly Pick<PlaceRecord, 'id' | 'osmAbsentAt'>[]): string[] {
+  return [...new Set([...reviewKept, ...places.filter((p) => !!p.osmAbsentAt).map((p) => p.id)])];
+}
+
+/**
+ * "Not on OpenStreetMap" on my saves (or no longer, `on` false: proposed again), in one change of
+ * my document: synced to my devices, the automatic matching never proposes them again.
+ */
+export function markNotOnOsm(store: DataStore, placeIds: readonly string[], on: boolean, now: number = Date.now()): number {
+  const live = placeIds.filter((id) => {
+    const s = store.repo.getMySaveForPlace(id);
+    return !!s && s.deletedAt === null && !!s.osmAbsentAt !== on;
+  });
+  if (live.length === 0) return 0;
+  store.change((tx) => {
+    for (const id of live) tx.updateSave(id, { osmAbsentAt: on ? now : null });
+  }, on ? 'not on OpenStreetMap' : 'proposed again on OpenStreetMap');
+  return live.length;
 }
 
 /** One of my places as the import engine's input. */
@@ -313,10 +341,11 @@ export function summarize(matches: readonly PlaceMatch[]): MatchSummary {
 }
 
 /** The place my save becomes on OpenStreetMap: its identity, name, category and position. */
-export function snapshotFor(from: Pick<PlaceRecord, 'category'>, c: LinkCandidate): PlaceSnapshotInput {
+export function snapshotFor(from: Pick<PlaceRecord, 'category' | 'name' | 'myName'>, c: LinkCandidate): PlaceSnapshotInput {
   return {
     osm: c.ref,
-    name: c.name,
+    // An OSM place without a name: mine (never the label shown for it).
+    name: c.unnamed ? shownName(from) : c.name,
     category: c.category ?? from.category,
     geometry: { type: 'Point', coordinates: [c.lon, c.lat] },
   };
@@ -349,7 +378,7 @@ export function applyLinks(store: DataStore, choices: readonly LinkChoice[], now
       live.map((c) => ({
         from: c.from,
         to: tx.relinkSave(c.from.id, snapshotFor(c.from, c.to)),
-        name: c.to.name,
+        name: c.to.unnamed ? shownName(c.from) : c.to.name,
         ...(c.to.localities && c.to.localities.length > 0 && { localities: c.to.localities }),
       })),
     'link to OpenStreetMap',
@@ -502,7 +531,7 @@ export interface PlaceReader {
  * My places the tool works on: the selected ones (place ids), or all of mine; only those I save
  * (not in the trash) that are points not linked to OpenStreetMap, minus the ones I keep as mine.
  */
-export function placesInScope(repo: PlaceReader, ids: readonly string[] | null, kept: ReadonlySet<string> = new Set()): PlaceRecord[] {
+export function placesInScope(repo: PlaceReader, ids: readonly string[] | null, kept?: ReadonlySet<string>): PlaceRecord[] {
   const list = ids ?? repo.queryPlaces({ source: 'mine' }).map((h) => h.id);
   const mine = list.filter((id) => {
     const s = repo.getMySaveForPlace(id);
@@ -510,6 +539,6 @@ export function placesInScope(repo: PlaceReader, ids: readonly string[] | null, 
   });
   return linkablePlaces(
     [...new Set(mine)].map((id) => repo.getPlace(id)),
-    { kept },
+    kept ? { kept } : {},
   );
 }

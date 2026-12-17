@@ -30,7 +30,7 @@ import { formatDistance } from '../places/card';
 import { shownOsmName, withOriginal } from '../places/names';
 import { useNameDisplay } from '../places/useNames';
 import { CuisineBulk } from '../osmLink/CuisineBulk';
-import { applyLinks, confidentChoices, linkRecordsOf, placesInScope, summarize, undoLinks, withoutCandidate, type LinkBatch, type PlaceMatch } from '../osmLink/match';
+import { applyLinks, confidentChoices, linkRecordsOf, markNotOnOsm, placesInScope, summarize, undoLinks, withoutCandidate, type LinkBatch, type PlaceMatch } from '../osmLink/match';
 import { planResume, resumedMatches } from '../osmLink/lastRun';
 import { forget, forgetLinks, keep, recordLinks, refuse } from '../osmLink/review';
 import { dropFromRun, networkKey, updateInRun, useBulkMatch } from '../osmLink/useBulkMatch';
@@ -164,6 +164,7 @@ function OsmLinkScreen() {
   };
   const keepMine = (m: PlaceMatch) => {
     updateReview((s) => keep(s, [m.placeId]));
+    mutate((s) => markNotOnOsm(s, [m.placeId], true));
     dropFromRun([m.placeId]);
   };
   // The cuisines: of the places linked here, or of the selection, or of all my places.

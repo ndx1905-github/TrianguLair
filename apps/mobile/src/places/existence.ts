@@ -1,0 +1,57 @@
+/**
+ * Whether a place of mine still exists, as the card shows it and the "To check on site" filter
+ * uses it (spec "Existence of a place"):
+ *
+ * - `exists`: linked to OpenStreetMap, no sign of a closure;
+ * - `closed`: closed or gone, from the closed-place check (closure/glue.ts): confirmed closed, or
+ *   maybe closed by a hard sign (the object deleted or not found, a lifecycle prefix `disused:`,
+ *   `was:`, `abandoned:`, `demolished:`, `razed:`…, a vacant shop, an end date past);
+ * - `unverified`: not found on OpenStreetMap, or marked "not on OpenStreetMap", and not confirmed;
+ * - `seen`: seen open on site on a date ("I saw it open", mine or a friend's), after any sign of
+ *   a closure: it wins over the others.
+ *
+ * `needsVisit`: what "To check on site" lists (closed or gone but not confirmed by me, or not
+ * found and not confirmed). Pure, unit-tested.
+ */
+import type { PlaceRecord } from '@triangulair/data';
+import type { ClosureSignal } from '@triangulair/osm';
+
+export type Existence = { kind: 'exists' } | { kind: 'closed'; confirmed: boolean } | { kind: 'unverified' } | { kind: 'seen'; at: number };
+
+/** Signs of the closed-place check that say the place is gone (not only that something changed). */
+const HARD = new Set<ClosureSignal['code']>(['deleted', 'not_found', 'not_found_nearby', 'lifecycle_prefix', 'lifecycle_tag', 'shop_vacant', 'end_date_past', 'user_report', 'friend_report']);
+
+export interface ExistenceInput {
+  place: Pick<PlaceRecord, 'osmType' | 'kind' | 'status' | 'osmAbsentAt' | 'seenOpenAt'>;
+  /** The closed-place check's standing signs (closure/glue.ts `readSignals`). */
+  signals?: readonly ClosureSignal[];
+  /** The matching found nothing for it (this device's review). */
+  notFound?: boolean;
+  /** When friends saw it open on site (ms), the latest. */
+  friendsSeenAt?: number | null;
+}
+
+const since = (signals: readonly ClosureSignal[]) => {
+  const t = signals.map((s) => Date.parse(s.since ?? s.observedAt)).filter(Number.isFinite);
+  return t.length > 0 ? Math.max(...t) : 0;
+};
+
+/** The existence of a place (null: a zone, or a place of mine not searched on OpenStreetMap yet). */
+export function existenceOf(i: ExistenceInput): Existence | null {
+  const p = i.place;
+  if (p.kind === 'zone') return null;
+  const signals = i.signals ?? [];
+  const hard = signals.some((s) => HARD.has(s.code));
+  const closed = p.status === 'closed' || (p.status === 'maybe_closed' && hard);
+  const seen = Math.max(p.seenOpenAt ?? 0, i.friendsSeenAt ?? 0);
+  if (seen > 0 && p.status !== 'closed' && seen >= since(signals)) return { kind: 'seen', at: seen };
+  if (closed) return { kind: 'closed', confirmed: p.status === 'closed' };
+  if (p.osmType) return { kind: 'exists' };
+  if (p.osmAbsentAt || i.notFound) return { kind: 'unverified' };
+  return null;
+}
+
+/** "To check on site": closed or gone (not confirmed), or not found and never seen open. */
+export function needsVisit(e: Existence | null): boolean {
+  return !!e && ((e.kind === 'closed' && !e.confirmed) || e.kind === 'unverified');
+}
