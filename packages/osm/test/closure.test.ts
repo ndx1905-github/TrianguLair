@@ -10,7 +10,9 @@ import {
 import {
   type ClosureSignal,
   assessClosure,
+  closureTagsHash,
   endDatePassed,
+  temporaryClosure,
   osmSignals,
   reportSignals,
   sameName,
@@ -59,13 +61,13 @@ describe('osmSignals on recorded OSM cases', () => {
     expect(codes(osmSignals(present(9123456723), { name: 'Le Zinc Fictif', category: 'bar' }, NOW))).toEqual(['end_date_past:high']);
   });
 
-  it('opening hours removed (low) or set to off (low)', () => {
+  it('opening hours removed (low) or set to off (low, temporarily closed)', () => {
     const e = el(9123456702);
     const noHours: OsmElement = { ...e, tags: { ...e.tags, opening_hours: undefined as unknown as string } };
     delete noHours.tags!.opening_hours;
     expect(codes(osmSignals({ kind: 'present', element: noHours }, snapshotOf(e), NOW))).toEqual(['opening_hours_removed:low']);
     const off: OsmElement = { ...e, tags: { ...e.tags, opening_hours: 'off' } };
-    expect(codes(osmSignals({ kind: 'present', element: off }, snapshotOf(e), NOW))).toEqual(['opening_hours_off:low']);
+    expect(codes(osmSignals({ kind: 'present', element: off }, snapshotOf(e), NOW))).toEqual(['temporarily_closed:low']);
   });
 
   it('a lifecycle prefix next to a live tag records a previous use (medium)', () => {
@@ -255,5 +257,77 @@ describe('ClosureChecker against recorded Overpass and OSM API responses', () =>
     const r = await c.check([inputs[2]!]);
     expect(r[0]!.observation.kind).toBe('missing');
     expect(ff.calls.some((call) => call.url.startsWith(API))).toBe(false);
+  });
+});
+
+describe('temporary vs permanent closures (invented tag sets)', () => {
+  const at = (tags: Record<string, string>, timestamp = '2026-09-01T10:00:00Z'): OsmElement => ({ type: 'node', id: 1, lat: 48.86, lon: 2.33, version: 7, timestamp, tags });
+  const sig = (tags: Record<string, string>) => osmSignals({ kind: 'present', element: at(tags) }, { name: tags.name ?? 'Musée Imaginaire' }, NOW);
+  const museum = { name: 'Musée Imaginaire', tourism: 'museum' };
+
+  it('a museum closed for works with a reopening date is temporarily closed, with the date', () => {
+    const s = sig({ name: 'Musée Imaginaire', 'disused:tourism': 'museum', opening_hours: 'off', opening_date: '2027-06-15', note: 'Fermé pour rénovation', check_date: '2026-09-01' });
+    expect(codes(s)).toEqual(['temporarily_closed:medium']);
+    expect(s[0]!.data).toEqual({ reason: 'opening_date', reopening: '2027-06-15' });
+  });
+
+  it('hours closed/off, construction tags, or disused with a works note: temporarily closed', () => {
+    expect(codes(sig({ ...museum, opening_hours: 'closed "travaux"' }))).toEqual(['temporarily_closed:low']);
+    expect(codes(sig({ name: 'Musée Imaginaire', 'construction:tourism': 'museum' }))).toEqual(['temporarily_closed:medium']);
+    expect(codes(sig({ ...museum, building: 'construction' }))).toEqual(['temporarily_closed:medium']);
+    expect(codes(sig({ name: 'Musée Imaginaire', 'disused:tourism': 'museum', description: 'Closed until spring for refurbishment' }))).toEqual(['temporarily_closed:medium']);
+    expect(temporaryClosure({ ...museum, opening_date: '2027' }, NOW)).toEqual({ reason: 'opening_date', reopening: '2027' });
+  });
+
+  it('an opening date already past, or a museum with "temporary exhibitions", is not a closure', () => {
+    expect(sig({ ...museum, opening_date: '2025-03-01' })).toEqual([]);
+    expect(sig({ ...museum, description: 'Temporary exhibitions every spring', opening_hours: 'Tu-Su 10:00-18:00' })).toEqual([]);
+  });
+
+  it('lifecycle prefixes other than disused:, vacant shops and past end dates stay permanent', () => {
+    expect(codes(sig({ name: 'Musée Imaginaire', 'was:tourism': 'museum', opening_date: '2027-06-15' }))).toEqual(['lifecycle_prefix:high']);
+    expect(codes(sig({ name: 'Musée Imaginaire', 'demolished:tourism': 'museum', note: 'reopening someday' }))).toEqual(['lifecycle_prefix:high']);
+    expect(codes(sig({ name: 'Musée Imaginaire', 'razed:building': 'yes', 'abandoned:tourism': 'museum' }))).toEqual(['lifecycle_prefix:high']);
+    expect(codes(sig({ name: 'Musée Imaginaire', shop: 'vacant', opening_hours: 'off' }))).toEqual(['shop_vacant:high', 'opening_hours_off:low']);
+    expect(codes(sig({ name: 'Musée Imaginaire', 'disused:tourism': 'museum' }))).toEqual(['lifecycle_prefix:high']);
+    expect(codes(osmSignals({ kind: 'deleted' }, undefined, NOW))).toEqual(['deleted:high']);
+  });
+
+  it('the tags fingerprint ignores check_date, notes and unrelated tags, not the closure tags', () => {
+    const base = { ...museum, opening_hours: 'off', opening_date: '2027-06-15' };
+    const h = closureTagsHash(base);
+    expect(closureTagsHash({ ...base, check_date: '2026-12-01', note: 'still closed', wheelchair: 'yes' })).toBe(h);
+    expect(closureTagsHash({ ...base, opening_date: '2027-09-01' })).not.toBe(h);
+    expect(closureTagsHash({ ...base, opening_hours: 'Tu-Su 10:00-18:00' })).not.toBe(h);
+    expect(closureTagsHash({ ...base, 'was:tourism': 'museum' })).not.toBe(h);
+    expect(closureTagsHash(null)).toBe('gone');
+  });
+
+  it('an acknowledged flag is not raised again while the tags stay the same, even after a new edit', () => {
+    const tags = { name: 'Musée Imaginaire', 'disused:tourism': 'museum', opening_hours: 'off', opening_date: '2027-06-15' };
+    const first = osmSignals({ kind: 'present', element: at(tags) }, undefined, NOW);
+    const ack = { decision: 'acknowledged' as const, decidedAt: '2026-10-27T08:00:00Z', tagsHash: closureTagsHash(tags) };
+    // Later: someone sets check_date (a new version, a newer timestamp): same closure tags.
+    const later = new Date('2026-12-01T09:00:00Z');
+    const edited = osmSignals({ kind: 'present', element: at({ ...tags, check_date: '2026-11-30' }, '2026-11-30T12:00:00Z') }, undefined, later);
+    const a = assessClosure(edited, ack, { tagsHash: closureTagsHash({ ...tags, check_date: '2026-11-30' }) });
+    expect(a.status).toBe('open');
+    // Kept to describe the place, marked.
+    expect(a.signals.map((s) => [s.code, s.acknowledged])).toEqual([['temporarily_closed', true]]);
+    // Without the fingerprint (older answers), a newer edit raised it again: the old behaviour.
+    expect(assessClosure(edited, { decision: 'still_open', decidedAt: ack.decidedAt }).status).toBe('maybe_closed');
+    // The reopening date moves: flagged again.
+    const moved = { ...tags, opening_date: '2027-12-01' };
+    expect(assessClosure(osmSignals({ kind: 'present', element: at(moved, '2026-11-30T12:00:00Z') }, undefined, later), ack, { tagsHash: closureTagsHash(moved) }).status).toBe('maybe_closed');
+    expect(first.length).toBe(1);
+  });
+
+  it('"Still open" (or "I saw it open") with the fingerprint drops the OSM signals entirely; a newer friend report still counts', () => {
+    const tags = { ...museum, opening_hours: 'off' };
+    const s = osmSignals({ kind: 'present', element: at(tags, '2026-11-30T12:00:00Z') }, undefined, NOW);
+    const open = { decision: 'still_open' as const, decidedAt: '2026-10-27T08:00:00Z', tagsHash: closureTagsHash(tags) };
+    expect(assessClosure(s, open, { tagsHash: closureTagsHash(tags) })).toMatchObject({ status: 'open', signals: [] });
+    const friend = reportSignals([{ by: 'p1', kind: 'closed', reportedAt: '2026-11-01T00:00:00Z' }], NOW);
+    expect(assessClosure([...s, ...friend], open, { tagsHash: closureTagsHash(tags) }).signals.map((x) => x.code)).toEqual(['friend_report']);
   });
 });

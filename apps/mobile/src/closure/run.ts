@@ -4,7 +4,7 @@
  * to the foreground, when a card opens): there is no background task.
  */
 import type { DataStore, PlaceRecord, Repository } from '@triangulair/data';
-import type { CheckResult, OsmClient } from '@triangulair/osm';
+import type { CheckResult, OsmClient, UserResolution } from '@triangulair/osm';
 import { SqliteStateStore } from '@triangulair/sync';
 
 import { getSetting, setSetting } from '../data/deviceSettings';
@@ -16,6 +16,7 @@ import {
   patchFromResolution,
   patchFromResult,
   readSignals,
+  tagsHashOf,
   RESOLUTIONS_KEY,
   RUN_BATCH,
   type ResolutionMap,
@@ -26,9 +27,9 @@ export function loadResolutions(): ResolutionMap {
   return parseResolutions(getSetting(RESOLUTIONS_KEY));
 }
 
-export function saveResolution(placeId: string, decision: 'closed' | 'still_open', now = new Date()): void {
+export function saveResolution(placeId: string, decision: UserResolution['decision'], now = new Date(), tagsHash?: string): void {
   const all = loadResolutions();
-  all[placeId] = { decision, decidedAt: now.toISOString() };
+  all[placeId] = { decision, decidedAt: now.toISOString(), ...(tagsHash ? { tagsHash } : {}) };
   setSetting(RESOLUTIONS_KEY, JSON.stringify(all));
 }
 
@@ -109,13 +110,16 @@ export async function runDueChecks(
   return checked;
 }
 
-/** "Confirm closed" / "Still open" on the card. */
+/**
+ * "Confirm closed" / "Still open" / "Got it" / "I saw it open" on the card. Stored with the
+ * fingerprint of the OSM tags: the same flag is not raised again until those tags change.
+ */
 export function resolveClosure(
   place: PlaceRecord,
-  decision: 'closed' | 'still_open',
+  decision: 'closed' | 'still_open' | 'acknowledged',
   mutate: <T>(fn: (store: DataStore) => T) => T,
   now = new Date(),
 ): void {
-  saveResolution(place.id, decision, now);
+  saveResolution(place.id, decision, now, tagsHashOf(place));
   mutate((store) => store.repo.updatePlaceOsmData(place.id, patchFromResolution(decision, readSignals(place))));
 }

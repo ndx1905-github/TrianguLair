@@ -327,7 +327,8 @@ Signals detected:
 | OpenStreetMap | Object deleted from the database | High |
 | OpenStreetMap | Tag switched to a lifecycle prefix: `disused:shop`, `was:amenity`, `abandoned:` | High |
 | OpenStreetMap | Name or category changed at the same location (new business) | Medium |
-| OpenStreetMap | Opening hours removed or set to `off` | Low |
+| OpenStreetMap | Opening hours removed | Low |
+| OpenStreetMap | Temporarily closed: opening hours `off`/`closed` (low), an `opening_date` still ahead, construction tags (`construction:amenity=*`, `amenity=construction`, `building=construction`), or a `disused:` main tag with a note or description about works or a reopening (medium); shown as "Temporarily closed — reopening planned on <opening_date>". `was:`, `abandoned:`, `demolished:`, `razed:`, a vacant shop, a past `end_date` or a deleted object stay "closed or gone" | Low / medium |
 | OpenStreetMap | At import: no OSM place of that name near the position the source gives, although it gives a category | Low |
 | Users | You or a friend report "closed" | Medium, high from 2 reports |
 | Friends | A friend's "closed" report, read from their shared content | Medium |
@@ -336,7 +337,7 @@ What happens next:
 
 1. The place gets a "maybe closed" badge on the map and in the list, with the reason and the date of the signal.
 2. When the app is opened, a grouped notice (at most once a month) lists the places concerned.
-3. The user confirms "closed", "still open" or "moved" (with the new address).
+3. The user confirms "closed", "still open" or "moved" (with the new address), or answers "Got it" (the flag is seen, nothing changes). Every answer is stored with a fingerprint of the OSM tags the signals come from (main, lifecycle and construction tags, name, hours, `opening_date`, `end_date`; not `check_date` or notes): the same flag is never raised again until those tags change. "I saw it open" answers it too.
 4. A closed place stays in the history with its comments, hidden by default through the status filter; it is removed from public lists.
 5. If the information comes from a user and not from OSM, the app offers to correct it in OpenStreetMap, which benefits everyone.
 
@@ -348,6 +349,7 @@ Each place of mine has an existence status, on its card and in the "To check on 
 
 - **Exists**: linked to OpenStreetMap, no sign of a closure.
 - **Closed or gone**: from the closed-place check above (lifecycle prefixes `disused:`, `was:`, `abandoned:`, `demolished:`, `razed:`, the object deleted, a vacant shop…), or confirmed closed.
+- **Temporarily closed** (with "reopening planned on <date>" when OSM gives an `opening_date`): from the temporary signals above, also after "Got it"; never "to check on site".
 - **Not found — to check**: the matching found nothing, or I marked it "Not on OpenStreetMap" (one-by-one review, "Link to OpenStreetMap…" picker). That mark is stored on my save (`osmAbsentAt`), synced to my devices: the automatic matching never proposes it again until "Propose again".
 - **Seen on site on <date>**: "I saw it open" on the card (my save's `seenOpenAt`, shared with my friends in the places pack, `seen_open`, minor 4); it wins over a closure sign older than it.
 
@@ -404,6 +406,8 @@ Common rules:
 A zone can be saved instead of a point: it has the same tags, notes, photos, visibility and filters as a place, and is displayed as a filled area or a line in the color of its tag, with a badge at its center.
 
 One way to create one: **a polygon by points**. Place the vertices one by one, tap the first point to close, then move or add points. Geometry: a polygon (user input, sharp outline).
+
+**Edit shape** (card of a zone of mine, not from OSM, not a friend's): the same editor on the current geometry: move a point, tap an edge to add one, remove one, undo, move the whole zone; a multi-part zone one part at a time (the largest first, the others kept); a line (street, quay) as an open path of at least 2 points, or converted to an area. Saved on my save like other fields (synced); the badge position follows.
 
 Creating a zone from an OSM neighborhood, from street segments or by painting with a finger was removed. Zones made that way before stay as they are: shown, filtered, shared, exported and listed like any other zone.
 

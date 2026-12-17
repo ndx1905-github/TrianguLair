@@ -48,7 +48,7 @@ export function mainSignal(signals: readonly ClosureSignal[]): ClosureSignal | u
 /** A new entry unless the place is already flagged and I have not said "Still open" since. */
 export function isNewFlag(flaggedAt: number | undefined, resolution: UserResolution | undefined): boolean {
   if (flaggedAt === undefined) return true;
-  if (resolution?.decision !== 'still_open') return false;
+  if (resolution?.decision !== 'still_open' && resolution?.decision !== 'acknowledged') return false;
   const decided = Date.parse(resolution.decidedAt);
   return Number.isFinite(decided) && decided > flaggedAt;
 }

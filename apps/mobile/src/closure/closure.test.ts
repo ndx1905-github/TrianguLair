@@ -11,8 +11,9 @@ import { fr } from '../i18n/fr';
 import { createFixtureFetch } from '../osm/fixtureFetch';
 import { loadFixtures } from '../osm/fixtures';
 import { TAGS } from '../theme/tags';
-import { checkInputOf, dueCandidates, isDueOnCardOpen, noticeFor, parseResolutions, patchFromResolution, patchFromResult, readSignals, signalsSince } from './glue';
-import { signalText } from './labels';
+import { closureTagsHash } from '@triangulair/osm';
+import { checkInputOf, dueCandidates, isDueOnCardOpen, isTemporary, noticeFor, openSignals, parseResolutions, patchFromResolution, patchFromResult, readSignals, reopeningOf, signalsSince, tagsHashOf } from './glue';
+import { osmDate, signalText } from './labels';
 import { closureLogOf, loadResolutions, myOsmPlaces, resolveClosure, runDueChecks } from './run';
 
 const DAY = 24 * 3600_000;
@@ -70,6 +71,28 @@ describe('closed-place schedule glue', () => {
     expect(signalText(signal, tr)).toBe('Marqué « plus en activité » dans OpenStreetMap (disused:amenity=restaurant)');
   });
 
+  it('temporary closures: "Got it" keeps the signs marked, the tags fingerprint goes with the answer', () => {
+    const temp = { code: 'temporarily_closed', reliability: 'medium', source: 'osm', detail: 'Temporarily closed', observedAt: NOW.toISOString(), data: { reason: 'opening_date', reopening: '2027-06' } } as ClosureSignal;
+    expect(patchFromResolution('acknowledged', [temp])).toEqual({ status: 'open', closedSignals: [{ ...temp, acknowledged: true }] });
+    const acked = rec({ closedSignals: [{ ...temp, acknowledged: true }] });
+    expect(readSignals(acked)).toHaveLength(1);
+    expect(openSignals(acked)).toEqual([]);
+    expect(isTemporary([temp])).toBe(true);
+    expect(reopeningOf([temp])).toBe('2027-06');
+    const tags = { name: 'Musée Imaginaire', 'disused:tourism': 'museum', opening_date: '2027-06' };
+    expect(tagsHashOf(rec({ osmTags: tags }))).toBe(closureTagsHash(tags));
+    expect(tagsHashOf(rec({ osmTags: tags, closedSignals: [{ ...temp, code: 'deleted' }] }))).toBe('gone');
+    expect(tagsHashOf(rec({}))).toBeUndefined();
+    expect(parseResolutions('{"a":{"decision":"acknowledged","decidedAt":"2026-10-01T00:00:00Z","tagsHash":"0badf00d"}}')).toEqual({
+      a: { decision: 'acknowledged', decidedAt: '2026-10-01T00:00:00Z', tagsHash: '0badf00d' },
+    });
+    const tr = { t: (k: string, p?: Record<string, string | number>) => translate('fr', fr, en, k, p), has: (k: string) => k in fr, locale: 'fr' };
+    expect(signalText({ ...temp, data: { reopening: '2027-06-15' } }, tr)).toBe('Fermé temporairement sur OpenStreetMap, réouverture prévue le 15 juin 2027');
+    expect(osmDate('2027-06', 'fr')).toBe('juin 2027');
+    expect(osmDate('2027', 'en')).toBe('2027');
+    expect(osmDate('soon', 'en')).toBeNull();
+  });
+
   it('resolutions parse defensively; the grouped notice comes at most once a month', () => {
     expect(parseResolutions('{"a":{"decision":"closed","decidedAt":"2026-10-01T00:00:00Z"},"b":{"decision":"x"},"c":3}')).toEqual({
       a: { decision: 'closed', decidedAt: '2026-10-01T00:00:00Z' },
@@ -111,6 +134,8 @@ describe('closed-place check against the fixtures (run.ts)', () => {
 
     resolveClosure(place, 'still_open', mutate, NOW);
     expect(loadResolutions()[closedId]?.decision).toBe('still_open');
+    // Stored with the fingerprint of the tags it answered.
+    expect(loadResolutions()[closedId]?.tagsHash).toBe(closureTagsHash(place.osmTags));
     expect(store.repo.getPlace(closedId)!.status).toBe('open');
 
     // A month later the same (older) evidence does not come back.

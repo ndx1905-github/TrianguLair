@@ -18,6 +18,7 @@ import {
   type PlaceSnapshot,
   type UserResolution,
   assessClosure,
+  closureTagsHash,
   osmSignals,
   reportSignals,
   sameName,
@@ -44,6 +45,8 @@ export interface CheckResult {
   snapshot: PlaceSnapshot | undefined;
   signals: ClosureSignal[];
   assessment: ClosureAssessment;
+  /** `closureTagsHash` of what OSM has now (stored with the user's answer). */
+  tagsHash: string;
   /** A different named place at the same spot (likely the new business). */
   successor?: NearbyPlace;
 }
@@ -97,7 +100,8 @@ export class ClosureChecker {
       }
 
       const signals = [...osmSignals(observation, input.previous, now), ...reportSignals(input.reports ?? [], now)];
-      const assessment = assessClosure(signals, input.resolution);
+      const tagsHash = closureTagsHash(observation.kind === 'present' ? (observation.element.tags ?? {}) : null);
+      const assessment = assessClosure(signals, input.resolution, { tagsHash });
       const place = observation.kind === 'present' ? normalizeElement(observation.element) : null;
       const result: CheckResult = {
         ref: input.ref,
@@ -107,10 +111,11 @@ export class ClosureChecker {
         snapshot: observation.kind === 'present' ? snapshotOf(observation.element) : input.previous,
         signals,
         assessment,
+        tagsHash,
       };
 
       const location = place?.location ?? input.previous?.location;
-      if (this.successorRadius > 0 && location && assessment.signals.some((s) => STRONG.has(s.code))) {
+      if (this.successorRadius > 0 && location && assessment.signals.some((s) => !s.acknowledged && STRONG.has(s.code))) {
         const successor = await this.findSuccessor(input, location, opts);
         if (successor) result.successor = successor;
       }

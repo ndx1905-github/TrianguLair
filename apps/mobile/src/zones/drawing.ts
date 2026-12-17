@@ -14,7 +14,16 @@ export interface PointsDraft {
   closed: boolean;
   /** Vertex picked to be moved by the next tap (closed shapes). */
   selected: number | null;
+  /**
+   * An open path (a street, a quay: a LineString zone being edited): never closed into an area,
+   * its edges do not wrap around, at least 2 points. `closed` then means "editing" (taps move,
+   * add or pick vertices instead of appending).
+   */
+  line?: boolean;
 }
+
+/** Fewest vertices of a shape (2 for a line, 3 for an area). */
+export const minPoints = (d: PointsDraft): number => (d.line ? 2 : 3);
 
 export const EMPTY_POINTS: PointsDraft = { points: [], closed: false, selected: null };
 
@@ -42,10 +51,10 @@ export function tapPoints(d: PointsDraft, at: LatLon, hitM: number): PointsDraft
   // Tap on a vertex selects it.
   const vi = d.points.findIndex(near);
   if (vi >= 0) return { ...d, selected: vi };
-  // Tap on an edge inserts a vertex there.
+  // Tap on an edge inserts a vertex there (a line's edges do not wrap around).
   let best = -1;
   let bestD = hitM;
-  for (let i = 0; i < d.points.length; i++) {
+  for (let i = 0; i < d.points.length - (d.line ? 1 : 0); i++) {
     const a = frame.toXY(d.points[i]!);
     const b = frame.toXY(d.points[(i + 1) % d.points.length]!);
     const hit = closestOnSegment(p, a, b);
@@ -64,12 +73,30 @@ export function tapPoints(d: PointsDraft, at: LatLon, hitM: number): PointsDraft
 
 /** Removes the selected vertex, or the last one while drawing. */
 export function undoPoint(d: PointsDraft): PointsDraft {
-  if (d.closed && d.selected !== null) {
-    if (d.points.length <= 3) return d;
-    return { ...d, points: d.points.filter((_, i) => i !== d.selected), selected: null };
-  }
+  if (d.closed && d.selected !== null) return removeSelected(d);
   if (d.closed) return { ...d, closed: false, selected: null };
   return { ...d, points: d.points.slice(0, -1) };
+}
+
+/** Removes the selected vertex (keeping at least 3 points, 2 for a line). */
+export function removeSelected(d: PointsDraft): PointsDraft {
+  if (d.selected === null || d.points.length <= minPoints(d)) return d;
+  return { ...d, points: d.points.filter((_, i) => i !== d.selected), selected: null };
+}
+
+/** Moves the whole shape so that its centre goes to `to` (the "Move" mode). */
+export function moveShapeTo(d: PointsDraft, to: LatLon): PointsDraft {
+  if (d.points.length === 0) return d;
+  const c = centroidOf(d.points);
+  const dLat = to.lat - c.lat;
+  const dLon = to.lon - c.lon;
+  return { ...d, points: d.points.map((p) => ({ lat: p.lat + dLat, lon: p.lon + dLon })), selected: null };
+}
+
+/** "Convert to area": an open path of 3+ points becomes a closed shape. */
+export function lineToArea(d: PointsDraft): PointsDraft {
+  if (!d.line || d.points.length < 3) return d;
+  return { points: d.points, closed: true, selected: null };
 }
 
 /** Moves vertex `i` (drag). */
@@ -84,6 +111,10 @@ export type PointsProblem = 'tooFew' | 'notClosed' | 'selfIntersecting' | 'tooSm
 
 /** Why the shape cannot be saved yet, or null when it can. */
 export function pointsProblem(d: PointsDraft): PointsProblem | null {
+  if (d.line) {
+    const frame = localFrame(centroidOf(d.points.length ? d.points : [{ lat: 0, lon: 0 }]));
+    return dedupeRing(d.points.map(frame.toXY), 0.01).length < 2 ? 'tooFew' : null;
+  }
   if (d.points.length < 3) return 'tooFew';
   if (!d.closed) return 'notClosed';
   const frame = localFrame(centroidOf(d.points));

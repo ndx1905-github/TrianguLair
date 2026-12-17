@@ -16,6 +16,7 @@
  */
 import { parseOsmPlaceId, type PlaceOsmData, type PlaceRecord } from '@triangulair/data';
 import {
+  closureTagsHash,
   isCheckDue,
   placesDueForCheck,
   shouldShowClosureNotice,
@@ -100,15 +101,44 @@ export function patchFromResult(result: CheckResult): PlaceOsmData & { name?: st
   return patch;
 }
 
-/** After the user's answer on the card. */
+/**
+ * After the user's answer on the card. "Got it" (`acknowledged`) keeps the signals, marked, to
+ * describe the place ("Temporarily closed", "Closed or gone") without the warning; "Still open"
+ * and "I saw it open" clear them.
+ */
 export function patchFromResolution(decision: UserResolution['decision'], signals: ClosureSignal[]): PlaceOsmData {
   if (decision === 'closed') return { status: 'closed', closedSignals: signals };
+  if (decision === 'acknowledged') return { status: 'open', closedSignals: signals.map((s) => ({ ...s, acknowledged: true })) };
   return { status: 'open', closedSignals: [] };
+}
+
+/**
+ * The fingerprint of the OSM tags the place's signals were read from (`closureTagsHash`), stored
+ * with my answer; undefined when this device never fetched them (the answer then works by date).
+ */
+export function tagsHashOf(place: Pick<PlaceRecord, 'osmTags' | 'closedSignals'>): string | undefined {
+  if (readSignals(place).some((s) => s.code === 'deleted' || s.code === 'not_found')) return closureTagsHash(null);
+  return place.osmTags ? closureTagsHash(place.osmTags) : undefined;
+}
+
+/** The signals of a place that still call for an answer (not acknowledged). */
+export function openSignals(place: Pick<PlaceRecord, 'closedSignals'>): ClosureSignal[] {
+  return readSignals(place).filter((s) => !s.acknowledged);
+}
+
+/** All signals are about a temporary closure (works, renovation, hours off, opening date ahead). */
+export function isTemporary(signals: readonly ClosureSignal[]): boolean {
+  return signals.length > 0 && signals.every((s) => s.code === 'temporarily_closed' || s.code === 'opening_hours_off');
+}
+
+/** The planned reopening date (OSM `opening_date`) among the signals. */
+export function reopeningOf(signals: readonly ClosureSignal[]): string | null {
+  return signals.find((s) => s.code === 'temporarily_closed' && s.data?.reopening)?.data?.reopening ?? null;
 }
 
 const SIGNAL_CODES = new Set([
   'deleted', 'not_found', 'not_found_nearby', 'lifecycle_prefix', 'lifecycle_tag', 'shop_vacant', 'end_date_past', 'name_changed',
-  'category_changed', 'opening_hours_removed', 'opening_hours_off', 'user_report', 'friend_report',
+  'category_changed', 'opening_hours_removed', 'opening_hours_off', 'temporarily_closed', 'user_report', 'friend_report',
 ]);
 
 /** Signals stored on a place (tolerant: anything else is skipped). */
@@ -136,8 +166,9 @@ export function parseResolutions(raw: string | null | undefined): ResolutionMap 
     for (const [k, r] of Object.entries(v as Record<string, unknown>)) {
       const d = (r as UserResolution | null)?.decision;
       const at = (r as UserResolution | null)?.decidedAt;
-      if ((d === 'closed' || d === 'still_open' || d === 'moved') && typeof at === 'string' && !Number.isNaN(Date.parse(at))) {
-        out[k] = { decision: d, decidedAt: at };
+      const hash = (r as UserResolution | null)?.tagsHash;
+      if ((d === 'closed' || d === 'still_open' || d === 'moved' || d === 'acknowledged') && typeof at === 'string' && !Number.isNaN(Date.parse(at))) {
+        out[k] = { decision: d, decidedAt: at, ...(typeof hash === 'string' && hash ? { tagsHash: hash } : {}) };
       }
     }
     return out;
