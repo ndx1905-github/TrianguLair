@@ -13,7 +13,7 @@ import { placeFacts, toAppTag, type AppTag, type PlaceFacts } from '../places/mo
 import { useNameDisplay } from '../places/useNames';
 import { buildFriendTagIndex, type FriendTagIndex } from '../tags/friendTags';
 import { foldText } from '../tags/text';
-import { isShown, useFriendsSelection } from '../sync/friendsSelection';
+import { isShown, mineShown, useFriendsSelection } from '../sync/friendsSelection';
 import { selectionOwner } from '../sync/ownerName';
 import { tagPath } from '../tags/tree';
 import { useData } from './DataProvider';
@@ -91,7 +91,10 @@ export function useFactsLookup(): (placeId: string, friends?: boolean) => PlaceF
           return null;
         }
         const hasFriends = others.length > 0;
-        facts = placeFacts(place, live, hasFriends, active, nameDisplay);
+        // My places hidden ("Whose places" without me, e.g. "See on the map" from a community map):
+        // a place that is also mine shows only what its sources say, never my name, tags or comment.
+        const shownMine = mineShown(selection, live);
+        facts = placeFacts(place, shownMine, hasFriends, active, nameDisplay);
         facts.friendCount = new Set(others.map((s) => selectionOwner(s.ownerId))).size;
         // "To check on site" (places/existence.ts): closed or gone, or not found and not seen open.
         const friendsSeenAt = Math.max(0, ...others.map((o) => o.seenOpenAt ?? 0));
@@ -112,9 +115,9 @@ export function useFactsLookup(): (placeId: string, friends?: boolean) => PlaceF
           // Its Latin forms too (search finds "Mirmitzeli" and "Μιρμιτζέλι").
           facts.name,
           ...latinForms(place.name, place.osmTags),
-          place.myName ?? '',
+          shownMine ? place.myName ?? '' : '',
           place.address ?? '',
-          live?.comment ?? '',
+          shownMine?.comment ?? '',
           ...others.map((s) => (s.commentVisibility !== 'private' ? s.comment : '')),
           ...facts.tagIds.map((id) => tagPath(id, byId)),
           ...(facts.friendTags ?? []).map((t) => t.name),

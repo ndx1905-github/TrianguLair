@@ -67,6 +67,15 @@ export function isShown(s: FriendsSelection, owner: string): boolean {
   return s.ids.includes(owner) || (tilde > 0 && s.ids.includes(owner.slice(0, tilde)));
 }
 
+/**
+ * My save of a place as the map and the list may show it: none when my places are hidden. A place
+ * that is mine and also a friend's or a community map's then shows only what they say (one way
+ * only: their places can show among mine, never mine among theirs).
+ */
+export function mineShown<T>(s: Pick<FriendsSelection, 'me'>, mine: T | null): T | null {
+  return s.me ? mine : null;
+}
+
 /** Friends shown among `everyone`, in their order. */
 export function shownFriends(s: FriendsSelection, everyone: readonly string[]): string[] {
   return everyone.filter((id) => isShown(s, id));

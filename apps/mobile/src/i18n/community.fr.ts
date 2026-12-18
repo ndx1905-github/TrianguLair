@@ -79,6 +79,8 @@ export const communityFr: Messages = {
   'community.screen.accept': 'Ajouter',
   'community.screen.people': 'Contributeurs',
   'community.screen.seeOnMap': 'N’afficher que cette carte',
+  'community.screen.recent': 'Modifications récentes',
+  'community.screen.recentNone': 'Rien pour l’instant : les lieux ajoutés à cette carte, et leurs modifications, s’affichent ici.',
   'community.screen.refresh': 'Actualiser',
   'community.screen.unsubscribe': 'Ne plus suivre',
   'community.screen.unsubscribeHelp': 'La carte ne s’affiche plus. Les lieux que vous avez ajoutés à vos lieux restent. Vos contributions restent dans la carte.',

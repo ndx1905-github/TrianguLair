@@ -501,6 +501,23 @@ export class Communities {
     return findCommunityDuplicate(this.view(id).places.values(), c)?.place ?? null;
   }
 
+  /**
+   * The map's "Recent changes", newest first: built from the merged community feeds only (every
+   * counted operation of every contributor, mine included), never from my own places or my What's
+   * new. Each entry names its place as it is in the map now.
+   */
+  recent(id: string, limit = 100): (HistoryEntry & { p: string; place: string })[] {
+    const s = this.view(id);
+    const out: (HistoryEntry & { p: string; place: string })[] = [];
+    for (const [p, entries] of s.history) {
+      const pl = s.places.get(p);
+      if (!pl) continue;
+      for (const e of entries) if (!e.ignored) out.push({ ...e, p, place: pl.name });
+    }
+    out.sort((a, b) => (a.at > b.at ? -1 : a.at < b.at ? 1 : a.opId > b.opId ? -1 : 1));
+    return out.slice(0, limit);
+  }
+
   /** History of one place, oldest first (ignored operations included, marked). */
   history(id: string, p: string): HistoryEntry[] {
     return this.view(id).history.get(p) ?? [];

@@ -115,8 +115,8 @@ describe('closed-place news (What’s new)', () => {
   });
 
   it('wording (French and English)', () => {
-    expect(translate('fr', fr, en, 'wn.closure', { place: 'Chez Paulette' })).toBe('« Chez Paulette » n’existe peut-être plus d’après OpenStreetMap');
-    expect(translate('en', en, en, 'wn.closure', { place: 'Chez Paulette' })).toBe('“Chez Paulette” may no longer exist according to OpenStreetMap');
+    expect(translate('fr', fr, en, 'wn.closure', { place: 'Chez Paulette' })).toBe('Votre lieu « Chez Paulette » n’existe peut-être plus d’après OpenStreetMap');
+    expect(translate('en', en, en, 'wn.closure', { place: 'Chez Paulette' })).toBe('Your place “Chez Paulette” may no longer exist according to OpenStreetMap');
     expect(translate('fr', fr, en, 'wn.closureImport', { count: 3 })).toBe('3 lieux importés n’existent peut-être plus d’après OpenStreetMap');
     expect(translate('en', en, en, 'wn.type.closures')).toBe('Closed?');
   });

@@ -9,7 +9,10 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { generateRecoveryPhrase, generateX25519KeyPair, identityFromPhrase, issueDeviceCert, issueSharingCert, devicePublicKeys, generateDeviceKeys, ready, signIndex, type SignedIndex } from '@triangulair/crypto';
 import { MemoryAdapter } from '@triangulair/storage';
 import { CommunityError } from '../src/community/service.ts';
-import { communityMemberOwner, communityReady, parseCommunityFragment } from '../src/community/link.ts';
+import { communityMemberOwner, communityReady, mapKeyPair, parseCommunityFragment } from '../src/community/link.ts';
+import { openPack } from '@triangulair/crypto';
+import { decodePayload } from '../src/payload.ts';
+import { indexOf } from './helpers.ts';
 import { addDevice, makeUser, World, type Device } from './helpers.ts';
 
 beforeAll(async () => {
@@ -170,6 +173,48 @@ describe('community maps between several identities', () => {
     expect(late.store.repo.getMySaveForPlace(p1)).not.toBeNull();
     await sync(late);
     expect(cached(late, mapId).size).toBe(0);
+  });
+
+  it('privacy: my community feed carries community operations only, never my personal places, and the map never shows them', async () => {
+    // A personal map with private and shared places, comments, tags and a list, some at the very
+    // place the community map has (same OSM object) and some next to it.
+    const tag = c.store.createTag({ name: 'SECRET-TAG', color: '#123456' });
+    c.store.putSave({ place: { osm: { type: 'node', id: 4242 }, name: 'Shared Bistro', geometry: POINT(4.8326, 45.7578) }, comment: 'SECRET-SHARED-COMMENT', commentVisibility: 'friends', rating: 2, tagIds: [tag] });
+    c.store.putSave({ place: { id: 'local:secrethome01', name: 'SECRET-HOME', geometry: POINT(4.8327, 45.7579) }, comment: 'SECRET-PRIVATE-COMMENT', commentVisibility: 'private', sharing: 'private', customName: 'SECRET-NAME' });
+    c.store.createList({ name: 'SECRET-LIST', kind: 'manual', items: ['local:secrethome01'] });
+    const mapId = await c.engine.communities.create('Lyon', 'Admin');
+    const p = c.engine.communities.addPlace(mapId, { name: 'Community spot', geometry: POINT(4.84, 45.76), tags: [{ name: 'Bouchon' }] });
+    await sync(c);
+
+    // Every pack of my storage the map key opens: exactly my feed, and nothing personal in it.
+    const secret = c.engine.communities.local(mapId)!.secret;
+    const index = await indexOf(world, c.user);
+    const opened: string[] = [];
+    for (const entry of index.packs.filter((x) => x.file.startsWith('packs/'))) {
+      const g = await c.user.storage.get(entry.file);
+      try {
+        const o = openPack(g!.data, index, [mapKeyPair(secret)]);
+        const { kind, body } = decodePayload(o.payload, { maxBytes: 1 << 24 });
+        expect(kind).toBe('community');
+        opened.push(new TextDecoder().decode(body));
+      } catch (e) {
+        expect((e as { code?: string }).code).toBe('NO_MATCHING_KEY');
+      }
+    }
+    expect(opened).toHaveLength(1);
+    const text = opened[0]!;
+    expect(text).toContain('Community spot');
+    for (const secretText of ['SECRET', 'Shared Bistro', 'osm:node/4242', 'local:secrethome01', '#123456']) expect(text).not.toContain(secretText);
+    const feed = JSON.parse(text) as { ops: { p: string }[] };
+    expect(new Set(feed.ops.map((o) => o.p))).toEqual(new Set([p]));
+
+    // One way only: the map, its recent changes and what a follower sees hold the map's place only.
+    expect([...c.engine.communities.view(mapId).places.keys()]).toEqual([p]);
+    expect(new Set(c.engine.communities.recent(mapId).map((e) => e.p))).toEqual(new Set([p]));
+    expect(c.engine.communities.recent(mapId).map((e) => e.action)).toEqual(['tag-on', 'add']);
+    await s.engine.communities.subscribe(c.engine.communities.linkOf(mapId));
+    expect([...cached(s, mapId).keys()]).toEqual([p]);
+    expect([...s.engine.communities.view(mapId).places.values()].map((x) => x.name)).toEqual(['Community spot']);
   });
 
   it('a moderator admits and moderates; demoting them keeps their admissions', async () => {

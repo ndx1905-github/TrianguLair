@@ -79,6 +79,8 @@ export const communityEn: Messages = {
   'community.screen.accept': 'Add',
   'community.screen.people': 'Contributors',
   'community.screen.seeOnMap': 'Show only this map',
+  'community.screen.recent': 'Recent changes',
+  'community.screen.recentNone': 'Nothing yet: places added to this map, and changes to them, show here.',
   'community.screen.refresh': 'Refresh',
   'community.screen.unsubscribe': 'Stop following',
   'community.screen.unsubscribeHelp': 'The map no longer shows. Places you added to your own places stay. Your contributions stay in the map.',
