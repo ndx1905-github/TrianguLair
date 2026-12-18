@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.32] - 2026-12-18
+
+Fix: sync no longer fails on another device after editing a zone shape; an unreadable place never blocks sync again; version and update check in Settings.
+
 - **Fix: sync failing every time after zone shape edits on another device** ("null is not an object (evaluating 't.type')"): my other devices' changes are now merged all at once (they were applied in hash order, and a later shape edit applied first left the zone without a place); an unreadable place no longer blocks the sync (skipped, restored from its last known shape or hidden and reported as "N unreadable places ignored"); sync error details name the failed stage and the app version; Settings shows the full version, the web app's build and "Check for an update".
 
 ## [0.9.0-beta.31] - 2026-12-17
