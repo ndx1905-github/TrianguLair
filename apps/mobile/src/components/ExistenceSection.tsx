@@ -20,7 +20,7 @@ import { useI18n } from '../i18n';
 import { osmClient } from '../osm/client';
 import { reviewState } from '../osmLink/useReview';
 import { categoryLabel } from '../places/card';
-import { existenceOf, type Existence } from '../places/existence';
+import { existenceOf, isDoubtful, type Existence } from '../places/existence';
 import { categoryOf } from '../places/filters';
 import { Button } from './ui';
 
@@ -46,7 +46,12 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
   const [note, setNote] = useState<NoteState>({ s: 'idle' });
   const [sawNow, setSawNow] = useState(false);
   const friendsSeenAt = Math.max(0, ...friendSaves.map((s) => s.seenOpenAt ?? 0));
-  const e = existenceOf({ place, signals: readSignals(place), notFound: reviewState().matches[place.id]?.kind === 'none', friendsSeenAt });
+  const input = { place, signals: readSignals(place), notFound: reviewState().matches[place.id]?.kind === 'none', friendsSeenAt };
+  // "Seen on site" and "I saw it open" only when its existence is in doubt (closed, temporarily
+  // closed, to check, not on OpenStreetMap); otherwise it simply "Exists".
+  const doubtful = isDoubtful(input);
+  const raw = existenceOf(input);
+  const e: Existence | null = raw?.kind === 'seen' && !doubtful ? { kind: 'exists' } : raw;
   const mine = !!save;
   if (!e && !mine) return null;
   const text = (x: Existence): string => {
@@ -95,9 +100,9 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
           {text(e)}
         </Text>
       )}
-      {mine && place.kind !== 'zone' && (
+      {mine && place.kind !== 'zone' && (doubtful || !place.osmType) && (
         <View style={styles.wrap}>
-          <Button
+          {doubtful && <Button
             kind="secondary"
             label={t('existence.sawOpen')}
             onPress={() => {
@@ -108,7 +113,7 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
               setSawNow(true);
             }}
             testID="card-saw-open"
-          />
+          />}
           {!place.osmType && <Button kind="secondary" label={t('addOsm.open')} onPress={() => setAdding((v) => !v)} testID="card-add-osm" />}
         </View>
       )}

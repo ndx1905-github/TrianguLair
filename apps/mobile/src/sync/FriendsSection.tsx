@@ -7,7 +7,7 @@
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { commentFor, type SaveRecord } from '@triangulair/data';
-import { isFollowId } from '@triangulair/sync';
+import { ownerName, selectionOwner } from './ownerName';
 
 import { Pill } from '../components/ui';
 import { useData } from '../data/DataProvider';
@@ -54,13 +54,14 @@ export function FriendsSection({ placeId, initiallyOpen = false }: { placeId: st
   }, [repo, placeId, version]);
   if (saves.length === 0) return null;
   // A list followed by link (T-212) owns its places in my cache: named after the list.
-  const nameOf = (id: string) => (isFollowId(id) ? t('sharing.asSource', { name: repo.getPerson(id)?.displayName || t('sharing.unnamed') }) : repo.getPerson(id)?.displayName || t('card.aFriend'));
+  const nameOf = (id: string) => ownerName(repo, id, t);
   const names = saves.map((s) => nameOf(s.ownerId));
   const date = (ms: number) => new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(ms));
 
   // "On the maps of: Ben, Léa": one name per person (by name), each in their colour; a tap shows
   // only that person's places.
-  const owners = [...new Set(saves.map((s) => s.ownerId))].sort((a, b) => nameOf(a).localeCompare(nameOf(b), locale));
+  // A community map's contributors count as the map (one entry, its name).
+  const owners = [...new Set(saves.map((s) => selectionOwner(s.ownerId)))].sort((a, b) => nameOf(a).localeCompare(nameOf(b), locale));
 
   return (
     <>

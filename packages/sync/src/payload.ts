@@ -10,6 +10,8 @@
  *               4 = lists (GeoJSON FeatureCollection, JSON: list definitions, and the places of a
  *                   link-only list; lists.ts)
  *               5 = photo (an image, WebP / AVIF / JPEG, stored: photos.ts)
+ *               6 = community (JSON: one contributor's feed of a community map, sealed to the
+ *                   map key only; community/feed.ts)
  *   6  1  codec: 0 = stored, 1 = raw DEFLATE (RFC 1951, fflate, pure JavaScript)
  *   7  4  body length (u32 big-endian, as stored: compressed with the codec)
  *  11  …  body
@@ -39,9 +41,9 @@ import { LimitError, type ByteBudget } from './util.ts';
 
 const MAGIC = [0x54, 0x4c, 0x53, 0x59]; // "TLSY"
 export const PAYLOAD_VERSION = 1;
-export type PayloadKind = 'places' | 'own-doc' | 'manifest' | 'lists' | 'photo';
-const KIND_BYTE: Record<PayloadKind, number> = { places: 1, 'own-doc': 2, manifest: 3, lists: 4, photo: 5 };
-const BYTE_KIND: Record<number, PayloadKind> = { 1: 'places', 2: 'own-doc', 3: 'manifest', 4: 'lists', 5: 'photo' };
+export type PayloadKind = 'places' | 'own-doc' | 'manifest' | 'lists' | 'photo' | 'community';
+const KIND_BYTE: Record<PayloadKind, number> = { places: 1, 'own-doc': 2, manifest: 3, lists: 4, photo: 5, community: 6 };
+const BYTE_KIND: Record<number, PayloadKind> = { 1: 'places', 2: 'own-doc', 3: 'manifest', 4: 'lists', 5: 'photo', 6: 'community' };
 const HEADER = 11;
 
 /** Smallest payload written (header, body and zero padding): 4 KiB. */
@@ -57,6 +59,7 @@ export const PAYLOAD_LIMITS: Readonly<Record<PayloadKind, number>> = Object.free
   manifest: DEFAULT_LIMITS.manifestPayloadBytes,
   'own-doc': DEFAULT_LIMITS.ownDocPayloadBytes,
   photo: DEFAULT_LIMITS.photoBytes,
+  community: DEFAULT_LIMITS.placesPayloadBytes,
 });
 
 export function encodePayload(

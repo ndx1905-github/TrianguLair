@@ -25,6 +25,7 @@ export const linksFr: Messages = {
   'open.kind.device-reply': 'le code de votre autre appareil',
   'open.kind.viewer': 'une page publique',
   'open.kind.public-file': 'un fichier de listes publiques',
+  'open.kind.community': 'une carte communautaire',
 
   'open.clipboard.found': 'Votre presse-papiers contient {kind}.',
   'open.clipboard.open': 'Ouvrir le lien du presse-papiers',

@@ -35,6 +35,11 @@
               "scheme": "https",
               "host": "example.org",
               "path": "/l"
+            },
+            {
+              "scheme": "https",
+              "host": "example.org",
+              "path": "/c"
             }
           ],
           "category": [

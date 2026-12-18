@@ -18,6 +18,7 @@ import type { ContactView } from '../../contacts/service';
 import { Card, Strong, TrustBadge, shortKey } from '../../contacts/ui';
 import { useData } from '../../data/DataProvider';
 import { DEMO_FRIEND } from '../../data/demo';
+import { CommunityRow, useCommunities } from '../../community/CommunityList';
 import { useUiColors } from '../../hooks/useUiColors';
 import { useI18n } from '../../i18n';
 import { Muted, Section, StorageScreen } from '../../storage/components';
@@ -63,6 +64,7 @@ function ContactsScreen() {
   const { repo, version } = useData();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const example = useMemo(() => repo.getPerson(DEMO_FRIEND.id), [repo, version]);
+  const maps = useCommunities();
   return (
     <StorageScreen title={t('contacts.title')} testID="contacts-screen">
       {notices.map((n) => (
@@ -89,6 +91,11 @@ function ContactsScreen() {
           </Card>
         )}
         <Muted>{t('contacts.friendsMeaning')}</Muted>
+      </Section>
+      <Section title={t('community.title')}>
+        {maps.length === 0 ? <Muted>{t('community.lead')}</Muted> : maps.map((m) => <CommunityRow key={m.id} m={m} />)}
+        <Button kind="secondary" label={t('community.new')} onPress={() => router.push('/community')} testID="contacts-community" />
+        <Button kind="secondary" label={t('community.openLink')} onPress={() => router.push('/community/open')} testID="contacts-community-open" />
       </Section>
       <Section title={t('contacts.add')}>
         <Button label={t('inviting.title')} onPress={() => router.push('/invite')} testID="contacts-invite" />

@@ -26,10 +26,12 @@ function fallbackStyle(): string {
 function mapState(page: Page) {
   return page.evaluate(() => {
     const m = (window as unknown as {
-      __tlMap?: { getStyle(): { name?: string; layers: { type: string; paint?: Record<string, unknown> }[] }; getSource(id: string): unknown };
+      __tlMap?: { getStyle(): { name?: string; layers: { type: string; paint?: Record<string, unknown> }[] } | undefined; getSource(id: string): unknown };
     }).__tlMap;
     if (!m) return null;
     const style = m.getStyle();
+    // Between two styles (the fallback being applied) there is none for a moment: poll again.
+    if (!style?.layers) return null;
     const bg = style.layers.find((l) => l.type === 'background');
     return { name: style.name ?? null, bg: bg?.paint?.['background-color'] ?? null, shapes: !!m.getSource('tl-shapes') };
   });

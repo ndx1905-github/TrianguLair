@@ -83,7 +83,11 @@ function esc(s: string): string {
 
 function dotsSvg(d: DotLayout): string {
   const circles = d.circles
-    .map((c) => `<circle cx="${c.cx}" cy="${c.cy}" r="${c.r}" fill="${esc(c.color)}" stroke="#FFFFFF" stroke-width="${d.stroke}"/>`)
+    .map(
+      (c) =>
+        `<circle cx="${c.cx}" cy="${c.cy}" r="${c.r}" fill="${esc(c.color)}" stroke="#FFFFFF" stroke-width="${d.stroke}"/>` +
+        (c.ring ? `<circle cx="${c.cx}" cy="${c.cy}" r="${Math.round(c.r * 45) / 100}" fill="#FFFFFF"/>` : ''),
+    )
     .join('');
   const m = d.more;
   const more = m

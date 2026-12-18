@@ -5,6 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 
 import { CAPTION_FONT, CAPTION_HEIGHT, CHIP_OUTLINE, CHIP_TEXT_COLOR, LABEL_TEXT_COLOR, chipBox } from '../../pins/chip';
 import { PIN_VIEWBOX, pinLayout, pinScale, pinSvg } from '../../pins/pinSvg';
+import { dotsKey as dotsKeyOf } from '../../pins/dots';
 import { BADGE_VIEWBOX, badgeSvg } from '../../zones/badgeSvg';
 import { PRESSABLE_LAYERS, SHAPE_LAYERS, SHAPES_SOURCE, shapesToGeoJSON } from '../../zones/shapes';
 import { BaseMapFallback, specKey, type BaseMapStatus, type BaseMapStyle } from './baseMap';
@@ -74,7 +75,7 @@ function glStyle(s: BaseMapStyle): string | StyleSpecification {
 }
 
 function pinKey(pin: MapPin, selected: boolean): string {
-  const dots = pin.dots ? `${pin.dots.colors.join(',')}+${pin.dots.more}` : '';
+  const dots = dotsKeyOf(pin.dots);
   const chip = pin.chip ? `${pin.chip.text}+${pin.chip.label ? 1 : 0}` : '';
   return [pin.lat, pin.lon, pin.colors.join(','), pin.iconPath.length, pin.faded, pin.greyed, !!pin.maybeClosed, pin.badge, dots, pin.label, selected, chip, pin.caption ?? '', pin.kind ?? ''].join('|');
 }
@@ -140,6 +141,7 @@ function makePinElement(pin: MapPin, selected: boolean, onPress: (id: string) =>
   if (pin.greyed) el.dataset.greyed = '1';
   if (pin.badge) el.dataset.badge = '1';
   if (pin.dots) el.dataset.dots = `${pin.dots.colors.length + pin.dots.more}`;
+  if (pin.dots?.community?.some(Boolean)) el.dataset.community = '1';
   if (pin.kind) el.dataset.kind = pin.kind;
   if (selected) el.dataset.selected = '1';
   el.style.cssText =

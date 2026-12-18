@@ -21,7 +21,7 @@ import { useOpenLink } from '../links/useOpenLink';
 import { useContacts } from './ContactsProvider';
 import { setPendingLink } from './pending';
 
-export type LinkRoute = 'i' | 'r' | 'l' | 'd';
+export type LinkRoute = 'i' | 'r' | 'l' | 'd' | 'c';
 
 /**
  * The link that opened this route. On web the page may be served from another origin (test

@@ -7,7 +7,7 @@ import type { CategoryId, SearchSession } from '@triangulair/osm';
 import { DataGate } from '../components/DataGate';
 import { SaveEditor } from '../components/SaveEditor';
 import { ScreenHeader } from '../components/ScreenHeader';
-import { Banner, Button, SectionTitle } from '../components/ui';
+import { Banner, Button, Pill, SectionTitle } from '../components/ui';
 import { INITIAL_CENTER, OSM_FIXTURES } from '../config';
 import { useData } from '../data/DataProvider';
 import { newId } from '../data/identity';
@@ -50,6 +50,9 @@ import { categoryLabel, formatDistance } from '../places/card';
 import { categoryCounts } from '../places/nearbyCategories';
 import { useAppState } from '../state/AppState';
 import { haversineM } from '@triangulair/data';
+import type { CommunityPlace } from '@triangulair/sync';
+import { candidateOsmId, communityPlaceInput } from '../community/add';
+import { useMaybeSync } from '../sync/SyncProvider';
 
 type Load = { kind: 'idle' } | { kind: 'loading' } | { kind: 'ok'; list: Candidate[] } | { kind: 'error'; failure: OsmFailure };
 
@@ -120,6 +123,12 @@ function AddScreen() {
   const [picked, setPicked] = useState<Candidate | null>(null);
   const [form, setForm] = useState<SaveForm | null>(null);
   const [category, setCategory] = useState<CategoryId | null>(null);
+  // Where the place goes: my places (null) or a community map I contribute to (its id).
+  const sync = useMaybeSync();
+  const ctl = sync?.controller() ?? null;
+  const writable = (ctl?.communities() ?? []).filter((m) => !m.hidden && !m.gone && ['creator', 'moderator', 'member', 'pending'].includes(m.role));
+  const [target, setTarget] = useState<string | null>(null);
+  const [dup, setDup] = useState<CommunityPlace | null>(null);
   // The base map's places already loaded on this device (instant, offline): around the spot and by name.
   const [tileFeatures, setTileFeatures] = useState<readonly TileFeatureLike[]>([]);
 
@@ -242,7 +251,36 @@ function AddScreen() {
     setForm(defaultForm(cand, suggestTags(cand, tags)));
   };
 
+  const leaveTo = (placeId: string | null) => {
+    if (placeId) focusPlace(placeId);
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+  };
+  // In a community map: a place already there (same OSM object, or close with a similar name, the
+  // import's rule) gets my review instead of a duplicate, unless I add it anyway.
+  const saveToMap = (map: string, anyway = false) => {
+    const svc = ctl?.communityService();
+    if (!picked || !form || !svc || !canSave(picked, form)) return;
+    const input = communityPlaceInput(picked, form, tags);
+    if (!anyway) {
+      const d = svc.duplicate(map, { name: input.name, lat: picked.lat, lon: picked.lon, osm: candidateOsmId(picked) });
+      if (d) {
+        setDup(d);
+        return;
+      }
+    }
+    const p = ctl!.communityEdit((c) => c.addPlace(map, input));
+    leaveTo(svc.placeIdOf(map, p));
+  };
+  const addReviewToDuplicate = (map: string, d: CommunityPlace) => {
+    const svc = ctl?.communityService();
+    if (!svc || !form) return;
+    const comment = form.comment.trim();
+    if (comment || form.rating) ctl!.communityEdit((c) => c.review(map, d.p, { comment, rating: form.rating }));
+    leaveTo(svc.placeIdOf(map, d.p));
+  };
   const save = () => {
+    if (target) return saveToMap(target);
     if (!picked || !form || !canSave(picked, form)) return;
     const input = toSaveInput(picked, form, newId);
     const placeId = mutate((store) => {
@@ -359,10 +397,34 @@ function AddScreen() {
               )}
             </>
           )}
-          <SaveEditor value={form} tags={tags} onChange={(patch) => setForm({ ...form, ...patch })} />
-          <View style={{ marginTop: 24 }}>
-            <Button label={t('add.save')} onPress={save} disabled={!canSave(picked, form)} testID="save-place" />
-          </View>
+          {writable.length > 0 && (
+            <View testID="add-where">
+              <SectionTitle>{t('community.add.where')}</SectionTitle>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <Pill label={t('community.add.mine')} selected={target === null} onPress={() => { setTarget(null); setDup(null); }} testID="add-where-mine" />
+                {writable.map((m) => (
+                  <Pill key={m.id} label={t('community.add.inMap', { name: m.name || t('community.unnamed') })} selected={target === m.id} onPress={() => { setTarget(m.id); setDup(null); }} testID={`add-where-${m.name}`} />
+                ))}
+              </View>
+              {target && (
+                <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
+                  {t('community.add.mapHint', { pseudo: writable.find((m) => m.id === target)?.pseudo ?? '' })}
+                </Text>
+              )}
+            </View>
+          )}
+          <SaveEditor value={form} tags={tags} community={!!target} onChange={(patch) => setForm({ ...form, ...patch })} />
+          {target && dup ? (
+            <View style={{ marginTop: 24, gap: 8 }} testID="add-duplicate">
+              <Banner tone="warning">{t('community.add.duplicate', { name: dup.name, map: writable.find((m) => m.id === target)?.name ?? '' })}</Banner>
+              <Button label={t('community.add.addReview')} onPress={() => addReviewToDuplicate(target, dup)} testID="add-duplicate-review" />
+              <Button kind="secondary" label={t('community.add.addAnyway')} onPress={() => saveToMap(target, true)} testID="add-duplicate-anyway" />
+            </View>
+          ) : (
+            <View style={{ marginTop: 24 }}>
+              <Button label={t('add.save')} onPress={save} disabled={!canSave(picked, form)} testID="save-place" />
+            </View>
+          )}
         </ScrollView>
       </View>
     );

@@ -3,7 +3,7 @@
  * the first point to close, then move or add points. Pure state functions,
  * unit-tested; the screen keeps the state and converts taps to coordinates.
  */
-import type { Polygon } from 'geojson';
+import type { LineString, Polygon } from 'geojson';
 
 import type { LatLon } from '../components/map/types';
 import { centroidOf, closestOnSegment, localFrame, ringSelfIntersects, signedArea } from './geo';
@@ -36,8 +36,8 @@ export function tapPoints(d: PointsDraft, at: LatLon, hitM: number): PointsDraft
   const p = frame.toXY(at);
   const near = (q: LatLon) => Math.hypot(...(frame.toXY(q) as [number, number])) <= hitM;
   if (!d.closed) {
-    // Tap on the first point closes the shape (needs a triangle).
-    if (d.points.length >= 3 && near(d.points[0]!)) return { ...d, closed: true, selected: null };
+    // Tap on the first point closes the shape (needs a triangle); a line never closes.
+    if (!d.line && d.points.length >= 3 && near(d.points[0]!)) return { ...d, closed: true, selected: null };
     // Tap on the last point again: ignored (double tap).
     if (d.points.length > 0 && near(d.points[d.points.length - 1]!)) return d;
     return { ...d, points: [...d.points, at] };
@@ -69,6 +69,22 @@ export function tapPoints(d: PointsDraft, at: LatLon, hitM: number): PointsDraft
     return { ...d, points };
   }
   return d;
+}
+
+/** A new open path ("Line" in "New zone"): points tapped along a street, never closed. */
+export const EMPTY_LINE: PointsDraft = { points: [], closed: false, selected: null, line: true };
+
+/** The line to save (duplicate points dropped, coordinates rounded to ~1 cm), or null under 2 points. */
+export function pointsToLine(d: PointsDraft): LineString | null {
+  if (!d.line || pointsProblem(d) !== null) return null;
+  const r = (n: number) => Math.round(n * 1e7) / 1e7;
+  const coords: [number, number][] = [];
+  for (const p of d.points) {
+    const c: [number, number] = [r(p.lon), r(p.lat)];
+    const last = coords[coords.length - 1];
+    if (!last || last[0] !== c[0] || last[1] !== c[1]) coords.push(c);
+  }
+  return coords.length >= 2 ? { type: 'LineString', coordinates: coords } : null;
 }
 
 /** Removes the selected vertex, or the last one while drawing. */

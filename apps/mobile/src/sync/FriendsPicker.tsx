@@ -7,7 +7,7 @@
  */
 import { useMemo, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { isFollowId } from '@triangulair/sync';
+import { ownerName } from './ownerName';
 
 import { Button, Pill } from '../components/ui';
 import { useData } from '../data/DataProvider';
@@ -47,7 +47,7 @@ export function useFollowed(): FollowedPerson[] {
         .all<{ id: string; name: string; avatar: string | null; n: number }>(
           `SELECT p.id, p.display_name AS name, p.avatar, count(s.id) AS n FROM people p
              LEFT JOIN saves s ON s.owner_id = p.id AND s.deleted_at IS NULL AND s.sharing <> 'private'
-            WHERE p.is_me = 0 GROUP BY p.id HAVING max(p.i_follow) = 1 OR count(s.id) > 0 ORDER BY p.display_name, p.id`,
+            WHERE p.is_me = 0 AND p.id NOT LIKE 'community:%~%' GROUP BY p.id HAVING max(p.i_follow) = 1 OR count(s.id) > 0 ORDER BY p.display_name, p.id`,
         )
         .map((r) => ({ id: r.id, name: r.name, avatar: r.avatar, places: r.n }));
     } catch {
@@ -63,9 +63,7 @@ export function usePersonName(): (id: string) => string {
   const { repo, version } = useData();
   return useMemo(
     () => (id: string) => {
-      const name = repo.getPerson(id)?.displayName ?? '';
-      if (isFollowId(id)) return t('sharing.asSource', { name: name || t('sharing.unnamed') });
-      return name || t('card.aFriend');
+      return ownerName(repo, id, t);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [repo, version, t],

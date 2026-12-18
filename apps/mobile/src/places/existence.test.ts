@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ClosureSignal } from '@triangulair/osm';
 
-import { existenceOf, needsVisit } from './existence';
+import { existenceOf, isDoubtful, needsVisit } from './existence';
 
 const linked = { osmType: 'node' as const, kind: 'place' as const, status: 'open' as const };
 const mine = { osmType: null, kind: 'place' as const, status: 'open' as const };
@@ -56,5 +56,18 @@ describe('existence of a place', () => {
     expect(existenceOf({ place: { ...linked, status: 'maybe_closed' }, signals: [temp, sig('deleted')] })!.kind).toBe('closed');
     expect(existenceOf({ place: { ...linked, seenOpenAt: DEC }, signals: [{ ...temp, acknowledged: true }] })).toEqual({ kind: 'seen', at: DEC });
     expect(needsVisit({ kind: 'temporarilyClosed', reopening: null })).toBe(false);
+  });
+});
+
+describe('"I saw it open" only when in doubt', () => {
+  it('a linked place that exists: no doubt, even once seen open; closed, temporarily closed, to check or not on OSM: in doubt', () => {
+    expect(isDoubtful({ place: linked })).toBe(false);
+    expect(isDoubtful({ place: { ...linked, seenOpenAt: DEC } })).toBe(false);
+    expect(isDoubtful({ place: linked, friendsSeenAt: DEC })).toBe(false);
+    expect(isDoubtful({ place: { ...linked, status: 'closed' as const } })).toBe(true);
+    expect(isDoubtful({ place: { ...linked, status: 'maybe_closed' as const, seenOpenAt: DEC }, signals: [sig('temporarily_closed')] })).toBe(true);
+    expect(isDoubtful({ place: mine })).toBe(true);
+    expect(isDoubtful({ place: { ...mine, seenOpenAt: DEC } })).toBe(true);
+    expect(isDoubtful({ place: { ...linked, kind: 'zone' as const } })).toBe(false);
   });
 });

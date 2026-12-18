@@ -32,6 +32,7 @@ import type { SyncLimits } from './limits.ts';
 import { OwnSync, keyPath, type OwnSyncOptions, type PreviousVaultKey, type PublishReport, type PullResult } from './own.ts';
 import { FriendReader, READ_MAJORS, type FriendReport } from './reader.ts';
 import { ListReader, type FollowedListInfo, type ListPreview, type ListReport } from './followed.ts';
+import { Communities, type CommunityReport } from './community/service.ts';
 import { followIdOf, isFollowId, parseListLinkFragment } from './lists.ts';
 import type { SyncStateStore } from './state.ts';
 import { ByteBudget } from './util.ts';
@@ -90,6 +91,8 @@ export interface SyncReport {
   friends: FriendReport[];
   /** Lists I follow by link (absent in reports made by older code). */
   lists?: ListReport[];
+  /** Community maps I show (absent in reports made by older code). */
+  communities?: CommunityReport[];
   problems: { about: 'own' | string; problem: SyncProblem }[];
   /** Everything worked (friends' failures included). */
   ok: boolean;
@@ -117,6 +120,8 @@ export class SyncEngine {
   readonly lists: ListReader;
   /** Personal photos: add, remove, gallery, images (photo-service.ts). */
   readonly photos: Photos;
+  /** Community maps: create, subscribe, contribute, moderate, read (community/service.ts). */
+  readonly communities: Communities;
   private readonly o: SyncEngineOptions;
   private running: Promise<SyncReport> | null = null;
   private wiped = false;
@@ -140,6 +145,7 @@ export class SyncEngine {
             book: this.book,
             saveBook,
             media,
+            community: { packs: () => this.communities.packs(), keys: () => this.communities.keys() },
             ...pick(o, ['capacity', 'maxOwnDeltas', 'blur', 'author', 'onSharingKey', 'newId', 'random', 'fullCheckMs', 'raceCheckMs', 'concurrency', 'now', 'limits', 'move']),
           })
         : null;
@@ -164,6 +170,15 @@ export class SyncEngine {
       state: o.state,
       readAdapter: o.readAdapter ?? ((location) => new HttpsReadOnlyAdapter({ baseUrl: location })),
       ...pick(o, ['concurrency', 'fullCheckMs', 'now', 'limits']),
+    });
+    this.communities = new Communities({
+      store: o.store,
+      state: o.state,
+      readAdapter: o.readAdapter ?? ((location) => new HttpsReadOnlyAdapter({ baseUrl: location })),
+      me: () => (this.own?.sharing ?? o.sharing).cert.owner,
+      // Contributing needs a storage: my feed is published there, at my certified address.
+      myLocation: () => (this.own ? (this.own.sharing.cert.location ?? null) : null),
+      ...pick(o, ['concurrency', 'fullCheckMs', 'now', 'limits', 'newId']),
     });
   }
 
@@ -590,6 +605,14 @@ export class SyncEngine {
       for (const l of report.lists ?? []) {
         if (l.problem) {
           report.problems.push({ about: l.id, problem: l.problem });
+          report.ok = false;
+        }
+      }
+      // Community maps (their places show like friends'; a new map key is adopted before publishing).
+      report.communities = await this.communities.readAll(pass);
+      for (const c of report.communities) {
+        if (c.problem) {
+          report.problems.push({ about: c.id, problem: c.problem });
           report.ok = false;
         }
       }

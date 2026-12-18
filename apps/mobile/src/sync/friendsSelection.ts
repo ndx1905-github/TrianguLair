@@ -60,7 +60,11 @@ export function serializeSelection(s: FriendsSelection): string {
 }
 
 export function isShown(s: FriendsSelection, owner: string): boolean {
-  return s.mode === 'all' || (s.mode === 'some' && s.ids.includes(owner));
+  if (s.mode === 'all') return true;
+  if (s.mode === 'none') return false;
+  // A contributor of a community map (`community:…~…`) is shown with the map.
+  const tilde = owner.startsWith('community:') ? owner.indexOf('~') : -1;
+  return s.ids.includes(owner) || (tilde > 0 && s.ids.includes(owner.slice(0, tilde)));
 }
 
 /** Friends shown among `everyone`, in their order. */
