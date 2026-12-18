@@ -64,6 +64,10 @@ import {
   SqliteMediaCache,
   type MediaCache,
   type Photos,
+  type Communities,
+  type CommunityInfo,
+  type CommunityPreview,
+  type CommunityReport,
 } from '@triangulair/sync';
 import { MB, cacheCapMb } from '../photos/model';
 
@@ -1211,6 +1215,120 @@ export class SyncController implements StorageMoveHooks {
   followedLists(): FollowedListInfo[] {
     if (!this.engine || this.wiped) return [];
     return safe(() => this.engine!.followedLists(), []);
+  }
+
+  // ------------------------------------------------------------------ community maps
+
+  /** The community maps service of the current engine (null until it is built, and after a wipe). */
+  communityService(): Communities | null {
+    if (!this.engine || this.wiped) return null;
+    return this.engine.communities;
+  }
+
+  communities(): CommunityInfo[] {
+    const c = this.communityService();
+    // No community map met on this device: do not load my document for nothing (launch speed).
+    return c && c.any() ? safe(() => c.list(), []) : [];
+  }
+
+  /** A new community map (needs a storage); published at once so that its link works. Returns its id. */
+  async createCommunity(name: string, pseudo: string): Promise<string> {
+    const id = await this.exclusive(async () => {
+      await ready();
+      const engine = await this.engineReady();
+      if (!engine.own) throw new Error('community: no storage');
+      const r = await engine.communities.create(name, pseudo);
+      this.d.onData();
+      this.d.onChange();
+      return r;
+    });
+    await this.publishNow();
+    return id;
+  }
+
+  async previewCommunity(fragment: string): Promise<CommunityPreview> {
+    await ready();
+    const engine = await this.engineReady();
+    return engine.communities.preview(fragment);
+  }
+
+  /** Subscribes to a map by its link (kept in my document: all my devices); read now. */
+  subscribeCommunity(fragment: string): Promise<CommunityReport> {
+    return this.exclusive(async () => {
+      await ready();
+      const engine = await this.engineReady();
+      const r = await engine.communities.subscribe(fragment);
+      this.d.onData();
+      this.d.onChange();
+      return r;
+    }).then((r) => {
+      this.localChange();
+      return r;
+    });
+  }
+
+  /** Reads one map now (pull to refresh on its screen). */
+  refreshCommunity(id: string): Promise<CommunityReport> {
+    return this.exclusive(async () => {
+      await ready();
+      const engine = await this.engineReady();
+      const r = await engine.communities.read(id);
+      this.d.onData();
+      this.d.onChange();
+      return r;
+    });
+  }
+
+  /** Contribute: my pseudonym; publishes my feed so the creator finds it; returns my join request fragment. */
+  async joinCommunity(id: string, pseudo: string): Promise<string> {
+    const fragment = await this.exclusive(async () => {
+      await ready();
+      const engine = await this.engineReady();
+      const f = await engine.communities.join(id, pseudo);
+      this.d.onData();
+      this.d.onChange();
+      return f;
+    });
+    await this.publishNow();
+    return fragment;
+  }
+
+  /** Opens a join request (creator or moderator): admits the contributor, then publishes. */
+  async acceptCommunityJoin(fragment: string): Promise<{ id: string; member: string; already: boolean }> {
+    const r = await this.exclusive(async () => {
+      await ready();
+      const engine = await this.engineReady();
+      const out = await engine.communities.acceptJoin(fragment);
+      this.d.onData();
+      this.d.onChange();
+      return out;
+    });
+    if (!r.already) await this.publishNow();
+    return r;
+  }
+
+  /** "New invitation link" (creator): published at once; the old link stops working. */
+  async newCommunityLink(id: string): Promise<string> {
+    const svc = this.communityService();
+    if (!svc) throw new Error('community: not ready');
+    await svc.newInviteLink(id);
+    this.d.onData();
+    await this.publishNow();
+    return svc.linkOf(id);
+  }
+
+  /**
+   * A local community edit (a contribution, a moderation decision, unsubscribing): applied to my
+   * document and to the cache at once, published by the next pass.
+   */
+  communityEdit<T>(fn: (c: Communities) => T): T {
+    const svc = this.communityService();
+    if (!svc) throw new Error('community: not ready');
+    const out = fn(svc);
+    this.d.onData();
+    this.d.onChange();
+    this.localChange();
+    return out;
   }
 
   /** Lists my friends shared with me, per friend (as of their last read). */

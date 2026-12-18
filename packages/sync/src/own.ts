@@ -80,6 +80,7 @@ import { resolveLimits, type SyncLimits } from './limits.ts';
 import { planPacks, type DesiredItem, type ExistingPack } from './planner.ts';
 import { decodePayload, encodePayload, jsonBytes, parseJsonBody, utf8 } from './payload.ts';
 import { desiredListPacks, type DesiredListPack } from './list-packs.ts';
+import type { DesiredCommunityPack } from './community/service.ts';
 import { isTombstone, listsReady, parseLists } from './lists.ts';
 import { PUBLIC_LISTS_NAME, buildPublicLists } from './public-lists.ts';
 import type { SyncStateStore } from './state.ts';
@@ -96,6 +97,8 @@ type PackInfo =
   | { k: 'photo' }
   /** A lists pack (lists.ts): `h` = hash of its body; a tombstone is kept until `until`. */
   | { k: 'lists'; id: string; rot: number; h: string; tomb?: { list: string; until: number } }
+  /** One of my community feeds (community/feed.ts): `h` = hash of its body. */
+  | { k: 'community'; id: string; h: string }
   | { k: 'other' };
 
 /** OwnSync.spaceUsed(): bytes on my storage by content type. */
@@ -127,7 +130,7 @@ function spaceKind(path: string, byFile: ReadonlyMap<string, string>, cache: Rec
   const k = hash !== undefined ? cache[hash]?.k : undefined;
   if (k === 'places' || k === 'manifest') return 'places';
   if (k === 'own-doc') return 'document';
-  if (k === 'lists') return 'lists';
+  if (k === 'lists' || k === 'community') return 'lists';
   if (k === 'photo') return 'photos';
   // The own document and the manifest are stored under media/ too (same look as photos): only a
   // listed media file of no known pack kind is a photo.
@@ -202,6 +205,12 @@ export interface OwnSyncOptions {
   move?: IdentityMove;
   newId?: () => string;
   random?: () => number;
+  /**
+   * Community maps (community/service.ts): my feeds to publish, and the map keys that recognize my
+   * community packs already on the storage (they are sealed to map keys only, never to my sharing
+   * key, so an older device of mine that does not know them never meets an unknown payload kind).
+   */
+  community?: { packs(): DesiredCommunityPack[]; keys(): KeyPair[] };
   /**
    * Local copies of photos (media-cache.ts): my photos are read from it to be sealed and uploaded,
    * and the photos my other devices uploaded are stored in it when a pull meets them.
@@ -571,7 +580,11 @@ export class OwnSync {
     try {
       opened = openPack(bytes, index, this.keys());
     } catch (e) {
-      if (e instanceof DecryptionError && e.code === 'NO_MATCHING_KEY') return { info: entry.file.startsWith('media/') ? { k: 'photo' } : { k: 'other' }, update: null };
+      if (e instanceof DecryptionError && e.code === 'NO_MATCHING_KEY') {
+        const c = entry.file.startsWith('packs/') ? this.classifyCommunity(bytes, index, entry) : null;
+        if (c) return c;
+        return { info: entry.file.startsWith('media/') ? { k: 'photo' } : { k: 'other' }, update: null };
+      }
       throw e;
     }
     if (opened.file !== entry.file) return { info: null, update: null };
@@ -604,6 +617,29 @@ export class OwnSync {
         }
       }
       return { info: { k: 'manifest', id: opened.id, rot, fps: m.packs, ...(Object.keys(aud).length && { aud }) }, update: null };
+    } catch (e) {
+      if (e instanceof PayloadError && e.unsupported) throw e;
+      if (e instanceof PayloadError || e instanceof LimitError) return { info: { k: 'other' }, update: null };
+      throw e;
+    }
+  }
+
+  /** One of my community feeds (sealed to a map key I hold), or null. */
+  private classifyCommunity(bytes: Uint8Array, index: SignedIndex, entry: IndexPackEntry): { info: PackInfo | null; update: null } | null {
+    const keys = this.o.community?.keys() ?? [];
+    if (keys.length === 0) return null;
+    let opened;
+    try {
+      opened = openPack(bytes, index, keys);
+    } catch (e) {
+      if (e instanceof DecryptionError && e.code === 'NO_MATCHING_KEY') return null;
+      throw e;
+    }
+    if (opened.file !== entry.file) return { info: null, update: null };
+    try {
+      const { kind, body } = decodePayload(opened.payload, { maxBytes: this.limits.placesPayloadBytes });
+      if (kind !== 'community') return { info: { k: 'other' }, update: null };
+      return { info: { k: 'community', id: opened.id, h: packHash(body) }, update: null };
     } catch (e) {
       if (e instanceof PayloadError && e.unsupported) throw e;
       if (e instanceof PayloadError || e instanceof LimitError) return { info: { k: 'other' }, update: null };
@@ -1174,7 +1210,7 @@ export class OwnSync {
     const keptFiles = new Set(plan.keep.map((p) => p.file));
     for (const p of listed) if (keptFiles.has(p.file)) entries.push(p);
     const add = (bytes: Uint8Array, info: PackInfo) => {
-      const e = packEntry(bytes, info.k === 'places' || info.k === 'lists' ? 'packs' : 'media');
+      const e = packEntry(bytes, info.k === 'places' || info.k === 'lists' || info.k === 'community' ? 'packs' : 'media');
       writes.set(e.file, bytes);
       entries.push(e);
       cache[e.hash] = info;
@@ -1227,6 +1263,25 @@ export class OwnSync {
       const id = newId();
       const bytes = sealPack(this.owner, encodePayload('lists', d.body), recipientBytes(d.audience), { id });
       add(bytes, { k: 'lists', id, rot: this.rot, h: d.h, ...(d.until !== undefined && { tomb: { list: d.lists[0]!, until: d.until } }) });
+      newFps[id] = d.audience.fp;
+    }
+
+    // Community feeds (community/service.ts): kept when their recipient set and body are unchanged.
+    const cwant = new Map<string, DesiredCommunityPack>();
+    for (const d of this.o.community?.packs() ?? []) cwant.set(`${d.audience.fp}|${d.h}`, d);
+    for (const p of listed) {
+      const i = infoOf(p);
+      if (i?.k !== 'community') continue;
+      const fp = anyFps[i.id];
+      if (fp && cwant.delete(`${fp}|${i.h}`)) {
+        entries.push(p);
+        newFps[i.id] = fp;
+      } else drop.push(p.file);
+    }
+    for (const d of cwant.values()) {
+      const id = newId();
+      const bytes = sealPack(this.owner, encodePayload('community', d.body), recipientBytes(d.audience), { id });
+      add(bytes, { k: 'community', id, h: d.h });
       newFps[id] = d.audience.fp;
     }
 

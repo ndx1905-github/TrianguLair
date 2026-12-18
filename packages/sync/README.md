@@ -358,6 +358,46 @@ smaller byte limits than a friend: `listPackBytes` 1 MiB per file tried, a bigge
 8 MiB per list per read, `listPreviewBytes` 4 MiB for a preview; friends and followed lists share one `passBytes`
 budget per pass; review L-07). The author does not learn who follows; their host sees readers' IP addresses.
 
+## Community maps (`community/`)
+
+`link.ts`, `feed.ts`, `merge.ts`, `local.ts`, `service.ts` (spec "Community maps"); `engine.communities`
+(`Communities`). A map is a random uuid plus a **map key** (an X25519 key pair, like a link-only list key) whose
+secret travels after `#` in the map link `https://<app>/c#…` (version 1, kind 1: creator master key, uuid, map key,
+creator's certified address). Nobody writes to anyone else's storage:
+
+- **Feeds** (payload kind 6 `community`, JSON in its written form): each participant's whole operation log for one
+  map (`add`, `set` of `name` / `geom` / `cat` / `osm`, `tag` on/off, `review`), their pseudonym and their per-map
+  box key; for the creator and moderators an `admin` part (name, map keys, moderators, admitted contributors with
+  their read address, exclusions, revert rules). Sealed with the frozen `sealPack` to the **current map key only**
+  (the creator's also to each contributor's box key, up to 255, so they learn a new map key), listed in the
+  author's signed index: the index signature and the pack hash sign every operation. Never sealed to my sharing key:
+  an older device of mine (or a friend's app) never meets payload kind 6, it sees a pack it cannot open
+  (`NO_MATCHING_KEY`). `OwnSync` recognizes my own community packs with the map keys (`community.keys()`) and keeps
+  them while body and recipients are unchanged (`community.packs()`); an older device drops them from the index
+  until a newer one publishes again.
+- **Local state**: one entry per map in my Yjs document (data package `crdt/community.ts`, root map `community`:
+  flat keys, never rewritten in place: `o:<op id>`, `am:` / `ax:` / `ar:` / `mod:` decisions, `k:<map key>`…), so all
+  my devices publish the same feed and follow the same maps. Nothing in the saves, tags or lists merge paths.
+- **Reading** (`read`, `readAll`, each sync pass after followed lists): the creator's feed at the link's address,
+  then moderators', then admitted contributors' (excluded ones are not read; their last copy is kept for the
+  history), each at its admitted address under `verifyIndex` for that key (rollback anchor, signed redirects),
+  packs tried with every map key and my box key, bounded like followed lists (`listPackBytes` per file,
+  `friendReadBytes` per map, the pass budget). New map keys from the creator's feed go to my document.
+- **Merge** (`mergeCommunity`, pure): writers = creator, moderators named by the creator, contributors admitted by
+  either, minus exclusions; revert rules (`since` or all) and exclusions make operations "ignored", never deleted;
+  places exist from their first counted `add`; last writer wins per field over (date, author, add-first, op id),
+  per tag name, per (place, author) review; operations dated more than 24 h ahead wait. `history` keeps every
+  operation with its author and why it is ignored.
+- **Projection** (`project`, after each read and each local edit): foreign saves owned by the map (`community:` + 22
+  characters: name, geometry, category, tags) and by each reviewer (`community:…~` + 12 characters: comment,
+  rating), validated with `parseFeatureArray`; a place linked to OSM shows on the OSM place id.
+- **Joining**: `join(id, pseudo)` → join request (kind 2: uuid, creator, my key, my address, a 16-byte keyed BLAKE2b
+  proof made with the current map key); `acceptJoin` (creator or moderator) checks the proof against the current
+  key and the contributor's index at that address, then admits. `newInviteLink` draws a new map key: requests made
+  with the old link are refused, holders of the old link read nothing new.
+- **Duplicates**: `duplicate(id, candidate)` (same OSM object, else ≤ 50 m and `nameSimilarity` ≥ 0.6, the import's
+  merge rule).
+
 ## Limits
 
 Every download is bounded before its hash is checked, decompression is bounded per kind, and friends' reads are

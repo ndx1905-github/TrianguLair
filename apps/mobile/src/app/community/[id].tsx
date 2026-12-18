@@ -1,0 +1,327 @@
+/**
+ * One community map (spec "Community maps"): its invitation link and QR code (the creator can make
+ * a new one, which stops the old link for newcomers), contributing (a pseudonym, then the request
+ * to send to the creator or a moderator), the contributors with their role and what they did, and
+ * for the creator and moderators the moderation: undo someone's contributions (all, or since a
+ * date: "cut a branch"), restore, exclude, let back in, name moderators; adding a contributor from
+ * their request. Its places show on the map like friends' places; "Show only this map" picks it in
+ * "Whose places".
+ */
+import { useMemo, useState } from 'react';
+import { Text, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import type { CommunityMember } from '@triangulair/sync';
+
+import { DataGate } from '../../components/DataGate';
+import { Banner, Button } from '../../components/ui';
+import { Card, LinkActions, PasteField, QrCode, Strong, shortKey } from '../../contacts/ui';
+import { communityMeta, useCommunities } from '../../community/CommunityList';
+import { communityFragmentOf, communityLink } from '../../community/links';
+import { useProfileName } from '../../community/profile';
+import { useData } from '../../data/DataProvider';
+import { useUiColors } from '../../hooks/useUiColors';
+import { useI18n } from '../../i18n';
+import { Field, Muted, Section, StorageScreen } from '../../storage/components';
+import { StorageNeededIfMissing, useStorageForSharing } from '../../storage/useStorageForSharing';
+import { onlyFriend, setSelection } from '../../sync/friendsSelection';
+import { useSync } from '../../sync/SyncProvider';
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function MemberCard({ id, m, me, authority, creator }: { id: string; m: CommunityMember; me: string; authority: boolean; creator: boolean }) {
+  const { t, locale } = useI18n();
+  const c = useUiColors();
+  const ctl = useSync().controller();
+  const [since, setSince] = useState('');
+  const [badDate, setBadDate] = useState(false);
+  const name = m.name || t('community.member.noName');
+  const isMe = m.key === me;
+  const date = (iso: string) => new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(iso));
+  const canAct = authority && !isMe && m.role !== 'creator' && (creator || m.role !== 'moderator');
+  const edit = (fn: Parameters<NonNullable<typeof ctl>['communityEdit']>[0]) => ctl?.communityEdit(fn);
+  const undo = () => {
+    const s = since.trim();
+    if (s && !DATE_RE.test(s)) {
+      setBadDate(true);
+      return;
+    }
+    setBadDate(false);
+    edit((svc) => svc.revert(id, m.key, s ? Date.parse(`${s}T00:00:00.000Z`) : undefined));
+    setSince('');
+  };
+  const myRules = useMemo(() => m.reverts.filter((r) => r.by === me), [m.reverts, me]);
+  return (
+    <Card testID={`community-member-${m.name || shortKey(m.key)}`}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+        <Strong>{isMe ? `${name} (${t('community.member.you')})` : name}</Strong>
+        <Text style={{ color: m.role === 'excluded' ? c.warning : c.textMuted, fontSize: 13, fontWeight: '600' }} maxFontSizeMultiplier={2} testID="community-member-role">
+          {t(`community.member.${m.role}`)}
+        </Text>
+      </View>
+      <Muted>
+        {[t('community.member.counts', { count: m.total }), m.total > m.counted ? t('community.member.ignored', { count: m.total - m.counted }) : null, shortKey(m.key)].filter(Boolean).join(' · ')}
+      </Muted>
+      {m.reverts.map((r) => (
+        <View key={r.id} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          <Muted>
+            {`${t('community.member.rule', { since: r.since ? t('community.member.ruleSince', { date: date(r.since) }) : t('community.member.ruleAll'), by: r.by === me ? t('community.member.you') : shortKey(r.by) })}${r.lifted ? ` ${t('community.member.ruleLifted')}` : ''}`}
+          </Muted>
+          {authority && !r.lifted && myRules.includes(r) && (
+            <Button kind="secondary" label={t('community.member.restore')} onPress={() => edit((svc) => svc.restore(id, r.id))} testID="community-member-restore" />
+          )}
+        </View>
+      ))}
+      {canAct && (
+        <View style={{ gap: 8 }}>
+          {m.role !== 'excluded' && (
+            <>
+              <Field label={t('community.member.undoSince')} value={since} onChange={setSince} placeholder="2026-12-01" testID="community-member-since" />
+              {badDate && <Banner tone="warning">{t('community.member.badDate')}</Banner>}
+              <Muted>{t('community.member.undoHelp')}</Muted>
+              <Button kind="secondary" label={t('community.member.undo')} onPress={undo} testID="community-member-undo" />
+            </>
+          )}
+          {m.role === 'excluded' ? (
+            <Button kind="secondary" label={t('community.member.readmit')} onPress={() => edit((svc) => svc.readmit(id, m.key))} testID="community-member-readmit" />
+          ) : (
+            <>
+              <Muted>{t('community.member.excludeHelp')}</Muted>
+              <Button kind="secondary" label={t('community.member.exclude')} onPress={() => edit((svc) => svc.exclude(id, m.key))} testID="community-member-exclude" />
+            </>
+          )}
+          {creator && (m.role === 'member' || m.role === 'moderator') && (
+            <Button
+              kind="secondary"
+              label={m.role === 'moderator' ? t('community.member.removeModerator') : t('community.member.makeModerator')}
+              onPress={() => edit((svc) => svc.setModerator(id, m.key, m.role !== 'moderator'))}
+              testID="community-member-moderator"
+            />
+          )}
+        </View>
+      )}
+    </Card>
+  );
+}
+
+function CommunityMapScreen() {
+  const { t } = useI18n();
+  const router = useRouter();
+  const sync = useSync();
+  const ctl = sync.controller();
+  const { version } = useData();
+  const params = useLocalSearchParams<{ id: string }>();
+  const id = typeof params.id === 'string' ? params.id : '';
+  const maps = useCommunities();
+  const info = maps.find((m) => m.id === id) ?? null;
+  const svc = ctl?.communityService() ?? null;
+  const storage = useStorageForSharing();
+  const profile = useProfileName();
+  const [pseudo, setPseudo] = useState<string | null>(null);
+  const [request, setRequest] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [newLinkAsk, setNewLinkAsk] = useState(false);
+  const [newLinkDone, setNewLinkDone] = useState(false);
+  const [acceptText, setAcceptText] = useState('');
+  const [acceptMsg, setAcceptMsg] = useState<string | null>(null);
+  const [rename, setRename] = useState<string | null>(null);
+
+  const state = useMemo(() => {
+    try {
+      return svc && info ? svc.view(id) : null;
+    } catch {
+      return null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [svc, info, id, version, sync.snapshot]);
+  const link = useMemo(() => {
+    try {
+      return svc && info ? communityLink(svc.linkOf(id)) : null;
+    } catch {
+      return null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [svc, info, id, version, newLinkDone]);
+  const me = ctl?.owner() ?? '';
+  const role = info?.role ?? 'subscriber';
+  const authority = role === 'creator' || role === 'moderator';
+  const name = info?.name || t('community.unnamed');
+
+  if (!info || !svc) {
+    return (
+      <StorageScreen title={t('community.title')} testID="community-map-screen">
+        <Muted>{t('community.none')}</Muted>
+      </StorageScreen>
+    );
+  }
+  const myRequest = () => {
+    try {
+      return request ?? (role === 'pending' && storage.connected ? communityLink(svc.joinRequestOf(id)) : null);
+    } catch {
+      return null;
+    }
+  };
+  const shownRequest = myRequest();
+
+  const join = async () => {
+    if (!ctl) return;
+    if (!storage.ensure('community', `/community/${encodeURIComponent(id)}`)) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      setRequest(communityLink(await ctl.joinCommunity(id, (pseudo ?? profile).trim())));
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const makeNewLink = async () => {
+    if (!ctl) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      await ctl.newCommunityLink(id);
+      setNewLinkAsk(false);
+      setNewLinkDone(true);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const accept = async (value: string) => {
+    if (!ctl) return;
+    const f = communityFragmentOf(value);
+    setAcceptMsg(null);
+    if (!f) {
+      setAcceptMsg(t('community.open.notMap'));
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await ctl.acceptCommunityJoin(f);
+      setAcceptMsg(t(r.already ? 'community.join.already' : 'community.join.accepted', { name }));
+      setAcceptText('');
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      setAcceptMsg(t(code === 'old-link' ? 'community.join.oldLink' : code === 'not-allowed' ? 'community.join.notAllowed' : code === 'self' ? 'community.join.self' : code === 'unknown-map' ? 'community.join.unknownMap' : 'community.join.failed'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <StorageScreen title={name} testID="community-map-screen">
+      <Muted testID="community-map-meta">{communityMeta(t, info)}</Muted>
+      {info.gone && <Banner tone="warning" testID="community-map-gone">{t('community.gone')}</Banner>}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {!info.hidden && (
+          <Button
+            label={t('community.screen.seeOnMap')}
+            onPress={() => {
+              setSelection(onlyFriend(id));
+              router.replace('/');
+            }}
+            testID="community-map-show"
+          />
+        )}
+        <Button kind="secondary" label={t('community.screen.refresh')} disabled={busy} onPress={() => void ctl?.refreshCommunity(id)} testID="community-map-refresh" />
+      </View>
+
+      {link && !info.gone && (
+        <Section title={t('community.screen.share')}>
+          <Muted>{t('community.screen.shareLead')}</Muted>
+          <QrCode value={link} label={t('community.screen.qrLabel')} testID="community-map-qr" />
+          <LinkActions link={link} message={`${t('community.screen.sentence', { name })}\n${link}`} testID="community-map-link" />
+          {role === 'creator' &&
+            (newLinkAsk ? (
+              <Card testID="community-map-newlink-ask">
+                <Muted>{t('community.screen.newLinkHelp')}</Muted>
+                <Button label={t('community.screen.newLinkConfirm')} disabled={busy} onPress={() => void makeNewLink()} testID="community-map-newlink-confirm" />
+              </Card>
+            ) : (
+              <Button kind="secondary" label={t('community.screen.newLink')} onPress={() => setNewLinkAsk(true)} testID="community-map-newlink" />
+            ))}
+          {newLinkDone && <Banner testID="community-map-newlink-done">{t('community.screen.newLinkDone')}</Banner>}
+        </Section>
+      )}
+
+      <Section title={t('community.screen.contribute')}>
+        {role === 'subscriber' ? (
+          <Card testID="community-map-contribute">
+            <Muted>{t('community.screen.contributeLead')}</Muted>
+            <StorageNeededIfMissing reason="community" returnTo={`/community/${encodeURIComponent(id)}`} />
+            <Field label={t('community.myPseudo')} value={pseudo ?? profile} onChange={setPseudo} help={t('community.pseudoHelp')} testID="community-map-pseudo" />
+            <Button label={t('community.screen.join')} disabled={busy || !(pseudo ?? profile).trim()} onPress={() => void join()} testID="community-map-join" />
+          </Card>
+        ) : (
+          <Muted testID="community-map-contributing">{info.pseudo ? t('community.screen.contributing', { pseudo: info.pseudo }) : t(`community.role.${role}`)}</Muted>
+        )}
+        {shownRequest && (role === 'pending' || request) && (
+          <Card testID="community-map-request">
+            <Strong>{t('community.screen.request')}</Strong>
+            <Muted>{t('community.screen.requestHelp')}</Muted>
+            <QrCode value={shownRequest} label={t('community.screen.requestQr')} testID="community-map-request-qr" />
+            <LinkActions link={shownRequest} message={`${t('community.screen.requestSentence', { name })}\n${shownRequest}`} testID="community-map-request-link" />
+          </Card>
+        )}
+        {failed && <Banner tone="warning" testID="community-map-failed">{t('community.createFailed')}</Banner>}
+      </Section>
+
+      {authority && (
+        <Section title={t('community.screen.acceptTitle')}>
+          <Muted>{t('community.screen.acceptLead')}</Muted>
+          <PasteField label={t('community.screen.acceptTitle')} value={acceptText} onChange={setAcceptText} onSubmit={() => void accept(acceptText)} action={t('community.screen.accept')} busy={busy} testID="community-map-accept" />
+          {acceptMsg && <Banner testID="community-map-accept-result">{acceptMsg}</Banner>}
+        </Section>
+      )}
+
+      <Section title={t('community.screen.people')}>
+        {(state?.members ?? []).map((m) => (
+          <MemberCard key={m.key} id={id} m={m} me={me} authority={authority} creator={role === 'creator'} />
+        ))}
+      </Section>
+
+      {role === 'creator' && (
+        <Section title={t('community.screen.rename')}>
+          <Field label={t('community.name')} value={rename ?? name} onChange={setRename} testID="community-map-rename" />
+          <Button
+            kind="secondary"
+            label={t('community.screen.rename')}
+            disabled={!rename?.trim()}
+            onPress={() => {
+              ctl?.communityEdit((s) => s.rename(id, rename ?? ''));
+              setRename(null);
+            }}
+            testID="community-map-rename-save"
+          />
+        </Section>
+      )}
+
+      <Section title={info.hidden ? t('community.screen.resubscribe') : t('community.screen.unsubscribe')}>
+        {info.hidden ? (
+          <Button
+            kind="secondary"
+            label={t('community.screen.resubscribe')}
+            onPress={() => link && void ctl?.subscribeCommunity(svc.linkOf(id))}
+            testID="community-map-resubscribe"
+          />
+        ) : (
+          <>
+            <Muted>{t('community.screen.unsubscribeHelp')}</Muted>
+            <Button kind="secondary" label={t('community.screen.unsubscribe')} onPress={() => ctl?.communityEdit((s) => s.unsubscribe(id))} testID="community-map-unsubscribe" />
+          </>
+        )}
+      </Section>
+    </StorageScreen>
+  );
+}
+
+export default function CommunityMapRoute() {
+  return (
+    <DataGate>
+      <CommunityMapScreen />
+    </DataGate>
+  );
+}

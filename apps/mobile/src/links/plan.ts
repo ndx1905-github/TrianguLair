@@ -2,7 +2,7 @@
  * Where a link goes (pure, unit-tested): the decision of `useOpenLink`, without React. The hook
  * then does it (navigation, the secret store, the contacts service).
  */
-import { invitePrefix, listPrefix, returnPrefix } from '../contacts/links';
+import { communityPrefix, invitePrefix, listPrefix, returnPrefix } from '../contacts/links';
 import { classifyLink, type ClassifiedLink } from './classify';
 import type { OpenNotice } from './notice';
 
@@ -24,7 +24,7 @@ export type OpenPlan =
 
 /** The canonical link at this device's address (the crypto package reads the fragment). */
 export function canonicalLink(c: Extract<ClassifiedLink, { fragment: string }>): string {
-  const prefix = c.kind === 'invitation' ? invitePrefix() : c.kind === 'return' ? returnPrefix() : listPrefix();
+  const prefix = c.kind === 'invitation' ? invitePrefix() : c.kind === 'return' ? returnPrefix() : c.kind === 'community' ? communityPrefix() : listPrefix();
   return prefix + c.fragment;
 }
 
@@ -47,6 +47,9 @@ export function planOpen(text: string, setup: Setup): OpenPlan {
     case 'list':
       // Follow a list shows the link and waits for a tap before downloading anything (review L-07).
       return ready ? { do: 'go', href: '/lists/follow', pending: canonicalLink(c) } : setupFirst();
+    case 'community':
+      // A map link shows its preview after a tap; a join request opens on the creator's screen.
+      return ready ? { do: 'go', href: '/community/open', pending: canonicalLink(c) } : setupFirst();
     case 'device':
       // Only a device without an identity can join; this one already has it.
       return setup.kind === 'none' ? { do: 'go', href: '/welcome/device?way=link', pending: c.text } : { do: 'notice', notice: { kind: 'device-here' } };

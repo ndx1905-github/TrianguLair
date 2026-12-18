@@ -1,0 +1,427 @@
+// SPDX-License-Identifier: MPL-2.0
+/**
+ * One contributor's feed of a community map (payload kind 6, `community`): the whole list of their
+ * contributions (an operation log), their pseudonym, and for the creator and moderators their
+ * moderation decisions. It is sealed with the frozen `sealPack` to the map key (and, for the
+ * creator, to every contributor's own per-map key, so that they learn a new map key) and listed in
+ * the contributor's own signed index: the index signature (by a device certified by their master
+ * key) and the pack's hash in it are what sign every operation of the feed. A pack is bound to its
+ * owner (crypto: the owner key is part of the authenticated data), so nobody can republish someone
+ * else's feed under their own name.
+ *
+ * Body (JSON, in its written form like every payload):
+ *
+ *   {"triangulair":{"kind":"community","version":1},"map":"<uuid>","creator":"ed25519:…",
+ *    "member":{"name":"Alice","box":"x25519:…"},
+ *    "ops":[{"id":"…","at":"2026-12-01T10:00:00.000Z","t":"add","p":"local:…","name":"…",
+ *            "geom":{"type":"Point","coordinates":[4.83,45.76]},"cat":"amenity=restaurant"}, …],
+ *    "admin":{…}}
+ *
+ * Operations (`t`), each with a unique `id`, its date `at` (claimed by the author) and the place
+ * `p` (a `local:` place id drawn by whoever added the place):
+ *
+ * - `add`: a new place: `name`, `geom` (a valid GeoJSON geometry), optional `cat` (OSM category),
+ *   `osm` (an OSM place id it is linked to), `kind: "zone"`.
+ * - `set`: one field of the place: `f` = `name` | `geom` | `cat` | `osm`, `v` the new value (`null`
+ *   removes `cat` or `osm`).
+ * - `tag`: a tag of the place, `on` true or false (`tag`: name, colour, icon, parent).
+ * - `review`: my comment (`comment`, `lang`) and rating (`rating`, 1 to 5) on the place; a review
+ *   without either removes mine.
+ *
+ * `admin` (creator and moderators; module merge.ts says whose counts):
+ *
+ *   {"name":"…","keys":["<map key>",…],"moderators":[{"key","loc","at"}],   ← creator only
+ *    "members":[{"key","loc","at"}],                                         ← admitted contributors
+ *    "excluded":[{"key","at","lifted"?}],
+ *    "reverts":[{"id","key","since"?,"at","lifted"?}]}
+ *
+ * `keys` are every map key so far, oldest first, the last one current: whoever can open the
+ * creator's feed (holders of the current key, and contributors through their own key) can read
+ * feeds still sealed to an older key.
+ *
+ * Readers refuse a body that breaks any rule below (strict, like places payloads), unless it
+ * declares a higher `minor` than theirs, in which case unknown fields are ignored.
+ */
+import { assertValidGeometry, isLocalPlaceId, normalizeLangTag, parseOsmPlaceId, type PlaceGeometry, type Rating } from '@triangulair/data';
+import { parseKey } from '@triangulair/crypto';
+import { PayloadError } from '../errors.ts';
+import { COLOR_RE, ICON_RE, MAX_FUTURE_MS } from '../features.ts';
+import { parseJsonBody, utf8 } from '../payload.ts';
+
+export const COMMUNITY_VERSION = 1;
+export const COMMUNITY_MINOR = 0;
+/** Operations in one feed (a contributor who needs more starts losing their oldest reviews: see the README). */
+export const MAX_FEED_OPS = 5000;
+export const MAX_ADMIN_ENTRIES = 2000;
+export const MAX_MAP_KEYS = 64;
+export const MAX_PSEUDONYM_CHARS = 60;
+export const MAX_MAP_NAME_CHARS = 120;
+export const MAX_COMMUNITY_COMMENT_CHARS = 5000;
+const MAX_POSITIONS = 20_000;
+
+export interface CommunityTag {
+  name: string;
+  color?: string;
+  icon?: string;
+  parent?: string;
+}
+
+interface OpBase {
+  id: string;
+  at: string;
+  p: string;
+}
+export type CommunityOp =
+  | (OpBase & { t: 'add'; name: string; geom: PlaceGeometry; cat?: string; osm?: string; kind?: 'zone' })
+  | (OpBase & { t: 'set'; f: 'name'; v: string })
+  | (OpBase & { t: 'set'; f: 'geom'; v: PlaceGeometry })
+  | (OpBase & { t: 'set'; f: 'cat' | 'osm'; v: string | null })
+  | (OpBase & { t: 'tag'; tag: CommunityTag; on: boolean })
+  | (OpBase & { t: 'review'; comment?: string; lang?: string; rating?: Rating });
+
+export interface MemberRef {
+  key: string;
+  loc: string;
+  at: string;
+}
+export interface Exclusion {
+  key: string;
+  at: string;
+  lifted?: string;
+}
+export interface RevertRule {
+  id: string;
+  key: string;
+  /** Contributions dated at or after this date; absent: all of them. */
+  since?: string;
+  at: string;
+  lifted?: string;
+}
+export interface AdminDoc {
+  name?: string;
+  keys?: string[];
+  moderators?: MemberRef[];
+  members: MemberRef[];
+  excluded: Exclusion[];
+  reverts: RevertRule[];
+}
+
+export interface CommunityFeed {
+  map: string;
+  creator: string;
+  member: { name?: string; box?: string };
+  ops: CommunityOp[];
+  admin?: AdminDoc;
+}
+
+// ------------------------------------------------------------------ writing
+
+/** The body of a feed, in its written form (fixed key order; what readers check). */
+export function feedBody(f: CommunityFeed): Uint8Array {
+  const member: Record<string, string> = {};
+  if (f.member.name !== undefined) member.name = cleanLine(f.member.name, MAX_PSEUDONYM_CHARS);
+  if (f.member.box !== undefined) member.box = f.member.box;
+  const doc: Record<string, unknown> = {
+    triangulair: { kind: 'community', version: COMMUNITY_VERSION },
+    map: f.map,
+    creator: f.creator,
+    member,
+    ops: f.ops.map(opOut),
+  };
+  if (f.admin) doc.admin = adminOut(f.admin);
+  return utf8(JSON.stringify(doc));
+}
+
+function opOut(o: CommunityOp): Record<string, unknown> {
+  const base = { id: o.id, at: o.at, t: o.t, p: o.p };
+  switch (o.t) {
+    case 'add':
+      return { ...base, name: cleanLine(o.name, 500), geom: o.geom, ...(o.cat && { cat: cleanLine(o.cat, 200) }), ...(o.osm && { osm: o.osm }), ...(o.kind === 'zone' && { kind: 'zone' }) };
+    case 'set':
+      return { ...base, f: o.f, v: typeof o.v === 'string' ? cleanLine(o.v, o.f === 'name' ? 500 : 200) : o.v };
+    case 'tag':
+      return { ...base, tag: tagOut(o.tag), on: o.on };
+    case 'review':
+      return {
+        ...base,
+        ...(o.comment && { comment: cleanText(o.comment, MAX_COMMUNITY_COMMENT_CHARS) }),
+        ...(o.comment && o.lang && { lang: o.lang }),
+        ...(o.rating !== undefined && { rating: o.rating }),
+      };
+  }
+}
+
+function tagOut(t: CommunityTag): CommunityTag {
+  return {
+    name: cleanLine(t.name, 100),
+    ...(t.color !== undefined && COLOR_RE.test(t.color) && { color: t.color }),
+    ...(t.icon !== undefined && ICON_RE.test(t.icon) && { icon: t.icon }),
+    ...(t.parent !== undefined && { parent: cleanLine(t.parent, 100) }),
+  };
+}
+
+function adminOut(a: AdminDoc): Record<string, unknown> {
+  const ref = (m: MemberRef) => ({ key: m.key, loc: m.loc, at: m.at });
+  return {
+    ...(a.name !== undefined && { name: cleanLine(a.name, MAX_MAP_NAME_CHARS) }),
+    ...(a.keys && { keys: a.keys }),
+    ...(a.moderators && { moderators: a.moderators.map(ref) }),
+    members: a.members.map(ref),
+    excluded: a.excluded.map((x) => ({ key: x.key, at: x.at, ...(x.lifted && { lifted: x.lifted }) })),
+    reverts: a.reverts.map((r) => ({ id: r.id, key: r.key, ...(r.since && { since: r.since }), at: r.at, ...(r.lifted && { lifted: r.lifted }) })),
+  };
+}
+
+// eslint-disable-next-line no-control-regex
+const CONTROL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+// eslint-disable-next-line no-control-regex
+const LINE_RE = /[\t\n\r]/;
+
+/** What readers accept in a one-line string: no controls, no line breaks, bounded. */
+export function cleanLine(v: string, max: number): string {
+  const s = v.replace(new RegExp(CONTROL_RE.source, 'g'), '').replace(new RegExp(LINE_RE.source, 'g'), ' ');
+  return s.length > max ? s.slice(0, max) : s;
+}
+export function cleanText(v: string, max: number): string {
+  const s = v.replace(new RegExp(CONTROL_RE.source, 'g'), '');
+  return s.length > max ? s.slice(0, max) : s;
+}
+
+// ------------------------------------------------------------------ reading
+
+function fail(msg: string): never {
+  throw new PayloadError(`community: ${msg}`);
+}
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+function str(v: unknown, max: number, what: string, multiline = false): string {
+  if (typeof v !== 'string' || v.length > max) fail(`${what} must be a string of at most ${max} characters`);
+  if (CONTROL_RE.test(v) || (!multiline && LINE_RE.test(v))) fail(`${what} contains control or bidirectional override characters`);
+  return v;
+}
+const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+function date(v: unknown, what: string): string {
+  if (typeof v !== 'string' || !ISO_RE.test(v) || !Number.isFinite(Date.parse(v))) fail(`${what} must be an ISO-8601 UTC date with milliseconds`);
+  return v;
+}
+const OP_ID_RE = /^[A-Za-z0-9_-]{8,32}$/;
+function keyOf(v: unknown, what: string): string {
+  if (typeof v !== 'string') fail(`${what} must be a key`);
+  try {
+    parseKey('ed25519', v, what);
+  } catch {
+    fail(`${what} must be an ed25519 key`);
+  }
+  return v;
+}
+function locOf(v: unknown): string {
+  const s = str(v, 512, 'loc');
+  if (!/^https:\/\/[^\s]+$/.test(s)) fail('loc must be an https:// address');
+  return s;
+}
+function keys(o: Record<string, unknown>, allowed: readonly string[], lenient: boolean, what: string): void {
+  if (lenient) return;
+  for (const k of Object.keys(o)) if (!allowed.includes(k)) fail(`unknown field ${what}${k}`);
+}
+const DEPTH: Record<string, number> = { Point: 0, LineString: 1, MultiLineString: 2, Polygon: 2, MultiPolygon: 3 };
+function countPositions(c: unknown, depth: number): number {
+  if (!Array.isArray(c)) fail('bad coordinates');
+  if (depth === 0) {
+    if (c.length < 2 || c.length > 3 || !c.every((x) => typeof x === 'number' && Number.isFinite(x))) fail('bad position');
+    return 1;
+  }
+  let n = 0;
+  for (const x of c) n += countPositions(x, depth - 1);
+  return n;
+}
+/** A valid geometry (the data package's rule: a place value always has one). */
+export function checkGeometry(g: unknown): PlaceGeometry {
+  if (!isObj(g) || typeof g.type !== 'string' || !(g.type in DEPTH)) fail('unsupported geometry');
+  for (const k of Object.keys(g)) if (k !== 'type' && k !== 'coordinates') fail('unknown geometry field');
+  if (countPositions(g.coordinates, DEPTH[g.type]!) > MAX_POSITIONS) fail('geometry too large');
+  try {
+    assertValidGeometry(g as unknown as PlaceGeometry);
+  } catch {
+    fail('invalid geometry');
+  }
+  return g as unknown as PlaceGeometry;
+}
+function placeId(v: unknown): string {
+  const s = str(v, 100, 'p');
+  if (!isLocalPlaceId(s)) fail('p must be a local place id');
+  return s;
+}
+function osmId(v: unknown): string {
+  const s = str(v, 100, 'osm');
+  if (!parseOsmPlaceId(s)) fail('osm must be an OpenStreetMap place id');
+  return s;
+}
+function tagOf(v: unknown, lenient: boolean): CommunityTag {
+  if (!isObj(v)) fail('bad tag');
+  keys(v, ['name', 'color', 'icon', 'parent'], lenient, 'tag.');
+  const t: CommunityTag = { name: str(v.name, 100, 'tag name') };
+  if (!t.name.trim()) fail('empty tag name');
+  if (v.color !== undefined) {
+    if (typeof v.color !== 'string' || !COLOR_RE.test(v.color)) fail('tag color must be #RRGGBB');
+    t.color = v.color;
+  }
+  if (v.icon !== undefined) {
+    if (typeof v.icon !== 'string' || !ICON_RE.test(v.icon)) fail('tag icon must be a symbol name');
+    t.icon = v.icon;
+  }
+  if (v.parent !== undefined) t.parent = str(v.parent, 100, 'tag parent');
+  return t;
+}
+
+function parseOp(v: unknown, lenient: boolean): CommunityOp {
+  if (!isObj(v)) fail('operation expected');
+  if (typeof v.id !== 'string' || !OP_ID_RE.test(v.id)) fail('bad operation id');
+  const base = { id: v.id, at: date(v.at, 'at'), p: placeId(v.p) };
+  switch (v.t) {
+    case 'add': {
+      keys(v, ['id', 'at', 't', 'p', 'name', 'geom', 'cat', 'osm', 'kind'], lenient, 'add.');
+      const name = str(v.name, 500, 'name');
+      if (!name.trim()) fail('empty name');
+      const o: CommunityOp = { ...base, t: 'add', name, geom: checkGeometry(v.geom) };
+      if (v.cat !== undefined) o.cat = str(v.cat, 200, 'cat');
+      if (v.osm !== undefined) o.osm = osmId(v.osm);
+      if (v.kind !== undefined) {
+        if (v.kind !== 'zone') fail('bad kind');
+        o.kind = 'zone';
+      }
+      return o;
+    }
+    case 'set': {
+      keys(v, ['id', 'at', 't', 'p', 'f', 'v'], lenient, 'set.');
+      if (v.f === 'name') {
+        const name = str(v.v, 500, 'name');
+        if (!name.trim()) fail('empty name');
+        return { ...base, t: 'set', f: 'name', v: name };
+      }
+      if (v.f === 'geom') return { ...base, t: 'set', f: 'geom', v: checkGeometry(v.v) };
+      if (v.f === 'cat') return { ...base, t: 'set', f: 'cat', v: v.v === null ? null : str(v.v, 200, 'cat') };
+      if (v.f === 'osm') return { ...base, t: 'set', f: 'osm', v: v.v === null ? null : osmId(v.v) };
+      return fail('bad field');
+    }
+    case 'tag': {
+      keys(v, ['id', 'at', 't', 'p', 'tag', 'on'], lenient, 'tag.');
+      if (typeof v.on !== 'boolean') fail('bad on');
+      return { ...base, t: 'tag', tag: tagOf(v.tag, lenient), on: v.on };
+    }
+    case 'review': {
+      keys(v, ['id', 'at', 't', 'p', 'comment', 'lang', 'rating'], lenient, 'review.');
+      const o: CommunityOp = { ...base, t: 'review' };
+      if (v.comment !== undefined) {
+        o.comment = str(v.comment, MAX_COMMUNITY_COMMENT_CHARS, 'comment', true);
+        if (!o.comment.trim()) fail('empty comment');
+      }
+      if (v.lang !== undefined) {
+        if (typeof v.lang !== 'string' || normalizeLangTag(v.lang) !== v.lang || o.comment === undefined) fail('bad lang');
+        o.lang = v.lang;
+      }
+      if (v.rating !== undefined) {
+        if (![1, 2, 3, 4, 5].includes(v.rating as number)) fail('bad rating');
+        o.rating = v.rating as Rating;
+      }
+      return o;
+    }
+    default:
+      if (lenient) throw new UnknownOp();
+      return fail('unknown operation');
+  }
+}
+
+class UnknownOp extends Error {}
+
+function refs(v: unknown, what: string, lenient: boolean): MemberRef[] {
+  if (!Array.isArray(v) || v.length > MAX_ADMIN_ENTRIES) fail(`${what} must be an array (bounded)`);
+  return v.map((m) => {
+    if (!isObj(m)) fail(`bad ${what} entry`);
+    keys(m, ['key', 'loc', 'at'], lenient, `${what}.`);
+    return { key: keyOf(m.key, `${what}.key`), loc: locOf(m.loc), at: date(m.at, `${what}.at`) };
+  });
+}
+
+function parseAdmin(v: unknown, lenient: boolean): AdminDoc {
+  if (!isObj(v)) fail('bad admin');
+  keys(v, ['name', 'keys', 'moderators', 'members', 'excluded', 'reverts'], lenient, 'admin.');
+  const a: AdminDoc = { members: refs(v.members, 'members', lenient), excluded: [], reverts: [] };
+  if (v.name !== undefined) a.name = str(v.name, MAX_MAP_NAME_CHARS, 'name');
+  if (v.keys !== undefined) {
+    if (!Array.isArray(v.keys) || v.keys.length === 0 || v.keys.length > MAX_MAP_KEYS) fail('bad keys');
+    a.keys = v.keys.map((k) => {
+      if (typeof k !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(k)) fail('bad map key');
+      return k;
+    });
+  }
+  if (v.moderators !== undefined) a.moderators = refs(v.moderators, 'moderators', lenient);
+  if (!Array.isArray(v.excluded) || v.excluded.length > MAX_ADMIN_ENTRIES) fail('bad excluded');
+  a.excluded = v.excluded.map((x) => {
+    if (!isObj(x)) fail('bad exclusion');
+    keys(x, ['key', 'at', 'lifted'], lenient, 'excluded.');
+    return { key: keyOf(x.key, 'excluded.key'), at: date(x.at, 'excluded.at'), ...(x.lifted !== undefined && { lifted: date(x.lifted, 'lifted') }) };
+  });
+  if (!Array.isArray(v.reverts) || v.reverts.length > MAX_ADMIN_ENTRIES) fail('bad reverts');
+  a.reverts = v.reverts.map((r) => {
+    if (!isObj(r)) fail('bad revert');
+    keys(r, ['id', 'key', 'since', 'at', 'lifted'], lenient, 'reverts.');
+    if (typeof r.id !== 'string' || !OP_ID_RE.test(r.id)) fail('bad revert id');
+    return {
+      id: r.id,
+      key: keyOf(r.key, 'reverts.key'),
+      ...(r.since !== undefined && { since: date(r.since, 'since') }),
+      at: date(r.at, 'reverts.at'),
+      ...(r.lifted !== undefined && { lifted: date(r.lifted, 'lifted') }),
+    };
+  });
+  return a;
+}
+
+/** Parses and validates a feed body (strict; see the module comment). */
+export function parseFeed(body: Uint8Array): CommunityFeed {
+  const doc = parseJsonBody(body);
+  if (!isObj(doc) || !isObj(doc.triangulair)) fail('not a TrianguLair community feed');
+  const meta = doc.triangulair;
+  if (meta.kind !== 'community') fail('wrong kind');
+  if (meta.version !== COMMUNITY_VERSION) throw new PayloadError('community: unsupported version', true);
+  const minor = meta.minor === undefined ? 0 : meta.minor;
+  if (typeof minor !== 'number' || !Number.isSafeInteger(minor) || minor < 0) fail('bad minor');
+  const lenient = minor > COMMUNITY_MINOR;
+  keys(doc, ['triangulair', 'map', 'creator', 'member', 'ops', 'admin'], lenient, '');
+  keys(meta, ['kind', 'version', 'minor'], lenient, 'triangulair.');
+  if (typeof doc.map !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(doc.map)) fail('bad map');
+  const creator = keyOf(doc.creator, 'creator');
+  if (!isObj(doc.member)) fail('bad member');
+  keys(doc.member, ['name', 'box'], lenient, 'member.');
+  const member: CommunityFeed['member'] = {};
+  if (doc.member.name !== undefined) member.name = str(doc.member.name, MAX_PSEUDONYM_CHARS, 'pseudonym');
+  if (doc.member.box !== undefined) {
+    if (typeof doc.member.box !== 'string') fail('bad box key');
+    try {
+      parseKey('x25519', doc.member.box, 'box');
+    } catch {
+      fail('bad box key');
+    }
+    member.box = doc.member.box;
+  }
+  if (!Array.isArray(doc.ops) || doc.ops.length > MAX_FEED_OPS) fail('ops must be an array (bounded)');
+  const ops: CommunityOp[] = [];
+  const seen = new Set<string>();
+  for (const v of doc.ops) {
+    let o: CommunityOp;
+    try {
+      o = parseOp(v, lenient);
+    } catch (e) {
+      if (e instanceof UnknownOp) continue;
+      throw e;
+    }
+    if (seen.has(o.id)) fail('duplicate operation id');
+    seen.add(o.id);
+    ops.push(o);
+  }
+  const feed: CommunityFeed = { map: doc.map, creator, member, ops };
+  if (doc.admin !== undefined) feed.admin = parseAdmin(doc.admin, lenient);
+  return feed;
+}
+
+/** Operations dated more than this far ahead are left out until then (they would win every edit). */
+export const FUTURE_OP_MS = MAX_FUTURE_MS;

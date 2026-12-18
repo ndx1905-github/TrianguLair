@@ -11,6 +11,8 @@ export const MAX_PIN_DOTS = 3;
 export interface PinDots {
   /** One colour per dot, in the friends' order. */
   colors: string[];
+  /** Dots of a community map (same order as `colors`): drawn as a ring, the map's small mark. Absent: none. */
+  community?: boolean[];
   /** Friends not drawn as a dot ("+n"); 0 = none. */
   more: number;
 }
@@ -20,7 +22,13 @@ export function pinDots(friendIds: readonly string[] | undefined, colorOf: (id: 
   if (!friendIds || friendIds.length === 0) return null;
   const n = Math.max(1, Math.floor(max));
   const shown = friendIds.slice(0, n);
-  return { colors: shown.map(colorOf), more: friendIds.length - shown.length };
+  const community = shown.map((id) => id.startsWith('community:'));
+  return { colors: shown.map(colorOf), more: friendIds.length - shown.length, ...(community.some(Boolean) && { community }) };
+}
+
+/** A short key of the dots (marker caches): colours, rings, "+n". */
+export function dotsKey(d: PinDots | null | undefined): string {
+  return d ? `${d.colors.join(',')}${d.community ? `|${d.community.map((x) => (x ? 1 : 0)).join('')}` : ''}+${d.more}` : '';
 }
 
 /** Dot diameter in pixels, white outline included, at the pin's normal size. */
@@ -35,6 +43,8 @@ export interface DotCircle {
   /** Fill radius (the white outline is drawn around it). */
   r: number;
   color: string;
+  /** A community map's dot: a white centre (a ring in its colour). */
+  ring?: true;
 }
 
 export interface DotLayout {
@@ -78,7 +88,7 @@ export function dotLayout(dots: PinDots, opts: { scale?: number; maybeClosed?: b
   for (let i = 0; i < dots.colors.length; i++) {
     if (i > 0) angle += 2 * halfAngle(outer + gap / 2);
     const p = onHead(angle);
-    circles.push({ cx: round(p.x), cy: round(p.y), r: round(r), color: dots.colors[i]! });
+    circles.push({ cx: round(p.x), cy: round(p.y), r: round(r), color: dots.colors[i]!, ...(dots.community?.[i] && { ring: true as const }) });
     minY = Math.min(minY, p.y - outer);
     maxX = Math.max(maxX, p.x + outer);
   }

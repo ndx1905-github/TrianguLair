@@ -59,8 +59,10 @@ export function serializeColors(c: ColorOverrides): string {
   return JSON.stringify({ v: FORMAT, colors: sorted });
 }
 
+/** A friend's colour; a contributor of a community map has the map's colour (`community:…~…` → `community:…`). */
 export function friendColor(id: string, overrides: ColorOverrides): string {
-  return overrides[id] ?? defaultFriendColor(id);
+  const owner = /^community:[A-Za-z0-9_-]{22}~/.test(id) ? id.slice(0, id.indexOf('~')) : id;
+  return overrides[owner] ?? defaultFriendColor(owner);
 }
 
 /** Sets (or, with null or the default colour, resets) one friend's colour. */

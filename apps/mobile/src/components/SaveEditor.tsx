@@ -31,6 +31,11 @@ interface Props {
   onChange: (patch: Partial<SaveFields>) => void;
   /** Comment edits are reported here on blur (the card saves then, not per keystroke). */
   onCommentCommit?: (comment: string) => void;
+  /**
+   * Adding to a community map: only what goes into the map (tags, rating, comment); my status,
+   * price, comment visibility and sharing are not offered.
+   */
+  community?: boolean;
   /** The comment's language and my versions in other languages (the place card). */
   languages?: {
     commentLang: string | null;
@@ -48,7 +53,7 @@ const VISIBILITIES: CommentVisibility[] = ['private', 'friends', 'public'];
  * My part of a place: tags (first = main tag, long press to make one main),
  * status, my rating (places), price level, comment with its own visibility, sharing.
  */
-export function SaveEditor({ value, tags, onChange, onCommentCommit, languages }: Props) {
+export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, community = false }: Props) {
   const c = useUiColors();
   const { t } = useI18n();
   const byId = new Map(tags.map((tag) => [tag.id, tag]));
@@ -95,13 +100,17 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages }
         </Text>
       )}
 
-      <SectionTitle>{t('save.status')}</SectionTitle>
-      <Segmented
-        options={STATUSES.map((s) => ({ value: s, label: t(`status.${s}`) }))}
-        value={value.status ?? 'none'}
-        onChange={(s) => onChange({ status: s === 'none' ? null : s })}
-        testID="status"
-      />
+      {!community && (
+        <>
+          <SectionTitle>{t('save.status')}</SectionTitle>
+          <Segmented
+            options={STATUSES.map((s) => ({ value: s, label: t(`status.${s}`) }))}
+            value={value.status ?? 'none'}
+            onChange={(s) => onChange({ status: s === 'none' ? null : s })}
+            testID="status"
+          />
+        </>
+      )}
 
       {value.rating !== undefined ? (
         <>
@@ -110,13 +119,17 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages }
         </>
       ) : null}
 
-      <SectionTitle>{t('save.price')}</SectionTitle>
-      <Segmented
-        options={PRICES.map((p) => ({ value: p, label: p === 0 ? t('price.none') : '€'.repeat(p) }))}
-        value={value.priceLevel ?? 0}
-        onChange={(p) => onChange({ priceLevel: p === 0 ? null : p })}
-        testID="price"
-      />
+      {!community && (
+        <>
+          <SectionTitle>{t('save.price')}</SectionTitle>
+          <Segmented
+            options={PRICES.map((p) => ({ value: p, label: p === 0 ? t('price.none') : '€'.repeat(p) }))}
+            value={value.priceLevel ?? 0}
+            onChange={(p) => onChange({ priceLevel: p === 0 ? null : p })}
+            testID="price"
+          />
+        </>
+      )}
 
       <SectionTitle>{t('save.comment')}</SectionTitle>
       <TextInput
@@ -130,27 +143,35 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages }
         accessibilityLabel={t('save.comment')}
         testID="comment"
       />
-      <Text style={[styles.label, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
-        {t('save.commentVisibility')}
-      </Text>
-      <Segmented
-        options={VISIBILITIES.map((v) => ({ value: v, label: t(`visibility.${v}`) }))}
-        value={value.commentVisibility}
-        onChange={(commentVisibility) => onChange({ commentVisibility })}
-        testID="comment-visibility"
-      />
+      {!community && (
+        <>
+          <Text style={[styles.label, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
+            {t('save.commentVisibility')}
+          </Text>
+          <Segmented
+            options={VISIBILITIES.map((v) => ({ value: v, label: t(`visibility.${v}`) }))}
+            value={value.commentVisibility}
+            onChange={(commentVisibility) => onChange({ commentVisibility })}
+            testID="comment-visibility"
+          />
+        </>
+      )}
       {languages ? <CommentVersions comment={value.comment} {...languages} /> : null}
 
-      <SectionTitle>{t('save.sharing')}</SectionTitle>
-      <Segmented
-        options={(['friends', 'private'] as Sharing[]).map((s) => ({ value: s, label: t(`sharing.${s}`) }))}
-        value={value.sharing}
-        onChange={(sharing) => onChange({ sharing })}
-        testID="sharing"
-      />
-      <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
-        {value.sharing === 'private' ? t('sharing.privateHint') : t('sharing.friendsHint')}
-      </Text>
+      {!community && (
+        <>
+          <SectionTitle>{t('save.sharing')}</SectionTitle>
+          <Segmented
+            options={(['friends', 'private'] as Sharing[]).map((s) => ({ value: s, label: t(`sharing.${s}`) }))}
+            value={value.sharing}
+            onChange={(sharing) => onChange({ sharing })}
+            testID="sharing"
+          />
+          <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
+            {value.sharing === 'private' ? t('sharing.privateHint') : t('sharing.friendsHint')}
+          </Text>
+        </>
+      )}
     </View>
   );
 }

@@ -17,6 +17,7 @@ import { searchEn } from './search.en';
 import { linksEn } from './links.en';
 import { osmLinkEn } from './osmLink.en';
 import { nextcloudEn } from './nextcloud.en';
+import { communityEn } from './community.en';
 
 /** English (reference dictionary: every key exists here). */
 export const en: Messages = {
@@ -47,6 +48,8 @@ export const en: Messages = {
   ...linksEn,
   // The web app inside the Nextcloud app, kept in its own file.
   ...nextcloudEn,
+  // Community maps, kept in their own file.
+  ...communityEn,
 
   'common.back': 'Back',
   'common.cancel': 'Cancel',

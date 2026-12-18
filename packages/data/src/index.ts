@@ -72,6 +72,16 @@ export {
 } from './crdt/project.ts';
 export type { Touched, ProjectedSave } from './crdt/project.ts';
 export { tryReadPlace, UnreadablePlaceError } from './crdt/doc.ts';
+export {
+  COMMUNITY_ROOT,
+  MAX_COMMUNITY_MAPS,
+  MAX_COMMUNITY_KEYS,
+  MAX_COMMUNITY_KEY_CHARS,
+  MAX_COMMUNITY_VALUE_CHARS,
+  isCommunityEntryId,
+  type CommunityEntry,
+  type CommunityValue,
+} from './crdt/community.ts';
 export { applyBulkEdit, type BulkEdit, type BulkResult } from './bulk.ts';
 export { DataStore, DOC_FORMAT, PROJECTION_VERSION, snapshotOfUpdates } from './store.ts';
 export { reassignOwner, databaseOwner } from './owner.ts';

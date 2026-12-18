@@ -25,6 +25,7 @@ export const linksEn: Messages = {
   'open.kind.device-reply': 'your other device’s code',
   'open.kind.viewer': 'a public page',
   'open.kind.public-file': 'a public lists file',
+  'open.kind.community': 'a community map',
 
   'open.clipboard.found': 'Your clipboard holds {kind}.',
   'open.clipboard.open': 'Open the link from the clipboard',

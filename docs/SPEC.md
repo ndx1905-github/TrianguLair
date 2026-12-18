@@ -422,9 +422,41 @@ Display:
 
 Technical: the local database (SQLite with a spatial extension) accepts a point, line or polygon, with an edge indicator (sharp / fuzzy; fuzzy only for zones painted before painting was removed). In exports as in shared packs, the zone is a GeoJSON Polygon, LineString or MultiLineString object (several segments).
 
+### Community maps
+
+A community map is a map many people edit together, like a wiki ("cartes communautaires"): anyone with its link can follow it, and contribute under a pseudonym; every change is signed by its author; the creator (and the moderators they name) can undo anyone's contributions. It keeps the app's principles: local-first, end-to-end encrypted, no server of the project's own, everyone writes only to their own storage.
+
+**Creating.** "New community map" (Friends › Community maps) asks for a name and my pseudonym in the map. It needs a storage (my feed is published there). The map gets a random identifier and a **map key** (an X25519 key pair); its link `https://<app>/c#…` carries the creator's public key, the map identifier, the map key's secret and the creator's certified read address, after `#` (never sent to a server). The map's screen shows the link, its QR code and Share / Copy, like an invitation.
+
+**Following** (read only). Opening the link shows a preview after a tap (name, number of places and contributors), then "Follow this map": no account, no request, nothing written anywhere but my own document (so all my devices follow it). Its places show exactly like friends' places: one place per map place in the "Whose places" chips and filters (the map counts as one source, named after it), the same card with every contributor's review at the top under their pseudonym ("Alice · Bouchons de Lyon"), the map's tags mapped into my tags like a friend's, full-colour pins whose dot in the map's colour is a ring (the community mark), and "Add to my places", which copies them like a friend's place. "Stop following" hides the map; places I copied stay mine.
+
+**Contributing.** On the map's screen, "Contribute" asks for a pseudonym, then shows my **contribution request** (`https://<app>/c#…` too: the map, my public key, my read address, and a proof that I hold the current map key), with its QR code, to send to the creator or a moderator; their app adds me as soon as they open it (open community). Until then only my own app shows my contributions. Contributors can, on any place of the map: add places ("In the map …" next to my places when adding a place; my tags, comment and rating go with it), edit its name, position, category, tags and OpenStreetMap link, and leave their review (comment and rating). **No duplicates**: adding a place that is already in the map (the same OpenStreetMap object, or within 50 m with a similar name: the import's merge rule) proposes "Add my review" instead.
+
+**Attribution and history.** Each participant publishes **their own feed**: the list of all their operations (add, set a field, add or remove a tag, review), each with its own identifier and date, plus their pseudonym. It is a pack sealed to the map key, listed in their signed index on their storage: the index signature (by a device certified by their master key) and the pack's hash in it sign every operation, and a pack is bound to its owner (nobody can republish someone else's feed under their name). Each place's card has its history: "Alice added it (12 Dec), Bob renamed it “…”, Chloé moved it", undone operations struck through and marked.
+
+**The manifest.** The creator's feed carries the map's administration: its name, every map key so far (the last one current), the moderators, the contributors admitted (each with their read address), exclusions and undo rules. Moderators' feeds carry admissions, exclusions and undo rules of their own (never against the creator or another moderator); they count only while the creator lists them, and the creator re-admits the contributors of a moderator they remove.
+
+**Reading and merging.** A reader reads the creator's feed at the address of the link, then the moderators' and the admitted contributors' feeds at the addresses of the manifest (each accepted only under an index signed for that contributor's key at that address, never older than the last one read), and merges them deterministically: a place exists from its first counted `add`; each field is last writer wins over the counted operations ordered by (date, author key, operation identifier); tags last writer wins per tag name; each contributor's latest review counts. Operations dated more than 24 hours ahead are ignored until then. Every reader holding the same feeds sees the same map.
+
+**Moderation** (creator and moderators, on the map's screen):
+
+- **Undo their contributions**, optionally **since a date** ("cut a branch"): an undo rule; that contributor's operations dated from then stop counting, so places go back to their state before those changes and places they added are hidden (with what others wrote on them).
+- **Exclude**: every operation of that contributor stops counting, and their feed is no longer read; their requests can no longer add them.
+- **Nothing is deleted**: operations stay in the feeds and in the history; "Restore" lifts an undo rule, "Let back in" lifts an exclusion, and the contributions count again.
+- **New invitation link** (creator): a new map key. From the next publication every feed is sealed to it; admitted contributors receive it through the creator's feed, which is also sealed to each contributor's own per-map key; the old link no longer opens the map, and a request made with it is refused (its proof is checked against the current key). People who only follow the map need the new link (they are anonymous: nothing tells them apart from newcomers holding the old link).
+
+Limits of this first version, shown in the app where they matter:
+
+- No real time: contributions and moderation reach others at their next sync (or "Refresh" on the map's screen).
+- Joining needs the creator or a moderator to open my request (there is no server to receive it).
+- A contributor's own operations are dated by their device; an undo "since a date" misses operations they backdated (undoing all their contributions, or excluding them, does not).
+- Contributors' personal photos are not part of the map yet (the place's OpenStreetMap and Wikimedia Commons photos show as on any place).
+- At most 5,000 operations per contributor per map, and the creator's feed is sealed to the 255 most recently admitted contributors' keys (the others keep the map key they have, until a new link).
+- An older version of the app on another of my devices does not know community feeds: it leaves them out of my index when it publishes, until a newer device of mine publishes again.
+
 ### v2 — advanced sharing
 
-- [ ] Collaborative lists with several authors (each writes to their own storage, the app merges)
+- [x] Collaborative lists with several authors (each writes to their own storage, the app merges): community maps, above
 - [ ] Other storage options: Remote Storage, automatic publishing via Git
 - [ ] Migration from one storage to another in one gesture
 - [ ] History of granted accesses and automatic key renewal
@@ -920,6 +952,7 @@ What we protect: places and comments (which can reveal a home, habits, acquainta
 | Phone thief | Read local content, write to the storage, pass as me to new contacts | App lock, system vault, remote wipe, random sharing key that the device cannot regenerate, master key absent from ordinary devices, key change and storage access change; read address certified by the master key, invitations valid only while listed in my current index (a revoked device can no longer list any; each invitation record is signed by the device that created it, so it cannot plant one in another device's name; every open invitation is cancelled at the declaration), answers checked against the revocation at the certified address | Reading what was visible between the theft and the revocation, if the app was not locked; inviting in my name before the declaration; serving a stale index to a new contact at an old address whose storage access was not changed, or at a domain I let expire and that it re-registers (only the safety code helps then); if the primary device is stolen, an identity change is needed |
 | Access to my messaging or my emails | Intercept an invitation or transfer link | An invitation only contains a temporary key, valid for 7 days; a single answer is accepted; content is re-encrypted on acceptance or expiry; a device transfer requires a separate code and expires in 15 minutes | Seeing whom I send invitations to, and reading what was shared with friends until the invitation is accepted or expires |
 | Compromised app code or dependencies | Exfiltrate keys | Open code, reproducible builds, limited and audited dependencies, external audit | Residual risk inherent to any software |
+| Contributor of a community map | Vandalize places, flood the map, impersonate another contributor | Every operation signed through its author's index; undo (all, or since a date), exclusion, new invitation link; readers merge only admitted contributors' feeds, bounded in size | Backdated operations escape an undo "since a date"; an excluded person may join again under a new identity with a link they still hold, until a new link |
 | Malicious author of a public list (a third party's private address) | Expose someone | Warning at publication, author's responsibility, possible removal by the host | No central moderation to prevent it |
 
 Out of scope: a phone infected by spyware or unlocked (rooted), a state-level adversary targeting a person, physical coercion, full network anonymity (no Tor-style routing). Resistance to future quantum computers is not ensured in v1, but is planned for by identifying the algorithms in the format.

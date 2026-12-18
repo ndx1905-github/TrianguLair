@@ -78,7 +78,7 @@ task. The app also needs a `crypto.getRandomValues` polyfill (or pass
 
 | Module | Main exports |
 | --- | --- |
-| `DataStore` (store.ts) | `open(options)`, `change(tx => …)` (one atomic change), `merge(docOrUpdate)`, `exportDoc(sinceStateVector?)`, `importChanges(update)`, `heads()` (state vector), `snapshot()` / `isAt(snapshot)` / `exportSince(snapshot)` and `snapshotOfUpdates(updates)` (for the sync step, T-204: state vector and delete set, so a pure deletion also counts as a change), `compact()`, `reproject()`, `wipe()` (remote wipe: every row erased, store closed), `doc` (lazy), `saveId(placeId)`; shortcuts: `putSave`, `updateSave`, `setSaveTags`, `addSaveTag`, `removeSaveTag`, `deleteSave`, `restoreSave`, `addMedia`, `removeMedia`, `setMediaUpload`, `relinkSave`, `createTag`, `updateTag`, `deleteTag`, `restoreTag`, `setTagMapping`, `createList`, `updateList`, `setListFilter`, `addToList`, `removeFromList`, `deleteList`, `restoreList`, `purgeTrash(only?)` ("Delete forever": one item of the trash now) |
+| `DataStore` (store.ts) | `open(options)`, `change(tx => …)` (one atomic change), `merge(docOrUpdate)`, `exportDoc(sinceStateVector?)`, `importChanges(update)`, `heads()` (state vector), `snapshot()` / `isAt(snapshot)` / `exportSince(snapshot)` and `snapshotOfUpdates(updates)` (for the sync step, T-204: state vector and delete set, so a pure deletion also counts as a change), `compact()`, `reproject()`, `wipe()` (remote wipe: every row erased, store closed), `doc` (lazy), `saveId(placeId)`; shortcuts: `putSave`, `updateSave`, `setSaveTags`, `addSaveTag`, `removeSaveTag`, `deleteSave`, `restoreSave`, `addMedia`, `removeMedia`, `setMediaUpload`, `relinkSave`, `createTag`, `updateTag`, `deleteTag`, `restoreTag`, `setTagMapping`, `createList`, `updateList`, `setListFilter`, `addToList`, `removeFromList`, `deleteList`, `restoreList`, `purgeTrash(only?)` ("Delete forever": one item of the trash now); community maps: `communities()`, `community(id)`, `editCommunity({ [id]: { key: value or null } })` |
 | `Repository` (sqlite/repository.ts) | Reads: `queryPlaces({ bbox, within, text, source, sort, from, limit, offset })`, `mapPins(bbox, source)`, `search(text)`, `getPlace`, `getSave`, `getMySaveForPlace`, `savesForPlace`, `trash`, `getMedia`, `tags`, `tagMappings`, `friendTags`, `lists`, `getList`, `listItems`, `listsContaining`, `evaluateList`, `saveMatchesList`, `findDuplicateSuggestions`, `countInBBox`, `dumpOwnData`. Caches: `updatePlaceOsmData`, `upsertForeignSave`, `deleteForeignSave`, `upsertPerson`, `getPerson`, `removePerson`, `pruneOrphanPlaces`. Projection only: `writeOwnSave`, `removeOwnSave`, `writeOwnTags`, `writeOwnList`, `removeOwnList`, `writeTagMappings` |
 | Schema (sqlite/schema.ts) | `migrate`, `detectCapabilities`, `readCapabilities`, `rebuildIndexes`, `SCHEMA_VERSION` |
 | Document (crdt/doc.ts, project.ts) | `createDataDoc`, `loadDataDoc`, `baseDocUpdate`, `clientIdFor`, `DocTx` (all edits), `healDoc`, `mergeDataDocs`, `roots`, `saveEntry`, `saveEntryKeys`, `savePlaceIds`, `hasSave`, `tagIdsOf`, `listIdsOf`, `readTombstones`, `readDeletedAt`, `readSharing`, `updateText`; `trackChanges`, `projectAll`, `projectChanges`, `readSave`, `readTags`, `readList`, `readTagMappings` |
@@ -163,7 +163,10 @@ from a newer version is refused; a database belongs to one identity.
 ## The document and merging
 
 The document is a `Y.Doc` with named root maps: `meta` (`schema`, the major
-version), `saves`, `tags`, `lists`, `tagMappings`, `tombstones`. Every merge
+version), `saves`, `tags`, `lists`, `tagMappings`, `tombstones`, and `community`
+(community maps, `crdt/community.ts`: one flat entry of plain values per map,
+whose meaning belongs to the sync package; nothing of the saves' merge or
+projection touches it). Every merge
 rule of the Automerge version is kept; where Yjs's own semantics differ
 (a `Y.Map` key is last-writer-wins, and the losing value, nested contents
 included, is garbage-collected), the rule is implemented explicitly.

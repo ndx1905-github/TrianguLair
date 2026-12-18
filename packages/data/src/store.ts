@@ -28,6 +28,7 @@ import {
   type TagInput,
   type TrashItemRef,
 } from './crdt/doc.ts';
+import { readCommunities, readCommunity, writeCommunity, type CommunityEntry, type CommunityValue } from './crdt/community.ts';
 import { emptyTouched, projectAll, projectChanges, saveIdFor, trackChanges, type Touched } from './crdt/project.ts';
 import { applyBulkEdit, type BulkEdit, type BulkResult } from './bulk.ts';
 import { Repository } from './sqlite/repository.ts';
@@ -492,6 +493,26 @@ export class DataStore {
   }
   restoreList(id: string): void {
     this.change((tx) => tx.restoreList(id));
+  }
+  // ---------------------------------------------------------------- community maps (crdt/community.ts)
+
+  /** My community entries (map id → key/values), from my document. */
+  communities(): Record<string, CommunityEntry> {
+    return readCommunities(this.doc);
+  }
+  /** One community entry, or null. */
+  community(id: string): CommunityEntry | null {
+    return readCommunity(this.doc, id);
+  }
+  /**
+   * Writes keys of community entries in one change (value: set, null: remove). Nothing else of the
+   * document is touched, so the projection has nothing to do; the change is stored and published
+   * like any other.
+   */
+  editCommunity(patches: Readonly<Record<string, Readonly<Record<string, CommunityValue | null>>>>): void {
+    this.apply((doc) => doc.transact(() => {
+      for (const [id, patch] of Object.entries(patches)) writeCommunity(doc, id, patch);
+    }, 'community'));
   }
   /** Purges the trash (items older than 30 days); with `only`, that one item now ("Delete forever"). */
   purgeTrash(only?: TrashItemRef): number {

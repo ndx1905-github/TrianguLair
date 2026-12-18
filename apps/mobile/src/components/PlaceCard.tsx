@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { parseOsmPlaceId, pickNewTagColor, shownName, type SavePatch } from '@triangulair/data';
-import { isFollowId } from '@triangulair/sync';
+import { ownerName, selectionOwner } from '../sync/ownerName';
 import { localityNamesOf } from '@triangulair/import';
 import type { Photo } from '@triangulair/osm';
 
@@ -35,6 +35,7 @@ import { copyFriendPhotos, createPlannedTags, friendTagColor, planAddFromFriends
 import { friendTagPath } from '../tags/friendTags';
 import { PhotoGallery } from '../photos/PhotoGallery';
 import { CommentsSection } from './CommentsSection';
+import { CommunitySection } from './CommunitySection';
 import { CuisineSection } from './CuisineSection';
 import { NameField } from './NameField';
 import { isKept, reviewState, updateReview } from '../osmLink/useReview';
@@ -199,8 +200,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
     });
   };
 
-  const friendName = (id: string) =>
-    isFollowId(id) ? t('sharing.asSource', { name: repo.getPerson(id)?.displayName || t('sharing.unnamed') }) : repo.getPerson(id)?.displayName || t('card.aFriend');
+  const friendName = (id: string) => ownerName(repo, id, t);
   // Copies what my friends shared (places/friendCard.ts): their comment quoted and "Only me", their
   // tags as mine (created when missing, in their colour), rating, price level, then their photos.
   const addToMine = () => {
@@ -320,7 +320,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
             {save
               ? ` · ${t('card.inMyPlaces')}`
               : friendSaves.length > 0
-                ? ` · ${t('card.atFriends', { names: namesPreview([...new Set(friendSaves.map((x) => friendName(x.ownerId)))], t) })}`
+                ? ` · ${t('card.atFriends', { names: namesPreview([...new Set(friendSaves.map((x) => friendName(selectionOwner(x.ownerId))))], t) })}`
                 : ''}
           </Text>
         </View>
@@ -486,6 +486,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
           )}
 
           <FriendsSection placeId={placeId} />
+          <CommunitySection placeId={placeId} />
 
           {fields && (
             <>
@@ -611,6 +612,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
           <PhotoGallery placeId={placeId} mine={!!save} readOnly />
           <OsmPhotos photos={photos} />
           <FriendsSection placeId={placeId} />
+          <CommunitySection placeId={placeId} />
           {info && (
             <Text style={[styles.attrib, { color: c.textMuted }]} maxFontSizeMultiplier={1.6}>
               {place.osmType ? t('card.osmAttribution') : t('card.manualInfo')}

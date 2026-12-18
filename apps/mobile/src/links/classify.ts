@@ -10,6 +10,7 @@
  * | `invitation`     | `https://<app>/i#…` (bytes "I", version 5)    | Open an invitation             |
  * | `return`         | `https://<app>/r#…` (bytes "R")               | the answers to my invitation   |
  * | `list`           | `https://<app>/l#…`                           | Follow a list                  |
+ * | `community`      | `https://<app>/c#…` (a map link or a join request) | the community map screen  |
  * | `device`         | `https://<app>/d#…` (first byte 1)            | the new device's "link + code" |
  * | `device-request` | `https://<app>/d#…` (first byte 2)            | Add a device, on the old one   |
  * | `device-offer`   | `TLDA1:…` (QR shown by a new device)          | Add a device › QR              |
@@ -26,11 +27,11 @@
  */
 import { checkFileUrl, decodeViewerFragment } from '../viewer/link';
 
-export type LinkKind = 'invitation' | 'return' | 'list' | 'device' | 'device-request' | 'device-offer' | 'device-reply' | 'viewer' | 'public-file';
+export type LinkKind = 'invitation' | 'return' | 'list' | 'community' | 'device' | 'device-request' | 'device-offer' | 'device-reply' | 'viewer' | 'public-file';
 
 export type ClassifiedLink =
   /** `fragment` is the base64url part after `#`; the caller rebuilds the canonical link at its own address. */
-  | { kind: 'invitation' | 'return' | 'list'; fragment: string }
+  | { kind: 'invitation' | 'return' | 'list' | 'community'; fragment: string }
   /** `text` is the link as found (its own address: a phone adopts the web app's address from it). */
   | { kind: 'device' | 'device-request'; text: string }
   /** `text` is the QR code's text. */
@@ -46,7 +47,7 @@ const B64U_PREFIX = /^[A-Za-z0-9_-]+/;
 
 // https://<host>[:port]/[<sub-path>/]<k>[/]#<fragment>, triangulair://<k>#…, triangulair:///<k>#…
 // Any host: each build has its own link address (src/links/origin.ts), a friend's may differ.
-const LINK_RE = /(?:https?:\/\/[A-Za-z0-9.-]+(?::\d+)?\/(?:[A-Za-z0-9._~-]+\/)*|triangulair:\/\/\/?)([irldv])\/?#(\S+)/gi;
+const LINK_RE = /(?:https?:\/\/[A-Za-z0-9.-]+(?::\d+)?\/(?:[A-Za-z0-9._~-]+\/)*|triangulair:\/\/\/?)([irldvc])\/?#(\S+)/gi;
 const DEVICE_CODE_RE = /\b(TLD([AB])1:[A-Za-z0-9_-]+)/;
 const URL_RE = /https?:\/\/[^\s<>"'`]+/gi;
 
@@ -85,6 +86,7 @@ function fromMatch(route: string, rawFragment: string, whole: string): Classifie
   if (r === 'i') return { kind: 'invitation', fragment };
   if (r === 'r') return { kind: 'return', fragment };
   if (r === 'l') return { kind: 'list', fragment };
+  if (r === 'c') return { kind: 'community', fragment };
   // d: the first byte says whether it is the link to a new device (1) or its request back (2).
   const b = firstBytes(fragment);
   const text = whole.slice(0, whole.indexOf('#') + 1) + fragment;

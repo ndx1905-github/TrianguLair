@@ -5,6 +5,7 @@ import { SvgXml } from 'react-native-svg';
 
 import { CAPTION_FONT, CAPTION_HEIGHT, CHIP_OUTLINE, CHIP_TEXT_COLOR, LABEL_TEXT_COLOR, captionWidth, chipBox } from '../../pins/chip';
 import { PIN_VIEWBOX, pinLayout, pinScale, pinSvg } from '../../pins/pinSvg';
+import { dotsKey as dotsKeyOf } from '../../pins/dots';
 import { BADGE_VIEWBOX, badgeSvg } from '../../zones/badgeSvg';
 import { SHAPE_LAYERS, SHAPES_SOURCE, shapesToGeoJSON } from '../../zones/shapes';
 import { BaseMapFallback, specKey, type BaseMapStyle, type StyleObject } from './baseMap';
@@ -141,7 +142,7 @@ const PIN_PRESS_GUARD_MS = 350;
 
 function PinMarker({ pin, selected, z, onPress }: { pin: MapPin; selected: boolean; z: number; onPress: (id: string) => void }) {
   const scale = pinScale(pin, selected);
-  const dotsKey = pin.dots ? `${pin.dots.colors.join(',')}+${pin.dots.more}` : '';
+  const dotsKey = dotsKeyOf(pin.dots);
   const { xml, width, height, offset } = useMemo(() => {
     const spec = { colors: pin.colors, iconPath: pin.iconPath, faded: pin.faded, greyed: pin.greyed, maybeClosed: !!pin.maybeClosed, dots: pin.dots ?? null };
     if (pin.badge) {

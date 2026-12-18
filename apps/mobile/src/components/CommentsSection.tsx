@@ -15,7 +15,7 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { isFollowId } from '@triangulair/sync';
+import { ownerName } from '../sync/ownerName';
 
 import { useData } from '../data/DataProvider';
 import { useUiColors } from '../hooks/useUiColors';
@@ -70,8 +70,7 @@ export function CommentsSection({
   );
   const mine = myComment.trim();
   if (!mine && friends.length === 0) return null;
-  const nameOf = (id: string) =>
-    isFollowId(id) ? t('sharing.asSource', { name: repo.getPerson(id)?.displayName || t('sharing.unnamed') }) : repo.getPerson(id)?.displayName || t('card.aFriend');
+  const nameOf = (id: string) => ownerName(repo, id, t);
   return (
     <View style={styles.root} testID="card-comments">
       {mine ? (

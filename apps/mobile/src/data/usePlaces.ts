@@ -14,6 +14,7 @@ import { useNameDisplay } from '../places/useNames';
 import { buildFriendTagIndex, type FriendTagIndex } from '../tags/friendTags';
 import { foldText } from '../tags/text';
 import { isShown, useFriendsSelection } from '../sync/friendsSelection';
+import { selectionOwner } from '../sync/ownerName';
 import { tagPath } from '../tags/tree';
 import { useData } from './DataProvider';
 
@@ -91,11 +92,12 @@ export function useFactsLookup(): (placeId: string, friends?: boolean) => PlaceF
         }
         const hasFriends = others.length > 0;
         facts = placeFacts(place, live, hasFriends, active, nameDisplay);
-        facts.friendCount = others.length;
+        facts.friendCount = new Set(others.map((s) => selectionOwner(s.ownerId))).size;
         // "To check on site" (places/existence.ts): closed or gone, or not found and not seen open.
         const friendsSeenAt = Math.max(0, ...others.map((o) => o.seenOpenAt ?? 0));
         if (needsVisit(existenceOf({ place, signals: readSignals(place), notFound: reviewState().matches[placeId]?.kind === 'none', friendsSeenAt }))) facts.toCheck = true;
-        facts.friendIds = [...new Set(others.map((s) => s.ownerId))].sort(byName);
+        // A community map's contributors count as the map: one dot, one name.
+        facts.friendIds = [...new Set(others.map((s) => selectionOwner(s.ownerId)))].sort(byName);
         if (!facts.mine) {
           // A friend's place takes my tags: through their tags (mapping, name), then its OSM category
           // (spec "Others' tags"); their other tags keep their author's color.

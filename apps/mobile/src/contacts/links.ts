@@ -21,6 +21,8 @@ import { linkOrigin } from '../links/origin';
 export const invitePrefix = (): string => `${linkOrigin()}/i#`;
 export const returnPrefix = (): string => `${linkOrigin()}/r#`;
 export const listPrefix = (): string => `${linkOrigin()}/l#`;
+/** Community maps (a map link or a join request): `https://example.org/c#…`. */
+export const communityPrefix = (): string => `${linkOrigin()}/c#`;
 
 /** Spec: the invitation link stays under 200 characters for a read address up to 80 (QR version ≤ 10). */
 export const MAX_INVITE_LINK_CHARS = 200;
