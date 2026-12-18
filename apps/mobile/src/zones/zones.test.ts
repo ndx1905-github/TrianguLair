@@ -3,7 +3,7 @@ import type { MultiPolygon, Polygon, Position } from 'geojson';
 import { describe, expect, it } from 'vitest';
 
 import type { LatLon } from '../components/map/types';
-import { EMPTY_POINTS, pointsProblem, pointsToPolygon, tapPoints, undoPoint, type PointsDraft } from './drawing';
+import { EMPTY_LINE, EMPTY_POINTS, pointsProblem, pointsToLine, pointsToPolygon, tapPoints, undoPoint, type PointsDraft } from './drawing';
 import { latLonToScreen, localFrame, metresPerPixel, ringSelfIntersects, screenToLatLon, signedArea, type XY } from './geo';
 import { lightenArea, parseNominatimAreas } from './osmZones';
 import { bufferLines, rasterize, strokesToArea, traceRings } from './raster';
@@ -248,5 +248,24 @@ describe('areas by name (Nominatim)', () => {
     ]);
     expect(parsed).toHaveLength(1);
     expect(parsed[0]).toMatchObject({ osmType: 'relation', osmId: 7, category: 'boundary=administrative' });
+  });
+});
+
+describe('a new line (New zone › Line)', () => {
+  it('taps along a street stay an open path, saved as a LineString from 2 points', () => {
+    const pts = [{ lat: 48.85, lon: 2.35 }, { lat: 48.851, lon: 2.351 }, { lat: 48.852, lon: 2.3505 }];
+    let d = tapPoints(EMPTY_LINE, pts[0]!, 5);
+    expect(pointsProblem(d)).toBe('tooFew');
+    expect(pointsToLine(d)).toBeNull();
+    for (const p of pts.slice(1)) d = tapPoints(d, p, 5);
+    // Tapping the first point again adds it (a line never closes).
+    d = tapPoints(d, pts[0]!, 5);
+    expect(d.closed).toBe(false);
+    expect(d.points).toHaveLength(4);
+    const g = pointsToLine(d)!;
+    expect(g.type).toBe('LineString');
+    expect(g.coordinates).toHaveLength(4);
+    assertValidGeometry(g);
+    expect(pointsToLine({ ...d, line: false })).toBeNull();
   });
 });

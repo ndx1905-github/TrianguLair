@@ -27,14 +27,14 @@ import { useBaseMap } from '../components/map/useBaseMap';
 import type { LatLon, MapRegion } from '../components/map/types';
 import { MapAttribution } from '../components/MapAttribution';
 import type { SaveFields } from '../components/SaveEditor';
-import { Banner, Button } from '../components/ui';
+import { Banner, Button, Segmented } from '../components/ui';
 import { INITIAL_CENTER, INITIAL_ZOOM, OSM_FIXTURES } from '../config';
 import { useData } from '../data/DataProvider';
 import { useLayout } from '../hooks/useLayout';
 import { useIsDark, useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { useAppState } from '../state/AppState';
-import { EMPTY_POINTS, lineToArea, minPoints, moveShapeTo, pointsProblem, pointsToPolygon, removeSelected, tapPoints, undoPoint, type PointsDraft } from './drawing';
+import { EMPTY_LINE, EMPTY_POINTS, lineToArea, minPoints, moveShapeTo, pointsProblem, pointsToLine, pointsToPolygon, removeSelected, tapPoints, undoPoint, type PointsDraft } from './drawing';
 import { draftFromGeometry, geometryWithDraft, isEditableGeometry, largestPart, partsOf, sameGeometry, translateGeometry, type EditableGeometry } from './editShape';
 import { centroidOf } from './geo';
 import { fitCamera } from '../places/camera';
@@ -151,6 +151,10 @@ export function ZoneEditor({ purpose = 'save', editPlaceId }: { purpose?: 'save'
   const edited = useMemo(() => (edit ? geometryWithDraft(edit.base, edit.part, edit.points) : null), [edit]);
   const result: Result | null = useMemo(() => {
     if (edit) return null;
+    if (points.line) {
+      const l = pointsToLine(points);
+      return l ? { geometry: l, name: t('zone.defaultName'), summary: t('zone.summary.line', { count: l.coordinates.length }) } : null;
+    }
     const g = pointsToPolygon(points);
     return g ? { geometry: g, name: t('zone.defaultName'), summary: t('zone.summary.points', { count: g.coordinates[0]!.length - 1 }) } : null;
   }, [points, t, edit]);
@@ -175,7 +179,7 @@ export function ZoneEditor({ purpose = 'save', editPlaceId }: { purpose?: 'save'
       else if (coords.length >= 2) out.push({ id: 'draft', geometry: { type: 'LineString', coordinates: coords }, color: accent, style: 'candidate' });
       if (step === 'shape') {
         out.push({ id: 'vertices', geometry: { type: 'MultiPoint', coordinates: coords }, color: accent, style: 'draft' });
-        const sel = points.selected !== null ? points.points[points.selected] : !points.closed ? points.points[0] : undefined;
+        const sel = points.selected !== null ? points.points[points.selected] : !points.closed && !points.line ? points.points[0] : undefined;
         if (sel) out.push({ id: 'vertex-selected', geometry: { type: 'Point', coordinates: [sel.lon, sel.lat] }, color: points.selected !== null ? '#DC2626' : '#16A34A', style: 'draft', selected: true });
       }
     }
@@ -276,8 +280,21 @@ export function ZoneEditor({ purpose = 'save', editPlaceId }: { purpose?: 'save'
 
   const tools = (
     <View style={{ gap: 10 }}>
+      {purpose !== 'list' && (
+        <Segmented
+          options={[
+            { value: 'area', label: t('zone.shape.area') },
+            { value: 'line', label: t('zone.shape.line') },
+          ]}
+          value={points.line ? 'line' : 'area'}
+          onChange={(v) => setPoints(() => (v === 'line' ? EMPTY_LINE : EMPTY_POINTS))}
+          testID="zone-shape-kind"
+        />
+      )}
       <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="zone-hint">
-        {!points.closed
+        {points.line && !points.closed
+          ? t('zone.points.hintLine')
+          : !points.closed
           ? points.points.length >= 3
             ? t('zone.points.hintClose')
             : t('zone.points.hintAdd')
@@ -295,7 +312,7 @@ export function ZoneEditor({ purpose = 'save', editPlaceId }: { purpose?: 'save'
           disabled={points.points.length === 0}
           testID="zone-points-undo"
         />
-        <Button kind="secondary" label={t('zone.clear')} onPress={() => setPoints(() => EMPTY_POINTS)} disabled={points.points.length === 0} />
+        <Button kind="secondary" label={t('zone.clear')} onPress={() => setPoints(() => (points.line ? EMPTY_LINE : EMPTY_POINTS))} disabled={points.points.length === 0} />
       </View>
 
       {result && (

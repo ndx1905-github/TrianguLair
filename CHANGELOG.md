@@ -7,6 +7,8 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **"New zone": Area or Line**: in Line mode, tap points along a street; the path stays open (at least 2 points) and is saved as a line, editable like other line zones.
+- **"I saw it open" only when in doubt**: the button and the "Seen on site on …" line show only for places closed or gone, temporarily closed, to check or not on OpenStreetMap; a linked place that exists with no closure sign simply reads "Exists".
 - **Community maps** ("cartes communautaires"), Wikipedia-style: "New community map" (Friends › Community maps) gives a link and QR code; anyone with it can follow the map (its places show like friends' places, with every contributor's review under their pseudonym, the map's tags in my filters, a ring on the pins, "Add to my places") and contribute under a pseudonym once the creator or a moderator opens their request: add places ("In the map …" when adding, with "Add my review" instead of a duplicate), edit name, position, tags and OpenStreetMap link, review. Every change is signed by its author (their own feed on their own storage, sealed to the map key) and listed in each place's history; the creator and moderators can undo someone's contributions (all, or since a date), exclude them, restore, and make a new invitation link that stops the old one. Nothing is deleted; no real time (changes and moderation arrive at the next sync).
 
 ## [0.9.0-beta.32] - 2026-12-18

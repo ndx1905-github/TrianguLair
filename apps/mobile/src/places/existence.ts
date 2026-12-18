@@ -62,6 +62,18 @@ export function existenceOf(i: ExistenceInput): Existence | null {
   return null;
 }
 
+/**
+ * Whether the existence of a place is in doubt, whatever "seen open" dates say: closed or gone,
+ * temporarily closed, not found (to check) or not on OpenStreetMap. Only then does its card offer
+ * "I saw it open" and show "Seen on site on …"; a linked place that exists with no closure sign
+ * does not need them.
+ */
+export function isDoubtful(i: ExistenceInput): boolean {
+  if (i.place.kind === 'zone') return false;
+  const base = existenceOf({ ...i, place: { ...i.place, seenOpenAt: undefined }, friendsSeenAt: 0 });
+  return !base || base.kind !== 'exists';
+}
+
 /** "To check on site": closed or gone (not confirmed), or not found and never seen open. */
 export function needsVisit(e: Existence | null): boolean {
   return !!e && ((e.kind === 'closed' && !e.confirmed) || e.kind === 'unverified');
