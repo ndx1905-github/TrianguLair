@@ -203,13 +203,19 @@ export function readOwnItems(repo: Repository): OwnItem[] {
        WHERE s.owner_id = ? AND s.deleted_at IS NULL ORDER BY s.place_id`,
       [me],
     )
-    .map((r) => {
-      const mine = r.snap ? (JSON.parse(r.snap) as SavePlaceSnapshot) : null;
-      if (!mine) throw new Error(`my save ${r.id} has no place snapshot (projection out of date)`);
+    .flatMap((r): OwnItem[] => {
+      // One unreadable save never blocks the publication: it is left out (with a warning) and the
+      // others are published.
+      const mine = parseJsonOrNull(r.snap) as SavePlaceSnapshot | null;
       const osm = new Set(r.osm_fields ? r.osm_fields.split(',') : []);
-      const geometry = osm.has('geom') ? (JSON.parse(r.geom) as PlaceGeometry) : mine.geometry;
+      const osmGeom = osm.has('geom') ? validGeometry(parseJsonOrNull(r.geom)) : null;
+      const geometry = osmGeom ?? validGeometry(mine?.geometry);
+      if (!mine || !geometry) {
+        console.warn(`Skipped my save ${r.id} in the publication: no readable place geometry`);
+        return [];
+      }
       const { lat, lon } = representativePoint(geometry);
-      return {
+      return [{
         placeId: r.place_id,
         saveId: r.id,
         sharing: r.sharing,
@@ -235,8 +241,27 @@ export function readOwnItems(repo: Repository): OwnItem[] {
         placeStatus: r.pstatus,
         address: r.address,
         tags: byS.get(r.id) ?? [],
-      };
+      }];
     });
+}
+
+function parseJsonOrNull(v: string | null | undefined): unknown {
+  if (typeof v !== 'string') return null;
+  try {
+    return JSON.parse(v);
+  } catch {
+    return null;
+  }
+}
+
+/** The geometry when it is a valid one (`assertValidGeometry`), else null. */
+function validGeometry(g: unknown): PlaceGeometry | null {
+  try {
+    assertValidGeometry(g as PlaceGeometry);
+    return g as PlaceGeometry;
+  } catch {
+    return null;
+  }
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();

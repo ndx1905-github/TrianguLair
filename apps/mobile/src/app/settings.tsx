@@ -33,6 +33,7 @@ import { BaseMapSettings } from '../components/map/BaseMapSettings';
 import { MyContentSection } from '../privacy/SettingsSection';
 import { OsmLinkSettings } from '../osmLink/OsmLinkSettings';
 import { BrowserStorageSection } from '../pwa/BrowserStorageSection';
+import { VersionSection } from '../pwa/VersionSection';
 import { LinkOriginSection } from '../links/LinkOriginSection';
 import { LINK_ORIGIN_EDITABLE } from '../links/origin';
 
@@ -310,6 +311,7 @@ function SettingsScreen() {
               testID="settings-language"
             />
           </Section>
+          <VersionSection />
         </View>
       </ScrollView>
     </View>

@@ -161,4 +161,6 @@ export const syncEn: Messages = {
   'contacts.colorA11y': 'Colour of {name}: {color}',
   'contacts.colorDefault': 'default',
   'contacts.colorReset': 'Back to the default colour',
+  'sync.unreadable': { one: '{count} unreadable place ignored', other: '{count} unreadable places ignored' },
+  'sync.unreadableHelp': 'Their shape could not be read: they stay hidden (nothing is deleted) and the rest keeps syncing.',
 };

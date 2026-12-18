@@ -20,4 +20,9 @@ export const pwaEn: Messages = {
   'pwa.cors.own': 'In the web version, this can also mean that your storage does not allow this address (CORS). The phone apps do not need it.',
   'pwa.cors.friend': 'In the web version, their storage must allow this address (CORS); the phone apps do not need it.',
   'pwa.cors.guide': 'How to allow it',
+  'settings.version': 'Version {version}',
+  'settings.swBuild': 'Web app build: {build}',
+  'settings.checkUpdate': 'Check for an update',
+  'settings.upToDate': 'You have the latest version.',
+  'settings.updateUnavailable': 'Updates cannot be checked here.',
 };

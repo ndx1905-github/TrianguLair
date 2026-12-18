@@ -55,7 +55,7 @@ export const DEFAULT_UMAP_COLOR = '#2563EB';
 /** uMap's per-feature style (`_umap_options`) of a place: its main tag's color, a marker, or a zone's fill and outline. */
 export function umapStyle(it: Pick<OwnItem, 'tags' | 'kind' | 'geometry'>): Record<string, unknown> {
   const color = it.tags.find((t) => t.color)?.color ?? DEFAULT_UMAP_COLOR;
-  const g = it.geometry.type;
+  const g = it.geometry?.type;
   if (g === 'Point') return { color, iconClass: 'Drop' };
   if (g === 'LineString' || g === 'MultiLineString') return { color, weight: 5, opacity: 0.8 };
   return { color, weight: 2, fill: true, fillColor: color, fillOpacity: 0.2 };

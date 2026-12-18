@@ -46,7 +46,7 @@ import {
   saveMediaUploads,
   savePlaceIds,
   saveTagIds,
-  snapshotFromEntry,
+  tryReadPlace,
   type DataDoc,
 } from './doc.ts';
 
@@ -54,8 +54,16 @@ export { saveIdFor };
 
 export interface ProjectedSave {
   save: SaveRecord;
-  place: PlaceSnapshot;
+  /** Null when the place cannot be read (no valid geometry, `tryReadPlace`): projections skip the save. */
+  place: PlaceSnapshot | null;
   media: MediaRecord[];
+}
+
+/** Places of my saves the last projection could not read (kept as they were, or hidden), for a notice. */
+export type Unreadable = Set<string>;
+
+function warnUnreadable(placeId: string): void {
+  console.warn(`Skipped my save on ${placeId}: its place has no readable geometry (kept as it was, or hidden)`);
 }
 
 export function readSave(doc: DataDoc, placeId: string, meId: string): ProjectedSave | null {
@@ -109,7 +117,7 @@ export function readSave(doc: DataDoc, placeId: string, meId: string): Projected
       updatedAt: getNum(s, 'updatedAt') ?? getNum(s, 'createdAt') ?? 0,
       deletedAt: readDeletedAt(s),
     },
-    place: snapshotFromEntry(placeId, s),
+    place: tryReadPlace(placeId, s),
     media,
   };
 }
@@ -204,13 +212,20 @@ export function readTagMappings(doc: DataDoc): TagMappingRecord[] {
 }
 
 /** Rebuilds my whole projection from the document. */
-export function projectAll(doc: DataDoc, repo: Repository): void {
+export function projectAll(doc: DataDoc, repo: Repository, unreadable: Unreadable = new Set()): void {
+  unreadable.clear();
   repo.transaction(() => {
     repo.writeOwnTags(readTags(doc, repo.meId));
     const keep = new Set<string>();
     for (const placeId of savePlaceIds(doc)) {
       const p = readSave(doc, placeId, repo.meId)!;
       keep.add(p.save.id);
+      // One unreadable place never stops the projection: its last projected rows stay (or none).
+      if (!p.place) {
+        unreadable.add(placeId);
+        warnUnreadable(placeId);
+        continue;
+      }
       repo.writeOwnSave(p.save, p.place, p.media);
     }
     for (const id of repo.ownSaveIds()) if (!keep.has(id)) repo.removeOwnSave(id);
@@ -268,15 +283,28 @@ export function trackChanges<T>(doc: DataDoc, fn: () => T, into: Touched = empty
 }
 
 /** Projects what a set of transactions touched (see `trackChanges`). */
-export function projectChanges(doc: DataDoc, repo: Repository, t: Touched): void {
-  if (t.all) return projectAll(doc, repo);
+export function projectChanges(doc: DataDoc, repo: Repository, t: Touched, unreadable: Unreadable = new Set()): void {
+  if (t.all) return projectAll(doc, repo, unreadable);
   repo.transaction(() => {
     if (t.tags) repo.writeOwnTags(readTags(doc, repo.meId));
     const saves = [...t.saves].sort().map((placeId) => [placeId, readSave(doc, placeId, repo.meId)] as const);
     // A relink keeps the photos' ids on the save's new place: remove the old save's rows before
     // writing the new one, whatever the order of their place ids.
     for (const [placeId, p] of saves) if (!p) repo.removeOwnSave(saveIdFor(repo.meId, placeId));
-    for (const [, p] of saves) if (p) repo.writeOwnSave(p.save, p.place, p.media);
+    for (const [placeId, p] of saves) {
+      if (!p) {
+        unreadable.delete(placeId);
+        continue;
+      }
+      if (!p.place) {
+        // Kept as last projected (e.g. a Yjs update waiting for an earlier one), or hidden if new.
+        unreadable.add(placeId);
+        warnUnreadable(placeId);
+        continue;
+      }
+      unreadable.delete(placeId);
+      repo.writeOwnSave(p.save, p.place, p.media);
+    }
     for (const id of [...t.lists].sort()) {
       const l = readList(doc, id, repo.meId);
       if (l) repo.writeOwnList(l);

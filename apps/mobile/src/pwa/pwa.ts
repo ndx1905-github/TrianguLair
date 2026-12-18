@@ -46,3 +46,11 @@ export async function requestPersistence(): Promise<boolean | null> {
 export async function browserStorage(): Promise<BrowserStorage> {
   return { supported: false, persisted: null, usage: null, quota: null, installed: false };
 }
+
+export async function swBuildId(): Promise<string | null> {
+  return null;
+}
+
+export async function checkForUpdate(_beforeReload?: () => Promise<void>): Promise<'reloading' | 'up-to-date' | 'unavailable'> {
+  return 'unavailable';
+}

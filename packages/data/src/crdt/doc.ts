@@ -71,7 +71,7 @@
  */
 import * as Y from 'yjs';
 import { canonicalJson } from '../filter.ts';
-import { photoPosition } from '../geo.ts';
+import { assertValidGeometry, photoPosition } from '../geo.ts';
 import { parseOsmPlaceId, randomId, type IdGenerator } from '../ids.ts';
 import { cleanCustomName, normalizeSnapshot, type PlaceSnapshotInput } from '../place.ts';
 import { MAX_COMMENT_TRANSLATIONS, MAX_TRANSLATION_CHARS, cleanCommentTr, normalizeLangTag } from '../lang.ts';
@@ -390,15 +390,40 @@ interface DocPlace {
   [unknown: string]: unknown;
 }
 
-const defaultKind = (g: { type: string }): PlaceKind => (g.type === 'Point' ? 'place' : 'zone');
+const defaultKind = (g: { type: string } | null | undefined): PlaceKind => (g?.type === 'Point' ? 'place' : 'zone');
 
-export function snapshotFromEntry(placeId: string, e: YMap): PlaceSnapshot {
-  const p = (e.get('place') ?? {}) as DocPlace;
-  const osm = parseOsmPlaceId(placeId);
+/** The geometry stored in a place object, or null when it is missing or not a valid geometry. */
+function readGeometry(p: DocPlace): PlaceGeometry | null {
   const g = p.geometry;
-  const geometry: PlaceGeometry = Array.isArray(g)
-    ? { type: 'Point', coordinates: [g[0], g[1]] }
-    : (JSON.parse(g ?? 'null') as PlaceGeometry);
+  let out: unknown;
+  if (Array.isArray(g)) out = { type: 'Point', coordinates: [g[0], g[1]] };
+  else if (typeof g === 'string') {
+    try {
+      out = JSON.parse(g);
+    } catch {
+      return null;
+    }
+  } else return null;
+  try {
+    assertValidGeometry(out as PlaceGeometry);
+  } catch {
+    return null;
+  }
+  return out as PlaceGeometry;
+}
+
+/**
+ * The place of a save entry, or null when it cannot be read (no `place`, or no valid geometry).
+ * That happens while a Yjs update that replaced the place waits for an earlier one (its deletion
+ * of the old value is applied, the new value is pending), or after a bug: readers skip it.
+ */
+export function tryReadPlace(placeId: string, e: YMap): PlaceSnapshot | null {
+  const raw = e.get('place');
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const p = raw as DocPlace;
+  const geometry = readGeometry(p);
+  if (!geometry) return null;
+  const osm = parseOsmPlaceId(placeId);
   return {
     id: placeId,
     osmType: osm?.osmType ?? null,
@@ -411,9 +436,42 @@ export function snapshotFromEntry(placeId: string, e: YMap): PlaceSnapshot {
   };
 }
 
+/** The place of a save entry; throws a clear error when it cannot be read (see `tryReadPlace`). */
+export function snapshotFromEntry(placeId: string, e: YMap): PlaceSnapshot {
+  const p = tryReadPlace(placeId, e);
+  if (!p) throw new UnreadablePlaceError(placeId);
+  return p;
+}
+
+/** The readable fields of an unreadable place, with a new geometry (repair through `updateSave`). */
+function unreadableBase(placeId: string, e: YMap, geometry: PlaceGeometry): PlaceSnapshot {
+  const raw = e.get('place');
+  const p = (typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {}) as DocPlace;
+  const osm = parseOsmPlaceId(placeId);
+  return {
+    id: placeId,
+    osmType: osm?.osmType ?? null,
+    osmId: osm?.osmId ?? null,
+    name: typeof p.name === 'string' ? p.name : '',
+    category: typeof p.category === 'string' ? p.category : null,
+    kind: p.kind === 'place' || p.kind === 'zone' ? p.kind : defaultKind(geometry),
+    edge: p.edge === 'blurred' ? 'blurred' : 'sharp',
+    geometry,
+  };
+}
+
+/** A save whose place has no readable geometry. */
+export class UnreadablePlaceError extends Error {
+  constructor(readonly placeId: string) {
+    super(`place ${placeId} has no readable geometry`);
+    this.name = 'UnreadablePlaceError';
+  }
+}
+
 /** The stored place object: defaults and the OSM identity (in the place id) left out; unknown fields kept. */
 function docPlace(s: PlaceSnapshot, prev: DocPlace = {}): DocPlace {
   const g = s.geometry;
+  assertValidGeometry(g); // never store a place without a valid geometry
   const geometry: DocPlace['geometry'] =
     g.type === 'Point' && g.coordinates.length === 2 ? [g.coordinates[0]!, g.coordinates[1]!] : JSON.stringify(g);
   const out: DocPlace = { ...prev, name: s.name, geometry };
@@ -943,7 +1001,8 @@ export class DocTx {
     const sharing = patch.sharing === undefined ? undefined : check(patch.sharing, SHARINGS, 'sharing');
     let place: PlaceSnapshot | null = null;
     if (patch.name !== undefined || patch.geometry !== undefined || patch.edge !== undefined || patch.category !== undefined) {
-      const cur = snapshotFromEntry(placeId, s);
+      // An unreadable place can still be given a geometry again (repair); otherwise the edit is refused.
+      const cur = tryReadPlace(placeId, s) ?? (patch.geometry != null ? unreadableBase(placeId, s, patch.geometry) : snapshotFromEntry(placeId, s));
       if (cur.osmType !== null && (patch.geometry !== undefined || patch.name !== undefined)) {
         throw new Error('the name and geometry of an OSM place come from OSM');
       }
@@ -990,6 +1049,22 @@ export class DocTx {
     }
     if (place) s.set('place', docPlace(place, (s.get('place') ?? {}) as DocPlace));
     this.touch(s);
+  }
+
+  /**
+   * Writes back the place of a save whose place cannot be read (`tryReadPlace` null), from its
+   * last known value (the projection). Does nothing when the place is readable. Not an edit of the
+   * save (`updatedAt` unchanged). Returns whether it wrote.
+   */
+  repairPlace(placeId: string, place: PlaceSnapshot): boolean {
+    const s = this.save(placeId);
+    if (tryReadPlace(placeId, s)) return false;
+    const snap = normalizeSnapshot(place);
+    if (snap.id !== placeId) throw new Error(`repair of ${placeId} with ${snap.id}`);
+    const raw = s.get('place');
+    const prev = (typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {}) as DocPlace;
+    s.set('place', docPlace(snap, prev));
+    return true;
   }
 
   setSaveTags(placeId: string, tagIds: readonly string[], mainTagId?: string | null): void {

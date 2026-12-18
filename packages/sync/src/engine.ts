@@ -27,7 +27,7 @@ import { saveIdFor, type DataStore } from '@triangulair/data';
 import { HttpsReadOnlyAdapter, fetchHighestIndex, type StorageAdapter } from '@triangulair/storage';
 import { ContactBook, type Contact, type SharePolicy } from './contacts.ts';
 import type { DeviceEntry, EntrySigner, TrustContext } from './devices.ts';
-import { DeviceRevokedError, classifyError, type SyncProblem } from './errors.ts';
+import { DeviceRevokedError, classifyError, tagStage, type SyncProblem } from './errors.ts';
 import type { SyncLimits } from './limits.ts';
 import { OwnSync, keyPath, type OwnSyncOptions, type PreviousVaultKey, type PublishReport, type PullResult } from './own.ts';
 import { FriendReader, READ_MAJORS, type FriendReport } from './reader.ts';
@@ -520,7 +520,7 @@ export class SyncEngine {
         report.pulled = await this.own.pull();
       } catch (e) {
         ownOk = false;
-        fail('own', e, 'own');
+        fail('own', tagStage(e, 'read my storage'), 'own');
         if (e instanceof DeviceRevokedError) {
           // Stop here: nothing more is read or decrypted on a device declared lost (R-05).
           try {
@@ -610,7 +610,7 @@ export class SyncEngine {
         // Quota full: the text went out, the photos wait (spec "Error cases").
         if (report.own.photos.quota !== undefined) fail('own', report.own.photos.quota, 'own');
       } catch (e) {
-        fail('own', e, 'own');
+        fail('own', tagStage(e, 'publish'), 'own');
       }
     }
     // My devices sync my photos (the ones a pull did not meet: bounded per pass).

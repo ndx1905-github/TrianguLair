@@ -24,6 +24,8 @@ import { formatBytes, friendNote, noteHref, ownNote, quotaTips, spaceRows } from
 import { CorsHint } from '../pwa/CorsHint';
 import { usePullToRefresh } from '../sync/usePullToRefresh';
 import { useSync } from '../sync/SyncProvider';
+import { useMaybeData } from '../data/DataProvider';
+import { RELEASE_VERSION } from '../version';
 
 function SyncScreen() {
   const c = useUiColors();
@@ -62,6 +64,10 @@ function SyncScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ctl, spaceKey]);
 
+  // Saves whose place could not be read: hidden, never deleted (DataStore.repairPlaces).
+  const data = useMaybeData();
+  const unreadable = data ? data.store.unreadablePlaces().length : 0;
+
   return (
     <View style={[styles.root, { backgroundColor: c.background }]}>
       <ScreenHeader title={t('sync.title')} onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
@@ -71,6 +77,14 @@ function SyncScreen() {
         testID="sync-status"
       >
         <View style={styles.column}>
+          {unreadable > 0 && (
+            <View style={{ gap: 4 }} testID="sync-unreadable">
+              <Banner tone="info">{t('sync.unreadable', { count: unreadable })}</Banner>
+              <Text style={[styles.muted, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
+                {t('sync.unreadableHelp')}
+              </Text>
+            </View>
+          )}
           <SectionTitle>{t('sync.mine')}</SectionTitle>
           {!cfg ? (
             <Text style={[styles.muted, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
@@ -105,7 +119,7 @@ function SyncScreen() {
                   {status.problem?.kind === 'unreachable' && <CorsHint who="own" />}
                   {status.problem?.detail && note.tone !== 'info' && (
                     <Text style={[styles.muted, { color: c.textMuted, fontSize: 13 }]} maxFontSizeMultiplier={2} selectable testID="sync-problem-detail">
-                      {t('sync.detail', { detail: status.problem.detail })}
+                      {t('sync.detail', { detail: `${status.problem.detail} · v${RELEASE_VERSION}` })}
                     </Text>
                   )}
                   {note.id === 'quota' &&
