@@ -117,6 +117,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
         // Items in the trash for more than 30 days leave for good (spec "Editing and deleting"; the launch pass
         // publishes the purge to my other devices).
         purgeExpired(app.store);
+        // Saves whose place cannot be read (no valid geometry): restored from their last known place,
+        // else hidden (never deleted) and counted in Sync ("N unreadable places ignored").
+        try {
+          app.store.repairPlaces();
+        } catch (e) {
+          console.warn('Could not check for unreadable places', e);
+        }
         // The first launch's data is saved at once, not after the usual short delay: a page reloaded
         // or closed meanwhile kept "demo-seeded" but lost what it was set for (seen as an empty map).
         if (firstLaunch) void app.flush().catch(() => {});

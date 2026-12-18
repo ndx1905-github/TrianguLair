@@ -17,8 +17,12 @@
  * EXPO_PUBLIC_LINK_ORIGIN=https://links.example.net sets the address of the links the app hands
  * out (src/config.ts LINK_ORIGIN) and the matching Android App Links and iOS Associated Domains.
  * app.json holds the placeholder example.org: use a domain you control.
+ *
+ * TL_RELEASE_VERSION=0.9.0-beta.31 sets the version shown in Settings (default: the newest released
+ * section of CHANGELOG.md; scripts/release-version.cjs).
  */
 const { webBase } = require('./scripts/web-base.cjs');
+const { releaseVersion } = require('./scripts/release-version.cjs');
 
 function withLinkHost(config) {
   const origin = process.env.EXPO_PUBLIC_LINK_ORIGIN;
@@ -40,6 +44,8 @@ function withLinkHost(config) {
 
 module.exports = ({ config }) => {
   config = withLinkHost(config);
+  // The full release version (0.9.0-beta.31), shown in Settings: scripts/release-version.cjs.
+  config = { ...config, extra: { ...(config.extra ?? {}), releaseVersion: releaseVersion(config.version) } };
   const base = webBase();
   if (base) config = { ...config, experiments: { ...(config.experiments ?? {}), baseUrl: base } };
   if (process.env.TL_FREE_SIGNING !== '1') return config;

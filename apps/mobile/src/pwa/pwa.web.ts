@@ -19,6 +19,7 @@ const UPDATE_CHECK_MS = 60 * 60_000;
 
 let state: PwaState = { registered: false, updateReady: false };
 let waiting: ServiceWorker | null = null;
+let registration: ServiceWorkerRegistration | null = null;
 let started = false;
 let reloading = false;
 const listeners = new Set<() => void>();
@@ -66,6 +67,7 @@ export function startPwa(): void {
   const register = async () => {
     try {
       const reg = await navigator.serviceWorker.register(`${BASE}/sw.js`, { scope: `${BASE}/` });
+      registration = reg;
       set({ registered: true });
       track(reg);
       const check = () => void reg.update().catch(() => {});
@@ -139,4 +141,54 @@ export async function browserStorage(): Promise<BrowserStorage> {
     (typeof window !== 'undefined' && window.matchMedia?.('(display-mode: standalone)').matches) ||
     (typeof navigator !== 'undefined' && (navigator as { standalone?: boolean }).standalone === true);
   return { supported: !!s?.persist, persisted, usage, quota, installed: !!standalone };
+}
+
+/** The build id of the service worker that controls this page (`TL_PWA.version` in sw.js), or null. */
+export async function swBuildId(): Promise<string | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
+  const sw = navigator.serviceWorker.controller;
+  if (!sw) return null;
+  return new Promise((resolve) => {
+    const ch = new MessageChannel();
+    const timer = setTimeout(() => resolve(null), 3000);
+    ch.port1.onmessage = (e: MessageEvent) => {
+      clearTimeout(timer);
+      const v = (e.data as { version?: unknown } | null)?.version;
+      resolve(typeof v === 'string' ? v : null);
+    };
+    sw.postMessage({ type: 'version' }, [ch.port2]);
+  });
+}
+
+/**
+ * "Check for an update": asks the server for a new service worker now; when one is (or already
+ * was) waiting, switches to it and reloads (`applyUpdate`). 'up-to-date': nothing new;
+ * 'unavailable': no service worker (not a PWA build, private window...).
+ */
+export async function checkForUpdate(beforeReload?: () => Promise<void>): Promise<'reloading' | 'up-to-date' | 'unavailable'> {
+  const reg = registration;
+  if (!PWA_ENABLED || !reg) return 'unavailable';
+  if (!waiting) {
+    try {
+      await reg.update();
+    } catch {
+      return 'unavailable';
+    }
+    const sw = reg.installing;
+    if (sw) {
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          if (sw.state === 'installed' || sw.state === 'redundant' || sw.state === 'activated') resolve();
+        };
+        sw.addEventListener('statechange', done);
+        setTimeout(resolve, 30_000);
+        done();
+      });
+    }
+    if (reg.waiting && navigator.serviceWorker.controller) waiting = reg.waiting;
+  }
+  if (!waiting) return 'up-to-date';
+  set({ updateReady: true });
+  await applyUpdate(beforeReload);
+  return 'reloading';
 }

@@ -20,4 +20,9 @@ export const pwaFr: Messages = {
   'pwa.cors.own': 'Dans la version web, cela peut aussi vouloir dire que votre stockage n’autorise pas cette adresse (CORS). Les apps pour téléphone n’en ont pas besoin.',
   'pwa.cors.friend': 'Dans la version web, son stockage doit autoriser cette adresse (CORS) ; les apps pour téléphone n’en ont pas besoin.',
   'pwa.cors.guide': 'Comment l’autoriser',
+  'settings.version': 'Version {version}',
+  'settings.swBuild': 'Build de l’app web : {build}',
+  'settings.checkUpdate': 'Rechercher une mise à jour',
+  'settings.upToDate': 'Vous avez la dernière version.',
+  'settings.updateUnavailable': 'Impossible de rechercher une mise à jour ici.',
 };

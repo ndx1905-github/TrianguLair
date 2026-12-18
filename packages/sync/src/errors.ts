@@ -91,7 +91,9 @@ const P = (
  * unreachable".
  */
 export function classifyError(e: unknown, about: 'own' | 'friend', online = true): SyncProblem {
-  const detail = e instanceof Error ? `${e.name}: ${e.message}`.slice(0, 300) : String(e).slice(0, 300);
+  const stage = stageOf(e);
+  const base = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+  const detail = (stage ? `[${stage}] ${base}` : base).slice(0, 300);
   const friend = about === 'friend';
   if (e instanceof DeviceRevokedError) {
     return P('device-revoked', false, true, 'Remote wipe (Loss and theft)', 'This device was declared lost.', detail);
@@ -165,4 +167,32 @@ export function classifyError(e: unknown, about: 'own' | 'friend', online = true
     return online ? P('unreachable', true, false, 'My storage unreachable', '', detail) : P('offline', true, false, 'No network', 'Offline', detail);
   }
   return P('bug', false, false, '—', 'Sync error', detail);
+}
+
+const STAGE = Symbol.for('triangulair.syncStage');
+
+/** The sync stage an error was raised in (`withStage`, innermost wins), or null. */
+export function stageOf(e: unknown): string | null {
+  if (typeof e !== 'object' || e === null) return null;
+  const v = (e as Record<symbol, unknown>)[STAGE];
+  return typeof v === 'string' ? v : null;
+}
+
+/** Marks an error with the sync stage it was raised in, unless an inner stage already did. */
+export function tagStage<E>(e: E, stage: string): E {
+  if (typeof e === 'object' && e !== null && stageOf(e) === null && Object.isExtensible(e)) {
+    Object.defineProperty(e, STAGE, { value: stage, enumerable: false, configurable: true });
+  }
+  return e;
+}
+
+/** Runs `fn`; an error it throws says which stage failed (shown in the sync error detail). */
+export function withStage<T>(stage: string, fn: () => T): T {
+  try {
+    const out = fn();
+    if (out instanceof Promise) return out.catch((e: unknown) => Promise.reject(tagStage(e, stage))) as T;
+    return out;
+  } catch (e) {
+    throw tagStage(e, stage);
+  }
 }

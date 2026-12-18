@@ -7,12 +7,15 @@
 import * as Y from 'yjs';
 import type { SqlDriver } from './driver/types.ts';
 import { randomId, type IdGenerator } from './ids.ts';
-import type { PlaceSnapshotInput } from './place.ts';
+import { normalizeSnapshot, type PlaceSnapshotInput } from './place.ts';
 import {
   createDataDoc,
   DocTx,
   healDoc,
   loadDataDoc,
+  saveEntry,
+  savePlaceIds,
+  tryReadPlace,
   type DataDoc,
   type EditContext,
   type ListInput,
@@ -84,6 +87,8 @@ export class DataStore {
   private readonly ctx: EditContext;
   private readonly compactEvery: number;
   private chunks = 0;
+  /** Places of my saves the projection could not read (see `unreadablePlaces`). */
+  private readonly unreadable = new Set<string>();
 
   private constructor(repo: Repository, doc: DataDoc | null, actor: string | undefined, ctx: EditContext, compactEvery: number) {
     this.repo = repo;
@@ -124,7 +129,7 @@ export class DataStore {
       if (count === 0 || meta('projection_version') !== String(PROJECTION_VERSION) || !meta('projected_heads')) {
         // New store, new projection code, or projection state lost (repair,
         // or a write outside DataStore): load the document and rebuild.
-        projectAll(store.doc, repo);
+        projectAll(store.doc, repo, store.unreadable);
         store.recordHeads();
       }
       // Otherwise the projection is current: chunks and projected heads are
@@ -196,8 +201,8 @@ export class DataStore {
     try {
       this.repo.transaction(() => {
         this.repo.db.run(`INSERT INTO doc_chunks (kind, bytes) VALUES ('incremental', ?)`, [chunk]);
-        if (out.touched.saves.size > FULL_PROJECTION_SAVES) projectAll(doc, this.repo);
-        else projectChanges(doc, this.repo, out.touched);
+        if (out.touched.saves.size > FULL_PROJECTION_SAVES) projectAll(doc, this.repo, this.unreadable);
+        else projectChanges(doc, this.repo, out.touched, this.unreadable);
         this.recordHeads();
       });
     } catch (e) {
@@ -246,16 +251,86 @@ export class DataStore {
     return sinceStateVector ? Y.encodeStateAsUpdate(this.doc, sinceStateVector) : Y.encodeStateAsUpdate(this.doc);
   }
 
-  /** Applies a Yjs update exported by another device with `exportDoc(stateVector)`. */
-  importChanges(bytes: Uint8Array): void {
+  /**
+   * Applies Yjs updates exported by another device with `exportDoc(stateVector)`. Several updates
+   * (my other devices' deltas) are merged and applied at once, so their order does not matter: a
+   * delta applied before the one it builds on would apply its deletions (e.g. the old value of a
+   * zone's `place`) while its new values wait, leaving the save without a place in between.
+   */
+  importChanges(bytes: Uint8Array | readonly Uint8Array[]): void {
+    const list = bytes instanceof Uint8Array ? [bytes] : [...bytes];
+    if (list.length === 0) return;
+    const update = list.length === 1 ? list[0]! : Y.mergeUpdates(list);
     const doc = this.doc;
     const extra: Uint8Array[] = [];
     this.apply(() => {
-      Y.applyUpdate(doc, bytes, 'remote');
+      Y.applyUpdate(doc, update, 'remote');
       // Structs waiting for missing dependencies are not in the update event; keep the raw bytes for them.
-      if (doc.store.pendingStructs !== null || doc.store.pendingDs !== null) extra.push(bytes);
+      if (doc.store.pendingStructs !== null || doc.store.pendingDs !== null) extra.push(update);
       healDoc(doc);
     }, extra);
+  }
+
+  /**
+   * Places of my saves that cannot be read (no valid geometry) as of the last projection: they are
+   * left as last projected, or hidden when never projected. Never deleted.
+   */
+  unreadablePlaces(): string[] {
+    return [...this.unreadable].sort();
+  }
+
+  /**
+   * Repair on load: every save of mine whose place cannot be read gets back its last known place
+   * (the projection, `saves.place_snapshot`) written into the document, so it syncs again; one with
+   * no known place stays hidden (not deleted). Nothing is written while the document waits for
+   * missing updates (the value may be on its way). Loads the document.
+   */
+  repairPlaces(): { restored: string[]; hidden: string[] } {
+    const doc = this.doc;
+    const restored: string[] = [];
+    const hidden: string[] = [];
+    const broken = savePlaceIds(doc).filter((id) => {
+      const e = saveEntry(doc, id);
+      return e !== null && tryReadPlace(id, e) === null;
+    });
+    if (broken.length === 0) {
+      this.unreadable.clear();
+      return { restored, hidden };
+    }
+    const waiting = doc.store.pendingStructs !== null || doc.store.pendingDs !== null;
+    const known = new Map<string, PlaceSnapshot>();
+    for (const id of broken) {
+      const prev = waiting ? null : this.lastKnownPlace(id);
+      if (prev) known.set(id, prev);
+      else hidden.push(id);
+    }
+    if (known.size) {
+      try {
+        this.change((tx) => {
+          for (const [id, p] of known) if (tx.repairPlace(id, p)) restored.push(id);
+        }, 'repair places');
+      } catch (e) {
+        console.warn('Could not restore unreadable places', e);
+        hidden.push(...known.keys());
+        restored.length = 0;
+      }
+    }
+    this.unreadable.clear();
+    for (const id of hidden) this.unreadable.add(id);
+    if (restored.length || hidden.length) console.warn(`Unreadable places: ${restored.length} restored, ${hidden.length} hidden`);
+    return { restored: restored.sort(), hidden: hidden.sort() };
+  }
+
+  /** The last place projected for my save on `placeId` (a valid snapshot), or null. */
+  private lastKnownPlace(placeId: string): PlaceSnapshot | null {
+    const r = this.repo.db.get<{ snap: string | null }>(`SELECT place_snapshot AS snap FROM saves WHERE id = ?`, [this.saveId(placeId)]);
+    if (!r?.snap) return null;
+    try {
+      const s = JSON.parse(r.snap) as Omit<PlaceSnapshot, 'id' | 'osmType' | 'osmId'>;
+      return normalizeSnapshot({ id: placeId, name: s.name, category: s.category, kind: s.kind, edge: s.edge, geometry: s.geometry });
+    } catch {
+      return null;
+    }
   }
 
   /** My state vector (what I have), to ask another device for what I miss. Replaces Automerge heads. */
@@ -298,7 +373,7 @@ export class DataStore {
   /** Rebuilds the whole projection from the document (repair tool). */
   reproject(): void {
     this.repo.transaction(() => {
-      projectAll(this.doc, this.repo);
+      projectAll(this.doc, this.repo, this.unreadable);
       this.recordHeads();
     });
   }

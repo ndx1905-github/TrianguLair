@@ -74,7 +74,7 @@ import { packHash } from '@triangulair/crypto';
 import { INDEX_PATH, NotFound, PUBLIC_LISTS_PATH, PreconditionFailed, fetchSnapshot, type StorageAdapter } from '@triangulair/storage';
 import { audienceOf, computeAudiences, fingerprint, recipientBytes, type Audience } from './audience.ts';
 import { OWN_ANCHOR_STEP, laterAnchor, mergeBooks, sameRecords, type ContactBook } from './contacts.ts';
-import { DeviceRevokedError, NeedsKeyError, PayloadError, classifyError } from './errors.ts';
+import { DeviceRevokedError, NeedsKeyError, PayloadError, classifyError, withStage } from './errors.ts';
 import { MAX_FEATURES_PER_PACK, featureFor, featureHash, parsePlaces, placesCollection, readOwnItems, zOrder, type PlaceFeature } from './features.ts';
 import { resolveLimits, type SyncLimits } from './limits.ts';
 import { planPacks, type DesiredItem, type ExistingPack } from './planner.ts';
@@ -532,8 +532,10 @@ export class OwnSync {
         updates.push(update);
       }
     }
-    // Merge my other devices' changes (Yjs updates commute; duplicates are no-ops).
-    for (const u of updates) this.store.importChanges(u);
+    // Merge my other devices' changes, all at once: the index lists them by hash, not in the order they
+    // were written, and a delta applied before the one it builds on leaves a replaced value (a zone's
+    // edited shape) deleted with its new value pending.
+    if (updates.length) withStage('merge my document', () => this.store.importChanges(updates));
     res.imported = updates.length;
     if (updates.length) res.importedFrom = index.device_cert.device;
     if (this.o.media) {
@@ -762,7 +764,7 @@ export class OwnSync {
       // The vault first (R-09): my other devices compute their audiences from it, so a removed
       // contact must reach it before anything else is published.
       await this.pushVault();
-      const items = readOwnItems(this.store.repo);
+      const items = withStage('collect my places', () => readOwnItems(this.store.repo));
       const audiences = this.audiences(items);
       // Photos first (they must be uploaded before the packs that reference them are sealed); a full
       // storage only makes them wait: the text is published anyway (spec "Error cases", quota full).
@@ -1275,7 +1277,7 @@ export class OwnSync {
 
 
     // Public lists (plaintext).
-    const publicFile = buildPublicLists(repo, items, { owner: this.owner, tagNames: this.book.publicTagNames(), ...(this.o.author && { author: this.o.author }) });
+    const publicFile = withStage('public lists', () => buildPublicLists(repo, items, { owner: this.owner, tagNames: this.book.publicTagNames(), ...(this.o.author && { author: this.o.author }) }));
     const pub = publicFile ? publicEntry(publicFile, PUBLIC_LISTS_NAME) : undefined;
     const publicChanged = (pub?.hash ?? null) !== (prev?.public?.hash ?? null);
 

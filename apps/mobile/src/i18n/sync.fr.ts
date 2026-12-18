@@ -161,4 +161,6 @@ export const syncFr: Messages = {
   'contacts.colorA11y': 'Couleur de {name} : {color}',
   'contacts.colorDefault': 'par défaut',
   'contacts.colorReset': 'Revenir à la couleur par défaut',
+  'sync.unreadable': { one: '{count} lieu illisible ignoré', other: '{count} lieux illisibles ignorés' },
+  'sync.unreadableHelp': 'Leur forme n’a pas pu être lue : ils restent masqués (rien n’est supprimé) et le reste continue de se synchroniser.',
 };

@@ -152,6 +152,7 @@ jobs:
       - name: Build for a sub-path and for the root
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
+          TL_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           mkdir -p ../../build/web
           build() { # <base path> <zip name>
@@ -197,6 +198,7 @@ jobs:
       - name: Build the archive
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
+          TL_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         run: npm run build:nextcloud -- --version "$VERSION"
       # Optional, later: the app store's signature of the archive. Runs only when a repository secret
       # NC_APP_SIGNING_KEY holds the app's private key (PEM, from the app store's certificate
