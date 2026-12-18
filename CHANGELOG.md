@@ -8,6 +8,11 @@ All notable changes to TrianguLair are listed here. The format follows
 ## [Unreleased]
 
 - **Community maps** ("cartes communautaires"), Wikipedia-style: "New community map" (Friends › Community maps) gives a link and QR code; anyone with it can follow the map (its places show like friends' places, with every contributor's review under their pseudonym, the map's tags in my filters, a ring on the pins, "Add to my places") and contribute under a pseudonym once the creator or a moderator opens their request: add places ("In the map …" when adding, with "Add my review" instead of a duplicate), edit name, position, tags and OpenStreetMap link, review. Every change is signed by its author (their own feed on their own storage, sealed to the map key) and listed in each place's history; the creator and moderators can undo someone's contributions (all, or since a date), exclude them, restore, and make a new invitation link that stops the old one. Nothing is deleted; no real time (changes and moderation arrive at the next sync).
+
+## [0.9.0-beta.32] - 2026-12-18
+
+Fix: sync no longer fails on another device after editing a zone shape; an unreadable place never blocks sync again; version and update check in Settings.
+
 - **Fix: sync failing every time after zone shape edits on another device** ("null is not an object (evaluating 't.type')"): my other devices' changes are now merged all at once (they were applied in hash order, and a later shape edit applied first left the zone without a place); an unreadable place no longer blocks the sync (skipped, restored from its last known shape or hidden and reported as "N unreadable places ignored"); sync error details name the failed stage and the app version; Settings shows the full version, the web app's build and "Check for an update".
 
 ## [0.9.0-beta.31] - 2026-12-17
