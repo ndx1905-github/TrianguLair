@@ -18,10 +18,11 @@ import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import type { AppTag } from '../places/model';
 import { useAppState } from '../state/AppState';
+import { BulkToMap, useWritableMaps } from '../community/BulkToMap';
 import { TagPicker } from './TagPicker';
 import { Button, Pill, Segmented } from './ui';
 
-type Panel = 'none' | 'delete' | 'list' | 'tag' | 'status';
+type Panel = 'none' | 'delete' | 'list' | 'tag' | 'status' | 'community';
 
 const NONE: readonly string[] = [];
 const STATUSES: (SaveStatus | null)[] = ['to_try', 'tried', 'favorite', null];
@@ -54,6 +55,7 @@ export function BulkBar({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const lists = useMemo(() => repo.lists().filter((l) => l.deletedAt == null), [repo, version]);
   const n = mine.length;
+  const communityMaps = useWritableMaps();
   const disabled = n === 0;
 
   const run = (edit: BulkEdit) => mutate((s) => s.bulkEdit(mine, edit));
@@ -165,6 +167,12 @@ export function BulkBar({
           </View>
         </View>
       )}
+      {panel === 'community' && (
+        <View style={styles.panel}>
+          {skippedNote}
+          <BulkToMap placeIds={mine} onDone={onDone} />
+        </View>
+      )}
       <View style={styles.actions}>
         <Button kind="danger" label={t('bulk.delete', { count: n })} onPress={() => toggle('delete')} disabled={disabled} testID="bulk-delete" />
         <Button kind="secondary" label={t('bulk.toList')} onPress={() => toggle('list')} disabled={disabled} testID="bulk-to-list" />
@@ -180,6 +188,9 @@ export function BulkBar({
           disabled={disabled}
           testID="bulk-osm-link"
         />
+        {communityMaps.length > 0 && (
+          <Button kind="secondary" label={t('community.bulk.button')} onPress={() => toggle('community')} disabled={disabled} testID="bulk-community" />
+        )}
       </View>
       {disabled && friends > 0 ? skippedNote : null}
     </View>

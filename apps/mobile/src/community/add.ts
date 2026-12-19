@@ -10,6 +10,7 @@ import type { NewPlaceInput } from '@triangulair/sync';
 import type { Candidate, SaveForm } from '../places/add';
 import type { AppTag } from '../places/model';
 import { detectLanguageLocally } from '../translation/detect';
+import { communityTags } from './fromMine';
 
 /** The OSM place id of a candidate (`osm:node/123`), or null for a point placed by hand. */
 export function candidateOsmId(c: Pick<Candidate, 'ref'>): string | null {
@@ -17,7 +18,6 @@ export function candidateOsmId(c: Pick<Candidate, 'ref'>): string | null {
 }
 
 export function communityPlaceInput(c: Candidate, form: SaveForm, tags: readonly AppTag[]): NewPlaceInput {
-  const byId = new Map(tags.map((t) => [t.id, t]));
   const osm = candidateOsmId(c);
   const comment = form.comment.trim();
   const lang = comment ? detectLanguageLocally(comment) : null;
@@ -26,12 +26,7 @@ export function communityPlaceInput(c: Candidate, form: SaveForm, tags: readonly
     geometry: { type: 'Point', coordinates: [c.lon, c.lat] },
     ...(c.osmCategory && { category: c.osmCategory }),
     ...(osm && { osm }),
-    tags: form.tagIds.flatMap((id) => {
-      const t = byId.get(id);
-      if (!t) return [];
-      const parent = t.parentId ? byId.get(t.parentId)?.name : undefined;
-      return [{ name: t.name, color: t.color, ...(t.icon !== 'fallback' && { icon: t.icon }), ...(parent && { parent }) }];
-    }),
+    tags: communityTags(form.tagIds, tags),
     ...((comment || form.rating) && { review: { ...(comment && { comment }), ...(lang && { lang }), ...(form.rating && { rating: form.rating }) } }),
   };
 }
