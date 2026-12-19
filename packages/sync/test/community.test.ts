@@ -175,6 +175,43 @@ describe('community maps between several identities', () => {
     expect(cached(late, mapId).size).toBe(0);
   });
 
+  it('links my places to their copies, and withdraws my contribution (place removed, or kept when others reviewed it)', async () => {
+    const mapId = await c.engine.communities.create('Lyon', 'Admin');
+    await sync(c);
+    const link = c.engine.communities.linkOf(mapId);
+    await a.engine.communities.subscribe(link);
+    expect(await c.engine.communities.acceptJoin(await a.engine.communities.join(mapId, 'Alice'))).toMatchObject({ already: false });
+    await sync(c, a);
+
+    // Alice adds two of her places; the links stay in her document (every device of hers).
+    const p1 = a.engine.communities.addPlace(mapId, { name: 'Alone', geometry: POINT(4.8, 45.7), tags: [{ name: 'Bar' }], review: { comment: 'mine', rating: 4 } });
+    const p2 = a.engine.communities.addPlace(mapId, { name: 'Shared', geometry: POINT(4.81, 45.71), tags: [{ name: 'Bar' }], review: { comment: 'mine too' } });
+    a.engine.communities.setLink(mapId, 'local:myplace01', { p: p1, via: 'added', at: new Date(clock).toISOString(), tags: ['Bar'], review: { comment: 'mine', rating: 4 } });
+    a.engine.communities.setLink(mapId, 'local:myplace02', { p: p2, via: 'added', at: new Date(clock).toISOString(), tags: ['Bar'] });
+    expect(a.engine.communities.linksOf('local:myplace01')).toEqual([{ map: mapId, p: p1, via: 'added', at: expect.any(String), tags: ['Bar'], review: { comment: 'mine', rating: 4 } }]);
+    expect([...a.engine.communities.linksIn(mapId).keys()].sort()).toEqual(['local:myplace01', 'local:myplace02']);
+    a.store.editCommunity({ [mapId]: { 'ln:local:broken01': '{not json' } });
+    expect(a.engine.communities.linksOf('local:broken01')).toEqual([]);
+    // Links are never published: the feed carries operations only.
+    await sync(a, c);
+    tick();
+    c.engine.communities.review(mapId, p2, { comment: 'creator likes it' });
+    await sync(c, a);
+
+    // Nobody else touched p1: it disappears. p2 has the creator's review: it stays, without mine and my tag.
+    expect(a.engine.communities.withdraw(mapId, p1)).toBe('removed');
+    expect(a.engine.communities.withdraw(mapId, p2)).toBe('kept');
+    a.engine.communities.setLink(mapId, 'local:myplace01', null);
+    expect(a.engine.communities.linksOf('local:myplace01')).toEqual([]);
+    await sync(a, c);
+    const v = c.engine.communities.view(mapId);
+    expect(v.places.has(p1)).toBe(false);
+    const kept = v.places.get(p2)!;
+    expect(kept.reviews.map((r) => r.comment)).toEqual(['creator likes it']);
+    expect(kept.tags).toEqual([]);
+    expect(cached(c, mapId).has(p1)).toBe(false);
+  });
+
   it('privacy: my community feed carries community operations only, never my personal places, and the map never shows them', async () => {
     // A personal map with private and shared places, comments, tags and a list, some at the very
     // place the community map has (same OSM object) and some next to it.

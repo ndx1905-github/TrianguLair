@@ -125,6 +125,33 @@ export interface PlacePatch {
   osm?: string | null;
 }
 
+/** One of my own places, also in a community map (`Communities.linksOf`). */
+export interface MyPlaceLink {
+  map: string;
+  /** The place of the map. */
+  p: string;
+  via: 'added' | 'review';
+  at: string;
+  tags: string[];
+  /** The review I pushed last (comment, rating), to tell an edit made in the map. */
+  review?: { comment?: string; rating?: Rating };
+}
+
+const LINK_PREFIX = 'ln:';
+
+function parseLink(map: string, v: string): MyPlaceLink | null {
+  try {
+    const o = JSON.parse(v) as Record<string, unknown>;
+    if (typeof o.p !== 'string' || !o.p || (o.via !== 'added' && o.via !== 'review') || typeof o.at !== 'string') return null;
+    const tags = Array.isArray(o.tags) ? o.tags.filter((x): x is string => typeof x === 'string') : [];
+    const r = o.review as Record<string, unknown> | undefined;
+    const review = r && typeof r === 'object' ? { ...(typeof r.comment === 'string' && r.comment && { comment: r.comment }), ...([1, 2, 3, 4, 5].includes(r.rating as number) && { rating: r.rating as Rating }) } : undefined;
+    return { map, p: o.p, via: o.via, at: o.at, tags, ...(review && { review }) };
+  } catch {
+    return null;
+  }
+}
+
 export class CommunityError extends Error {
   constructor(
     readonly code: 'unknown-map' | 'no-storage' | 'not-allowed' | 'bad-request' | 'old-link' | 'no-place' | 'gone' | 'self',
@@ -499,6 +526,76 @@ export class Communities {
   /** "This place is already in the map": the duplicate of a place I am about to add, or null. */
   duplicate(id: string, c: DuplicateCandidate): CommunityPlace | null {
     return findCommunityDuplicate(this.view(id).places.values(), c)?.place ?? null;
+  }
+
+  // ------------------------------------------------------------------ my places in a map
+
+  /**
+   * Links from one of my own places to its copy in my community maps ("Also in the map …"): kept in
+   * the map's entry of my document under `ln:<my place id>` (all my devices), never published.
+   * `via`: I added the place there, or it was already there and I left my review on it. `tags`: the
+   * tag names I pushed (an update removes those I no longer have). `review`: the review I pushed
+   * (my comment there is independent once I edit it in the map).
+   */
+  linksOf(placeId: string): MyPlaceLink[] {
+    const out: MyPlaceLink[] = [];
+    for (const [map, e] of Object.entries(this.o.store.communities())) {
+      const v = e[`${LINK_PREFIX}${placeId}`];
+      const link = typeof v === 'string' ? parseLink(map, v) : null;
+      if (link) out.push(link);
+    }
+    return out;
+  }
+
+  /** Every link of one map (my place id → link). */
+  linksIn(id: string): Map<string, MyPlaceLink> {
+    const out = new Map<string, MyPlaceLink>();
+    const e = this.o.store.community(id) ?? {};
+    for (const [k, v] of Object.entries(e)) {
+      if (!k.startsWith(LINK_PREFIX) || typeof v !== 'string') continue;
+      const link = parseLink(id, v);
+      if (link) out.set(k.slice(LINK_PREFIX.length), link);
+    }
+    return out;
+  }
+
+  /** Records (or, with null, forgets) the link between my place and a place of the map. */
+  setLink(id: string, placeId: string, link: Omit<MyPlaceLink, 'map'> | null): void {
+    this.need(id);
+    const key = `${LINK_PREFIX}${placeId}`;
+    if (key.length > 200) throw new CommunityError('bad-request', 'community: place id too long');
+    const value = link ? JSON.stringify({ p: link.p, via: link.via, at: link.at, tags: link.tags.slice(0, 64), ...(link.review && { review: link.review }) }) : null;
+    this.o.store.editCommunity({ [id]: { [key]: value } });
+  }
+
+  /**
+   * "Remove from the map": takes my contribution to a place back. A place I added that nobody else
+   * touched (no review, edit or tag of anyone else counted) disappears: my operations on it leave my
+   * document, so my next feed no longer has them. Otherwise the place stays and only my review and
+   * the tags I set on it are withdrawn (new operations, in the history like any other).
+   */
+  withdraw(id: string, p: string): 'removed' | 'kept' {
+    const l = this.need(id);
+    const me = this.o.me();
+    const s = this.merge(l, this.st(id));
+    const pl = s.places.get(p);
+    if (!pl) throw new CommunityError('no-place', 'community: no such place');
+    const others = (s.history.get(p) ?? []).some((h) => h.by !== me && !h.ignored);
+    if (pl.created.by === me && !others) {
+      const patch: Record<string, null> = {};
+      for (const op of l.ops) if (op.p === p) patch[`o:${op.id}`] = null;
+      this.o.store.editCommunity({ [id]: patch });
+      this.project(id);
+      return 'removed';
+    }
+    this.canWrite(l);
+    const ops: CommunityOp[] = [];
+    if (pl.reviews.some((r) => r.member === me)) ops.push(this.reviewOp(p, {}));
+    const myTags = new Map<string, boolean>();
+    for (const op of l.ops) if (op.p === p && op.t === 'tag') myTags.set(op.tag.name, op.on);
+    for (const tag of pl.tags) if (myTags.get(tag.name) === true) ops.push({ ...this.opBase(p), t: 'tag', tag: { name: tag.name }, on: false });
+    if (ops.length) this.writeOps(id, ops);
+    return 'kept';
   }
 
   /**

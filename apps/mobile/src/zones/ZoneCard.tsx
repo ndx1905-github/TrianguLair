@@ -5,6 +5,7 @@ import type { AreaGeometry, SavePatch } from '@triangulair/data';
 import type { LineString, MultiLineString } from 'geojson';
 
 import { PlaceCard } from '../components/PlaceCard';
+import { MyPlaceInMaps } from '../components/MyPlaceInMaps';
 import { SaveEditor, type SaveFields } from '../components/SaveEditor';
 import { Button, SectionTitle } from '../components/ui';
 import { useData } from '../data/DataProvider';
@@ -182,6 +183,7 @@ export function ZoneCard({ placeId, onClose, onDeleted, onOpenPlace }: Props) {
             // Typing only updates the field; the comment is saved when the field is left.
             if (save && text !== save.comment) mutate((st) => st.updateSave(placeId, { comment: text }));
           }} />
+          <MyPlaceInMaps placeId={placeId} />
           {!place.osmType && isEditableGeometry(place.geometry) && (
             // My own zone (not one from OSM): its shape can be changed in the zone editor.
             <View style={{ marginTop: 16 }}>

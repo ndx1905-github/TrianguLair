@@ -125,6 +125,7 @@ export {
   type NewPlaceInput,
   type PlacePatch,
   type CommunitiesOptions,
+  type MyPlaceLink,
 } from './community/service.ts';
 export {
   mergeCommunity,
