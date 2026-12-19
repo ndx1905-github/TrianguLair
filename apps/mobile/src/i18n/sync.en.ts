@@ -101,7 +101,7 @@ export const syncEn: Messages = {
   'wn.type.statuses': 'Tried & favorites',
   'wn.type.people': 'People',
   'wn.type.closures': 'Closed?',
-  'wn.closure': '“{place}” may no longer exist according to OpenStreetMap',
+  'wn.closure': 'Your place “{place}” may no longer exist according to OpenStreetMap',
   'wn.closureImport': { one: '{count} imported place may no longer exist according to OpenStreetMap', other: '{count} imported places may no longer exist according to OpenStreetMap' },
   'wn.friend.all': 'All friends',
   'wn.today': 'Today',

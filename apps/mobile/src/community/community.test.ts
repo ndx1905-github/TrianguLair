@@ -9,7 +9,7 @@ import type { AppTag } from '../places/model';
 import { pinDots, dotsKey, dotLayout } from '../pins/dots';
 import { pinSvg } from '../pins/pinSvg';
 import { friendColor } from '../sync/friendColors';
-import { isShown, onlyFriend } from '../sync/friendsSelection';
+import { ALL_FRIENDS, isShown, mineShown, onlyFriend } from '../sync/friendsSelection';
 import { ownerName, selectionOwner } from '../sync/ownerName';
 import { candidateOsmId, communityPlaceInput } from './add';
 import { communityFragmentOf } from './links';
@@ -29,6 +29,11 @@ describe('community links', () => {
 });
 
 describe('a community map among friends', () => {
+  it('one way only: showing a community map alone never shows my own save of its places', () => {
+    const mine = { comment: 'personal', customName: 'My name' };
+    expect(mineShown(onlyFriend(MAP), mine)).toBeNull();
+    expect(mineShown(ALL_FRIENDS, mine)).toBe(mine);
+  });
   it('its contributors count as the map in "Whose places", in colour and in names', () => {
     expect(isShown(onlyFriend(MAP), MEMBER)).toBe(true);
     expect(isShown(onlyFriend(MAP), 'community:CCCCCCCCCCCCCCCCCCCCCC~BBBBBBBBBBBB')).toBe(false);

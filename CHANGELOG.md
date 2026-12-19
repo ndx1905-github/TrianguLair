@@ -7,6 +7,8 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **My places in community maps**: "Add to a community map…" on my own places and zones (and for a selection in the list), with its own editable review, private places confirmed and "Only me" comments only on request, no duplicates (merged as my review), then "Also in the map …" with Update / Replace my review / Remove; the map's screen gets Recent changes from the map's feeds only, and "Show only this map" no longer shows my own name, tags or comment.
+
 ## [0.9.0-beta.33] - 2026-12-18
 
 Community maps (follow like a friend, contribute under a pseudonym, signed history, moderation); new zones as an area or a line; "I saw it open" only when a place is doubtful.

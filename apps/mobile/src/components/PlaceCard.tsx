@@ -36,6 +36,7 @@ import { friendTagPath } from '../tags/friendTags';
 import { PhotoGallery } from '../photos/PhotoGallery';
 import { CommentsSection } from './CommentsSection';
 import { CommunitySection } from './CommunitySection';
+import { MyPlaceInMaps } from './MyPlaceInMaps';
 import { CuisineSection } from './CuisineSection';
 import { NameField } from './NameField';
 import { isKept, reviewState, updateReview } from '../osmLink/useReview';
@@ -487,6 +488,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
 
           <FriendsSection placeId={placeId} />
           <CommunitySection placeId={placeId} />
+          {save && <MyPlaceInMaps placeId={placeId} />}
 
           {fields && (
             <>
@@ -613,6 +615,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
           <OsmPhotos photos={photos} />
           <FriendsSection placeId={placeId} />
           <CommunitySection placeId={placeId} />
+          {save && <MyPlaceInMaps placeId={placeId} />}
           {info && (
             <Text style={[styles.attrib, { color: c.textMuted }]} maxFontSizeMultiplier={1.6}>
               {place.osmType ? t('card.osmAttribution') : t('card.manualInfo')}

@@ -8,7 +8,7 @@
  * "Whose places".
  */
 import { useMemo, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { CommunityMember } from '@triangulair/sync';
 
@@ -25,6 +25,7 @@ import { Field, Muted, Section, StorageScreen } from '../../storage/components';
 import { StorageNeededIfMissing, useStorageForSharing } from '../../storage/useStorageForSharing';
 import { onlyFriend, setSelection } from '../../sync/friendsSelection';
 import { useSync } from '../../sync/SyncProvider';
+import { useAppState } from '../../state/AppState';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -104,7 +105,8 @@ function MemberCard({ id, m, me, authority, creator }: { id: string; m: Communit
 }
 
 function CommunityMapScreen() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const c = useUiColors();
   const router = useRouter();
   const sync = useSync();
   const ctl = sync.controller();
@@ -142,6 +144,16 @@ function CommunityMapScreen() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [svc, info, id, version, newLinkDone]);
+  // "Recent changes": from the map's merged feeds only (never my own places or my What's new).
+  const recent = useMemo(() => {
+    try {
+      return svc && info ? svc.recent(id, 30) : [];
+    } catch {
+      return [];
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [svc, info, id, version, sync.snapshot]);
+  const { focusPlace } = useAppState();
   const me = ctl?.owner() ?? '';
   const role = info?.role ?? 'subscriber';
   const authority = role === 'creator' || role === 'moderator';
@@ -228,6 +240,37 @@ function CommunityMapScreen() {
         )}
         <Button kind="secondary" label={t('community.screen.refresh')} disabled={busy} onPress={() => void ctl?.refreshCommunity(id)} testID="community-map-refresh" />
       </View>
+
+      <Section title={t('community.screen.recent')}>
+        <View testID="community-map-recent">
+          {recent.length === 0 ? (
+            <Muted>{t('community.screen.recentNone')}</Muted>
+          ) : (
+            recent.map((e) => (
+              <Pressable
+                key={e.opId}
+                accessibilityRole="button"
+                onPress={() => {
+                  const placeId = svc.placeIdOf(id, e.p);
+                  if (!placeId || info.hidden) return;
+                  setSelection(onlyFriend(id));
+                  focusPlace(placeId);
+                  router.replace('/');
+                }}
+                style={{ paddingVertical: 6 }}
+                testID="community-map-recent-entry"
+              >
+                <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2}>
+                  {`${e.place} · ${t(`community.history.${e.action}`, { name: e.name || t('community.member.noName'), detail: e.detail ?? '' })}`}
+                </Text>
+                <Text style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={2}>
+                  {new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(e.at))}
+                </Text>
+              </Pressable>
+            ))
+          )}
+        </View>
+      </Section>
 
       {link && !info.gone && (
         <Section title={t('community.screen.share')}>
