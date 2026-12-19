@@ -7,6 +7,8 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **"Add a friend", in one screen**: my QR code, big, and "Send the link" right under it (the same invitation); the friend taps the link or scans the code and gets "Sam invites you to see their places" with one "Accept" (mutual sharing of everything shared with friends, never private places), then shows their answer as a code or sends it by message. The answer is accepted automatically when it is the only one to a valid link (single use) or scanned face to face (both marked verified); only a forwarded link (several answers), an expired link or a late answer asks who to accept. "Sam accepted — see their places" in Friends, statuses in plain words, safety code under "Verify (optional)" in the friend's details, list restriction as an advanced option, "Paste a link received" as a fallback, a one-screen first launch from a link on the web. Links and checks are unchanged: friends on older versions keep working both ways.
+
 ## [0.9.0-beta.33] - 2026-12-18
 
 Community maps (follow like a friend, contribute under a pseudonym, signed history, moderation); new zones as an area or a line; "I saw it open" only when a place is doubtful.

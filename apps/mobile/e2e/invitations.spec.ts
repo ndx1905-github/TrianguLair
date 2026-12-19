@@ -1,6 +1,9 @@
 /**
- * Invitations and access (T-208, T-209) between browser contexts that exchange links through the
- * page, on the fixture-mode web export.
+ * "Add a friend" (spec "Adding a friend", T-208, T-209) between browser contexts that exchange
+ * links and QR code values through the page, on the fixture-mode web export: the remote link (one
+ * tap to accept, accepted automatically when the answer is opened), face to face (a scanned code
+ * is simulated by pasting the QR code's value in the scanner's field), a forwarded link (several
+ * answers), the one-screen first launch from a link, statuses in plain words.
  *
  * - The pure UI part (no storage) always runs.
  * - The exchanges need a storage that publishes the inviter's index: Apache mod_dav on
@@ -128,64 +131,70 @@ async function connect(page: Page, name: string, dir: string): Promise<void> {
   await expect(page.getByTestId('storage-connected-banner')).toBeVisible();
 }
 
-/** Creates an invitation on the inviter's page and returns the link. */
-async function invite(page: Page, forWhom: string): Promise<string> {
+/** "Add a friend" on the inviter's page: the QR code IS the link. Returns the link (with the name hint). */
+async function invite(page: Page): Promise<string> {
   await page.goto('/invite');
-  await page.getByTestId('invite-name').fill(forWhom);
-  await page.getByTestId('invite-create').click();
   await expect(page.getByTestId('invite-ready')).toBeVisible({ timeout: 30_000 });
   const link = (await page.getByTestId('invite-link').textContent())!;
-  expect(link).toMatch(/^https?:\/\/[^/#]+(?:\/[^#]*)?\/i#[A-Za-z0-9_-]+$/);
+  expect(link).toMatch(/^https?:\/\/[^/#]+(?:\/[^#]*)?\/i#[A-Za-z0-9_-]+(?:~[A-Za-z0-9%._!*'()-]+)?$/);
   expect(link.length).toBeLessThanOrEqual(200);
+  expect(await page.getByTestId('invite-qr').getAttribute('data-qr-value')).toBe(link);
   // The QR code stays small (version ≤ 10).
   expect(Number(await page.getByTestId('invite-qr').getAttribute('data-qr-version'))).toBeLessThanOrEqual(10);
   return link;
 }
 
-/** The invitee pastes the link, names the inviter, answers; returns the return link. */
-async function answer(page: Page, link: string, inviter: string): Promise<string> {
+/** The invitee pastes the link (fallback field) and taps "Accept"; returns their answer. */
+async function answer(page: Page, link: string): Promise<string> {
   await page.goto('/invite/received');
   await page.getByTestId('received-input').fill(`Hi! ${link}`);
   await page.getByTestId('received-open').click();
   await expect(page.getByTestId('received-verified')).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId('received-name').fill(inviter);
   await page.getByTestId('received-answer').click();
   // With a storage, answering publishes my index first (the inviter checks it): slower under load.
   await expect(page.getByTestId('received-answered')).toBeVisible({ timeout: 60_000 });
   return (await page.getByTestId('received-return-link').textContent())!;
 }
 
+/** Writes the web app's debounced database now (before a full page load). */
+async function flush(page: Page): Promise<void> {
+  await page.evaluate(() => (window as unknown as { __tlFlush?: () => Promise<void> }).__tlFlush?.());
+}
+
+/** The inviter opens an answer (as a tap on the link in a message would: a full page load). */
+async function openAnswer(page: Page, returnLink: string): Promise<void> {
+  await flush(page);
+  await page.goto(`/r#${returnLink.split('#')[1]!}`);
+  await expect(page.getByTestId('answers-screen')).toBeVisible({ timeout: 60_000 });
+}
+
 test.describe('without a storage', () => {
-  test('inviting asks for a storage; text without a link is explained; other kinds of links open where they belong', async ({ browser }) => {
+  test('"Add a friend" asks for a storage; the paste fallback explains text without a link and opens other kinds', async ({ browser }) => {
     const a = await person(browser);
     const { page } = a;
     await page.goto(autostart('/invite'));
     await expect(page.getByTestId('storage-needed')).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId('invite-create')).toHaveCount(0);
-    await expect(page.getByTestId('invite-steps-1')).toHaveAttribute('data-state', 'current');
+    await expect(page.getByTestId('invite-qr')).toHaveCount(0);
+    // Scanning their code still works without a storage (they invite me).
+    await expect(page.getByTestId('invite-scan')).toBeVisible();
     await shot(page, 'phone-invite-storage-needed');
 
-    // A pasted answer that is not a link: explained. An invitation where an answer goes: opened.
-    await page.getByTestId('answer-input').fill('hello');
-    await page.getByTestId('answer-open').click();
-    await expect(page.getByTestId('answer-problem')).toContainText('No TrianguLair link found');
-    await page.getByTestId('answer-input').fill('https://example.org/i#SQUAAAAA');
-    await page.getByTestId('answer-open').click();
-    await expect(page.getByTestId('received-screen')).toBeVisible();
-    // It is checked there (this one was cut when copied).
-    await expect(page.getByTestId('received-problem')).toContainText('not a complete');
-
     await page.goto('/invite/received');
+    await page.getByTestId('received-input').fill('hello');
+    await page.getByTestId('received-open').click();
+    await expect(page.getByTestId('received-problem')).toContainText('No TrianguLair link found');
     await page.getByTestId('received-input').fill('https://example.org/i#SQU');
     await page.getByTestId('received-open').click();
     await expect(page.getByTestId('received-problem')).toContainText('not a complete');
     await expect(page.getByTestId('received-problem')).toContainText('Ask for a new link');
 
+    // Friends: one "Add a friend"; no face-to-face or "I received a link" entries any more; pasting stays in the menu.
     await page.goto('/contacts');
     await expect(page.getByTestId('contacts-empty')).toBeVisible();
+    await expect(page.getByTestId('contacts-invite')).toHaveText('Add a friend');
+    await expect(page.getByTestId('contacts-face')).toHaveCount(0);
     await page.getByTestId('contacts-open-link').click();
     await expect(page.getByTestId('open-screen')).toBeVisible();
-    // An invitation pasted in "I received a link" opens the invitation.
     await page.getByTestId('open-input').fill('Hi! https://example.org/i#SQU');
     await page.getByTestId('open-open').click();
     await expect(page.getByTestId('received-screen')).toBeVisible();
@@ -213,84 +222,55 @@ test.describe('between people', () => {
     test.skip(!proxy, 'Apache WebDAV on 127.0.0.1:8081 is not running (packages/storage/scripts/real-servers.sh)');
   });
 
-  test('invite by link, answer through a deep link, accept, then manage access and remove', async ({ browser }) => {
+  test('remote link: one tap to accept, accepted when the answer is opened, statuses in plain words, verify in the details, then remove', async ({ browser }) => {
     test.setTimeout(180_000);
     const alice = await person(browser);
     const bob = await person(browser);
     await connect(alice.page, 'Alice', folder());
-    const link = await invite(alice.page, 'Bob');
+    const link = await invite(alice.page);
+    expect(link.endsWith('~Alice')).toBe(true);
+    await expect(alice.page.getByTestId('invite-what')).toContainText('“Only me” photos are never shared');
     await shot(alice.page, 'phone-invite-link');
-    await expect(alice.page.getByTestId('invite-none')).toHaveCount(0);
-    // Step 2: waiting for Bob's answer, explained, with the field for it right there.
-    await expect(alice.page.getByTestId('invite-steps-1')).toHaveAttribute('data-state', 'done');
-    await expect(alice.page.getByTestId('invite-steps-2')).toHaveAttribute('data-state', 'current');
-    await expect(alice.page.getByTestId('invite-waiting')).toContainText('Waiting for Bob’s answer');
-    await expect(alice.page.locator('[data-testid^="invitation-"][data-testid$="-phase"]').first()).toContainText('Waiting for an answer');
+    // Sending it (here: copying) makes it "Invitation sent — waiting" in Friends.
+    await alice.page.getByTestId('invite-copy').click();
+    await alice.page.goto('/contacts');
+    await expect(alice.page.locator('[data-testid^="invitation-"][data-testid$="-phase"]')).toContainText('Invitation sent — waiting');
 
-    // Bob opens the link (deep link on the app's /i route: the fragment never reaches a server).
-    const fragment = link.split('#')[1]!;
-    await bob.page.goto(`${autostart('/i?name=Bob')}#${fragment}`);
+    // Bob taps the link: "Alice invites you to see their places", one button.
+    await bob.page.goto(`${autostart('/i?name=Bob')}#${link.split('#')[1]!}`);
     await expect(bob.page.getByTestId('received-verified')).toBeVisible({ timeout: 30_000 });
-    expect(new URL(bob.page.url()).hash).toBe(''); // removed from the address bar
-    // What accepting does, in plain words; then one button.
-    await expect(bob.page.getByTestId('received-steps-2')).toHaveAttribute('data-state', 'current');
-    await expect(bob.page.getByTestId('received-what')).toContainText('the app makes an answer link');
-    const bobCode = (await bob.page.getByTestId('received-code').getAttribute('aria-label'))!;
-    expect(bobCode.split(' ')).toHaveLength(12);
-    await bob.page.getByTestId('received-name').fill('Alice');
-    await expect(bob.page.getByTestId('received-no-storage')).toBeVisible();
+    await expect(bob.page.getByTestId('received-title')).toHaveText('Alice invites you to see their places');
+    await expect(bob.page.getByTestId('received-what')).toContainText('You will see their places, they will see yours');
+    await expect(bob.page.locator('[role="switch"], [role="checkbox"]')).toHaveCount(0);
     await shot(bob.page, 'phone-received-verified');
     await bob.page.getByTestId('received-answer').click();
-    await expect(bob.page.getByTestId('received-answered')).toBeVisible({ timeout: 30_000 });
-    await shot(bob.page, 'phone-received-answer');
+    await expect(bob.page.getByTestId('received-answered')).toContainText('Done: you see Alice’s places', { timeout: 30_000 });
+    await expect(bob.page.getByTestId('received-answered')).toContainText('Last step');
     const returnLink = (await bob.page.getByTestId('received-return-link').textContent())!;
-    expect(returnLink).toMatch(/^https?:\/\/[^/#]+(?:\/[^#]*)?\/r#/);
-    await expect(bob.page.getByTestId('received-steps-3')).toHaveAttribute('data-state', 'current');
-    await bob.page.getByTestId('received-sent').click();
-    await expect(bob.page.getByTestId('received-done')).toContainText('As soon as Alice opens your answer, you’re friends');
+    expect(returnLink.endsWith('~Bob')).toBe(true);
+    await shot(bob.page, 'phone-received-answered');
+    await bob.page.goto('/contacts');
+    await expect(bob.page.locator('[data-testid^="contact-"][data-testid$="-status"]')).toHaveText('You see their places — they don’t see yours');
 
-    // Alice, still on step 2: the answer is in her clipboard (Bob's message), offered at once.
-    await alice.page.evaluate((t) => navigator.clipboard.writeText(`Bob says: ${t}`), returnLink);
-    await alice.page.getByTestId('answer-input').focus();
-    await expect(alice.page.getByTestId('answer-clipboard')).toContainText('a friend’s answer');
-    await alice.page.getByTestId('answer-clipboard-open').click();
-    await alice.page.evaluate(() => navigator.clipboard.writeText(''));
-    // One answer, Bob has no storage so it cannot be checked; same code as Bob's.
-    await expect(alice.page.getByTestId('answers-screen')).toBeVisible();
-    await expect(alice.page.getByTestId('answers-steps-3')).toHaveAttribute('data-state', 'current');
-    const card = alice.page.locator('[data-testid^="answer-"][data-testid$="-accept"]');
-    await expect(card).toHaveCount(1);
-    await expect(alice.page.locator('[data-testid^="answer-"][data-testid$="-uncheckable"]')).toBeVisible();
-    await alice.page.locator('[data-testid^="answer-"][data-testid$="-show-code"]').click();
-    expect(await alice.page.locator('[data-testid^="answer-"][data-testid$="-code"]').getAttribute('aria-label')).toBe(bobCode);
-    await card.click();
-    await expect(alice.page.locator('[data-testid^="answer-"][data-testid$="-name"]')).toHaveValue('Bob');
-    await shot(alice.page, 'phone-answer-accept');
-    await alice.page.locator('[data-testid^="answer-"][data-testid$="-confirm"]').click();
-    await expect(alice.page.getByTestId('answers-contacts')).toBeVisible({ timeout: 30_000 });
-    // Step 3 done: "You're now friends", saying who sees what (Bob has no storage: nothing to read yet).
-    await expect(alice.page.getByTestId('answers-friends')).toContainText('You’re now friends with Bob');
-    await expect(alice.page.getByTestId('answers-friends')).toContainText('Bob sees the places you share with friends');
-    await expect(alice.page.getByTestId('answers-steps-3')).toHaveAttribute('data-state', 'done');
-
-    // Contacts: Bob, cannot be checked; compare the safety code by QR (pasted payload).
-    await alice.page.getByTestId('answers-contacts').click();
-    const row = alice.page.locator('[data-testid^="contact-"]').filter({ hasText: 'Bob' });
-    await expect(row).toContainText('Cannot be checked');
-    await expect(row).toContainText('they see what you share with friends');
-    await shot(alice.page, 'phone-contacts');
-    await row.click();
+    // Alice opens his answer: accepted at once (the only answer to a valid link), no question.
+    await openAnswer(alice.page, returnLink);
+    await expect(alice.page.getByTestId('answers-friends')).toHaveText('Bob accepted — you are friends', { timeout: 30_000 });
+    await expect(alice.page.getByTestId('answers-added')).toContainText('They have no storage yet');
+    await shot(alice.page, 'phone-answers-accepted');
+    await alice.page.goto('/contacts');
+    await expect(alice.page.getByTestId('notice-accepted')).toContainText('Bob accepted — see their places');
+    await expect(alice.page.locator('[data-testid^="contact-"][data-testid$="-status"]')).toHaveText('They see your places — they share nothing yet (no storage)');
+    await expect(alice.page.locator('[data-testid^="invitation-"]')).toHaveCount(0);
+    await alice.page.getByTestId('notice-accepted-see').click();
+    await expect(alice.page.getByTestId('contact-screen')).toBeVisible();
     await expect(alice.page.getByTestId('contact-uncheckable')).toBeVisible();
 
-    await bob.page.goto('/contacts');
-    const aliceRow = bob.page.locator('[data-testid^="contact-"]').filter({ hasText: 'Alice' });
-    await expect(aliceRow).toContainText('You see their places');
-    await expect(aliceRow).toContainText('Not verified');
-    await aliceRow.click();
+    // Verifying is optional, in the details: compare the safety code by QR.
+    await bob.page.locator('[data-testid^="contact-"]').filter({ hasText: 'Alice' }).first().click();
+    await bob.page.getByTestId('contact-verify').click();
     await bob.page.getByTestId('contact-show-qr').click();
     const bobQr = (await bob.page.getByTestId('contact-qr').getAttribute('data-qr-value'))!;
-    expect(bobQr).toMatch(/^tlsafe1:/);
-
+    await alice.page.getByTestId('contact-verify').click();
     await alice.page.getByTestId('contact-show-qr').click();
     await alice.page.getByTestId('contact-safety-input').fill('tlsafe1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
     await alice.page.getByTestId('contact-safety-open').click();
@@ -299,29 +279,62 @@ test.describe('between people', () => {
     await alice.page.getByTestId('contact-safety-open').click();
     await expect(alice.page.getByTestId('contact-match')).toBeVisible();
     await expect(alice.page.getByTestId('contact-badge')).toContainText('Verified');
-    await expect(alice.page.getByTestId('contact-verified')).toHaveAttribute('aria-checked', 'true');
-    // Bob's own mark is his: unchanged.
     await expect(bob.page.getByTestId('contact-badge')).toContainText('Not verified');
-    await shot(alice.page, 'phone-contact-verified');
 
-    // "They see my places": only some lists, then nothing (re-encryption published), then removal.
+    // Limiting what he sees is an advanced option of the details; then removal.
+    await alice.page.getByTestId('contact-advanced').click();
     await alice.page.getByTestId('contact-scope-kind').getByRole('radio', { name: 'Nothing' }).click();
     await expect(alice.page.getByTestId('contact-share')).toHaveAttribute('aria-checked', 'false', { timeout: 30_000 });
     await expect(alice.page.getByTestId('contact-saved')).toBeVisible({ timeout: 30_000 });
-    await alice.page.getByTestId('contact-share').click();
-    await expect(alice.page.getByTestId('contact-share')).toHaveAttribute('aria-checked', 'true', { timeout: 30_000 });
     await alice.page.getByTestId('contact-remove').click();
-    await shot(alice.page, 'phone-contact-remove');
     await alice.page.getByTestId('contact-remove-go').click();
     await expect(alice.page.getByTestId('contacts-empty').filter({ visible: true })).toBeVisible({ timeout: 30_000 });
-
-    // The pending list no longer shows the accepted invitation.
-    await alice.page.goto('/invite');
-    await expect(alice.page.getByTestId('invite-none')).toBeVisible();
     await done(alice, bob);
   });
 
-  test('both with a storage; two answers to one link: warning, choose; a forged link is refused', async ({ browser }) => {
+  test('face to face: Bob scans Alice’s code, Alice scans his answer: friends both ways, verified, nothing to choose', async ({ browser }) => {
+    test.setTimeout(240_000);
+    const alice = await person(browser);
+    const bob = await person(browser);
+    await connect(alice.page, 'Alice', folder());
+    await connect(bob.page, 'Bob', folder());
+    const shown = await invite(alice.page);
+
+    // Bob: Friends › Add a friend › "They show you their code? Scan".
+    await bob.page.goto('/contacts');
+    await bob.page.getByTestId('contacts-invite').click();
+    await bob.page.getByTestId('invite-scan').click();
+    await expect(bob.page.getByTestId('face-scanner-start')).toBeVisible();
+    await bob.page.getByTestId('face-paste-input').fill(shown);
+    await bob.page.getByTestId('face-paste-open').click();
+    await expect(bob.page.getByTestId('received-title')).toHaveText('Alice invites you to see their places', { timeout: 30_000 });
+    await expect(bob.page.getByTestId('received-badge')).toContainText('Verified');
+    await bob.page.getByTestId('received-answer').click();
+    // Side by side: his answer is shown as a QR code first.
+    await expect(bob.page.getByTestId('received-qr')).toBeVisible({ timeout: 60_000 });
+    await expect(bob.page.getByTestId('received-answered')).toContainText('Next to Alice? Show them this code');
+    const back = (await bob.page.getByTestId('received-qr').getAttribute('data-qr-value'))!;
+    await shot(bob.page, 'phone-face-answer');
+
+    // Alice, still on "Add a friend", taps "Scan" and scans it: added at once, verified.
+    await alice.page.getByTestId('invite-scan').click();
+    await alice.page.getByTestId('face-paste-input').fill(back);
+    await alice.page.getByTestId('face-paste-open').click();
+    await expect(alice.page.getByTestId('answers-friends')).toHaveText('Bob accepted — you are friends', { timeout: 60_000 });
+    await expect(alice.page.getByTestId('answers-added')).toContainText('You see their places, they see yours.');
+    await expect(alice.page.getByTestId('answers-added-badge')).toContainText('Verified');
+    await alice.page.getByTestId('answers-contacts').click();
+    const row = alice.page.locator('[data-testid^="contact-"]').filter({ hasText: 'Bob' }).first();
+    await expect(row).toContainText('Verified');
+    await expect(row).toContainText('Friend — you see their places, they see yours');
+    await bob.page.goto('/contacts');
+    const bobRow = bob.page.locator('[data-testid^="contact-"]').filter({ hasText: 'Alice' }).first();
+    await expect(bobRow).toContainText('Verified');
+    await expect(bobRow).toContainText('Friend — you see their places, they see yours');
+    await done(alice, bob);
+  });
+
+  test('a forwarded link: the first answer is added, a second one warns and offers to remove it; a forged link is refused', async ({ browser }) => {
     test.setTimeout(240_000);
     const alice = await person(browser);
     const bob = await person(browser);
@@ -329,10 +342,10 @@ test.describe('between people', () => {
     await connect(alice.page, 'Alice', folder());
     await connect(bob.page, 'Bob', folder());
     await start(eve.page, 'Eve');
-    const link = await invite(alice.page, 'Bob');
+    const link = await invite(alice.page);
 
     // A link with another expiry is not listed in Alice's index.
-    const f = link.split('#')[1]!;
+    const f = link.split('#')[1]!.split('~')[0]!;
     const bytes = Buffer.from(f, 'base64url');
     bytes[57] = bytes[57]! ^ 1;
     await eve.page.goto('/invite/received');
@@ -341,89 +354,41 @@ test.describe('between people', () => {
     await expect(eve.page.getByTestId('received-problem')).toContainText('This link no longer works', { timeout: 30_000 });
     await shot(eve.page, 'phone-received-problem');
 
-    const fromBob = await answer(bob.page, link, 'Alice');
-    await expect(bob.page.getByTestId('received-qr')).toBeVisible();
-    const fromEve = await answer(eve.page, link, 'Alice');
-    await alice.page.goto('/invite');
-    for (const l of [fromBob, fromEve]) {
-      await alice.page.getByTestId('answer-input').fill(l);
-      await alice.page.getByTestId('answer-open').click();
-      await expect(alice.page.getByTestId('answers-screen')).toBeVisible();
-      await alice.page.goto('/invite');
-    }
-    await expect(alice.page.locator('[data-testid^="invitation-"][data-testid$="-phase"]').first()).toContainText('2 people answered');
-    await alice.page.locator('[data-testid^="invitation-"][data-testid$="-answers"]').first().click();
-    await expect(alice.page.getByTestId('answer-warning-several')).toBeVisible();
-    await expect(alice.page.locator('[data-testid^="answer-"][data-testid$="-accept"]')).toHaveCount(2);
-    await shot(alice.page, 'phone-answers-several');
-
-    // Alice compares the code with Bob: the first card whose code matches Bob's.
-    await bob.page.goto('/contacts');
-    await bob.page.locator('[data-testid^="contact-"]').filter({ hasText: 'Alice' }).click();
-    const bobCode = (await bob.page.getByTestId('contact-code').getAttribute('aria-label'))!;
-    const cards = alice.page.locator('[data-testid^="answer-"][data-testid$="-code"]');
-    await expect(cards).toHaveCount(2);
-    let bobCard = '';
-    for (let i = 0; i < 2; i++) {
-      if ((await cards.nth(i).getAttribute('aria-label')) === bobCode) bobCard = (await cards.nth(i).getAttribute('data-testid'))!.replace(/-code$/, '');
-    }
-    expect(bobCard).not.toBe('');
-    await alice.page.getByTestId(`${bobCard}-accept`).click();
-    await alice.page.getByTestId(`${bobCard}-name`).fill('Bob');
-    await expect(alice.page.getByTestId(`${bobCard}-follow`)).toHaveAttribute('aria-checked', 'true');
-    await expect(alice.page.getByTestId(`${bobCard}-confirm`)).toHaveText('Accept anyway');
-    await alice.page.getByTestId(`${bobCard}-verified`).click();
-    await alice.page.getByTestId(`${bobCard}-confirm`).click();
+    const fromBob = await answer(bob.page, link);
+    const fromEve = await answer(eve.page, link);
+    await openAnswer(alice.page, fromBob);
+    await expect(alice.page.getByTestId('answers-friends')).toHaveText('Bob accepted — you are friends', { timeout: 30_000 });
+    // Eve's answer to the same link (single use): never added; the warning offers to remove the first one.
+    await openAnswer(alice.page, fromEve);
     await expect(alice.page.getByTestId('answer-warning-late-after-accept')).toBeVisible({ timeout: 30_000 });
     await expect(alice.page.getByTestId('answers-revoke-first')).toBeVisible();
+    await expect(alice.page.locator('[data-testid^="answer-"][data-testid$="-show-code"]').first()).toBeVisible();
     await shot(alice.page, 'phone-answers-late');
-
-    await alice.page.getByTestId('answers-contacts').click();
-    const row = alice.page.locator('[data-testid^="contact-"]').filter({ hasText: 'Bob' });
-    await expect(row).toContainText('Verified');
-    await expect(row).toContainText('You see their places');
+    await alice.page.goto('/contacts');
+    await expect(alice.page.locator('[data-testid^="contact-"][data-testid$="-status"]')).toHaveCount(1);
+    await expect(alice.page.locator('[data-testid^="contact-"]').filter({ hasText: 'Bob' }).first()).toContainText('Friend — you see their places, they see yours');
     await done(alice, bob, eve);
   });
 
-  test('face to face: show the invitation code, the answer comes back as a code, verified on both sides', async ({ browser }) => {
+  test('first launch from a link: one screen, first name and "Accept"', async ({ browser }) => {
     test.setTimeout(180_000);
     const alice = await person(browser);
-    const bob = await person(browser);
+    const dana = await person(browser);
     await connect(alice.page, 'Alice', folder());
-    await start(bob.page, 'Bob');
-    await alice.page.goto('/invite/face');
-    await alice.page.getByTestId('face-create').click();
-    await expect(alice.page.getByTestId('face-qr')).toBeVisible({ timeout: 30_000 });
-    await shot(alice.page, 'phone-face-show');
-    const shown = (await alice.page.getByTestId('face-qr').getAttribute('data-qr-value'))!;
-
-    // Bob "scans" it (the scanner hands the text over like the paste field).
-    await bob.page.goto('/invite/face');
-    await bob.page.getByTestId('face-mode').getByRole('radio', { name: 'Scan a code' }).click();
-    await expect(bob.page.getByTestId('face-scanner-start')).toBeVisible();
-    await bob.page.getByTestId('face-paste-input').fill(shown);
-    await bob.page.getByTestId('face-paste-open').click();
-    await expect(bob.page.getByTestId('received-verified')).toBeVisible({ timeout: 30_000 });
-    await expect(bob.page.getByTestId('received-badge')).toContainText('Verified');
-    await bob.page.getByTestId('received-name').fill('Alice');
-    await bob.page.getByTestId('received-answer').click();
-    await expect(bob.page.getByTestId('received-qr')).toBeVisible({ timeout: 30_000 });
-    await shot(bob.page, 'phone-face-answer');
-    const back = (await bob.page.getByTestId('received-qr').getAttribute('data-qr-value'))!;
-
-    await alice.page.getByTestId('face-scan-answer').click();
-    await alice.page.getByTestId('face-paste-input').fill(back);
-    await alice.page.getByTestId('face-paste-open').click();
-    await expect(alice.page.locator('[data-testid^="answer-"][data-testid$="-face"]')).toBeVisible({ timeout: 30_000 });
-    await alice.page.locator('[data-testid^="answer-"][data-testid$="-accept"]').click();
-    await alice.page.locator('[data-testid^="answer-"][data-testid$="-name"]').fill('Bob');
-    await alice.page.locator('[data-testid^="answer-"][data-testid$="-confirm"]').click();
-    await expect(alice.page.getByTestId('answers-contacts')).toBeVisible({ timeout: 30_000 });
-    await alice.page.getByTestId('answers-contacts').click();
-    await expect(alice.page.locator('[data-testid^="contact-"]').filter({ hasText: 'Bob' })).toContainText('Verified');
-    await bob.page.goto('/contacts');
-    await expect(bob.page.locator('[data-testid^="contact-"]').filter({ hasText: 'Alice' })).toContainText('Verified');
-    await done(alice, bob);
+    const link = await invite(alice.page);
+    // Dana has no TrianguLair yet: the link opens the web app, the invitation waits meanwhile.
+    await dana.page.goto(`/i#${link.split('#')[1]!}`);
+    await expect(dana.page.getByTestId('welcome-invite-ok')).toHaveText('Alice invites you to see their places', { timeout: 30_000 });
+    await dana.page.getByTestId('welcome-invite-name').fill('Dana');
+    await shot(dana.page, 'phone-welcome-invitation');
+    await dana.page.getByTestId('invite-continue').click();
+    // Accepted without a second question: only the last step (send the answer back) is left.
+    await expect(dana.page.getByTestId('received-answered')).toContainText('Done: you see Alice’s places', { timeout: 60_000 });
+    const returnLink = (await dana.page.getByTestId('received-return-link').textContent())!;
+    expect(returnLink.endsWith('~Dana')).toBe(true);
+    await openAnswer(alice.page, returnLink);
+    await expect(alice.page.getByTestId('answers-friends')).toHaveText('Dana accepted — you are friends', { timeout: 30_000 });
+    await done(alice, dana);
   });
 
   test('screenshots: tablet, dark mode, French', async ({ browser }) => {
@@ -432,8 +397,6 @@ test.describe('between people', () => {
     const tablet = await person(browser, { viewport: { width: 834, height: 1112 }, locale: 'fr-FR' });
     await connect(tablet.page, 'Camille', folder());
     await tablet.page.goto('/invite?lang=fr');
-    await tablet.page.getByTestId('invite-name').fill('Léa');
-    await tablet.page.getByTestId('invite-create').click();
     await expect(tablet.page.getByTestId('invite-ready')).toBeVisible({ timeout: 30_000 });
     await shot(tablet.page, 'tablet-fr-invite-link');
     const link = (await tablet.page.getByTestId('invite-link').textContent())!;
@@ -444,12 +407,12 @@ test.describe('between people', () => {
     await dark.page.getByTestId('received-input').fill(link);
     await dark.page.getByTestId('received-open').click();
     await expect(dark.page.getByTestId('received-verified')).toBeVisible({ timeout: 30_000 });
-    await dark.page.getByTestId('received-name').fill('Camille');
     await shot(dark.page, 'phone-dark-received-verified');
     await dark.page.getByTestId('received-answer').click();
     await expect(dark.page.getByTestId('received-answered')).toBeVisible({ timeout: 30_000 });
     await dark.page.getByTestId('received-contacts').click();
-    await dark.page.locator('[data-testid^="contact-"]').filter({ hasText: 'Camille' }).click();
+    await dark.page.locator('[data-testid^="contact-"]').filter({ hasText: 'Camille' }).first().click();
+    await dark.page.getByTestId('contact-verify').click();
     await expect(dark.page.getByTestId('contact-code')).toBeVisible();
     await shot(dark.page, 'phone-dark-contact');
     await done(tablet, dark);

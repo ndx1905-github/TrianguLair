@@ -68,7 +68,7 @@ export const devicesEn: Messages = {
   'devices.save': 'Save',
   'devices.remove': 'Remove',
   'devices.declare': 'Declare lost',
-  'devices.add': 'Add a device',
+  'devices.add': 'Add my phone or another device',
   'devices.lost': 'Declare a device lost',
   'devices.primaryLost': 'Declare the primary device lost',
   'devices.primaryLostHelp': 'If the device that keeps your master key was stolen: your identity changes, with your 12 words.',

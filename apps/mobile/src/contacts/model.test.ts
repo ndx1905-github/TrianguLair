@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { cleanName, parseLocal, parseReceived } from './local';
 import {
   answerSet,
+  autoAcceptDecision,
+  friendStatus,
   ANSWER_GRACE_MS,
   DAY_MS,
   daysLeft,
@@ -151,5 +153,39 @@ describe('share scope and local values', () => {
     expect(parseReceived(JSON.stringify([{ link: 'l', owner: 'o', expires: T0 + 1 }, { link: 'old', owner: 'o', expires: T0 - 1 }, 3]), T0)).toEqual([{ link: 'l', owner: 'o', expires: T0 + 1 }]);
     expect(cleanName('  Léa‮ \n Martin  ')).toBe('Léa Martin');
     expect(safetyRows(['1', '2', '3', '4', '5'], 2)).toEqual([['1', '2'], ['3', '4'], ['5']]);
+  });
+});
+
+describe('automatic acceptance (spec "Adding a friend")', () => {
+  const base = { responder: 'sam', responders: ['sam'], accepted: undefined, openedAfterExpiry: false, expires: 10 * DAY_MS, now: DAY_MS, faceToFace: false };
+  it('accepts the only answer to a valid link', () => {
+    expect(autoAcceptDecision(base)).toBe('accept');
+  });
+  it('asks when several people answered the same link', () => {
+    expect(autoAcceptDecision({ ...base, responders: ['sam', 'eve'] })).toBe('choose');
+  });
+  it('asks when the link expired or the answer was opened after expiry', () => {
+    expect(autoAcceptDecision({ ...base, now: 10 * DAY_MS })).toBe('confirm-expired');
+    expect(autoAcceptDecision({ ...base, openedAfterExpiry: true })).toBe('confirm-expired');
+    expect(autoAcceptDecision({ ...base, openedAfterExpiry: true, faceToFace: true })).toBe('confirm-expired');
+  });
+  it('accepts an answer scanned face to face, even with other answers', () => {
+    expect(autoAcceptDecision({ ...base, responders: ['sam', 'eve'], faceToFace: true })).toBe('accept');
+  });
+  it('is single-use: nothing more once an answer was accepted', () => {
+    expect(autoAcceptDecision({ ...base, accepted: 'sam' })).toBe('already');
+    expect(autoAcceptDecision({ ...base, responders: ['eve', 'sam'], accepted: 'eve' })).toBe('accepted-other');
+    expect(autoAcceptDecision({ ...base, accepted: 'eve', faceToFace: true })).toBe('accepted-other');
+  });
+});
+
+describe('friend status in plain words', () => {
+  it('says who sees what', () => {
+    expect(friendStatus({ follow: true, share: { kind: 'all' }, checkable: true })).toBe('friends');
+    expect(friendStatus({ follow: true, share: { kind: 'lists', lists: ['a'] }, checkable: true })).toBe('friends');
+    expect(friendStatus({ follow: true, share: { kind: 'none' }, checkable: true })).toBe('i-see');
+    expect(friendStatus({ follow: false, share: { kind: 'all' }, checkable: true })).toBe('they-see');
+    expect(friendStatus({ follow: false, share: { kind: 'all' }, checkable: false })).toBe('they-see-no-storage');
+    expect(friendStatus({ follow: false, share: { kind: 'none' }, checkable: false })).toBe('nothing');
   });
 });

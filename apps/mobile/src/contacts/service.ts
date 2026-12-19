@@ -3,11 +3,12 @@
  * engine) and a few device-local values (names, verified marks, see local.ts). The screens only
  * talk to this interface; the SyncProvider integration is `engineSyncPort` (port.ts).
  *
- * Inviter: createInvitation (publishes the index that lists it BEFORE the link is handed out) →
- * pending list → receiveAnswer (a return link, any text holding one) → answers (warnings: several,
- * late after acceptance, opened after expiry, no address to check) → acceptAnswer (choose what
- * they see; the invitation stops being a recipient and the packs are re-sealed with new pack keys
- * at the publication that follows).
+ * Inviter: addFriendInvitation / createInvitation (publishes the index that lists it BEFORE the
+ * link is handed out) → receiveAnswer (a return link, any text holding one), which accepts it right
+ * away when the rules allow (`autoAcceptDecision`: the only answer to a valid link, or scanned face
+ * to face; everything shared with friends, both ways) → otherwise answers (warnings: several, late
+ * after acceptance, opened after expiry, no address to check) → acceptAnswer (the invitation stops
+ * being a recipient and the packs are re-sealed with new pack keys at the publication that follows).
  *
  * Invitee: openInvitation (reads the inviter's index only at the link's address, checks that it
  * lists the link: `checkInvitationIndex`) → answerInvitation (device-signed return link; the
@@ -41,15 +42,19 @@ import {
   type VaultRecords,
 } from '@triangulair/crypto';
 
-import { buildInvitationLink, buildReturnLink, findLink, LinkKindError, returnLinkBytes } from './links';
+import { buildInvitationLink, buildReturnLink, findLink, LinkKindError, returnLinkBytes, withName } from './links';
 import { cleanName, LocalContacts, parseReceived, type LocalKV, type ReceivedInvitation, type SecretKV } from './local';
 import {
   answerSet,
+  autoAcceptDecision,
+  DAY_MS,
+  DEFAULT_SCOPE,
   invitationPhase,
   keyNotices,
   policyOf,
   scopeOf,
   type AnswerSetView,
+  type AutoAcceptDecision,
   type InvitationPhase,
   type KeyNotice,
   type OpenedSummary,
@@ -86,6 +91,17 @@ export interface InvitationView {
   responders: number;
   accepted?: string;
   faceToFace: boolean;
+  /** Made by "Add a friend" when it opened, and never shared: not shown as "sent". */
+  unsent: boolean;
+}
+
+export interface ReceivedAnswer {
+  invitationId: string;
+  responder: string;
+  /** What the rules said (`autoAcceptDecision`). */
+  decision: AutoAcceptDecision;
+  /** Accepted now (decision 'accept' and the acceptance went through). */
+  accepted: boolean;
 }
 
 export interface AnswerDetail extends AnswerSetView {
@@ -121,6 +137,8 @@ export interface AnswerChoice {
   /** Let them see my places too (needs a storage). */
   shareBack: boolean;
   verified?: boolean;
+  /** My first name, as a hint in the return link ("Sam accepted"). */
+  from?: string;
 }
 
 export interface ContactsService {
@@ -132,10 +150,17 @@ export interface ContactsService {
   version(): number;
 
   // Inviter.
-  createInvitation(opts?: { name?: string; faceToFace?: boolean }): Promise<{ id: string; link: string; expires: number }>;
+  createInvitation(opts?: { name?: string; faceToFace?: boolean; from?: string; auto?: boolean }): Promise<{ id: string; link: string; expires: number }>;
+  /**
+   * The invitation of "Add a friend": the one this screen made earlier in this session while it was
+   * never shared nor answered and has more than a day left, else a new one (`from`: my name hint).
+   */
+  addFriendInvitation(from: string): Promise<{ id: string; link: string; expires: number }>;
+  /** Its link was shared or copied: the next "Add a friend" makes a new one. */
+  markSent(id: string): void;
   invitations(): InvitationView[];
   cancelInvitation(id: string): Promise<void>;
-  receiveAnswer(text: string, opts?: { faceToFace?: boolean }): Promise<{ invitationId: string; responder: string }>;
+  receiveAnswer(text: string, opts?: { faceToFace?: boolean }): Promise<ReceivedAnswer>;
   answers(invitationId: string): AnswerDetail | null;
   acceptAnswer(invitationId: string, responder: string, choice: AcceptChoice): Promise<void>;
   /** The responder whose answer was scanned face to face for this invitation (verified automatically). */
@@ -217,6 +242,8 @@ class Service implements ContactsService {
   private readonly listeners = new Set<() => void>();
   private v = 0;
   private readonly pending = new Map<string, Pending>();
+  /** The last invitation "Add a friend" made (memory only: the link holds the invitation secret). */
+  private lastAuto: { id: string; link: string; expires: number } | null = null;
 
   constructor(
     private readonly o: ContactsServiceOptions,
@@ -272,7 +299,7 @@ class Service implements ContactsService {
 
   // ------------------------------------------------------------------ inviter
 
-  async createInvitation(opts: { name?: string; faceToFace?: boolean } = {}): Promise<{ id: string; link: string; expires: number }> {
+  async createInvitation(opts: { name?: string; faceToFace?: boolean; from?: string; auto?: boolean } = {}): Promise<{ id: string; link: string; expires: number }> {
     if (!this.port.canPublish()) throw new LinkProblemError('needs-storage');
     const { invitation, fragment } = cryptoCreateInvitation(this.port.device(), this.port.sharingCert(), { now: this.date() });
     this.port.addInvitation(invitation);
@@ -284,10 +311,29 @@ class Service implements ContactsService {
       throw e;
     }
     this.local.update((s) => {
-      s.labels[invitation.id] = { name: cleanName(opts.name ?? ''), ...(opts.faceToFace && { faceToFace: true }) };
+      s.labels[invitation.id] = { name: cleanName(opts.name ?? ''), ...(opts.faceToFace && { faceToFace: true }), ...(opts.auto && { auto: true }) };
     });
     this.emit();
-    return { id: invitation.id, link: buildInvitationLink(fragment), expires: Date.parse(invitation.expires) };
+    return { id: invitation.id, link: withName(buildInvitationLink(fragment), opts.from ?? ''), expires: Date.parse(invitation.expires) };
+  }
+
+  async addFriendInvitation(from: string): Promise<{ id: string; link: string; expires: number }> {
+    const last = this.lastAuto;
+    if (last && last.expires - this.now() > DAY_MS && !this.local.state.labels[last.id]?.sent) {
+      const v = this.invitations().find((i) => i.id === last.id);
+      if (v && v.phase === 'waiting' && v.responders === 0) return last;
+    }
+    const r = await this.createInvitation({ from, auto: true });
+    this.lastAuto = r;
+    return r;
+  }
+
+  markSent(id: string): void {
+    if (!this.local.state.labels[id] || this.local.state.labels[id]!.sent) return;
+    this.local.update((s) => {
+      s.labels[id] = { ...s.labels[id]!, sent: true };
+    });
+    this.emit();
   }
 
   private records(): VaultRecords {
@@ -337,6 +383,7 @@ class Service implements ContactsService {
       responders: answers.length,
       ...(x.accepted !== undefined && { accepted: x.accepted }),
       faceToFace: !!label?.faceToFace,
+      unsent: !!label?.auto && !label.sent,
     };
   }
 
@@ -361,8 +408,9 @@ class Service implements ContactsService {
     if (this.port.canPublish()) await this.port.publish();
   }
 
-  async receiveAnswer(text: string, opts: { faceToFace?: boolean } = {}): Promise<{ invitationId: string; responder: string }> {
+  async receiveAnswer(text: string, opts: { faceToFace?: boolean } = {}): Promise<ReceivedAnswer> {
     const bytes = returnLinkBytes(text);
+    const hint = findLink(text)?.name ?? '';
     let expired = false;
     for (const x of this.opened()) {
       let resp: InvitationResponse;
@@ -390,6 +438,22 @@ class Service implements ContactsService {
         });
       }
       this.emit();
+      const decision = this.decide(id, resp.owner, !!opts.faceToFace);
+      if (decision === 'accept') {
+        try {
+          const name = this.name(resp.owner) || hint || this.local.state.labels[id]?.name || '';
+          const checkable = this.collect(this.opened().find((i) => i.invitation.id === id)!).answers.find((a) => a.owner === resp.owner)?.location !== undefined;
+          // acceptAnswer publishes (the answer goes to the vault with it).
+          await this.acceptAnswer(id, resp.owner, { name, share: DEFAULT_SCOPE, follow: checkable, verified: !!opts.faceToFace });
+          this.local.update((s) => {
+            s.notices = [...s.notices.filter((n) => !(n.owner === resp.owner && n.kind === 'accepted')), { owner: resp.owner, kind: 'accepted', at: this.now() }];
+          });
+          this.emit();
+          return { invitationId: id, responder: resp.owner, decision, accepted: true };
+        } catch {
+          // Their index unreachable now, or the publication failed: the answer stays, accepted with one tap.
+        }
+      }
       // Spec: answers live in the recovery vault, so that every device of mine sees them.
       if (this.port.canPublish()) {
         try {
@@ -398,9 +462,26 @@ class Service implements ContactsService {
           // Kept locally; the next sync pushes the vault.
         }
       }
-      return { invitationId: id, responder: resp.owner };
+      return { invitationId: id, responder: resp.owner, decision, accepted: false };
     }
     throw new LinkProblemError(expired ? 'expired' : 'not-mine');
+  }
+
+  /** The automatic-acceptance rules for an answer just stored (model.ts `autoAcceptDecision`). */
+  private decide(invitationId: string, responder: string, faceToFace: boolean): AutoAcceptDecision {
+    const x = this.opened().find((i) => i.invitation.id === invitationId);
+    if (!x) return 'confirm-expired';
+    const answers = this.collect(x).answers.filter((a) => !isBlocked(a.owner));
+    const mine = answers.find((a) => a.owner === responder);
+    return autoAcceptDecision({
+      responder,
+      responders: [...new Set(answers.map((a) => a.owner))],
+      accepted: x.accepted,
+      openedAfterExpiry: mine ? mine.openedAfterExpiry : true,
+      expires: Date.parse(x.invitation.expires),
+      now: this.now(),
+      faceToFace,
+    });
   }
 
   answers(invitationId: string): AnswerDetail | null {
@@ -485,7 +566,7 @@ class Service implements ContactsService {
       expires: Date.parse(received.expires),
       known: !!existing,
       safety: safetyCode(this.owner, received.owner),
-      name: this.name(received.owner),
+      name: this.name(received.owner) || f.name || '',
       faceToFace: !!opts.faceToFace,
     };
   }
@@ -522,7 +603,7 @@ class Service implements ContactsService {
       }
     }
     this.emit();
-    return { link: buildReturnLink(bytes) };
+    return { link: withName(buildReturnLink(bytes), choice.from ?? '') };
   }
 
   invitationKeysFor(owner: string): KeyPair[] {

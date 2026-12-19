@@ -1,11 +1,36 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { fromB64Url, ready } from '@triangulair/crypto';
 
-import { buildInvitationLink, buildReturnLink, findLink, invitePrefix, LinkKindError, returnLinkBytes, returnPrefix, shareMessage } from './links';
+import { buildInvitationLink, buildReturnLink, findLink, invitePrefix, LinkKindError, linkName, MAX_NAME_HINT_CHARS, returnLinkBytes, returnPrefix, shareMessage, withName } from './links';
 import { linkProblemOf } from './problems';
 
 beforeAll(async () => {
   await ready();
+});
+
+describe('name hints', () => {
+  it('adds and reads the sender\'s name after the fragment, capped and cleaned', () => {
+    const link = buildInvitationLink('SQUAbc_-');
+    expect(withName(link, ' Léa ')).toBe(`${link}~L%C3%A9a`);
+    expect(withName(link, '')).toBe(link);
+    expect(linkName(`Léa invites you: ${withName(link, 'Léa')} see you`)).toBe('Léa');
+    expect(linkName(link)).toBe('');
+    const long = withName(link, 'Maximilian-Alexander von Bergen');
+    expect(long.length - link.length - 1).toBeLessThanOrEqual(MAX_NAME_HINT_CHARS);
+    expect(linkName(long)).toBe('Maximilian-Alexander v');
+    expect(linkName(`${link}~%E0%A4`)).toBe(''); // broken encoding: no name
+    expect(linkName(`${link}~%E2%80%AEevil`)).toBe('evil'); // direction overrides removed
+  });
+
+  it('is invisible to the link itself: the fragment, the canonical link and the return bytes are unchanged', () => {
+    const link = buildInvitationLink('SQUAbc_-');
+    expect(findLink(withName(link, 'Sam'))).toEqual({ kind: 'invitation', fragment: 'SQUAbc_-', link, name: 'Sam' });
+    const bytes = Uint8Array.of(0x52, 4, 1, 2, 255);
+    expect(returnLinkBytes(withName(buildReturnLink(bytes), 'Sam'))).toEqual(bytes);
+    // What a version without name hints reads (its pattern ends the fragment at the first non-base64url character).
+    const OLD_RE = /(?:https?:\/\/[A-Za-z0-9.-]+(?::\d+)?\/(?:[A-Za-z0-9._~-]+\/)*|triangulair:\/\/\/?)([irl])\/?#([A-Za-z0-9_-]+)/i;
+    expect(OLD_RE.exec(withName(link, 'Léa'))![2]).toBe('SQUAbc_-');
+  });
 });
 
 describe('links', () => {

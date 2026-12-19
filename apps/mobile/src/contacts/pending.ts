@@ -11,12 +11,27 @@ export interface PendingLink {
   faceToFace: boolean;
   /** Why "Open a link" got it (a deep link that could not be opened right away): shown there. */
   notice?: OpenNotice;
+  /** Already accepted (the one-screen first launch's "Accept"): answer without asking again. */
+  accept?: boolean;
 }
 
 let pending: PendingLink | null = null;
 
-export function setPendingLink(text: string, faceToFace = false, notice?: OpenNotice): void {
-  pending = { text, faceToFace, ...(notice && { notice }) };
+export function setPendingLink(text: string, faceToFace = false, notice?: OpenNotice, accept = false): void {
+  pending = { text, faceToFace, ...(notice && { notice }), ...(accept && { accept: true }) };
+}
+
+let acceptOnOpen = false;
+
+/** The first launch's "Accept" was tapped: the kept invitation is answered as soon as the app is set up. */
+export function setAcceptOnOpen(on: boolean): void {
+  acceptOnOpen = on;
+}
+
+export function takeAcceptOnOpen(): boolean {
+  const a = acceptOnOpen;
+  acceptOnOpen = false;
+  return a;
 }
 
 /** The link waiting for a screen, once. */

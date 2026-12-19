@@ -66,7 +66,7 @@ export const devicesFr: Messages = {
   'devices.save': 'Enregistrer',
   'devices.remove': 'Retirer',
   'devices.declare': 'Déclarer perdu',
-  'devices.add': 'Ajouter un appareil',
+  'devices.add': 'Ajouter mon téléphone ou un autre appareil',
   'devices.lost': 'Déclarer un appareil perdu',
   'devices.primaryLost': 'Déclarer l’appareil principal perdu',
   'devices.primaryLostHelp': 'Si l’appareil qui garde votre clé maîtresse a été volé : votre identité change, avec vos 12 mots.',

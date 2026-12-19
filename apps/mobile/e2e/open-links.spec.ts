@@ -52,7 +52,6 @@ test('Friends › I received a link: text without a link is explained; a list li
 test('a list link pasted where an invitation goes opens Follow a list', async ({ page }) => {
   await page.goto(autostart('/invite/received?name=Lou'));
   await expect(page.getByTestId('received-screen')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('received-steps-1')).toHaveAttribute('data-state', 'current');
   await page.getByTestId('received-input').fill(LIST_LINK);
   await page.getByTestId('received-open').click();
   await expect(page.getByTestId('follow-list-screen')).toBeVisible();

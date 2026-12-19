@@ -132,8 +132,6 @@ const sync = async (p: Person, opts: { upToDate?: boolean } = {}) => {
 /** Anna invites Ben from the invitation screen; returns the link. */
 async function invite(page: Page, forWhom: string): Promise<string> {
   await page.goto(autostart('/invite'));
-  await page.getByTestId('invite-name').fill(forWhom);
-  await page.getByTestId('invite-create').click();
   await expect(page.getByTestId('invite-ready')).toBeVisible({ timeout: 60_000 });
   await settle(page);
   return (await page.getByTestId('invite-link').textContent())!;
@@ -143,10 +141,6 @@ async function invite(page: Page, forWhom: string): Promise<string> {
 async function answer(page: Page, link: string, inviter: string): Promise<string> {
   await page.goto(`${autostart('/i')}#${link.split('#')[1]!}`);
   await expect(page.getByTestId('received-verified')).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId('received-name').fill(inviter);
-  const back = page.getByTestId('received-share-back');
-  if ((await back.getAttribute('aria-checked')) === 'true') await back.click();
-  await expect(back).toHaveAttribute('aria-checked', 'false');
   await page.getByTestId('received-answer').click();
   await expect(page.getByTestId('received-answered')).toBeVisible({ timeout: 60_000 });
   await settle(page);
@@ -155,20 +149,12 @@ async function answer(page: Page, link: string, inviter: string): Promise<string
 
 /** Anna pastes the return link and accepts: he sees what she shares with friends; she does not follow him. */
 async function accept(page: Page, returnLink: string, expectedName: string): Promise<void> {
-  await page.goto(autostart('/invite'));
-  await page.getByTestId('answer-input').fill(returnLink);
-  await page.getByTestId('answer-open').click();
-  await expect(page.getByTestId('answers-screen')).toBeVisible({ timeout: 30_000 });
-  const open = page.locator('[data-testid^="answer-"][data-testid$="-accept"]');
-  await expect(open).toHaveCount(1);
-  await open.click();
-  // The name typed when inviting is suggested for the contact.
-  await expect(page.locator('[data-testid^="answer-"][data-testid$="-name"]')).toHaveValue(expectedName);
-  const follow = page.locator('[data-testid^="answer-"][data-testid$="-follow"]');
-  if ((await follow.getAttribute('aria-checked')) === 'true') await follow.click();
-  await expect(follow).toHaveAttribute('aria-checked', 'false');
-  await page.locator('[data-testid^="answer-"][data-testid$="-confirm"]').click();
-  await expect(page.getByTestId('answers-contacts')).toBeVisible({ timeout: 60_000 });
+  await page.goto(autostart('/open'));
+  await page.getByTestId('open-input').fill(returnLink);
+  await page.getByTestId('open-open').click();
+  // Accepted on opening (the only answer); his name travels with his answer.
+  await expect(page.getByTestId('answers-added')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('answers-friends')).toContainText(expectedName);
   await settle(page);
 }
 
@@ -392,6 +378,7 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   // Anna stops sharing with Ben ("They see my places": nothing, published): his cache drops her places.
   await a.goto(autostart('/contacts'));
   await a.locator('[data-testid^="contact-"]').filter({ hasText: 'Ben' }).click();
+  await a.getByTestId('contact-advanced').click();
   await a.getByTestId('contact-scope-kind').getByRole('radio', { name: 'Nothing' }).click();
   await expect(a.getByTestId('contact-share')).toHaveAttribute('aria-checked', 'false', { timeout: 30_000 });
   await expect(a.getByTestId('contact-saved')).toBeVisible({ timeout: 30_000 });

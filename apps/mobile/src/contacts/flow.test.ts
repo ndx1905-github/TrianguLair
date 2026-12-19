@@ -155,23 +155,22 @@ describe('invitation by link and return link', () => {
     expect(bob.svc.contacts()).toMatchObject([{ owner: alice.owner, name: 'Alice', follow: true, share: { kind: 'all' }, verified: false, checkable: true }]);
     expect(bob.svc.invitationKeysFor(alice.owner)).toHaveLength(1);
 
-    // Alice receives the answer: one answer, no warning.
+    // Alice receives the answer: the only one to a valid link, so it is accepted right away, with
+    // everything she shares with friends, both ways (spec "Adding a friend"); the invitation key
+    // stops reading anything new (packs re-sealed with new pack keys).
+    const invKey = bob.svc.invitationKeysFor(alice.owner)[0]!;
     const got = await alice.svc.receiveAnswer(`here: ${returnLink}`);
-    expect(got).toEqual({ invitationId: inv.id, responder: bob.owner });
-    // The same answer twice is still one responder.
-    await alice.svc.receiveAnswer(returnLink);
+    expect(got).toEqual({ invitationId: inv.id, responder: bob.owner, decision: 'accept', accepted: true });
+    expect(alice.svc.notices()).toMatchObject([{ owner: bob.owner, kind: 'accepted' }]);
+    // The same answer twice is still one responder, and nothing more to do.
+    expect(await alice.svc.receiveAnswer(returnLink)).toMatchObject({ decision: 'already', accepted: false });
     const detail = alice.svc.answers(inv.id)!;
     expect(detail.warnings).toEqual([]);
     expect(detail.rows).toHaveLength(1);
     expect(detail.names[bob.owner]).toBe('Bob');
     expect(detail.safety[bob.owner]).toEqual(opened.safety);
-    expect(alice.svc.invitations()[0]!.phase).toBe('answered');
-
-    // Accept: the invitation key stops reading anything new (packs re-sealed with new pack keys).
-    const invKey = bob.svc.invitationKeysFor(alice.owner)[0]!;
-    await alice.svc.acceptAnswer(inv.id, bob.owner, { name: 'Bob', share: { kind: 'all' }, follow: true });
     expect(alice.svc.invitations()[0]!.phase).toBe('accepted');
-    expect(alice.svc.contacts()).toMatchObject([{ owner: bob.owner, name: 'Bob', follow: true, share: { kind: 'all' } }]);
+    expect(alice.svc.contacts()).toMatchObject([{ owner: bob.owner, name: 'Bob', follow: true, share: { kind: 'all' }, verified: false }]);
     const linkHolder = await user(w, 'mallory');
     const r = await linkHolder.engine.reader.read({ owner: alice.owner, location: 'https://alice.example/tl/', extraKeys: [invKey] });
     expect(r.status).not.toBe('error');
@@ -259,15 +258,32 @@ describe('invitation by link and return link', () => {
     const answer = async (u: User) => (await u.svc.answerInvitation((await u.svc.openInvitation(inv.link)).token, { name: 'A', shareBack: false })).link;
     const fromBob = await answer(bob);
     const fromEve = await answer(eve);
-    await alice.svc.receiveAnswer(fromBob);
-    await alice.svc.receiveAnswer(fromEve);
+    // Bob's storage cannot be reached when his answer arrives: it is kept, not accepted.
+    const bobStorage = w.storages.get('https://bob.example/tl/')!;
+    w.storages.delete('https://bob.example/tl/');
+    expect(await alice.svc.receiveAnswer(fromBob)).toMatchObject({ decision: 'accept', accepted: false });
+    expect(alice.svc.invitations()[0]!.phase).toBe('answered');
+    w.storages.set('https://bob.example/tl/', bobStorage);
+    // A second person answers the same link (it was forwarded): nobody is accepted, I choose.
+    expect(await alice.svc.receiveAnswer(fromEve)).toMatchObject({ decision: 'choose', accepted: false });
     expect(alice.svc.invitations()[0]!.phase).toBe('several');
     const d = alice.svc.answers(inv.id)!;
     expect(d.warnings).toEqual(['several']);
     expect(d.rows.every((r) => r.confirm)).toBe(true);
+    expect(alice.svc.contacts()).toEqual([]);
     await alice.svc.acceptAnswer(inv.id, bob.owner, { name: 'Bob', share: { kind: 'all' }, follow: false });
     expect(alice.svc.invitations()[0]!.phase).toBe('accepted-late');
     expect(alice.svc.answers(inv.id)!.warnings).toEqual(['late-after-accept']);
+
+    // Single use: once one answer is accepted, a later one is never accepted automatically.
+    const inv3 = await alice.svc.createInvitation();
+    const a3 = async (u: User) => (await u.svc.answerInvitation((await u.svc.openInvitation(inv3.link)).token, { name: 'A', shareBack: false })).link;
+    const bob3 = await a3(bob);
+    const eve3 = await a3(eve);
+    expect(await alice.svc.receiveAnswer(bob3)).toMatchObject({ decision: 'accept', accepted: true });
+    expect(await alice.svc.receiveAnswer(eve3)).toMatchObject({ decision: 'accepted-other', accepted: false });
+    expect(alice.svc.contact(eve.owner)).toBeUndefined();
+    expect(alice.svc.invitations().find((i) => i.id === inv3.id)!.phase).toBe('accepted-late');
 
     // Another invitation, answered on day 6, opened by Alice on day 8: flagged.
     const inv2 = await alice.svc.createInvitation();
@@ -275,7 +291,8 @@ describe('invitation by link and return link', () => {
     const opened = await bob.svc.openInvitation(inv2.link);
     const late = (await bob.svc.answerInvitation(opened.token, { name: 'A', shareBack: false })).link;
     clock.now += 2 * DAY;
-    await alice.svc.receiveAnswer(late);
+    // The link expired: never accepted without asking.
+    expect(await alice.svc.receiveAnswer(late)).toMatchObject({ decision: 'confirm-expired', accepted: false });
     const d2 = alice.svc.answers(inv2.id)!;
     expect(d2.rows[0]).toMatchObject({ openedAfterExpiry: true, confirm: true });
     expect(d2.warnings).toEqual(['after-expiry']);
@@ -285,6 +302,38 @@ describe('invitation by link and return link', () => {
     clock.now += 7 * DAY;
     expect(await problemOf(alice.svc.receiveAnswer(late))).toBe('expired');
     expect(alice.svc.invitations().find((i) => i.id === inv2.id)!.phase).toBe('over');
+  });
+
+  it('face to face: the scanned answer is accepted at once and marked verified on both sides; name hints travel with the links', async () => {
+    const w = new World();
+    const alice = await user(w, 'alice');
+    const bob = await user(w, 'bob');
+    const eve = await user(w, 'eve');
+    await alice.engine.sync();
+    // "Add a friend": one invitation, reused while it is neither sent nor answered.
+    const inv = await alice.svc.addFriendInvitation('Alice');
+    expect(inv.link.endsWith('~Alice')).toBe(true);
+    expect(inv.link.length).toBeLessThanOrEqual(MAX_INVITE_LINK_CHARS);
+    expect(await alice.svc.addFriendInvitation('Alice')).toEqual(inv);
+    expect(alice.svc.invitations()[0]).toMatchObject({ id: inv.id, unsent: true });
+    // Someone else answered the link first (it was also sent by message).
+    const fromEve = (await eve.svc.answerInvitation((await eve.svc.openInvitation(inv.link)).token, { name: '', shareBack: false })).link;
+    const evesStorage = w.storages.get('https://eve.example/tl/')!;
+    w.storages.delete('https://eve.example/tl/');
+    await alice.svc.receiveAnswer(fromEve); // not accepted (unreachable): kept
+    w.storages.set('https://eve.example/tl/', evesStorage);
+    // Bob scans Alice's code: he is invited by "Alice", verified.
+    const opened = await bob.svc.openInvitation(inv.link, { faceToFace: true });
+    expect(opened.name).toBe('Alice');
+    const { link } = await bob.svc.answerInvitation(opened.token, { name: opened.name, shareBack: true, verified: true, from: 'Bob' });
+    expect(link.endsWith('~Bob')).toBe(true);
+    expect(bob.svc.contact(alice.owner)).toMatchObject({ name: 'Alice', verified: true, follow: true, share: { kind: 'all' } });
+    // Alice scans Bob's answer: accepted although Eve answered too (in person, who he is is not in doubt).
+    expect(await alice.svc.receiveAnswer(link, { faceToFace: true })).toMatchObject({ decision: 'accept', accepted: true });
+    expect(alice.svc.contact(bob.owner)).toMatchObject({ name: 'Bob', verified: true, follow: true, share: { kind: 'all' } });
+    expect(alice.svc.contact(eve.owner)).toBeUndefined();
+    // The next "Add a friend" makes a new invitation.
+    expect((await alice.svc.addFriendInvitation('Alice')).id).not.toBe(inv.id);
   });
 
   it('refuses forged, withdrawn, foreign and own links; a key change cancels open invitations', async () => {

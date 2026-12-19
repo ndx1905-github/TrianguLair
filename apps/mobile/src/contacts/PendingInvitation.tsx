@@ -8,7 +8,7 @@ import { useRouter } from 'expo-router';
 
 import { useIdentity } from '../identity/IdentityProvider';
 import { useContacts } from './ContactsProvider';
-import { setPendingLink } from './pending';
+import { setPendingLink, takeAcceptOnOpen } from './pending';
 
 export function PendingInvitation() {
   const identity = useIdentity();
@@ -24,7 +24,7 @@ export function PendingInvitation() {
       const link = await secrets.get('pending-invitation');
       if (!link) return;
       await secrets.remove('pending-invitation');
-      setPendingLink(link);
+      setPendingLink(link, false, undefined, takeAcceptOnOpen());
       router.push('/invite/received');
     })();
   }, [ready, svc, identity.secrets, router]);

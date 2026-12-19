@@ -1,7 +1,7 @@
 /**
- * One contact (T-209): the two switches ("I see their places", "they see my places" with
- * everything I share with friends or only some lists), the safety code (12 × 5 digits, or a QR
- * code to show and to scan) with the "I compared it" mark kept on this device, the name I gave
+ * One contact (T-209): the two switches ("I see their places", "they see my places"; limiting it
+ * to some lists is an advanced option), "Verify (optional)": the safety code (12 × 5 digits, or a
+ * QR code to show and to scan) with the "I compared it" mark kept on this device, the name I gave
  * them, removal (their wraps disappear and the pack keys they held are renewed) and blocking (gap #6).
  */
 import { useEffect, useState } from 'react';
@@ -34,6 +34,8 @@ function ContactScreen() {
   const [name, setName] = useState(c?.name ?? '');
   useEffect(() => setName(c?.name ?? ''), [c?.name]);
   const [qr, setQr] = useState(false);
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
   const [scanText, setScanText] = useState('');
   const [match, setMatch] = useState<boolean | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -82,11 +84,31 @@ function ContactScreen() {
 
   return (
     <StorageScreen title={label} testID="contact-screen">
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          gap: 8,
+          alignItems: 'center',
+        }}
+      >
         <TrustBadge verified={c.verified} checkable={c.checkable} testID="contact-badge" />
-        {c.lastSuccess !== null && <Muted>{t('contacts.updated', { date: new Date(c.lastSuccess).toLocaleDateString(locale, { month: 'long', day: 'numeric' }) })}</Muted>}
+        {c.lastSuccess !== null && (
+          <Muted>
+            {t('contacts.updated', {
+              date: new Date(c.lastSuccess).toLocaleDateString(locale, {
+                month: 'long',
+                day: 'numeric',
+              }),
+            })}
+          </Muted>
+        )}
       </View>
-      {!c.checkable && <Banner tone="warning" testID="contact-uncheckable">{t('contacts.uncheckable', { name: label })}</Banner>}
+      {!c.checkable && (
+        <Banner tone="warning" testID="contact-uncheckable">
+          {t('contacts.uncheckable', { name: label })}
+        </Banner>
+      )}
 
       <Section title={t('contacts.nameTitle')}>
         <NameField label={t('contacts.nameLabel')} help={t('contacts.nameHelp')} value={name} onChange={setName} testID="contact-name" />
@@ -114,27 +136,44 @@ function ContactScreen() {
           disabled={busy}
           testID="contact-share"
         />
-        {shareOn && <ShareChoice value={c.share} onChange={(s: ShareScope) => void run(() => svc.setShare(owner, s))} lists={lists} testID="contact-scope" />}
+        {shareOn && (advanced || c.share.kind === 'lists') ? (
+          <ShareChoice value={c.share} onChange={(s: ShareScope) => void run(() => svc.setShare(owner, s))} lists={lists} testID="contact-scope" />
+        ) : shareOn ? (
+          <Button kind="secondary" label={t('friend.advanced')} onPress={() => setAdvanced(true)} testID="contact-advanced" />
+        ) : null}
         {busy && <Muted testID="contact-publishing">{t('answers.publishing')}</Muted>}
         {saved && !busy && <Muted testID="contact-saved">{t('contacts.saved')}</Muted>}
       </Section>
 
-      <Section title={t('contacts.safetyTitle')}>
-        <Muted>{t('contacts.safetyHelp', { name: label })}</Muted>
-        <SafetyCodeGrid groups={svc.safetyCode(owner)} wide={sizeClass !== 'compact'} testID="contact-code" />
-        {qr ? (
-          <Card testID="contact-qr-card">
-            <QrCode value={svc.safetyQr(owner)} testID="contact-qr" label={t('contacts.safetyQrLabel')} />
-            <Muted>{t('contacts.safetyQrHelp', { name: label })}</Muted>
-            <Scanner onScanned={check} testID="contact-scanner" />
-            <PasteField label={t('contacts.safetyPaste')} value={scanText} onChange={setScanText} onSubmit={() => check(scanText)} action={t('contacts.safetyCheck')} testID="contact-safety" />
-            {match === true && <Banner testID="contact-match">{t('contacts.safetyMatch', { name: label })}</Banner>}
-            {match === false && <Banner tone="warning" testID="contact-mismatch">{t('contacts.safetyMismatch', { name: label })}</Banner>}
-          </Card>
+      <Section title={t('friend.verifyTitle')}>
+        {!verifyOpen && !c.verified ? (
+          <>
+            <Muted>{t('friend.verifyLead', { name: label })}</Muted>
+            <Button kind="secondary" label={t('friend.verifyOpen')} onPress={() => setVerifyOpen(true)} testID="contact-verify" />
+          </>
         ) : (
-          <Button kind="secondary" label={t('contacts.safetyQr')} onPress={() => setQr(true)} testID="contact-show-qr" />
+          <>
+            <Muted>{t('contacts.safetyHelp', { name: label })}</Muted>
+            <SafetyCodeGrid groups={svc.safetyCode(owner)} wide={sizeClass !== 'compact'} testID="contact-code" />
+            {qr ? (
+              <Card testID="contact-qr-card">
+                <QrCode value={svc.safetyQr(owner)} testID="contact-qr" label={t('contacts.safetyQrLabel')} />
+                <Muted>{t('contacts.safetyQrHelp', { name: label })}</Muted>
+                <Scanner onScanned={check} testID="contact-scanner" />
+                <PasteField label={t('contacts.safetyPaste')} value={scanText} onChange={setScanText} onSubmit={() => check(scanText)} action={t('contacts.safetyCheck')} testID="contact-safety" />
+                {match === true && <Banner testID="contact-match">{t('contacts.safetyMatch', { name: label })}</Banner>}
+                {match === false && (
+                  <Banner tone="warning" testID="contact-mismatch">
+                    {t('contacts.safetyMismatch', { name: label })}
+                  </Banner>
+                )}
+              </Card>
+            ) : (
+              <Button kind="secondary" label={t('contacts.safetyQr')} onPress={() => setQr(true)} testID="contact-show-qr" />
+            )}
+            <ToggleRow label={t('contacts.compared')} help={t('contacts.comparedHelp')} value={c.verified} onChange={(on) => svc.setVerified(owner, on)} testID="contact-verified" />
+          </>
         )}
-        <ToggleRow label={t('contacts.compared')} help={t('contacts.comparedHelp')} value={c.verified} onChange={(on) => svc.setVerified(owner, on)} testID="contact-verified" />
       </Section>
 
       <Section title={t('contacts.removeTitle')}>

@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
+import { Platform, Text, TextInput } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
 
 import { Banner, Button } from '../../components/ui';
 import { linkProblemOf, type LinkProblem } from '../../contacts/problems';
 import { PasteField, ProblemBanner } from '../../contacts/ui';
 import { checkInvitationText, type CheckedLink } from '../../contacts/verify';
+import { linkName, withName } from '../../contacts/links';
+import { setAcceptOnOpen } from '../../contacts/pending';
+import { useUiColors } from '../../hooks/useUiColors';
 import { classifyLink } from '../../links/classify';
 import type { OpenNotice } from '../../links/notice';
 import { OpenNoticeView } from '../../links/OpenNoticeView';
@@ -14,16 +18,22 @@ import { useI18n } from '../../i18n';
 import { useIdentity } from '../../identity/IdentityProvider';
 
 /**
- * "I received a link" (spec "Three entry points", "Opening any link"): paste the link (it does not
- * always survive the installation) or come from it. An invitation is checked against the inviter's
- * index right away (no key of mine is needed for that); then the first name, and the answer is made
- * once my keys exist (PendingInvitation opens it after the first launch). Any other link is
+ * "I received a link" (spec "Three entry points", "Adding a friend", "Opening any link"): paste the
+ * link (it does not always survive the installation) or come from it. An invitation is checked
+ * against the inviter's index right away (no key of mine is needed for that); then ONE screen:
+ * "Sam invites you to see their places", my first name and "Accept", which creates my identity and
+ * answers as soon as it exists (PendingInvitation, without asking again). On the web that is the
+ * whole first launch; on a phone the app lock step still follows (it may be on by default). Any other link is
  * recognized too: a link from my other device opens "I already have TrianguLair", a public page
  * opens, and a list or an answer says to set the app up first.
  */
 export default function InvitationEntry() {
-  const { state, secrets } = useIdentity();
+  const { state, secrets, create, prepare, setOnboarding } = useIdentity();
   const { t } = useI18n();
+  const c = useUiColors();
+  const [myName, setMyName] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [inviter, setInviter] = useState('');
   const router = useRouter();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -44,8 +54,11 @@ export default function InvitationEntry() {
         return;
       }
       const r = await checkInvitationText(value);
-      await secrets?.set('pending-invitation', r.link);
+      const hint = linkName(value);
+      await secrets?.set('pending-invitation', withName(r.link, hint));
+      setInviter(hint);
       setOk(r);
+      void prepare().catch(() => {});
     } catch (e) {
       setProblem(linkProblemOf(e));
     } finally {
@@ -65,7 +78,24 @@ export default function InvitationEntry() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [secrets]);
 
-  if (state.kind === 'ready') return <Redirect href="/" />;
+  const acceptAndCreate = async () => {
+    setCreating(true);
+    try {
+      await create({ name: myName.trim(), avatar: null });
+      setAcceptOnOpen(true);
+      if (Platform.OS === 'web') {
+        setOnboarding('done');
+        router.replace('/');
+      } else {
+        router.replace('/welcome/lock');
+      }
+    } catch (e) {
+      console.error('Identity not created', e);
+      setCreating(false);
+    }
+  };
+
+  if (state.kind === 'ready' && !creating) return <Redirect href="/" />;
   return (
     <Frame
       title={t('invite.title')}
@@ -73,7 +103,7 @@ export default function InvitationEntry() {
       testID="welcome-invitation-screen"
       actions={
         <>
-          {ok ? <Button label={t('welcomeInvite.continue')} onPress={() => router.replace('/welcome/profile')} testID="invite-continue" /> : null}
+          {ok ? <Button label={t('friend.accept')} onPress={() => void acceptAndCreate()} disabled={creating} testID="invite-continue" /> : null}
           <Button kind="secondary" label={t('device.startInstead')} onPress={() => router.replace('/welcome/profile')} testID="invite-start" />
         </>
       }
@@ -90,7 +120,30 @@ export default function InvitationEntry() {
       />
       {problem && <ProblemBanner problem={problem} testID="welcome-invite-problem" />}
       {notice && <OpenNoticeView notice={notice} testID="welcome-invite-problem" />}
-      {ok && <Banner testID="welcome-invite-ok">{t('welcomeInvite.ok')}</Banner>}
+      {ok && (
+        <>
+          <Banner testID="welcome-invite-ok">{inviter ? t('friend.invites', { name: inviter }) : t('friend.invitesSomeone')}</Banner>
+          <Text style={{ color: c.text, fontSize: 15 }} maxFontSizeMultiplier={2}>
+            {t('friend.lead')}
+          </Text>
+          <Text style={{ color: c.text, fontSize: 15, fontWeight: '700' }} maxFontSizeMultiplier={2} nativeID="welcome-invite-name-label">
+            {t('profile.name')}
+          </Text>
+          <TextInput
+            value={myName}
+            onChangeText={setMyName}
+            accessibilityLabel={t('profile.name')}
+            accessibilityLabelledBy="welcome-invite-name-label"
+            autoComplete="given-name"
+            maxLength={80}
+            style={{ borderWidth: 1, borderRadius: 10, padding: 12, fontSize: 16, color: c.text, borderColor: c.border, backgroundColor: c.surface }}
+            testID="welcome-invite-name"
+          />
+          <Text style={{ color: c.textMuted, fontSize: 14 }} maxFontSizeMultiplier={2}>
+            {t('friend.welcomeNameHelp')}
+          </Text>
+        </>
+      )}
       <Frame.Note>{t('welcomeInvite.note')}</Frame.Note>
     </Frame>
   );
