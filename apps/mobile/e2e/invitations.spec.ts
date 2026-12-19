@@ -233,8 +233,9 @@ test.describe('between people', () => {
     await shot(alice.page, 'phone-invite-link');
     // Sending it (here: copying) makes it "Invitation sent — waiting" in Friends.
     await alice.page.getByTestId('invite-copy').click();
-    await alice.page.goto('/contacts');
-    await expect(alice.page.locator('[data-testid^="invitation-"][data-testid$="-phase"]')).toContainText('Invitation sent — waiting');
+    await expect(alice.page.getByTestId('invite-copied')).toBeVisible();
+    await alice.page.getByTestId('invite-contacts').click();
+    await expect(alice.page.locator('[data-testid^="invitation-"][data-testid$="-phase"]').filter({ visible: true })).toContainText('Invitation sent — waiting');
 
     // Bob taps the link: "Alice invites you to see their places", one button.
     await bob.page.goto(`${autostart('/i?name=Bob')}#${link.split('#')[1]!}`);

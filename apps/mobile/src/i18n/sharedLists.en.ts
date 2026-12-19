@@ -69,7 +69,7 @@ export const sharedListsEn: Messages = {
   'sharing.friends.title': 'Friends who see this list',
   'sharing.friends.lead': 'They see the list’s name and its places in their app. Removing someone takes them away at their next sync.',
   'sharing.friends.none': 'No friends yet.',
-  'sharing.friends.invite': 'Invite a friend',
+  'sharing.friends.invite': 'Add a friend',
   'sharing.friends.seesAll': 'Already sees all the places you share with friends; also gets this list.',
 
   'sharing.gone.deleted': 'This list no longer exists.',

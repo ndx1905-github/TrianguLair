@@ -35,9 +35,9 @@ test('a real first launch: no example place unless asked', async ({ page }) => {
   await expect(page.getByTestId('examples-banner')).toHaveCount(0);
   await page.getByTestId('open-friends').click();
   await expect(page.getByTestId('contacts-screen')).toBeVisible();
-  await expect(page.getByTestId('contacts-empty')).toContainText('To see a friend’s places, invite them');
+  await expect(page.getByTestId('contacts-empty')).toContainText('No friends yet. Tap “Add a friend”');
   await expect(page.getByTestId('contact-example')).toHaveCount(0);
-  await page.getByTestId('contacts-empty-invite').click();
+  await page.getByTestId('contacts-invite').click();
   await expect(page).toHaveURL(/\/invite/);
 });
 

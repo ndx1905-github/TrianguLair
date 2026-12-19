@@ -69,7 +69,7 @@ export const sharedListsFr: Messages = {
   'sharing.friends.title': 'Amis qui voient cette liste',
   'sharing.friends.lead': 'Ils voient le nom de la liste et ses lieux dans leur app. Retirer quelqu’un lui enlève l’accès à sa prochaine synchronisation.',
   'sharing.friends.none': 'Pas encore d’amis.',
-  'sharing.friends.invite': 'Inviter un ami',
+  'sharing.friends.invite': 'Ajouter un ami',
   'sharing.friends.seesAll': 'Voit déjà tous les lieux que vous partagez avec vos amis ; reçoit aussi cette liste.',
 
   'sharing.gone.deleted': 'Cette liste n’existe plus.',
