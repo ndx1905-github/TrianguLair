@@ -13,7 +13,8 @@ import { placeFacts, toAppTag, type AppTag, type PlaceFacts } from '../places/mo
 import { useNameDisplay } from '../places/useNames';
 import { buildFriendTagIndex, type FriendTagIndex } from '../tags/friendTags';
 import { foldText } from '../tags/text';
-import { isShown, mineShown, useFriendsSelection } from '../sync/friendsSelection';
+import { isShown, mineShown } from '../sync/friendsSelection';
+import { useShownSelection } from '../sync/shownSelection';
 import { selectionOwner } from '../sync/ownerName';
 import { tagPath } from '../tags/tree';
 import { useData } from './DataProvider';
@@ -56,7 +57,7 @@ export function useFactsLookup(): (placeId: string, friends?: boolean) => PlaceF
   const { repo, version } = useData();
   const { tags, byId } = useTags();
   const friendTags = useFriendTags();
-  const selection = useFriendsSelection();
+  const { selection } = useShownSelection();
   const nameDisplay = useNameDisplay();
   return useMemo(() => {
     const cache = new Map<string, PlaceFacts | null>();

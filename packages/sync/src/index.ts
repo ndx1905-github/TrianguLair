@@ -111,6 +111,7 @@ export {
   DeviceRevokedError,
   NeedsKeyError,
   TooManyRecipientsError,
+  MassDeletionError,
   type SyncProblem,
   type SyncProblemKind,
 } from './errors.ts';

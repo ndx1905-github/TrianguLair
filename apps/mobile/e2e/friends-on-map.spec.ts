@@ -222,3 +222,39 @@ test('an older device: the "Friends\' places" filter becomes "Only Léa"; French
   expect(await shown(page, HERS)).toBe(true);
   await expect(pin(page, HERS.id)).toHaveAttribute('aria-label', 'Le Perchoir, sur la carte de Léa (exemple)');
 });
+
+test('0.9.0-beta.34 "0 friends": a remembered selection that shows nobody is no filter; my places stay', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('tl-e2e-seeded')) return;
+    sessionStorage.setItem('tl-e2e-seeded', '1');
+    // "Show only this map" on a community map left since: my places hidden, nobody chosen left.
+    localStorage.setItem('triangulair:friends-shown', JSON.stringify({ v: 2, me: false, mode: 'some', ids: ['community:AAAAAAAAAAAAAAAAAAAAAA'] }));
+  });
+  await openMap(page);
+  expect(await shown(page, MINE)).toBe(true);
+  expect(await shown(page, HERS)).toBe(true);
+  await expect(page.getByTestId('all-hidden-banner')).toHaveCount(0);
+  await expect(page.getByTestId('filter-pill-friends-shown')).toHaveCount(0);
+  // Forgotten: the next launch shows everyone too.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('triangulair:friends-shown'))).toContain('"mode":"all"');
+});
+
+test('a filter that hides every place says so, and "Clear" shows them again', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('tl-e2e-seeded')) return;
+    sessionStorage.setItem('tl-e2e-seeded', '1');
+    localStorage.setItem('triangulair:filter-state', JSON.stringify({ v: 1, tagIds: [], criteria: [], text: 'no place is called this' }));
+  });
+  // No pin to wait for: everything is filtered out.
+  await page.goto(autostart('/'));
+  await expect(page.getByTestId('map')).toBeVisible({ timeout: 30_000 });
+  const banner = page.getByTestId('all-hidden-banner');
+  await expect(banner).toHaveText(/A filter hides every place/);
+  expect(await shown(page, MINE)).toBe(false);
+  await banner.getByTestId('all-hidden-clear').click();
+  await expect(banner).toHaveCount(0);
+  expect(await shown(page, MINE)).toBe(true);
+  // Cleared for the list too.
+  await page.goto(autostart('/list?lang=fr'));
+  await expect(page.getByTestId('all-hidden-banner')).toHaveCount(0);
+});

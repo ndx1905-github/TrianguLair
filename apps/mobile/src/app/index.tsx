@@ -14,6 +14,7 @@ import type { CameraTarget, LatLon, MapRegion } from '../components/map/types';
 import { MapAttribution } from '../components/MapAttribution';
 import { PlaceSheet } from '../components/PlaceSheet';
 import { DataGate } from '../components/DataGate';
+import { AllHiddenBanner } from '../components/AllHiddenBanner';
 import { ExamplesBanner } from '../components/ExamplesBanner';
 import { TrashUndo } from '../components/TrashUndo';
 import { Banner } from '../components/ui';
@@ -310,6 +311,7 @@ function MapScreen() {
         <View style={{ marginHorizontal: gutter, marginTop: 8 }} pointerEvents="box-none">
           <SyncBar />
         </View>
+        <AllHiddenBanner style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }} />
         <ExamplesBanner style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }} />
         <BaseMapNote style={{ marginHorizontal: gutter, marginTop: 8, alignSelf: 'flex-start' }} />
         <View style={{ marginHorizontal: gutter, marginTop: 8, alignSelf: 'flex-start' }}>

@@ -7,7 +7,8 @@ import { CAPTION_FONT, CAPTION_HEIGHT, CHIP_OUTLINE, CHIP_TEXT_COLOR, LABEL_TEXT
 import { PIN_VIEWBOX, pinLayout, pinScale, pinSvg } from '../../pins/pinSvg';
 import { dotsKey as dotsKeyOf } from '../../pins/dots';
 import { BADGE_VIEWBOX, badgeSvg } from '../../zones/badgeSvg';
-import { PRESSABLE_LAYERS, SHAPE_LAYERS, SHAPES_SOURCE, shapesToGeoJSON } from '../../zones/shapes';
+import { OUTLINE_LAYERS, PRESSABLE_LAYERS, SHAPE_LAYERS, SHAPES_SOURCE, shapesToGeoJSON } from '../../zones/shapes';
+import { EDGE_TAP_RADIUS, resolveTap } from './tapPriority';
 import { BaseMapFallback, specKey, type BaseMapStatus, type BaseMapStyle } from './baseMap';
 import { redactToken } from './baseMapChoice';
 import {
@@ -441,6 +442,22 @@ export default function Map({
         const hit = layers.length ? m.queryRenderedFeatures([point.x, point.y], { layers }).find((f) => f.properties?.press === 1) : undefined;
         return hit ? String(hit.properties!.id) : null;
       };
+      /** Whether a point is on the outline of this zone (within EDGE_TAP_RADIUS). */
+      const onEdgeOf = (point: { x: number; y: number }, id: string): boolean => {
+        const m = map!;
+        const layers = OUTLINE_LAYERS.filter((l) => m.getLayer(l));
+        if (!layers.length) return false;
+        const r = EDGE_TAP_RADIUS;
+        return m
+          .queryRenderedFeatures(
+            [
+              [point.x - r, point.y - r],
+              [point.x + r, point.y + r],
+            ],
+            { layers },
+          )
+          .some((f) => String(f.properties?.id) === id);
+      };
       /** The place of the base map (ours, or the style's own) nearest to a point, within POI_TAP_RADIUS. */
       const poiAt = (point: { x: number; y: number }) => {
         const m = map!;
@@ -471,20 +488,15 @@ export default function Map({
       map.on('click', (e) => {
         // The release of a long press is not also a tap.
         if (press.swallowClick()) return;
-        // A pressable shape (a zone) takes the tap.
+        // My pins are buttons above the canvas (they took their taps). Then a place of the base map
+        // (ours, or the style's own: offered to add), then a zone of mine, unless the tap is on the
+        // zone's outline (tapPriority.ts).
         const shape = cb.current.onShapePress ? shapeAt(e.point) : null;
-        if (shape !== null && cb.current.onShapePress) {
-          cb.current.onShapePress(shape);
-          return;
-        }
-        // A place of the base map (ours, or the style's own) offers to add it.
-        if (cb.current.onBasePoiPress) {
-          const poi = poiAt(e.point);
-          if (poi) {
-            cb.current.onBasePoiPress(poi);
-            return;
-          }
-        }
+        const onShapeEdge = shape !== null && onEdgeOf(e.point, shape);
+        const poi = cb.current.onBasePoiPress && !onShapeEdge ? (poiAt(e.point) ?? null) : null;
+        const target = resolveTap({ shape, onShapeEdge, poi });
+        if (target.kind === 'shape' && cb.current.onShapePress) return cb.current.onShapePress(target.id);
+        if (target.kind === 'poi' && cb.current.onBasePoiPress) return cb.current.onBasePoiPress(target.poi);
         cb.current.onMapPress?.({ lat: e.lngLat.lat, lon: e.lngLat.lng });
       });
       // A hand over what a click would take (a place of the base map, a pressable zone); the map's

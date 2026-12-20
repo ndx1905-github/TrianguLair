@@ -7,7 +7,8 @@ import { CAPTION_FONT, CAPTION_HEIGHT, CHIP_OUTLINE, CHIP_TEXT_COLOR, LABEL_TEXT
 import { PIN_VIEWBOX, pinLayout, pinScale, pinSvg } from '../../pins/pinSvg';
 import { dotsKey as dotsKeyOf } from '../../pins/dots';
 import { BADGE_VIEWBOX, badgeSvg } from '../../zones/badgeSvg';
-import { SHAPE_LAYERS, SHAPES_SOURCE, shapesToGeoJSON } from '../../zones/shapes';
+import { OUTLINE_LAYERS, SHAPE_LAYERS, SHAPES_SOURCE, shapesToGeoJSON } from '../../zones/shapes';
+import { EDGE_TAP_RADIUS, resolveTap } from './tapPriority';
 import { BaseMapFallback, specKey, type BaseMapStyle, type StyleObject } from './baseMap';
 import { DEFAULT_LABELS, absolutizeStyle, localizeStyle, type LabelOptions } from './latinLabels';
 import {
@@ -340,29 +341,54 @@ export default function Map({
     };
   }, [overpassAmenities]);
 
-  /** A tap: the place of the base map nearest to it (ours or the style's own), else the map. */
-  const handleMapPress = (lat: number, lon: number, x: number, y: number) => {
+  /** The place of the base map nearest to a tap (ours or the style's own), within POI_TAP_RADIUS, or null. */
+  const findPoi = async (lat: number, lon: number, x: number, y: number): Promise<BasePoi | null> => {
     const ours = POI_TAP_LAYERS.filter((id) => overlayList.some((l) => l.id === id));
     const ranked = ours.filter((id) => RANKED.has(id));
     const others = [...ours.filter((id) => !RANKED.has(id)), ...(info?.poiLayerIds ?? [])];
     const map = mapRef.current;
-    if (!onBasePoiPress || !map || ranked.length + others.length === 0) return onMapPress?.({ lat, lon });
+    if (!onBasePoiPress || !map || ranked.length + others.length === 0) return null;
     const r = POI_TAP_RADIUS;
     const box: [[number, number], [number, number]] = [
       [x - r, y - r],
       [x + r, y + r],
     ];
     const zoom = lastRegion.current?.zoom ?? null;
-    void (async () => {
-      const query = async (layers: string[]) => (layers.length ? ((await map.queryRenderedFeatures(box, { layers })) as QueryFeature[]) : []);
-      // Every places layer at once (ours, the style's own), named or not when asked: the nearest wins.
-      const [a, b] = await Promise.all([query(ranked), query(others)]);
-      const shownA = a.filter((f) => zoom === null || poiShownAt(f.properties?.rank, zoom) || f.properties?.class === 'railway');
-      const poi = nearestBasePoi([...shownA, ...b], (p) => haversineM({ lat, lon }, p), { unnamed: !!unnamedPois });
-      if (poi) onBasePoiPress(poi);
-      else onMapPress?.({ lat, lon });
-    })().catch(() => onMapPress?.({ lat, lon }));
+    const query = async (layers: string[]) => (layers.length ? ((await map.queryRenderedFeatures(box, { layers })) as QueryFeature[]) : []);
+    // Every places layer at once (ours, the style's own), named or not when asked: the nearest wins.
+    const [a, b] = await Promise.all([query(ranked), query(others)]);
+    const shownA = a.filter((f) => zoom === null || poiShownAt(f.properties?.rank, zoom) || f.properties?.class === 'railway');
+    return nearestBasePoi([...shownA, ...b], (p) => haversineM({ lat, lon }, p), { unnamed: !!unnamedPois }) ?? null;
   };
+
+  /** Whether a tap is on the outline of this zone (within EDGE_TAP_RADIUS). */
+  const onEdgeOf = async (x: number, y: number, id: string): Promise<boolean> => {
+    const map = mapRef.current;
+    if (!map) return false;
+    const r = EDGE_TAP_RADIUS;
+    const box: [[number, number], [number, number]] = [
+      [x - r, y - r],
+      [x + r, y + r],
+    ];
+    const features = (await map.queryRenderedFeatures(box, { layers: OUTLINE_LAYERS })) as QueryFeature[];
+    return features.some((f) => String(f.properties?.id) === id);
+  };
+
+  /**
+   * A tap on the map or on one of my zones (`shape`): a place of the base map before the zone, unless
+   * the tap is on the zone's outline (tapPriority.ts); my pins took their own taps before.
+   */
+  const handleTap = (lat: number, lon: number, x: number, y: number, shape: string | null = null) => {
+    void (async () => {
+      const onShapeEdge = shape !== null && (await onEdgeOf(x, y, shape).catch(() => false));
+      const poi = onShapeEdge ? null : await findPoi(lat, lon, x, y).catch(() => null);
+      const target = resolveTap({ shape, onShapeEdge, poi });
+      if (target.kind === 'shape') onShapePress?.(target.id);
+      else if (target.kind === 'poi') onBasePoiPress?.(target.poi);
+      else onMapPress?.({ lat, lon });
+    })();
+  };
+  const handleMapPress = (lat: number, lon: number, x: number, y: number) => handleTap(lat, lon, x, y);
 
   // Local search (baseFeatures.ts): the places of the base map drawn now (MapLibre React Native
   // exposes no query on the style's own sources, so the places layers drawn, ours or the style's).
@@ -463,7 +489,10 @@ export default function Map({
             // Handled here: do not also report a map press.
             e.stopPropagation();
             lastPinPress.current = Date.now();
-            onShapePress(String(hit.properties!.id));
+            const [lon, lat] = e.nativeEvent.lngLat;
+            const [x, y] = e.nativeEvent.point;
+            // A place of the base map inside the zone takes the tap first (tapPriority.ts).
+            handleTap(lat, lon, x, y, String(hit.properties!.id));
           }}
         >
           {SHAPE_LAYERS.map((layer) => (

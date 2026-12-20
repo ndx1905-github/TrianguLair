@@ -268,6 +268,49 @@ test('a tap on a shop of the base map opens its add form at once; elsewhere a ta
   await expect(page.locator(`[data-pin-id][aria-label="${BOOKS.name}"]`)).toBeAttached();
 });
 
+test('inside one of my zones: a tap on a place of the base map adds it, a tap on an empty spot opens the zone', async ({ page }) => {
+  await serveMockTiles(page);
+  await openMap(page);
+  // A zone of mine around the café (drawn by points; the drawing map takes every tap as a corner).
+  await page.getByTestId('open-new-zone').click();
+  await expect(page.getByTestId('zone-panel')).toBeVisible();
+  // The panel covers the lower half of a phone: draw in the upper half.
+  await jump(page, 48.8572, 2.3567, 15.4);
+  const corners: [number, number][] = [
+    [48.8592, 2.3543],
+    [48.8592, 2.3592],
+    [48.8569, 2.3592],
+    [48.8569, 2.3543],
+  ];
+  for (const [lat, lon] of [...corners, corners[0]!]) await tapMap(page, lat, lon);
+  await page.getByTestId('zone-next').click();
+  await page.getByTestId('zone-name').fill('Around the café');
+  await page.getByTestId('zone-save').click();
+  const card = page.getByTestId('zone-card');
+  await expect(card).toBeVisible();
+  await page.getByTestId('card-close').click();
+  await expect(card).toBeHidden();
+  await collapseFilters(page);
+
+  // The café of the base map, inside the zone: its add form, not the zone.
+  await jump(page, CAFE.lat, CAFE.lon, 17.5);
+  await expect.poll(() => rendered(page, 'tl-poi-dot')).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => rendered(page, 'tl-fill')).toBeGreaterThanOrEqual(1);
+  await tapMap(page, CAFE.lat, CAFE.lon);
+  await expect(page).toHaveURL(/\/add\?.*poi=1/);
+  await expect(page.getByTestId('add-form')).toContainText(CAFE.name);
+  await page.getByTestId('back').click();
+  await expect(page).not.toHaveURL(/\/add/);
+
+  // An empty spot inside the zone: the zone.
+  await jump(page, CAFE.lat, CAFE.lon, 17.5);
+  await expect.poll(() => rendered(page, 'tl-fill')).toBeGreaterThanOrEqual(1);
+  await tapMap(page, CAFE.lat - 0.0004, CAFE.lon + 0.0003);
+  await expect(card).toBeVisible();
+  await expect(card).toContainText('Around the café');
+  await expect(page).not.toHaveURL(/\/add/);
+});
+
 test('a place of the base map that is one of my places is not drawn twice', async ({ page }) => {
   await serveMockTiles(page);
   await openMap(page);

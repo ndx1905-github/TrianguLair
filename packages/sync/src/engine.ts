@@ -33,7 +33,7 @@ import { OwnSync, keyPath, type OwnSyncOptions, type PreviousVaultKey, type Publ
 import { FriendReader, READ_MAJORS, type FriendReport } from './reader.ts';
 import { ListReader, type FollowedListInfo, type ListPreview, type ListReport } from './followed.ts';
 import { Communities, type CommunityReport } from './community/service.ts';
-import { followIdOf, isFollowId, parseListLinkFragment } from './lists.ts';
+import { followIdOf, isFollowId, listsReady, parseListLinkFragment } from './lists.ts';
 import type { SyncStateStore } from './state.ts';
 import { ByteBudget } from './util.ts';
 import { MemoryMediaCache, type MediaCache } from './media-cache.ts';
@@ -522,6 +522,8 @@ export class SyncEngine {
 
   private async run(opts: { publish?: boolean; readFriends?: boolean }): Promise<SyncReport> {
     const startedAt = Date.now();
+    // Every stage may derive list, photo or community map key pairs (lists module).
+    await listsReady();
     const report: SyncReport = { own: null, friends: [], lists: [], problems: [], ok: true, startedAt, durationMs: 0 };
     const online = this.o.online?.() ?? true;
     const fail = (about: string, e: unknown, kind: 'own' | 'friend') => {

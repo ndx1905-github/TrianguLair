@@ -196,9 +196,33 @@ export async function listsReady(): Promise<void> {
   sodiumOk = true;
 }
 
+/**
+ * Whether libsodium can be used now. The app readies its one copy through @triangulair/crypto
+ * (`ready()`), possibly without ever calling `listsReady()`: a page reloaded in 0.9.0-beta.34 failed
+ * its first pass in "read my storage" when the pull met one of my community feeds this way. So the
+ * flag is only a cache: a libsodium already initialised by anyone counts.
+ */
+function sodiumUsable(): boolean {
+  if (sodiumOk) return true;
+  try {
+    if (typeof (_sodium as { crypto_scalarmult_base?: unknown }).crypto_scalarmult_base === 'function') {
+      sodiumOk = true;
+      return true;
+    }
+  } catch {
+    // not initialised: the property getters of an uninitialised module may throw
+  }
+  return false;
+}
+
+/** Tests only: this module as a freshly loaded page has it (nothing has called `listsReady()`). */
+export function __resetListsReady(): void {
+  sodiumOk = false;
+}
+
 /** The list's key pair from its 32-byte secret key (call `listsReady()` first). */
 export function listKeyPair(secret: Uint8Array): KeyPair {
-  if (!sodiumOk) throw new Error('lists: call `await listsReady()` first');
+  if (!sodiumUsable()) throw new Error('lists: call `await listsReady()` first');
   if (secret.length !== 32) throw new ListLinkError('the list key must be 32 bytes');
   return { publicKey: _sodium.crypto_scalarmult_base(secret), secretKey: secret.slice() };
 }

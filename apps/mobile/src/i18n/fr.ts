@@ -88,6 +88,8 @@ export const fr: Messages = {
   'filters.clear': 'Effacer les filtres',
   'filters.collapse': 'Replier les filtres',
   'filters.expand': 'Déplier les filtres',
+  'filters.allHidden': 'Un filtre masque tous les lieux',
+  'filters.allHiddenClear': 'Effacer',
   'filters.remove': 'Retirer le filtre {name}',
   'filters.tagA11y': { one: '{name}, {count} lieu', other: '{name}, {count} lieux' },
 
