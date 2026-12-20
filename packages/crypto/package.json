@@ -15,13 +15,13 @@
     "fuzz:long": "FUZZ_RUNS=20000 vitest run test/fuzz.test.ts"
   },
   "dependencies": {
-    "@scure/bip39": "^2.4.0",
+    "@scure/bip39": "^2.5.0",
     "libsodium-wrappers-sumo": "^0.8.4"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "fast-check": "^4.10.2",
+    "@types/node": "^26.6.12",
+    "fast-check": "^4.11.0",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   }
 }
