@@ -2,7 +2,7 @@
  * Where a link goes (pure, unit-tested): the decision of `useOpenLink`, without React. The hook
  * then does it (navigation, the secret store, the contacts service).
  */
-import { communityPrefix, invitePrefix, listPrefix, returnPrefix } from '../contacts/links';
+import { communityPrefix, invitePrefix, linkName, listPrefix, returnPrefix, withName } from '../contacts/links';
 import { classifyLink, type ClassifiedLink } from './classify';
 import type { OpenNotice } from './notice';
 
@@ -38,12 +38,13 @@ export function planOpen(text: string, setup: Setup): OpenPlan {
     case 'public-file':
       return { do: 'viewer', fileUrl: c.fileUrl };
     case 'invitation': {
-      const link = canonicalLink(c);
+      // The sender's name hint travels with the link (contacts/links.ts `withName`).
+      const link = withName(canonicalLink(c), linkName(text));
       if (ready) return { do: 'go', href: '/invite/received', pending: link };
       return { do: 'keep-invitation', link, href: setup.kind === 'onboarding' ? `/welcome/${setup.step}` : '/welcome/invitation' };
     }
     case 'return':
-      return ready ? { do: 'answer', link: canonicalLink(c) } : setupFirst();
+      return ready ? { do: 'answer', link: withName(canonicalLink(c), linkName(text)) } : setupFirst();
     case 'list':
       // Follow a list shows the link and waits for a tap before downloading anything (review L-07).
       return ready ? { do: 'go', href: '/lists/follow', pending: canonicalLink(c) } : setupFirst();

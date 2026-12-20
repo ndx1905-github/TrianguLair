@@ -174,27 +174,19 @@ async function addPlace(page: Page, name: string, opts: { private?: boolean; com
 /** Anna invites Ben; Ben answers (sharing his places back), Anna accepts and follows him. */
 async function befriend(anna: Page, ben: Page): Promise<void> {
   await anna.goto(autostart('/invite'));
-  await anna.getByTestId('invite-name').fill('Ben');
-  await anna.getByTestId('invite-create').click();
   await expect(anna.getByTestId('invite-ready')).toBeVisible({ timeout: 60_000 });
   await settle(anna);
   const link = (await anna.getByTestId('invite-link').textContent())!;
   await ben.goto(`${autostart('/i')}#${link.split('#')[1]!}`);
   await expect(ben.getByTestId('received-verified')).toBeVisible({ timeout: 30_000 });
-  await ben.getByTestId('received-name').fill('Anna');
-  await expect(ben.getByTestId('received-share-back')).toHaveAttribute('aria-checked', 'true');
   await ben.getByTestId('received-answer').click();
   await expect(ben.getByTestId('received-answered')).toBeVisible({ timeout: 60_000 });
   await settle(ben);
   const back = (await ben.getByTestId('received-return-link').textContent())!;
-  await anna.goto(autostart('/invite'));
-  await anna.getByTestId('answer-input').fill(back);
-  await anna.getByTestId('answer-open').click();
-  await expect(anna.getByTestId('answers-screen')).toBeVisible({ timeout: 30_000 });
-  await anna.locator('[data-testid^="answer-"][data-testid$="-accept"]').click();
-  await expect(anna.locator('[data-testid^="answer-"][data-testid$="-follow"]')).toHaveAttribute('aria-checked', 'true');
-  await anna.locator('[data-testid^="answer-"][data-testid$="-confirm"]').click();
-  await expect(anna.getByTestId('answers-contacts')).toBeVisible({ timeout: 60_000 });
+  await anna.goto(autostart('/open'));
+  await anna.getByTestId('open-input').fill(back);
+  await anna.getByTestId('open-open').click();
+  await expect(anna.getByTestId('answers-added')).toBeVisible({ timeout: 60_000 });
   await settle(anna);
 }
 

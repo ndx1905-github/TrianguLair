@@ -5,7 +5,11 @@
  *   accepted, accepted with a later answer, expired but still in the 7-day grace, cancelled by a
  *   key change…), from the crypto verdict (`invitationStatus`) and the answers collected;
  * - `answerSet`: the answers to show for one invitation with their warnings (spec "One answer per
- *   invitation", "Late answers"); nothing is ever accepted automatically;
+ *   invitation", "Late answers");
+ * - `autoAcceptDecision`: when an answer is accepted without asking (a single answer to a link that
+ *   is still valid, or an answer scanned face to face) and when I am asked instead (several
+ *   answers, an expired link, an answer after one was accepted);
+ * - `friendStatus`: a contact's state in plain words;
  * - `receiveReducer` / `inviteReducer`: the two flows' state machines;
  * - `keyNotices`: "Marie changed her key", "Marie changed her identity" (the verified mark goes);
  * - share scope ↔ the sync package's `SharePolicy`.
@@ -237,7 +241,8 @@ export interface KeySnapshot {
   rotations: Record<string, number>;
 }
 
-export type KeyNoticeKind = 'key-changed' | 'identity-moved';
+/** `accepted`: "Sam accepted — see their places" (an answer accepted automatically). */
+export type KeyNoticeKind = 'key-changed' | 'identity-moved' | 'accepted';
 
 export interface KeyNotice {
   owner: string;
@@ -272,6 +277,69 @@ export function keyNotices(
     }
   }
   return { notices, next: { rotations } };
+}
+
+// ------------------------------------------------------------------ automatic acceptance
+
+export type AutoAcceptDecision =
+  /** Accept now, with everything I share with friends, both ways. */
+  | 'accept'
+  /** Several people answered the same link (it was forwarded): I choose, the safety code helps. */
+  | 'choose'
+  /** The link expired, or the answer was opened after expiry: never granted without asking. */
+  | 'confirm-expired'
+  /** This answer was already accepted (opened twice, or on another device). */
+  | 'already'
+  /** Someone else's answer was accepted first (single use): the warning "may be an impostor". */
+  | 'accepted-other';
+
+export interface AutoAcceptInput {
+  /** The answer just received. */
+  responder: string;
+  /** Distinct responders of the invitation whose answer opened and verified (blocked ones left out). */
+  responders: readonly string[];
+  accepted: string | undefined;
+  openedAfterExpiry: boolean;
+  expires: number;
+  now: number;
+  /** Scanned from their screen, face to face: who they are is not in doubt. */
+  faceToFace: boolean;
+}
+
+/**
+ * Spec "Adding a friend": an answer is accepted without asking when it is the only one to a link
+ * that is still valid, or when it was scanned face to face. A link is single-use for this: once an
+ * answer is accepted, a later one is never accepted automatically (the "first answer may be an
+ * impostor" warning shows instead).
+ */
+export function autoAcceptDecision(i: AutoAcceptInput): AutoAcceptDecision {
+  if (i.accepted === i.responder) return 'already';
+  if (i.accepted !== undefined) return 'accepted-other';
+  if (i.openedAfterExpiry || i.now >= i.expires) return 'confirm-expired';
+  if (i.faceToFace) return 'accept';
+  const others = i.responders.filter((r) => r !== i.responder);
+  return others.length > 0 ? 'choose' : 'accept';
+}
+
+// ------------------------------------------------------------------ status in plain words
+
+export type FriendStatus =
+  /** Both ways: "Friend — you see their places, they see yours". */
+  | 'friends'
+  /** "You see their places — they don't see yours". */
+  | 'i-see'
+  /** "They see your places — you don't see theirs". */
+  | 'they-see'
+  /** They have no storage yet: nothing of theirs to see. */
+  | 'they-see-no-storage'
+  | 'nothing';
+
+export function friendStatus(c: { follow: boolean; share: ShareScope; checkable: boolean }): FriendStatus {
+  const they = c.share.kind !== 'none';
+  if (c.follow && they) return 'friends';
+  if (c.follow) return 'i-see';
+  if (they) return c.checkable ? 'they-see' : 'they-see-no-storage';
+  return 'nothing';
 }
 
 /** Groups of the 60-digit safety code, as rows of `perRow` (4 × 3 on phones, 6 × 2 on tablets). */

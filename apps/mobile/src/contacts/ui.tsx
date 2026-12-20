@@ -49,7 +49,7 @@ export async function shareOrCopy(message: string): Promise<'shared' | 'copied'>
 }
 
 /** The link as text, with Share and Copy. */
-export function LinkActions({ link, message, testID }: { link: string; message: string; testID: string }) {
+export function LinkActions({ link, message, testID, shareLabel, onDone }: { link: string; message: string; testID: string; shareLabel?: string; onDone?: () => void }) {
   const c = useUiColors();
   const { t } = useI18n();
   const [done, setDone] = useState<'shared' | 'copied' | null>(null);
@@ -59,11 +59,11 @@ export function LinkActions({ link, message, testID }: { link: string; message: 
         {link}
       </Text>
       <View style={styles.row}>
-        <Button label={t('contacts.share')} onPress={() => void shareOrCopy(message).then(setDone, () => {})} testID={`${testID}-share`} />
+        <Button label={shareLabel ?? t('contacts.share')} onPress={() => void shareOrCopy(message).then((d) => { setDone(d); onDone?.(); }, () => {})} testID={`${testID}-share`} />
         <Button
           kind="secondary"
           label={done === 'copied' ? t('contacts.copied') : t('contacts.copy')}
-          onPress={() => void copyLink(link).then(() => setDone('copied'), () => {})}
+          onPress={() => void copyLink(link).then(() => { setDone('copied'); onDone?.(); }, () => {})}
           testID={`${testID}-copy`}
         />
       </View>

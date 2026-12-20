@@ -144,8 +144,6 @@ async function sync(p: { page: Page }, lang = ''): Promise<void> {
 
 async function invite(page: Page, forWhom: string): Promise<string> {
   await page.goto(autostart('/invite'));
-  await page.getByTestId('invite-name').fill(forWhom);
-  await page.getByTestId('invite-create').click();
   await expect(page.getByTestId('invite-ready')).toBeVisible({ timeout: 60_000 });
   await settle(page);
   return (await page.getByTestId('invite-link').textContent())!;
@@ -154,9 +152,6 @@ async function invite(page: Page, forWhom: string): Promise<string> {
 async function answer(page: Page, link: string, inviter: string): Promise<string> {
   await page.goto(`${autostart('/i')}#${link.split('#')[1]!}`);
   await expect(page.getByTestId('received-verified')).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId('received-name').fill(inviter);
-  const back = page.getByTestId('received-share-back');
-  if ((await back.getAttribute('aria-checked')) === 'true') await back.click();
   await page.getByTestId('received-answer').click();
   await expect(page.getByTestId('received-answered')).toBeVisible({ timeout: 60_000 });
   await settle(page);
@@ -164,15 +159,11 @@ async function answer(page: Page, link: string, inviter: string): Promise<string
 }
 
 async function accept(page: Page, returnLink: string): Promise<void> {
-  await page.goto(autostart('/invite'));
-  await page.getByTestId('answer-input').fill(returnLink);
-  await page.getByTestId('answer-open').click();
-  await expect(page.getByTestId('answers-screen')).toBeVisible({ timeout: 30_000 });
-  await page.locator('[data-testid^="answer-"][data-testid$="-accept"]').click();
-  const follow = page.locator('[data-testid^="answer-"][data-testid$="-follow"]');
-  if ((await follow.getAttribute('aria-checked')) === 'true') await follow.click();
-  await page.locator('[data-testid^="answer-"][data-testid$="-confirm"]').click();
-  await expect(page.getByTestId('answers-contacts')).toBeVisible({ timeout: 60_000 });
+  // Opening the answer accepts it (the only answer to a valid link): everything shared with friends, both ways.
+  await page.goto(autostart('/open'));
+  await page.getByTestId('open-input').fill(returnLink);
+  await page.getByTestId('open-open').click();
+  await expect(page.getByTestId('answers-added')).toBeVisible({ timeout: 60_000 });
   await settle(page);
 }
 

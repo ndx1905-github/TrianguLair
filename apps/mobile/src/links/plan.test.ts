@@ -83,4 +83,8 @@ describe('planOpen: wrong kind in a field routes instead of failing', () => {
     expect(planOpen('hello', READY)).toEqual({ do: 'notice', notice: { kind: 'no-link' } });
     expect(planOpen('https://example.org/page', NONE)).toEqual({ do: 'notice', notice: { kind: 'no-link' } });
   });
+  it('keeps the sender\'s name hint with an invitation or an answer', () => {
+    expect(planOpen(`Hi! https://example.org/i#${INVITATION}~L%C3%A9a`, READY)).toEqual({ do: 'go', href: '/invite/received', pending: `https://example.org/i#${INVITATION}~L%C3%A9a` });
+    expect(planOpen(`https://example.org/i#${INVITATION}~Sam`, NONE)).toMatchObject({ do: 'keep-invitation', link: `https://example.org/i#${INVITATION}~Sam` });
+  });
 });

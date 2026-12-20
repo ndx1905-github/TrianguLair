@@ -29,6 +29,10 @@ export interface InvitationLabel {
   faceToFace?: boolean;
   /** Owner of the answer received face to face (verified automatically on acceptance). */
   faceToFaceOwner?: string;
+  /** Made by "Add a friend" when the screen opened (reused until it is sent or answered). */
+  auto?: boolean;
+  /** Its link was shared or copied ("Invitation sent — waiting"). */
+  sent?: boolean;
 }
 
 export interface LocalState {
@@ -70,14 +74,14 @@ export function parseLocal(s: string | null): LocalState {
     if (isObj(o['labels'])) {
       for (const [k, v] of Object.entries(o['labels'])) {
         if (!isObj(v) || typeof v['name'] !== 'string') continue;
-        labels[k] = { name: v['name'].slice(0, MAX_NAME), ...(v['faceToFace'] === true && { faceToFace: true }), ...(typeof v['faceToFaceOwner'] === 'string' && { faceToFaceOwner: v['faceToFaceOwner'] }) };
+        labels[k] = { name: v['name'].slice(0, MAX_NAME), ...(v['faceToFace'] === true && { faceToFace: true }), ...(typeof v['faceToFaceOwner'] === 'string' && { faceToFaceOwner: v['faceToFaceOwner'] }), ...(v['auto'] === true && { auto: true }), ...(v['sent'] === true && { sent: true }) };
       }
     }
     const rotations: Record<string, number> = {};
     const keys = o['keys'];
     if (isObj(keys) && isObj(keys['rotations'])) for (const [k, v] of Object.entries(keys['rotations'])) if (Number.isSafeInteger(v) && (v as number) >= 0) rotations[k] = v as number;
     const notices: KeyNotice[] = Array.isArray(o['notices'])
-      ? (o['notices'] as unknown[]).filter((n): n is KeyNotice => isObj(n) && typeof n['owner'] === 'string' && (n['kind'] === 'key-changed' || n['kind'] === 'identity-moved') && typeof n['at'] === 'number').slice(-50)
+      ? (o['notices'] as unknown[]).filter((n): n is KeyNotice => isObj(n) && typeof n['owner'] === 'string' && (n['kind'] === 'key-changed' || n['kind'] === 'identity-moved' || n['kind'] === 'accepted') && typeof n['at'] === 'number').slice(-50)
       : [];
     return { v: 1, names: strings(o['names']), verified, labels, keys: { rotations }, notices };
   } catch {

@@ -141,8 +141,6 @@ async function connect(page: Page, name: string, dir: string): Promise<void> {
 
 async function invite(page: Page, forWhom: string): Promise<string> {
   await page.goto('/invite');
-  await page.getByTestId('invite-name').fill(forWhom);
-  await page.getByTestId('invite-create').click();
   await expect(page.getByTestId('invite-ready')).toBeVisible({ timeout: 30_000 });
   return (await page.getByTestId('invite-link').textContent())!;
 }
@@ -152,21 +150,18 @@ async function answer(page: Page, link: string, inviter: string): Promise<string
   await page.getByTestId('received-input').fill(link);
   await page.getByTestId('received-open').click();
   await expect(page.getByTestId('received-verified')).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId('received-name').fill(inviter);
   await page.getByTestId('received-answer').click();
   await expect(page.getByTestId('received-answered')).toBeVisible({ timeout: 60_000 });
   return (await page.getByTestId('received-return-link').textContent())!;
 }
 
 async function accept(page: Page, returnLink: string, name: string): Promise<void> {
-  await page.goto('/invite');
-  await page.getByTestId('answer-input').fill(returnLink);
-  await page.getByTestId('answer-open').click();
-  await expect(page.getByTestId('answers-screen')).toBeVisible();
-  await page.locator('[data-testid^="answer-"][data-testid$="-accept"]').click();
-  await page.locator('[data-testid^="answer-"][data-testid$="-name"]').fill(name);
-  await page.locator('[data-testid^="answer-"][data-testid$="-confirm"]').click();
-  await expect(page.getByTestId('answers-contacts')).toBeVisible({ timeout: 30_000 });
+  // Opening the answer accepts it (the only answer to a valid link); the name comes with the answer.
+  await page.goto('/open');
+  await page.getByTestId('open-input').fill(returnLink);
+  await page.getByTestId('open-open').click();
+  await expect(page.getByTestId('answers-added')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('answers-friends')).toContainText(name);
 }
 
 /** How many of `friend`'s places this page shows (friends picker of the map's filter bar); 0 when not listed. */

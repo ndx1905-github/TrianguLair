@@ -12,10 +12,18 @@
  * a browser. People paste whole messages ("Marie invites you… https://…"), so `findLink` looks
  * for the link inside any text, and accepts the app scheme (`triangulair://i#…`) that some
  * messaging apps produce when a link is opened in the app.
+ *
+ * Name hint: an invitation or a return link may end with `~<first name>` (percent-encoded, at most
+ * 24 characters) after the fragment, so that the other person's screen can say "Sam invites you"
+ * without asking them to type a name. It is outside the base64url fragment, so the crypto package
+ * never sees it, and versions that do not know it stop at `~` (every link pattern ends the fragment
+ * at the first character that is not base64url): the link works unchanged for them. It is a
+ * label chosen by the sender, never trusted for anything else (same as a name typed by hand).
  */
 import { fromB64Url, toB64Url } from '@triangulair/crypto';
 
 import { linkOrigin } from '../links/origin';
+import { cleanName } from './local';
 
 /** Link prefixes, read at call time: the address is a setting of this device (src/links/origin.ts). */
 export const invitePrefix = (): string => `${linkOrigin()}/i#`;
@@ -36,6 +44,8 @@ export interface FoundLink {
   /** Canonical `https://example.org/<k>#<fragment>` form. */
   link: string;
   fragment: string;
+  /** The sender's name hint (`~<name>` after the fragment), when there is one. */
+  name?: string;
 }
 
 const KIND_OF: Record<string, LinkKind> = { i: 'invitation', r: 'return', l: 'list' };
@@ -66,7 +76,36 @@ export function findLink(text: string): FoundLink | null {
   if (!m) return null;
   const kind = KIND_OF[m[1]!.toLowerCase()]!;
   const fragment = m[2]!;
-  return { kind, fragment, link: PREFIX_OF[kind]() + fragment };
+  const name = linkName(text);
+  return { kind, fragment, link: PREFIX_OF[kind]() + fragment, ...(name && { name }) };
+}
+
+/** Longest name hint, percent-encoded (keeps the invitation's QR code at version 10 or lower). */
+export const MAX_NAME_HINT_CHARS = 24;
+const NAME_HINT_RE = /\/[ir]\/?#[A-Za-z0-9_-]+~([A-Za-z0-9%._!*'()-]+)/i;
+
+/** `link` with the sender's name hint after the fragment (unchanged when the name is empty). */
+export function withName(link: string, name: string): string {
+  let n = cleanName(name);
+  if (!n) return link;
+  let enc = encodeURIComponent(n);
+  while (enc.length > MAX_NAME_HINT_CHARS && n.length > 0) {
+    n = [...n].slice(0, -1).join('').trim();
+    enc = encodeURIComponent(n);
+  }
+  return n ? `${link}~${enc}` : link;
+}
+
+/** The name hint of the first invitation or return link in `text` ('' when there is none). */
+export function linkName(text: string): string {
+  if (typeof text !== 'string') return '';
+  const m = NAME_HINT_RE.exec(text.length > 40_000 ? text.slice(0, 40_000) : text);
+  if (!m) return '';
+  try {
+    return cleanName(decodeURIComponent(m[1]!.slice(0, MAX_NAME_HINT_CHARS)));
+  } catch {
+    return '';
+  }
 }
 
 /** The bytes of a return link (any text holding one); throws on another kind or an oversized one. */

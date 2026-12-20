@@ -114,5 +114,5 @@ test('the list header opens Friends', async ({ page }) => {
   await page.goto(autostart('/list'));
   await page.getByTestId('open-friends').click({ timeout: 30_000 });
   await expect(page.getByTestId('contacts-screen')).toBeVisible();
-  await expect(page.getByTestId('contacts-empty-invite')).toBeVisible();
+  await expect(page.getByTestId('contacts-invite')).toBeVisible();
 });
