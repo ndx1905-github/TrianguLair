@@ -5,6 +5,11 @@
  * granted, links/clipboard.ts). Phones and other browsers are never read without a tap: there the
  * paste fields offer "Paste from the clipboard". Links the app copied itself, already opened or set
  * aside are not offered (again).
+ *
+ * The web app installed on an iPhone's home screen never receives links (iOS opens them in Safari,
+ * links/iosLinks.ts) and cannot read the clipboard without a tap: there, when the app opens or comes
+ * back to the front, the map asks "Copied a TrianguLair link?" and reads the clipboard only when
+ * "Paste and open" is tapped (iOS then shows its own Paste button). "Not now" hides it for the session.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
@@ -17,8 +22,25 @@ import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { useIdentity } from '../identity/IdentityProvider';
 import { classifyLink } from './classify';
-import { rememberLink, silentClipboardLink } from './clipboard';
+import { readClipboard, rememberLink, silentClipboardLink } from './clipboard';
+import { currentBrowser, isIosInstalledApp } from './iosLinks';
 import { useOpenLink } from './useOpenLink';
+
+const IOS_ASK_KEY = 'tl-ios-paste-ask-off';
+
+function iosAskOff(): boolean {
+  try {
+    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(IOS_ASK_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function iosApp(): boolean {
+  if (Platform.OS !== 'web') return false;
+  const b = currentBrowser();
+  return !!b && isIosInstalledApp(b);
+}
 
 export function ClipboardLinkPrompt() {
   const c = useUiColors();
@@ -29,12 +51,20 @@ export function ClipboardLinkPrompt() {
   const identity = useIdentity();
   const { open } = useOpenLink();
   const [text, setText] = useState<string | null>(null);
+  const [ask, setAsk] = useState(false);
+  const [askEmpty, setAskEmpty] = useState(false);
   const ready = identity.state.kind === 'ready' && identity.state.onboarding === 'done';
   const onMap = pathname === '/';
 
   const check = useCallback(() => {
     if (!ready || !onMap) return;
-    void silentClipboardLink().then(setText, () => setText(null));
+    void silentClipboardLink().then(
+      (found) => {
+        setText(found);
+        if (!found && iosApp() && !iosAskOff()) setAsk(true);
+      },
+      () => setText(null),
+    );
   }, [ready, onMap]);
 
   useEffect(() => {
@@ -48,7 +78,45 @@ export function ClipboardLinkPrompt() {
   }, [check]);
 
   const found = text ? classifyLink(text) : null;
-  if (!text || !found || !onMap || !ready) return null;
+  if (!onMap || !ready) return null;
+  if (!found && ask) {
+    const hide = () => {
+      setAsk(false);
+      setAskEmpty(false);
+      try {
+        sessionStorage.setItem(IOS_ASK_KEY, '1');
+      } catch {
+        // Memory only.
+      }
+    };
+    // Read on the tap only: iOS shows its own Paste button for it.
+    const paste = async () => {
+      const s = await readClipboard();
+      if (!s || !classifyLink(s)) return setAskEmpty(true);
+      setAsk(false);
+      setAskEmpty(false);
+      rememberLink(s);
+      const notice = await open(s);
+      if (notice) {
+        setPendingLink(s, false, notice);
+        router.push('/open');
+      }
+    };
+    return (
+      <View pointerEvents="box-none" style={[styles.wrap, { top: insets.top + 12 }]}>
+        <View style={[styles.bar, { backgroundColor: c.surface, borderColor: c.border }]} testID="clipboard-ios-ask">
+          <Text style={{ color: c.text, fontSize: 14, flexShrink: 1 }} maxFontSizeMultiplier={2}>
+            {askEmpty ? t('open.clipboard.iosNone') : t('open.clipboard.iosAsk')}
+          </Text>
+          <View style={styles.actions}>
+            <Button kind="secondary" label={t('open.clipboard.ignore')} onPress={hide} testID="clipboard-ios-ignore" />
+            <Button label={t('open.clipboard.iosPaste')} onPress={() => void paste()} testID="clipboard-ios-paste" />
+          </View>
+        </View>
+      </View>
+    );
+  }
+  if (!text || !found) return null;
   const close = () => {
     rememberLink(text);
     setText(null);

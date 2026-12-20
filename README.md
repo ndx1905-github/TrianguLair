@@ -7,9 +7,10 @@ Your data stays on your own storage (WebDAV, S3, SFTP). Built on OpenStreetMap.
 
 ## Status
 
-**Beta (0.9)**, for a small group of testers, with **no external security audit** yet. Android app, iPhone app (free
-sideloading) and an installable web app; releases on the
-[Releases page](https://github.com/ndx1905-github/TrianguLair/releases). What it does and its known limitations:
+**Beta (0.9)**, for a small group of testers, with **no external security audit** yet. The **installable web app**
+(PWA) is the reference version, also packaged as a **Nextcloud app**; releases on the
+[Releases page](https://github.com/ndx1905-github/TrianguLair/releases). Native Android and iPhone apps are not
+distributed for now (the code base is still one Expo app; no APK or .ipa is built). What it does and its known limitations:
 [CHANGELOG.md](CHANGELOG.md). To try it: [docs/beta-testing.md](docs/beta-testing.md).
 
 ## What it does
@@ -25,12 +26,16 @@ sideloading) and an installable web app; releases on the
 - **Import and export**: Google Takeout, other place-saving apps' exports, KML/KMZ, CSV, GeoJSON (with your photos).
 - **Works offline**, in English and French, light and dark.
 
-The web app hands out links at its own address; the phone apps learn that address when added from the web app, or in
-Settings › Friends. Hosting it next to Nextcloud on YunoHost: [docs/self-host-web.md](docs/self-host-web.md).
-Or install it as a **Nextcloud app** (Nextcloud 28 to 35): it opens from the Nextcloud menu, keeps your places in a
-folder of your files with nothing to set up, and adds your phone with a QR code. Each release has it as
-`TrianguLair-nextcloud-app-<version>.tar.gz` (one folder, `triangulair`, to extract into `custom_apps`):
-[docs/nextcloud-app.md](docs/nextcloud-app.md).
+## Install
+
+- **Web app**: open its address in the phone's browser and add it to the home screen (iPhone: Safari › Share › Add to
+  Home Screen); it then opens like an app and works offline. Hosting it next to Nextcloud on YunoHost:
+  [docs/self-host-web.md](docs/self-host-web.md). On an iPhone, links open in Safari, not in the home-screen app:
+  copy the link and paste it in the app (Settings › I have a link); the app says so when a link is opened in Safari.
+- Or install it as a **Nextcloud app** (Nextcloud 28 to 35): it opens from the Nextcloud menu, keeps your places in
+  a folder of your files with nothing to set up, and adds your phone with a QR code. Each release has it as
+  `TrianguLair-nextcloud-app-<version>.tar.gz` (one folder, `triangulair`, to extract into `custom_apps`):
+  [docs/nextcloud-app.md](docs/nextcloud-app.md).
 
 ## Principles
 
@@ -69,10 +74,9 @@ CI (`.github/workflows/ci.yml`) runs on every pull request and on `main`: for ea
 (`crypto`, `storage`, `data`, `osm`, `import`, `sync`) a standalone install, type-check and tests (the
 `data` performance suite and the `storage` real-server tests are left out; `crypto` also checks that
 the committed test vectors are up to date and runs the Python reference reader); for the app,
-type-check, unit tests, the phone bundles (Android, iOS), the web export in fixture mode and the end-to-end tests; a
+type-check, unit tests, the web export in fixture mode, the installable web app, the Nextcloud app and the end-to-end tests; a
 separate job runs the storage and sync tests against real servers (Apache WebDAV, WsgiDAV, an S3 emulator, OpenSSH).
-Native builds and an Android emulator smoke test run in `native-android.yml` / `native-ios.yml`, by hand and on
-every release.
+The native build workflows (`native-android.yml` / `native-ios.yml`) are no longer maintained or run by releases.
 
 Each package installs on its own (`npm ci --workspaces=false` in its folder), then
 `npm run typecheck` and `npm test`.
@@ -100,11 +104,10 @@ installable web app (offline, sub-path, updates), French and dark mode.
 
 ## Releases
 
-Builds are published as GitHub Releases (APK for Android, unsigned .ipa for iPhone sideloading, the web app as two
-zips, for the root of a domain and for `/triangulair/`, the Nextcloud app archive, SHA-256 checksums)
+Builds are published as GitHub Releases (the web app as two zips, for the root of a domain and for `/triangulair/`,
+the Nextcloud app archive, SHA-256 checksums; no native executables)
 by the manual *Release* workflow (`.github/workflows/release.yml`), with the matching [CHANGELOG.md](CHANGELOG.md)
-section as notes. Installing them: [docs/beta-testing.md](docs/beta-testing.md),
-[docs/run-on-android.md](docs/run-on-android.md), [docs/run-on-iphone.md](docs/run-on-iphone.md). Hosting the web app
+section as notes. Installing them: [docs/beta-testing.md](docs/beta-testing.md). Hosting the web app
 (installable on an iPhone from Safari, works offline) on YunoHost next to Nextcloud:
 [docs/self-host-web.md](docs/self-host-web.md).
 

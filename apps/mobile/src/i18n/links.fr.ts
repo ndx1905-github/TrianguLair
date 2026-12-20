@@ -4,6 +4,7 @@ import type { Messages } from './core';
 export const linksFr: Messages = {
   'open.title': 'Ouvrir un lien',
   'open.received': 'J’ai reçu un lien',
+  'open.haveLink': 'J’ai un lien',
   'open.paste': 'Collez le lien',
   'open.lead': 'Collez n’importe quel lien qu’on vous a envoyé, ou le message entier : l’app reconnaît ce que c’est et vous emmène au bon endroit.',
   'open.label': 'Lien ou message',
@@ -32,6 +33,19 @@ export const linksFr: Messages = {
   'open.clipboard.ignore': 'Pas maintenant',
   'open.clipboard.paste': 'Coller depuis le presse-papiers',
   'open.clipboard.empty': 'Le presse-papiers est vide, ou ce navigateur n’a pas permis de le lire. Collez plutôt le lien dans le champ.',
+  'open.clipboard.iosAsk': 'Vous avez copié un lien TrianguLair ? Collez-le pour l’ouvrir ici.',
+  'open.clipboard.iosPaste': 'Coller et ouvrir',
+  'open.clipboard.iosNone': 'Aucun lien TrianguLair dans le presse-papiers. Copiez le lien entier, puis réessayez.',
+
+  'iosLink.title': 'Vous avez déjà installé TrianguLair sur l’écran d’accueil ?',
+  'iosLink.body': 'Ne continuez pas ici : copiez ce lien, ouvrez TrianguLair depuis l’écran d’accueil, puis collez-le dans « J’ai un lien ».',
+  'iosLink.why': 'Sur iPhone et iPad, les liens s’ouvrent dans Safari, qui ne voit pas les données de l’app installée : continuer ici créerait un second TrianguLair, vide.',
+  'iosLink.copy': 'Copier le lien',
+  'iosLink.copied': 'Lien copié',
+  'iosLink.copiedHelp': 'Ouvrez maintenant TrianguLair depuis l’écran d’accueil : il propose de coller le lien (sinon : Réglages › J’ai un lien).',
+  'iosLink.copyFailed': 'La copie n’a pas marché. Sélectionnez et copiez le lien :',
+  'iosLink.continue': 'Je n’ai pas encore l’app — continuer ici',
+  'iosLink.shareNote': 'Sur iPhone avec l’app déjà installée : copiez ce lien et collez-le dans l’app.',
 
   'open.notice.no-link': 'Aucun lien TrianguLair dans ce texte. Un lien TrianguLair commence par https:// et contient un « # » suivi d’un long code (par exemple https://…/i#…). Collez le message entier reçu ; si le lien a été coupé à la copie, demandez-le à nouveau.',
   'open.notice.device-here': 'Ce lien ajoute un nouvel appareil à votre compte. Ouvrez-le sur le nouvel appareil (celui où TrianguLair n’est pas encore configuré) : « J’ai déjà TrianguLair sur un autre appareil » › Lien et code de 6 mots. Cet appareil a déjà votre compte.',

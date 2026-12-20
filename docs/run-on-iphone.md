@@ -1,5 +1,8 @@
 # Run TrianguLair on your own iPhone (free)
 
+> **Not maintained.** Native apps are not distributed for now and releases no longer build them; the installable web
+> app is the reference version ([self-host-web.md](self-host-web.md)). Kept for manual experiments.
+
 This installs a development build on **your own iPhone** with a **free Apple ID**:
 no Apple Developer Program, no Expo account. Limits of free provisioning:
 
