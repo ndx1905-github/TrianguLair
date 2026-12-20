@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.36] - 2026-12-20
+
+Dependencies updated (Expo 57 patches, maplibre-gl 6.22, security fixes).
+
 - Dependencies updated.
 
 ## [0.9.0-beta.35] - 2026-12-20
