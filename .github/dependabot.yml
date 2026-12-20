@@ -29,14 +29,19 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "react-native"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # react, react-dom and react-native-svg are pinned to an exact version by the SDK
+      # (`npx expo install --check` rejects even a patch bump), so no updates at all.
       - dependency-name: "react"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "react-dom"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "react-native-svg"
       - dependency-name: "react-native-*"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "@maplibre/maplibre-react-native"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # Babel 8 (incl. transitive @babel/parser, @babel/types) is not supported by the
+      # Expo/Metro toolchain of the current SDK; it moves with an SDK upgrade.
+      - dependency-name: "@babel/*"
+        update-types: ["version-update:semver-major"]
       # Pinned to the Chromium preinstalled in the agents' sandbox (see apps/mobile/README).
       - dependency-name: "@playwright/test"
     groups:

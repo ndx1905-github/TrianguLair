@@ -7,6 +7,8 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- Dependencies updated.
+
 ## [0.9.0-beta.35] - 2026-12-20
 
 Fix: sync error with community maps after reload; a filter can no longer hide every place silently (banner to clear it); base-map places inside a zone can be tapped; safety check against publishing mass deletions.

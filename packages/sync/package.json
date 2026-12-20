@@ -20,13 +20,13 @@
     "@triangulair/crypto": "file:../crypto",
     "@triangulair/data": "file:../data",
     "@triangulair/storage": "file:../storage",
-    "fflate": "^0.8.2",
+    "fflate": "^0.8.4",
     "libsodium-wrappers-sumo": "^0.8.4"
   },
   "devDependencies": {
     "@types/geojson": "^7946.0.16",
-    "@types/node": "^26.6.5",
+    "@types/node": "^26.6.12",
     "typescript": "^7.0.2",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.2"
   }
 }
