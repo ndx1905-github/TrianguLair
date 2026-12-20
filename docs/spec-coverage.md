@@ -219,6 +219,23 @@ the web test build) from meeting a v1 promise.
 | Import | No duplicates on re-import or across sources | done | `import/plan.ts`; `apply.test.ts`, `roundtrip.test.ts` | — |
 | Import | Final summary; undo in one gesture for a few days | done | `undoImport`, 7 days; shot `phone-import-done.png` | — |
 
+### Simple and detailed form
+
+| Section | Statement | Status | Evidence / what is missing | Suggested task |
+| --- | --- | --- | --- | --- |
+| Form | Simple form by default, detailed form in Settings, "More details" per place; empty optional fields hidden | done | `places/formMode.ts`, `components/SaveEditor.tsx`, `places/FormModeSetting.tsx`; `formMode.test.ts`; e2e `simple-form-sheet.spec.ts` | — |
+| Form | ♥ and "Not tested yet" over the unchanged stored status (no migration) | done | `data/src/saveStatus.ts`; data `save-status.test.ts` | — |
+| Form | Read card shows only what exists; hotel stars from `stars=*` | done | `PlaceCard.tsx`, `places/card.ts` `officialStars`; `formMode.test.ts` | — |
+| Form | "Not tested yet" pin badge and filter | done | `pins/pinSvg.ts`, `pins/build.ts`; e2e `simple-form-sheet.spec.ts` | — |
+
+### Spreadsheet export and re-import
+
+| Section | Statement | Status | Evidence / what is missing | Suggested task |
+| --- | --- | --- | --- | --- |
+| Sheet | Export to .xlsx and CSV (all, filter, selection, without a comment), columns as specified | done | `import/sheet/sheet.ts`, `import/sheet/xlsx.ts`, `app/sheet.tsx`, `sheet/scope.ts`; import `sheet.test.ts`; e2e `simple-form-sheet.spec.ts` | — |
+| Sheet | Re-import by id: per-field preview, per-row choice, apply, undo of the batch; never deletes; new rows optional; tags by path, missing ones created | done | `diffSheet`, `applySheet`, `undoSheet`; import `sheet.test.ts`; e2e `simple-form-sheet.spec.ts` | — |
+| Sheet | Choosing which fields of a row to apply (rather than whole rows) | missing | rows are chosen as a whole | Per-field choice in the preview |
+
 ### Closed place detection
 
 | Section | Statement | Status | Evidence / what is missing | Suggested task |

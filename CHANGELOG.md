@@ -7,6 +7,9 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Simple place form**: name, tags, comment, ♥ "Favourite", "Not tested yet" (a place is tested by default), sharing and "Add a photo"; the rating, price level, status, comment visibility, lists and community maps show only when filled, with "More details" on a place, or everywhere with Settings › Place form › "Detailed form". Same stored statuses as before ("to try" is "Not tested yet", favourite is ♥): older versions and friends are unaffected. The card shows only what exists (♥, a "Not tested yet" badge, rating and price when set) and a hotel's official stars from OpenStreetMap; a small badge marks places not tested yet on the map, and the filter is named "Not tested yet".
+- **Spreadsheet export and re-import**: my places (all, the current filter or a selection; optionally only those without a comment) to Excel (.xlsx) or CSV, with tags as "Parent › Child" paths; edit the file, pick it again, see per place only what changed (comment, tags, name, favourite, not tested, rating, price, status, position), choose the rows, apply, and undo the whole batch. Rows are matched by id; no place is ever deleted; unknown rows can become new places and missing tags are created under their parent.
+
 ## [0.9.0-beta.36] - 2026-12-20
 
 Dependencies updated (Expo 57 patches, maplibre-gl 6.22, security fixes).

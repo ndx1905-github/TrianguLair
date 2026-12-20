@@ -19,7 +19,8 @@ test('add a place from the nearby list, find it in the list, edit, trash and und
   await form.getByTestId('tag-option-Restaurant').click();
   await expect(form.getByTestId('tag-selected-Bar')).toBeVisible();
   await expect(form.getByTestId('tag-selected-Restaurant')).toBeVisible();
-  await form.getByTestId('status').getByRole('radio', { name: 'To try' }).click();
+  // The simple form: "Not tested yet" (a place is tested by default).
+  await form.getByTestId('not-tested-toggle').click();
   await form.getByTestId('comment').fill('Terrace in the courtyard, ask for the cider.');
   await page.getByTestId('save-place').click();
 
@@ -35,7 +36,7 @@ test('add a place from the nearby list, find it in the list, edit, trash and und
   const row = page.getByTestId(`row-${NAME}`);
   await expect(row).toBeVisible();
   await expect(row).toContainText('Bar, Restaurant');
-  await expect(row).toContainText('To try');
+  await expect(row).toContainText('Not tested yet');
   await page.getByTestId('list-search').fill('cider');
   await expect(page.locator('[data-testid^="row-"]')).toHaveCount(1);
   await expect(row).toBeVisible();
@@ -51,9 +52,13 @@ test('add a place from the nearby list, find it in the list, edit, trash and und
   await expect(page2.getByTestId('save-editor')).toHaveCount(0);
   await expect(page2.getByTestId('dir-directions')).toBeVisible();
   await manageCard(page2);
-  await page2.getByTestId('status').getByRole('radio', { name: 'Favorite' }).click();
-  await expect(page2.getByTestId('status').getByRole('radio', { name: 'Favorite' })).toBeChecked();
-  // My rating: five stars next to the status; the same star again removes it.
+  await page2.getByTestId('favorite-toggle').click();
+  await expect(page2.getByTestId('favorite-toggle')).toHaveAttribute('aria-checked', 'true');
+  await expect(page2.getByTestId('not-tested-toggle')).toHaveAttribute('aria-checked', 'false');
+  // No rating yet: hidden in the simple form until "More details".
+  await expect(page2.getByTestId('rating')).toHaveCount(0);
+  await page2.getByTestId('more-details').click();
+  // My rating: five stars; the same star again removes it.
   const stars = page2.getByTestId('rating');
   const star = (n: number) => stars.getByRole('radio', { name: n === 1 ? '1 star' : `${n} stars`, exact: true });
   await expect(stars.getByRole('radio')).toHaveCount(5);

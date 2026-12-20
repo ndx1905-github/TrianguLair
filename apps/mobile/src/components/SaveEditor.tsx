@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import type { CommentTranslations, CommentVisibility, PriceLevel, Rating, SaveStatus, Sharing } from '@triangulair/data';
+import { simpleStatusOf, statusWith, type CommentTranslations, type CommentVisibility, type PriceLevel, type Rating, type SaveStatus, type Sharing } from '@triangulair/data';
 
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
@@ -13,6 +14,8 @@ import { TagPicker } from './TagPicker';
 import { RatingStars } from './RatingStars';
 import { CommentVersions } from '../translation/CommentVersions';
 import { SectionTitle, Segmented } from './ui';
+import { ToggleRow } from '../firstLaunch/ToggleRow';
+import { hasHiddenFields, useDetailedForm, visibleOptionalFields } from '../places/formMode';
 
 export interface SaveFields {
   tagIds: string[];
@@ -43,6 +46,15 @@ interface Props {
     onLangChange: (lang: string | null) => void;
     onSaveVersion: (lang: string, text: string | null) => void;
   };
+  /**
+   * "More details" (simple form): every field for this place. Leave both out to keep the state
+   * here; the card passes them, its lists and community maps follow the same choice.
+   */
+  expanded?: boolean;
+  onExpand?: () => void;
+  /** Lists and community maps the place is in (simple form: "More details" also reveals those). */
+  inLists?: boolean;
+  inCommunity?: boolean;
 }
 
 const STATUSES: (SaveStatus | 'none')[] = ['none', 'to_try', 'tried', 'favorite'];
@@ -50,12 +62,20 @@ const PRICES: (PriceLevel | 0)[] = [0, 1, 2, 3, 4];
 const VISIBILITIES: CommentVisibility[] = ['private', 'friends', 'public'];
 
 /**
- * My part of a place: tags (first = main tag, long press to make one main),
- * status, my rating (places), price level, comment with its own visibility, sharing.
+ * My part of a place: tags (first = main tag, long press to make one main), ♥ and "Not tested
+ * yet", comment, sharing; my rating (places), price level, status and the comment's visibility
+ * when filled, or in the detailed form, or after "More details" (places/formMode.ts).
  */
-export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, community = false }: Props) {
+export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, community = false, expanded: expandedProp, onExpand, inLists, inCommunity }: Props) {
   const c = useUiColors();
   const { t } = useI18n();
+  const detailed = useDetailedForm();
+  const [expandedHere, setExpandedHere] = useState(false);
+  const expanded = expandedProp ?? expandedHere;
+  const mode = { detailed, expanded };
+  const optional = { rating: value.rating, priceLevel: value.priceLevel, status: value.status, commentVisibility: value.commentVisibility, inLists: !!inLists, inCommunity: !!inCommunity };
+  const shown = visibleOptionalFields(optional, mode);
+  const simple = simpleStatusOf(value.status);
   const byId = new Map(tags.map((tag) => [tag.id, tag]));
   const selected = value.tagIds.map((id) => byId.get(id)).filter((x): x is AppTag => !!x);
   const data = useMaybeData();
@@ -101,6 +121,14 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, 
       )}
 
       {!community && (
+        // ♥ and "Not tested yet": a place is tested unless I say otherwise (packages/data saveStatus.ts).
+        <View style={{ gap: 8, marginTop: 14 }}>
+          <ToggleRow label={t('save.favorite')} value={simple.favorite} onChange={(on) => onChange({ status: statusWith(value.status, { favorite: on }) })} testID="favorite-toggle" />
+          <ToggleRow label={t('save.notTested')} help={t('save.notTestedHelp')} value={simple.notTested} onChange={(on) => onChange({ status: statusWith(value.status, { notTested: on }) })} testID="not-tested-toggle" />
+        </View>
+      )}
+
+      {!community && shown.has('status') && (
         <>
           <SectionTitle>{t('save.status')}</SectionTitle>
           <Segmented
@@ -112,14 +140,14 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, 
         </>
       )}
 
-      {value.rating !== undefined ? (
+      {value.rating !== undefined && (community || shown.has('rating')) ? (
         <>
           <SectionTitle>{t('save.rating')}</SectionTitle>
           <RatingStars value={value.rating} onChange={(rating) => onChange({ rating })} />
         </>
       ) : null}
 
-      {!community && (
+      {!community && shown.has('price') && (
         <>
           <SectionTitle>{t('save.price')}</SectionTitle>
           <Segmented
@@ -143,7 +171,7 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, 
         accessibilityLabel={t('save.comment')}
         testID="comment"
       />
-      {!community && (
+      {!community && shown.has('commentVisibility') && (
         <>
           <Text style={[styles.label, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
             {t('save.commentVisibility')}
@@ -170,6 +198,19 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, 
           <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
             {value.sharing === 'private' ? t('sharing.privateHint') : t('sharing.friendsHint')}
           </Text>
+          {hasHiddenFields(optional, mode) && (
+            <Pressable
+              onPress={() => (onExpand ? onExpand() : setExpandedHere(true))}
+              accessibilityRole="button"
+              hitSlop={8}
+              style={{ marginTop: 14, minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}
+              testID="more-details"
+            >
+              <Text style={{ color: c.accent, fontSize: 15, fontWeight: '700' }} maxFontSizeMultiplier={2}>
+                {t('save.moreDetails')}
+              </Text>
+            </Pressable>
+          )}
         </>
       )}
     </View>
