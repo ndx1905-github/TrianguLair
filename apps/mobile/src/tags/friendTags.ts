@@ -22,11 +22,16 @@
  * same tag (when they agree); "Restaurant" (my restaurant tag's name when I have one) for a known
  * cuisine ("Thaï", "Italian": the cuisine list of `cuisine.ts`). A tag with the name of one of my
  * sub-tags is mapped to it (it is mine then, already in its place). Only the others are top-level.
+ *
+ * Tags are concepts (concepts.ts): a friend's "Ice cream" attaches to my "Glaces" (by any label of
+ * either side, or the dictionary), and an unmapped one is shown in my language when its labels or
+ * the dictionary have it (its key stays the name as its author wrote it).
  */
 import type { FriendTagRow, TagMappingRecord } from '@triangulair/data';
 
 import type { AppTag, FriendTagRef } from '../places/model';
 import { isIconName, UNTAGGED_COLOR } from '../theme/tags';
+import { conceptOf, sameConcept, tagLabel } from './concepts';
 import { CUISINE_NAMES, restaurantTag } from './cuisine';
 import { foldText } from './text';
 
@@ -128,6 +133,8 @@ export function resolveFriendTag(
   mappings: readonly TagMappingRecord[],
   /** The tag's parent in the friend's tree, when known: a tag of mine under the same parent comes first. */
   parent?: string | null,
+  /** Its labels per language, when received. */
+  labels?: Readonly<Record<string, string>>,
 ): FriendTagMatch {
   const active = new Set(myTags.map((t) => t.id));
   const key = foldText(name);
@@ -141,15 +148,29 @@ export function resolveFriendTag(
   const byId = new Map(myTags.map((t) => [t.id, t]));
   const samePath = pn ? hits.find((t) => t.parentId && normalizeTagName(byId.get(t.parentId)?.name ?? '') === pn) : undefined;
   const best = samePath ?? hits.find((t) => !t.parentId) ?? hits[0];
-  return best ? { tagId: best.id, via: 'name' } : null;
+  if (best) return { tagId: best.id, via: 'name' };
+  // The same concept: any label of theirs or mine, or the dictionary ("Ice cream" = "Glaces").
+  const theirs = { name, ...(labels && { labels }) };
+  const parentConcept = parent ? conceptOf({ name: parent }) : null;
+  const theirConcept = conceptOf(theirs, parentConcept);
+  const same = myTags.filter((t) => {
+    const mine = { name: t.storedName ?? t.name, ...(t.labels && { labels: t.labels }) };
+    return sameConcept(theirs, mine) || (!theirConcept.startsWith('key:') && conceptOf(mine) === theirConcept);
+  });
+  const byConcept = same.find((t) => !t.parentId) ?? same[0];
+  return byConcept ? { tagId: byConcept.id, via: 'name' } : null;
 }
 
 export interface FriendTagEntry {
   key: string;
   personId: string;
   personName: string;
-  /** The name as the friend wrote it. */
+  /** The name as the friend wrote it (the key of a manual mapping). */
   name: string;
+  /** How it reads in my language (its labels, the dictionary, else `name`). */
+  label: string;
+  /** Its labels per language, as received. */
+  labels?: Record<string, string>;
   /** Its parent in the friend's tree (null: top-level or not known). */
   parent: string | null;
   color: string | null;
@@ -173,7 +194,10 @@ export function buildFriendTagIndex(
   myTags: readonly AppTag[],
   mappings: readonly TagMappingRecord[],
   personName: (personId: string) => string,
+  /** The app language: unmapped tags read in it. */
+  locale?: string,
 ): FriendTagIndex {
+  const labelOf = (r: FriendTagRow) => (locale ? tagLabel({ name: r.name, ...(r.labels && { labels: r.labels }) }, locale) : r.name);
   const byPlace = new Map<string, { mapped: string[]; unmapped: FriendTagRef[] }>();
   const entries = new Map<string, FriendTagEntry>();
   const colorOwner = new Map(myTags.map((t) => [t.color.toUpperCase(), t.id]));
@@ -196,17 +220,19 @@ export function buildFriendTagIndex(
   const restaurantName = restaurantTag(myTags)?.name ?? 'Restaurant';
   const parentOf = (r: FriendTagRow): string | null =>
     r.parent ?? knownParent.get(normalizeTagName(r.name)) ?? (isCuisineName(r.name) && normalizeTagName(r.name) !== normalizeTagName(restaurantName) ? restaurantName : null);
-  const groupOf = (r: FriendTagRow) => friendTagGroupKey(r.name, parentOf(r));
+  const groupOf = (r: FriendTagRow) => friendTagGroupKey(labelOf(r), parentOf(r));
   for (const r of rows) {
     const key = friendTagKey(r.personId, r.name);
     let e = entries.get(key);
     if (!e) {
-      const match = resolveFriendTag(r.personId, r.name, myTags, mappings, r.parent);
+      const match = resolveFriendTag(r.personId, r.name, myTags, mappings, r.parent, r.labels);
       e = {
         key,
         personId: r.personId,
         personName: personName(r.personId),
         name: r.name,
+        label: labelOf(r),
+        ...(r.labels && { labels: r.labels }),
         parent: r.parent ?? null,
         color: r.color,
         icon: r.icon,
@@ -226,7 +252,7 @@ export function buildFriendTagIndex(
         key,
         group: groupOf(r),
         personId: r.personId,
-        name: r.name,
+        name: labelOf(r),
         ...(parent ? { parent, parentGroup: friendTagGroupKey(parent) } : {}),
         color: r.color,
         icon: r.icon,

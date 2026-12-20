@@ -91,3 +91,25 @@ export function commentFor(
   if (same) return { text: tr[same]!, lang: same, translated: true };
   return original;
 }
+
+/** Languages of one tag's labels (`TagRecord.labels`) and the length of one label. */
+export const MAX_TAG_LABELS = 8;
+export const MAX_TAG_LABEL_CHARS = 100;
+
+/**
+ * The valid labels of a tag (tolerant: bad entries are skipped): normalized language tags, trimmed
+ * non-empty labels within `MAX_TAG_LABEL_CHARS`, at most `MAX_TAG_LABELS` of them.
+ */
+export function cleanTagLabels(v: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    const lang = normalizeLangTag(k);
+    if (!lang || typeof x !== 'string') continue;
+    const label = x.replace(/\s+/g, ' ').trim();
+    if (!label || label.length > MAX_TAG_LABEL_CHARS) continue;
+    if (Object.keys(out).length >= MAX_TAG_LABELS) break;
+    out[lang] = label;
+  }
+  return out;
+}

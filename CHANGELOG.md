@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Marker icon from the sub-tag**: a place whose main tag is a sub-tag (Café › Brunch, Restaurant › Pizza) shows the sub-tag's icon and colour on its pin and in the list, and its parent's when the sub-tag has none; filtering on the parent keeps the sub-tag's look.
+- **Bilingual tags**: a tag is one concept with a label per language (French, English), shown in the app's language. The other language is filled from a built-in dictionary of common categories, cuisines and OpenStreetMap values, and can be edited in the tag editor. Older tags keep working (their name is their label); labels sync and go to friends with my places, so they read my tags in their language. Friends' tags and OpenStreetMap categories attach to my tag of the same concept instead of showing as another tag.
+- **Tidy my tags** (Settings › Tags): proposes merging duplicates (two languages, plurals, accents, sub-tags under several parents), moving tags under their usual parent, renaming and translating, with a preview; accept, reject or edit each one, apply in one batch, undo it in full. Merging gives every place of the merged tags the kept one, never losing an assignment. Also by hand: merge a tag into another, move a tag.
+
 ## [0.9.0-beta.36] - 2026-12-20
 
 Dependencies updated (Expo 57 patches, maplibre-gl 6.22, security fixes).

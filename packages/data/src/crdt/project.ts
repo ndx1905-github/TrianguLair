@@ -10,6 +10,7 @@
 import * as Y from 'yjs';
 import { photoPosition } from '../geo.ts';
 import { saveIdFor } from '../ids.ts';
+import { cleanTagLabels } from '../lang.ts';
 import type { Repository } from '../sqlite/repository.ts';
 import type {
   CommentVisibility,
@@ -179,9 +180,18 @@ export function readTags(doc: DataDoc, meId: string): (TagRecord & { active: boo
       icon: getStrOrNull(t, 'icon'),
       osmCategories: keysOf(getMap(t, 'osmCategories')),
       deletedAt: readDeletedAt(t),
+      ...labelsOf(t),
       active: isActive(id),
     };
   });
+}
+
+/** A tag's labels (`TagRecord.labels`), absent when it has none. */
+function labelsOf(t: Y.Map<unknown>): { labels?: Record<string, string> } {
+  const m = getMap(t, 'labels');
+  if (!m) return {};
+  const labels = cleanTagLabels(Object.fromEntries([...m.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))));
+  return Object.keys(labels).length ? { labels } : {};
 }
 
 export function readList(doc: DataDoc, id: string, meId: string): ListRecord | null {

@@ -17,8 +17,9 @@
  */
 import type { MapCluster, MapPin } from '../components/map/types';
 import type { Cluster } from '../places/clustering';
-import { filteredTagOf, type FilterState, type Match } from '../places/filters';
+import { expandTagSelection, filteredTagOf, type FilterState, type Match } from '../places/filters';
 import { placeIcon, type AppTag, type PlaceFacts } from '../places/model';
+import { conceptOf, conceptOfOsm } from '../tags/concepts';
 import { iconPath, isIconName, UNTAGGED_COLOR } from '../theme/tags';
 import { pinDots } from './dots';
 
@@ -37,7 +38,11 @@ export function buildPin(
   colorOf?: (personId: string) => string,
 ): MapPin {
   const greyed = filterActive && match !== 'match';
-  const filtered = filterActive && !greyed ? filteredTagOf(facts, filter, tags) : null;
+  const selected = filterActive && !greyed ? filteredTagOf(facts, filter, tags) : null;
+  // Filtered on a parent ("Café") and the place's main tag is one of its sub-tags ("Café › Brunch"):
+  // the pin shows the sub-tag (its color and icon, or the parent's when it has none: toAppTag).
+  const main = facts.tagIds[0];
+  const filtered = selected && main && main !== selected && expandTagSelection([selected], tags).has(main) ? main : selected;
   const shownTags = filtered ? [filtered] : facts.tagIds;
   let colors = shownTags.map((id) => tagById.get(id)?.color ?? UNTAGGED_COLOR);
   let icon = filtered ? (tagById.get(filtered)?.icon ?? placeIcon(facts, tagById)) : placeIcon(facts, tagById);
@@ -87,9 +92,17 @@ export function toMapCluster(c: Cluster, label: string): MapCluster {
 
 /**
  * Tags of a friend's place on my map (spec "Through the common category"):
- * my tags linked to its OSM category, in my tag order.
+ * my tags linked to its OSM category, in my tag order. With none linked, my tag
+ * of the category's concept (concepts.ts: `amenity=cafe` → my "Café", a top-level
+ * one first), so an OSM value maps onto my tag instead of nothing.
  */
 export function tagsByCategory(category: string | null, tags: readonly AppTag[]): string[] {
   if (!category) return [];
-  return tags.filter((t) => t.osmCategories.includes(category)).map((t) => t.id);
+  const linked = tags.filter((t) => t.osmCategories.includes(category)).map((t) => t.id);
+  if (linked.length) return linked;
+  const concept = conceptOfOsm(category);
+  if (!concept) return [];
+  const same = tags.filter((t) => conceptOf({ name: t.storedName ?? t.name, ...(t.labels && { labels: t.labels }) }) === concept);
+  const best = same.find((t) => !t.parentId) ?? same[0];
+  return best ? [best.id] : [];
 }

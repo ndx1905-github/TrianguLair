@@ -18,6 +18,7 @@ import type { FriendTagEntry } from '../tags/friendTags';
 import { getSetting, setSetting } from '../data/deviceSettings';
 import { applyCuisineCleanup, cuisineCleanup, undoCuisineCleanup, type CleanupUndo } from '../tags/cuisine';
 import { parentName, restaurantLook } from '../tags/restaurantLook';
+import { autoLabels, storedName } from '../tags/concepts';
 import { buildTagTree, placeCounts, tagDeletionPreview } from '../tags/tree';
 import type { IconName } from '../theme/icons';
 import { isIconName, UNTAGGED_COLOR } from '../theme/tags';
@@ -82,15 +83,20 @@ function TagsScreen() {
     mutate((s) => {
       if (editing?.kind === 'edit') {
         const cur = byId.get(editing.id)!;
+        const stored = { name: cur.storedName ?? cur.name, ...(cur.labels && { labels: cur.labels }) };
         s.updateTag(editing.id, {
-          name: draft.name,
+          // The name stays the label of the language it was written in (concepts.ts `storedName`).
+          name: storedName(stored, draft.labels, tr.locale),
+          labels: Object.fromEntries(Object.entries(draft.labels).map(([k, v]) => [k, v.trim() || null])),
           color: draft.color,
           icon: draft.icon,
           osmCategories: draft.osmCategories,
           ...(draft.parentId !== cur.parentId ? { parentId: draft.parentId } : {}),
         });
       } else {
-        s.createTag({ name: draft.name, parentId: draft.parentId, color: draft.color, icon: draft.icon, osmCategories: draft.osmCategories });
+        const labels = Object.fromEntries(Object.entries(draft.labels).filter(([, v]) => v.trim()));
+        // The name as typed: the label in the language it was written in.
+        s.createTag({ name: draft.name, labels, parentId: draft.parentId, color: draft.color, icon: draft.icon, osmCategories: draft.osmCategories });
       }
     });
     setEditing(null);
@@ -117,7 +123,7 @@ function TagsScreen() {
   const adopt = (e: FriendTagEntry) => {
     mutate((s) =>
       s.change((tx) => {
-        const id = tx.createTag({ name: e.name, color: e.color ?? UNTAGGED_COLOR, icon: isIconName(e.icon) ? e.icon : 'fallback' });
+        const id = tx.createTag({ name: e.name, labels: { ...autoLabels(e.name, tr.locale), ...e.labels }, color: e.color ?? UNTAGGED_COLOR, icon: isIconName(e.icon) ? e.icon : 'fallback' });
         tx.setTagMapping(e.personId, e.name, id);
       }),
     );
@@ -223,6 +229,7 @@ function TagsScreen() {
       {tree.length > 0 && (
         <View style={[styles.wrap, { paddingHorizontal: 0, marginBottom: 10 }]}>
           <Button kind="secondary" label={t('tags.suggest')} onPress={() => setEditing({ kind: 'suggest' })} testID="tag-suggest" />
+          <Button kind="secondary" label={t('tags.tidy')} onPress={() => router.push('/tags-tidy')} testID="tag-tidy" />
         </View>
       )}
       {tree.length === 0 && (
@@ -287,7 +294,7 @@ function TagsScreen() {
               <TagIcon icon={mine ? mine.icon : e.icon} color={mine ? mine.color : (e.color ?? UNTAGGED_COLOR)} />
               <View style={{ flex: 1 }}>
                 <Text style={[styles.name, { color: c.text }]} maxFontSizeMultiplier={2}>
-                  {e.name}
+                  {e.label}
                 </Text>
                 <Text style={[styles.meta, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
                   {t('tags.friendMeta', { person: e.personName, count: e.count })} · {status}
@@ -302,14 +309,14 @@ function TagsScreen() {
             <View style={styles.actions}>
               <Button kind="secondary" label={t('tags.link')} onPress={() => setLinking(linking === e.key ? null : e.key)} testID={`friendtag-link-${e.name}`} />
               {!mine && (
-                <Button kind="secondary" label={t('tags.adopt')} onPress={() => adopt(e)} accessibilityLabel={t('tags.adoptA11y', { name: e.name })} testID={`friendtag-adopt-${e.name}`} />
+                <Button kind="secondary" label={t('tags.adopt')} onPress={() => adopt(e)} accessibilityLabel={t('tags.adoptA11y', { name: e.label })} testID={`friendtag-adopt-${e.name}`} />
               )}
               {e.match?.via === 'manual' && <Button kind="secondary" label={t('tags.unlink')} onPress={() => link(e, null)} testID={`friendtag-unlink-${e.name}`} />}
             </View>
             {linking === e.key && (
               <View style={{ gap: 6, marginTop: 8 }}>
                 <Text style={{ color: c.text }} maxFontSizeMultiplier={2}>
-                  {t('tags.pickTag', { person: e.personName, name: e.name })}
+                  {t('tags.pickTag', { person: e.personName, name: e.label })}
                 </Text>
                 <View style={styles.wrap}>
                   {tree.map(({ tag, path }) => (

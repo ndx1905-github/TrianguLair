@@ -345,6 +345,15 @@ ALTER TABLE saves ADD COLUMN osm_absent_at INTEGER;
 ALTER TABLE saves ADD COLUMN seen_open_at INTEGER;
 `;
 
+/**
+ * Version 10: a tag's labels per language (`labels`, JSON object language →
+ * label; null when it has none). The projection is rebuilt after the upgrade
+ * (PROJECTION_VERSION 10).
+ */
+const V10 = `
+ALTER TABLE tags ADD COLUMN labels TEXT;
+`;
+
 const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -401,6 +410,12 @@ const MIGRATIONS: readonly Migration[] = [
     version: 9,
     up(db) {
       db.exec(V9);
+    },
+  },
+  {
+    version: 10,
+    up(db) {
+      db.exec(V10);
     },
   },
 ];
