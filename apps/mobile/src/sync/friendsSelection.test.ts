@@ -4,6 +4,7 @@ import { defaultFriendColor, FRIEND_COLORS, friendColor, hashId, parseColors, se
 import {
   ALL_FRIENDS,
   ONLY_MINE,
+  effectiveSelection,
   isShown,
   migrateFriendsOnly,
   onlyFriend,
@@ -115,5 +116,34 @@ describe('friend colours', () => {
     expect(parseColors('{"v":1,"colors":{"a":"javascript:","b":"#ef4444"}}')).toEqual({ b: '#EF4444' });
     expect(parseColors('{"v":2,"colors":{"b":"#ef4444"}}')).toEqual({});
     expect(parseColors('nope')).toEqual({});
+  });
+});
+
+describe('effectiveSelection: an empty selection is no filter', () => {
+  it('keeps a selection that shows someone', () => {
+    expect(effectiveSelection(onlyFriend('a'), all)).toEqual(onlyFriend('a'));
+    expect(effectiveSelection(ALL_FRIENDS, all)).toBe(ALL_FRIENDS);
+    expect(effectiveSelection(ONLY_MINE, all)).toBe(ONLY_MINE);
+    expect(effectiveSelection({ mode: 'all', me: false }, all)).toEqual({ mode: 'all', me: false });
+  });
+
+  it('"0 friends" (0.9.0-beta.34): my places hidden and nobody chosen has places any more shows everyone', () => {
+    // "Show only this map" on a community map left since, or "Only Léa" once Léa stopped sharing.
+    expect(effectiveSelection(onlyFriend('community:gone'), all)).toEqual(ALL_FRIENDS);
+    expect(effectiveSelection({ mode: 'some', ids: ['x', 'y'], me: false }, all)).toEqual(ALL_FRIENDS);
+    // "Only my friends" with no friend left.
+    expect(effectiveSelection({ mode: 'all', me: false }, [])).toEqual(ALL_FRIENDS);
+    expect(effectiveSelection({ mode: 'none', me: false }, all)).toEqual(ALL_FRIENDS);
+  });
+
+  it('never hides my places unless I chose a friend who is still there', () => {
+    for (const s of [onlyFriend('gone'), { mode: 'all' as const, me: false }, { mode: 'none' as const, me: false }]) {
+      expect(effectiveSelection(s, []).me).toBe(true);
+    }
+  });
+
+  it('a community map contributor alone does not count: the map itself must be listed', () => {
+    expect(effectiveSelection(onlyFriend('community:AAAAAAAAAAAAAAAAAAAAAA'), ['community:AAAAAAAAAAAAAAAAAAAAAA'])).toEqual(onlyFriend('community:AAAAAAAAAAAAAAAAAAAAAA'));
+    expect(effectiveSelection(onlyFriend('community:AAAAAAAAAAAAAAAAAAAAAA'), ['b'])).toEqual(ALL_FRIENDS);
   });
 });

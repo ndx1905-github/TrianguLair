@@ -76,6 +76,25 @@ export function mineShown<T>(s: Pick<FriendsSelection, 'me'>, mine: T | null): T
   return s.me ? mine : null;
 }
 
+/**
+ * What a selection shows, given the people of "Whose places" now (`everyone`). A selection that would
+ * show nobody is no filter at all: my places hidden while none of the people chosen has a place here
+ * any more (a friend removed or no longer sharing, a community map left or still empty, a remembered
+ * "Only Léa" from an older version…) shows everyone again. 0.9.0-beta.34 left such a selection on
+ * ("0 friends"): the map and the list were empty, my places hidden though I never chose to hide them.
+ */
+export function effectiveSelection(s: FriendsSelection, everyone: readonly string[]): FriendsSelection {
+  if (s.me) return s;
+  if (s.mode === 'none') return ALL_FRIENDS;
+  if (s.mode === 'all') return everyone.length > 0 ? s : ALL_FRIENDS;
+  return shownFriends(s, everyone).length > 0 ? s : ALL_FRIENDS;
+}
+
+/** Whether two selections are the same choice. */
+export function sameSelection(a: FriendsSelection, b: FriendsSelection): boolean {
+  return serializeSelection(a) === serializeSelection(b);
+}
+
 /** Friends shown among `everyone`, in their order. */
 export function shownFriends(s: FriendsSelection, everyone: readonly string[]): string[] {
   return everyone.filter((id) => isShown(s, id));

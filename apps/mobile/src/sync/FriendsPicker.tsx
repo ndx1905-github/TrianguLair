@@ -16,6 +16,7 @@ import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { foldText } from '../tags/text';
 import { useFriendColors } from './friendColors';
+import { useShownSelection, type FollowedPerson } from './shownSelection';
 import {
   ALL_FRIENDS,
   ONLY_MINE,
@@ -25,37 +26,12 @@ import {
   setSelection,
   toggleFriend,
   toggleMe,
-  useFriendsSelection,
   type FriendsSelection,
 } from './friendsSelection';
 
 type T = (k: string, p?: Record<string, string | number>) => string;
 
-export interface FollowedPerson {
-  id: string;
-  name: string;
-  avatar: string | null;
-  places: number;
-}
-
-/** People whose places are in my cache or whom I follow, with their number of places. */
-export function useFollowed(): FollowedPerson[] {
-  const { repo, version } = useData();
-  return useMemo(() => {
-    try {
-      return repo.db
-        .all<{ id: string; name: string; avatar: string | null; n: number }>(
-          `SELECT p.id, p.display_name AS name, p.avatar, count(s.id) AS n FROM people p
-             LEFT JOIN saves s ON s.owner_id = p.id AND s.deleted_at IS NULL AND s.sharing <> 'private'
-            WHERE p.is_me = 0 AND p.id NOT LIKE 'community:%~%' GROUP BY p.id HAVING max(p.i_follow) = 1 OR count(s.id) > 0 ORDER BY p.display_name, p.id`,
-        )
-        .map((r) => ({ id: r.id, name: r.name, avatar: r.avatar, places: r.n }));
-    } catch {
-      return [];
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, version]);
-}
+export { useFollowed, type FollowedPerson } from './shownSelection';
 
 /** A person's name as shown: a list followed by link (T-212) is named after the list. */
 export function usePersonName(): (id: string) => string {
@@ -160,8 +136,7 @@ export function WhoseRow() {
   const { t } = useI18n();
   const c = useUiColors();
   const { repo, version } = useData();
-  const people = useFollowed();
-  const sel = useFriendsSelection();
+  const { selection: sel, people } = useShownSelection();
   const colorOf = useFriendColors();
   const nameOf = usePersonName();
   const [open, setOpen] = useState(false);
@@ -221,10 +196,8 @@ export function WhoseRow() {
 /** The collapsed bar's pill: shown when not everyone is shown, with a cross back to "Everyone". */
 export function WhoseSummaryPill() {
   const { t } = useI18n();
-  const people = useFollowed();
-  const sel = useFriendsSelection();
+  const { selection: sel, people, everyone } = useShownSelection();
   const nameOf = usePersonName();
-  const everyone = people.map((p) => p.id);
   // My places hidden with no friend left would show nothing: the pill stays to bring them back.
   if (people.length === 0 && sel.me) return null;
   if (selectionKind(sel, everyone).kind === 'everyone') return null;
@@ -236,8 +209,7 @@ export function WhoseSummaryPill() {
 
 /** Whether the selection hides something (the bar's summary line then has a pill). */
 export function useWhoseFiltered(): boolean {
-  const people = useFollowed();
-  const sel = useFriendsSelection();
+  const { selection: sel, people } = useShownSelection();
   if (people.length === 0) return !sel.me;
   return selectionKind(sel, people.map((p) => p.id)).kind !== 'everyone';
 }
@@ -246,7 +218,7 @@ function FriendsPicker({ people, onClose }: { people: FollowedPerson[]; onClose:
   const c = useUiColors();
   const { t } = useI18n();
   const { wide, gutter } = useLayout();
-  const sel = useFriendsSelection();
+  const { selection: sel } = useShownSelection();
   const colorOf = useFriendColors();
   const nameOf = usePersonName();
   const [q, setQ] = useState('');

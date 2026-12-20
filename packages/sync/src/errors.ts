@@ -43,6 +43,19 @@ export class TooManyRecipientsError extends Error {
   }
 }
 
+/**
+ * A publication refused because my document lost many places since my last publication without
+ * any of the removals that leave a trace (moving to the trash and purging it, relinking, "Delete all
+ * my content" all leave a tombstone). Such a loss is a bug or a local reset: publishing it would make
+ * my storage, and then my other devices, lose those places too. Nothing is written.
+ */
+export class MassDeletionError extends Error {
+  constructor(readonly lost: number, readonly before: number) {
+    super(`refusing to publish: ${lost} of my ${before} places left my document without a tombstone since my last publication`);
+    this.name = 'MassDeletionError';
+  }
+}
+
 export type SyncProblemKind =
   | 'offline'
   | 'unreachable'
@@ -100,6 +113,9 @@ export function classifyError(e: unknown, about: 'own' | 'friend', online = true
   }
   if (e instanceof NeedsKeyError) {
     return P('needs-key', false, true, 'Key missing from the phone\'s vault', 'Enter your recovery kit to keep syncing.', detail);
+  }
+  if (e instanceof MassDeletionError) {
+    return P('bug', false, false, 'Mass deletion refused', 'Sync paused to protect your places', detail);
   }
   if (e instanceof TooManyRecipientsError) {
     return P('too-many-recipients', false, true, '—', 'Too many people for one shared batch.', detail);

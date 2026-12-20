@@ -66,7 +66,7 @@ import {
   type SharingKey,
   type SignedIndex,
 } from '@triangulair/crypto';
-import { snapshotOfUpdates, type DataStore, type MediaRecord } from '@triangulair/data';
+import { hasSave, readTombstones, savePlaceIds, snapshotOfUpdates, type DataStore, type MediaRecord } from '@triangulair/data';
 import type { MediaCache } from './media-cache.ts';
 import { imageHash, isPhotoType, mediaFileBytes, mediaPath, newPhotoKey, openPhoto, photoKeyPair, sealPhoto, MAX_PHOTO_SIDE, type PhotoRef } from './photos.ts';
 import type { OwnItem } from './features.ts';
@@ -74,7 +74,7 @@ import { packHash } from '@triangulair/crypto';
 import { INDEX_PATH, NotFound, PUBLIC_LISTS_PATH, PreconditionFailed, fetchSnapshot, type StorageAdapter } from '@triangulair/storage';
 import { audienceOf, computeAudiences, fingerprint, recipientBytes, type Audience } from './audience.ts';
 import { OWN_ANCHOR_STEP, laterAnchor, mergeBooks, sameRecords, type ContactBook } from './contacts.ts';
-import { DeviceRevokedError, NeedsKeyError, PayloadError, classifyError, withStage } from './errors.ts';
+import { DeviceRevokedError, MassDeletionError, NeedsKeyError, PayloadError, classifyError, withStage } from './errors.ts';
 import { MAX_FEATURES_PER_PACK, featureFor, featureHash, parsePlaces, placesCollection, readOwnItems, zOrder, type PlaceFeature } from './features.ts';
 import { resolveLimits, type SyncLimits } from './limits.ts';
 import { planPacks, type DesiredItem, type ExistingPack } from './planner.ts';
@@ -294,6 +294,11 @@ export interface PublishReport {
 }
 
 const MANIFEST = 'manifest';
+/** The place ids of my saves at my last publication (the mass-deletion check). */
+const PUBLISHED_SAVES_KEY = 'own:saves';
+/** A publication is refused when at least this many places, and this share of them, left without a tombstone. */
+export const MASS_DELETION_MIN = 3;
+export const MASS_DELETION_SHARE = 0.2;
 
 /** My index on the storage is not even JSON (a truncated upload). */
 class DamagedIndex extends Error {}
@@ -320,6 +325,8 @@ export class OwnSync {
   private readonly o: OwnSyncOptions;
   private current: { text: string; index: SignedIndex | null; rolledBack?: boolean; forked?: boolean } | null = null;
   private vaultDirty = false;
+  /** One publication allowed to lose places without tombstones (`allowMassDeletion`). */
+  private massDeletionAllowed = false;
   private checkedFiles = false;
   private vaultChecked = false;
   /** Photo files uploaded and not listed by a committed index yet. */
@@ -405,6 +412,8 @@ export class OwnSync {
    * vault. `full`: download the index even if its ETag is unchanged (coarse ETags), and list the files.
    */
   async pull(opts: { full?: boolean } = {}): Promise<PullResult> {
+    // My community feeds are recognised with map key pairs (lists module): libsodium first.
+    await listsReady();
     const res: PullResult = {
       index: null, etag: null, cached: false, staleFiles: [], rolledBack: false, forked: false, imported: 0, missing: [], adoptedKey: false,
     };
@@ -786,6 +795,30 @@ export class OwnSync {
 
   // ------------------------------------------------------------------ publish
 
+  /**
+   * Lets the next publication go out even if my document lost many places without tombstones (the
+   * safety check of `publish`). Only for an explicit choice of the user.
+   */
+  allowMassDeletion(): void {
+    this.massDeletionAllowed = true;
+  }
+
+  /**
+   * Safety check before a publication: places of mine that my last publication held and that left my
+   * document without a tombstone. Every removal of the app leaves one (purge of the trash, relink,
+   * "Delete all my content"), so such losses come from a bug or a local reset; a publication would
+   * carry them to my storage (a full rewrite of my document drops the older files) and to my other
+   * devices. Refused above MASS_DELETION_MIN places and MASS_DELETION_SHARE of them.
+   */
+  private checkMassDeletion(): void {
+    const last = this.st.get<string[]>(PUBLISHED_SAVES_KEY);
+    if (!last || last.length === 0 || this.massDeletionAllowed) return;
+    const doc = this.store.doc;
+    const tomb = readTombstones(doc);
+    const lost = last.filter((id) => !hasSave(doc, id) && tomb[`save:${id}`] === undefined).length;
+    if (lost >= MASS_DELETION_MIN && lost >= last.length * MASS_DELETION_SHARE) throw new MassDeletionError(lost, last.length);
+  }
+
   /** Pulls, then publishes what changed. Retries lost races (re-read in full, merge, republish). */
   async publish(opts: { force?: boolean } = {}): Promise<PublishReport> {
     await listsReady();
@@ -799,6 +832,7 @@ export class OwnSync {
       const pull = await this.pull({ full: attempt > 1 });
       // The vault first (R-09): my other devices compute their audiences from it, so a removed
       // contact must reach it before anything else is published.
+      withStage('check for lost places', () => this.checkMassDeletion());
       await this.pushVault();
       const items = withStage('collect my places', () => readOwnItems(this.store.repo));
       const audiences = this.audiences(items);
@@ -934,6 +968,8 @@ export class OwnSync {
       });
       this.st.set('own:garbage', left);
       this.st.set('own:published', [...listed]);
+      this.st.set(PUBLISHED_SAVES_KEY, savePlaceIds(this.store.doc));
+      this.massDeletionAllowed = false;
       this.st.set('own:docs', { rot: this.rot, files: docFiles(b.index.packs, b.cache) });
       for (const f of listed) this.pendingPhotos.delete(f);
       for (const h of Object.keys(b.cache)) if (!b.index.packs.some((p) => p.hash === h)) this.st.delete(`own:doc:${h}`);

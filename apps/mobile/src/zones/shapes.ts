@@ -194,3 +194,5 @@ export const SHAPE_LAYERS: ShapeLayerSpec[] = [
 
 /** Layers whose features can be tapped (pressable shapes). */
 export const PRESSABLE_LAYERS = ['tl-fill', 'tl-street-wide'];
+/** Outlines of area zones: a tap on one takes the zone before the base map's places (map/tapPriority.ts). */
+export const OUTLINE_LAYERS = ['tl-outline', 'tl-outline-dash', 'tl-blur-inner', 'tl-blur-mid', 'tl-blur-outer'];

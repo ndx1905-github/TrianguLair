@@ -7,6 +7,11 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Fix: "lists: call `await listsReady()` first" in "read my storage"** after reloading the web app: the first sync failed when another device of mine had published to a community map. The lists module now accepts a libsodium readied by the crypto package, and every sync pass readies it first.
+- **Fix: all places hidden by "Whose places" ("0 friends")**: a remembered selection that shows nobody (my places hidden while none of the people or maps chosen has places any more, e.g. "Show only this map" on a map left or still empty) is no filter: everyone shows and the selection is forgotten. When a filter hides every place, the map and the list say so with one "Clear" button.
+- **Taps inside my zones**: a tap on a restaurant or shop of the base map inside one of my zones (areas and lines) opens its add form; the zone takes the tap on an empty spot or on its outline. My own places still come first.
+- **Safety**: a sync never publishes a document that lost places without a trace. Moving to the trash, purging, relinking and "Delete all my content" always leave one. A loss without a trace (a bug or a local reset) stops the publication instead of reaching the storage and my other devices.
+
 ## [0.9.0-beta.34] - 2026-12-20
 
 Simpler friend adding (one "Add a friend" screen, one "Accept" button, automatic acceptance); add your existing places to a community map with a separate review; community recent changes.

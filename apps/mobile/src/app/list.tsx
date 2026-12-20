@@ -11,6 +11,7 @@ import type { PlaceHit } from '@triangulair/data';
 
 import { BulkBar } from '../components/BulkBar';
 import { DataGate } from '../components/DataGate';
+import { AllHiddenBanner } from '../components/AllHiddenBanner';
 import { ExamplesBanner } from '../components/ExamplesBanner';
 import { OsmToCheckLink } from '../osmLink/OsmToCheckLink';
 import { FilterBar } from '../components/FilterBar';
@@ -183,6 +184,7 @@ function ListScreen() {
         />
         <TrashUndo />
         {notice && <Banner testID="bulk-notice">{notice}</Banner>}
+        <AllHiddenBanner />
         <ExamplesBanner />
         {!picked && <OsmToCheckLink />}
         {picked && (
