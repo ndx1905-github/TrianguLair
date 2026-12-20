@@ -2,7 +2,7 @@
  * Storage config → `@triangulair/storage` adapter. The rest of the app (and the sync engine)
  * only sees `StorageAdapter`.
  */
-import { HttpsReadOnlyAdapter, S3Adapter, WebDavAdapter, type FetchLike, type StorageAdapter } from '@triangulair/storage';
+import { HostedAdapter, HttpsReadOnlyAdapter, S3Adapter, WebDavAdapter, type FetchLike, type StorageAdapter } from '@triangulair/storage';
 
 import { appPasswordFetch, isSameOrigin, refreshSessionToken, sessionFetch, sessionToken } from '../nextcloud/session';
 import type { StorageConfig } from './config';
@@ -36,6 +36,10 @@ export function writeAdapter(c: StorageConfig, opts: AdapterOptions = {}): Stora
       conditionalWrites: opts.conditionalWrites ?? c.conditionalWrites,
       ...(sameOriginNextcloud ? { fetch: appPasswordFetch(f) } : f ? { fetch: f } : {}),
     });
+  }
+  if (c.kind === 'hosted') {
+    // Storage hosted by someone's Nextcloud (src/hosted): the guest's token, never cookies.
+    return new HostedAdapter({ baseUrl: c.url, token: c.token, publicBaseUrl: c.readUrl, ...(f ? { fetch: f } : {}) });
   }
   if (c.kind === 's3') {
     return new S3Adapter({

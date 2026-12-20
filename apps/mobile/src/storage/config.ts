@@ -22,7 +22,7 @@ export const STORAGE_CONFIG_VERSION = 1;
 /** Region used when none is typed (most S3-compatible providers accept it). */
 export const DEFAULT_S3_REGION = 'us-east-1';
 
-export type StorageKind = 'webdav' | 's3' | 'https';
+export type StorageKind = 'webdav' | 's3' | 'https' | 'hosted';
 /** What the wizard offers; `sftp` is shown as desktop only, `local` means no storage. */
 export type StorageChoice = 'local' | 'nextcloud' | 'webdav' | 's3' | 'sftp' | 'https';
 
@@ -67,7 +67,22 @@ export interface HttpsConfig {
   readUrl: string;
 }
 
-export type StorageConfig = WebDavConfig | S3Config | HttpsConfig;
+/**
+ * A storage hosted for me by someone's Nextcloud (invitation, src/hosted): my files in their
+ * Nextcloud through the TrianguLair app's hosted routes, with my own secret token. Takes no photos.
+ */
+export interface HostedConfig {
+  kind: 'hosted';
+  /** `<server>/index.php/apps/triangulair/hosted/<guestId>/files/`. */
+  url: string;
+  token: string;
+  /** `<server>/index.php/apps/triangulair/hosted/<guestId>/pub/` (anonymous, read-only). */
+  readUrl: string;
+  /** The display name of who hosts me (shown in the settings). */
+  host: string;
+}
+
+export type StorageConfig = WebDavConfig | S3Config | HttpsConfig | HostedConfig;
 
 /** Form state: every field a string, as typed. */
 export interface StorageDraft {
@@ -356,6 +371,8 @@ export function buildConfig(d: StorageDraft): { config: StorageConfig | null; pr
 
 /** Back to a form (change the settings of the current storage). */
 export function draftFromConfig(c: StorageConfig): StorageDraft {
+  // Hosted storage is set up by an invitation only: "Change storage" starts from an empty form.
+  if (c.kind === 'hosted') return { ...EMPTY_DRAFT };
   if (c.kind === 'https') return { ...EMPTY_DRAFT, choice: 'https', readUrl: c.readUrl };
   if (c.kind === 's3') {
     return {
@@ -383,13 +400,13 @@ export function readAddressOf(c: StorageConfig): string {
 }
 
 /** Short protocol name for the kit's notes and the settings ("WebDAV (Nextcloud)", "S3"…). */
-export function protocolOf(c: StorageConfig): 'nextcloud' | 'webdav' | 's3' | 'https' {
+export function protocolOf(c: StorageConfig): 'nextcloud' | 'webdav' | 's3' | 'https' | 'hosted' {
   return c.kind === 'webdav' ? (c.flavor === 'nextcloud' ? 'nextcloud' : 'webdav') : c.kind;
 }
 
 /** Where the owner writes, without credentials (shown in the settings). */
 export function writeAddressOf(c: StorageConfig): string | null {
-  if (c.kind === 'webdav') return c.url;
+  if (c.kind === 'webdav' || c.kind === 'hosted') return c.url;
   if (c.kind === 's3') return `${c.endpoint} · ${c.bucket}${c.prefix ? `/${c.prefix}` : ''}`;
   return null;
 }
@@ -397,7 +414,7 @@ export function writeAddressOf(c: StorageConfig): string | null {
 /** Two configs point at the same place (moving to it would copy a folder onto itself). */
 export function sameStorage(a: StorageConfig, b: StorageConfig): boolean {
   if (a.kind !== b.kind) return a.readUrl === b.readUrl;
-  if (a.kind === 'webdav' && b.kind === 'webdav') return a.url === b.url;
+  if ((a.kind === 'webdav' && b.kind === 'webdav') || (a.kind === 'hosted' && b.kind === 'hosted')) return a.url === b.url;
   if (a.kind === 's3' && b.kind === 's3') return a.endpoint === b.endpoint && a.bucket === b.bucket && a.prefix === b.prefix;
   return a.readUrl === b.readUrl;
 }
@@ -408,7 +425,7 @@ export function sameStorage(a: StorageConfig, b: StorageConfig): boolean {
  */
 export function sameWriteTarget(a: StorageConfig, b: StorageConfig): boolean {
   if (a.kind !== b.kind || a.readUrl !== b.readUrl) return false;
-  if (a.kind === 'webdav' && b.kind === 'webdav') return a.url === b.url;
+  if ((a.kind === 'webdav' && b.kind === 'webdav') || (a.kind === 'hosted' && b.kind === 'hosted')) return a.url === b.url;
   if (a.kind === 's3' && b.kind === 's3') return a.endpoint === b.endpoint && a.bucket === b.bucket && a.prefix === b.prefix && a.region === b.region && a.pathStyle === b.pathStyle;
   return a.kind === 'https';
 }
@@ -425,6 +442,7 @@ export function parseConfig(v: unknown): StorageConfig {
   const o = v as Record<string, unknown>;
   const readUrl = str(o, 'readUrl');
   if (o['kind'] === 'https') return { kind: 'https', readUrl };
+  if (o['kind'] === 'hosted') return { kind: 'hosted', url: str(o, 'url'), token: str(o, 'token'), readUrl, host: typeof o['host'] === 'string' ? o['host'] : '' };
   const conditionalWrites = o['conditionalWrites'] !== false;
   if (o['kind'] === 'webdav') {
     const nc = o['nextcloud'] as Record<string, unknown> | undefined;

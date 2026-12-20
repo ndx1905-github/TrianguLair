@@ -2,6 +2,7 @@ export * from './errors.ts';
 export type * from './types.ts';
 export { MemoryAdapter, type MemoryAdapterOptions } from './memory.ts';
 export { WebDavAdapter, type WebDavOptions, type WebDavAuth } from './webdav.ts';
+export { HostedAdapter, MediaRefused, type HostedOptions } from './hosted.ts';
 export { S3Adapter, type S3Options } from './s3.ts';
 export { HttpsReadOnlyAdapter, type HttpsReadOnlyOptions } from './https.ts';
 export * from './layout.ts';

@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace OCA\TrianguLair\Migration;
 
 use OCA\TrianguLair\AppInfo\Application;
+use OCA\TrianguLair\Service\HostingService;
 use OCP\IConfig;
 use OCP\Migration\IOutput;
 use OCP\Migration\IRepairStep;
@@ -18,10 +19,15 @@ use OCP\Migration\IRepairStep;
  * user's TrianguLair preferences (folder, Ollama server). The users' TrianguLair folders are their
  * own files (encrypted) and are kept, with their public links: each user decides what to delete.
  * Phones' app passwords are Nextcloud's own (Settings › Security › Devices & sessions).
+ *
+ * Hosted guests (their tokens in the app's tables, their files in the owners' files) are kept, so
+ * that enabling the app again gives them back their storage, unless the administrator chose
+ * "Delete the guests' spaces when the app is disabled or removed" (`hosting_delete_on_uninstall`).
  */
 class Uninstall implements IRepairStep {
 	public function __construct(
 		private IConfig $config,
+		private HostingService $hosting,
 	) {
 	}
 
@@ -30,6 +36,14 @@ class Uninstall implements IRepairStep {
 	}
 
 	public function run(IOutput $output): void {
+		if ($this->hosting->settings()['deleteOnUninstall']) {
+			try {
+				$this->hosting->deleteAll();
+				$output->info('TrianguLair: the hosted guests\' spaces were deleted (administrator\'s choice).');
+			} catch (\Throwable $e) {
+				$output->warning('TrianguLair: could not delete the hosted guests\' spaces: ' . $e->getMessage());
+			}
+		}
 		$this->config->deleteAppFromAllUsers(Application::APP_ID);
 		$this->config->deleteAppValues(Application::APP_ID);
 		$output->info('TrianguLair settings removed (the users\' TrianguLair folders are kept).');

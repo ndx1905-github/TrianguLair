@@ -7,6 +7,9 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Nextcloud: invite someone on my server** ("Hosted guests"): a Nextcloud user creates a single-use invitation (link and QR code, 7 days, optional label) for someone without storage. The guest opens it, types a first name and taps Accept: their identity is made on their device and their storage is a space in the inviting user's files (`.triangulair-guests/<id>/`), with a token of its own, no Nextcloud account, nothing to set up and no friendship implied. The owner lists their guests (label, space used, last activity), changes their quota or deletes their space. The administrator allows hosting (off by default) and sets the default and largest quota. Files stay end-to-end encrypted (the owner sees sizes only); recognisable photos and media are refused by the server, and the guest's app keeps its photos on the device. Friends read the guest's places at a read-only public address with CORS. "Change storage" moves the guest to another storage later.
+- **Nextcloud: "Open full screen on this computer"**: from the page inside Nextcloud, TrianguLair opens in its own tab, gets its own app password in one click (Login Flow, revocable in Devices & sessions) so it works without the Nextcloud page or session, then offers to install it as an app (the browser's prompt on Chrome and Edge, File › Add to Dock on Safari, a note on Firefox).
+
 ## [0.9.0-beta.36] - 2026-12-20
 
 Dependencies updated (Expo 57 patches, maplibre-gl 6.22, security fixes).

@@ -11,6 +11,7 @@ namespace OCA\TrianguLair\Controller;
 use OCA\TrianguLair\AppInfo\Application;
 use OCA\TrianguLair\Service\ContentPolicy;
 use OCA\TrianguLair\Service\FolderService;
+use OCA\TrianguLair\Service\HostingService;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
@@ -31,7 +32,8 @@ use OCP\Util;
  * - `GET config`: public, so the standalone web app can tell whether someone is logged in. With
  *   a browser session (the page inside Nextcloud) or an app password (a phone, Basic auth): the
  *   account, its TrianguLair folder and WebDAV address, the session's CSRF token and the state of
- *   the folder's public link. Anonymous: only the app's name and version.
+ *   the folder's public link, and whether hosting guests is allowed. Anonymous: only the app's
+ *   name and version.
  * - `POST share`: creates (or repairs) the folder and its read-only public link.
  * - `PUT settings`: the folder and the user's own Ollama server (personal settings).
  */
@@ -42,6 +44,7 @@ class ApiController extends Controller {
 		private FolderService $folders,
 		private IConfig $config,
 		private IAppManager $appManager,
+		private HostingService $hosting,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -73,6 +76,8 @@ class ApiController extends Controller {
 			'version' => $this->appManager->getAppVersion(Application::APP_ID),
 			'user' => $uid !== null ? $this->userData($uid) : null,
 			'share' => $uid !== null ? $this->folders->shareStatus($uid) : null,
+			// Whether this user may invite guests on this server (lib/Controller/HostingController.php).
+			'hosting' => $uid !== null ? ['enabled' => $this->hosting->enabled()] : null,
 		]);
 		$response->addHeader('Cache-Control', 'no-store');
 		return $response;

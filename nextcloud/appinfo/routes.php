@@ -22,5 +22,21 @@ return [
 		['name' => 'api#config', 'url' => '/api/v1/config', 'verb' => 'GET'],
 		['name' => 'api#share', 'url' => '/api/v1/share', 'verb' => 'POST'],
 		['name' => 'api#settings', 'url' => '/api/v1/settings', 'verb' => 'PUT'],
+		// Hosted guests: the owner's side, the administrator's settings, the invitation (public).
+		['name' => 'hosting#overview', 'url' => '/api/v1/hosting', 'verb' => 'GET'],
+		['name' => 'hosting#createInvite', 'url' => '/api/v1/hosting/invites', 'verb' => 'POST'],
+		['name' => 'hosting#deleteInvite', 'url' => '/api/v1/hosting/invites/{id}', 'verb' => 'DELETE'],
+		['name' => 'hosting#updateGuest', 'url' => '/api/v1/hosting/guests/{guestId}', 'verb' => 'PUT'],
+		['name' => 'hosting#revokeGuest', 'url' => '/api/v1/hosting/guests/{guestId}', 'verb' => 'DELETE'],
+		['name' => 'hosting#admin', 'url' => '/api/v1/hosting/admin', 'verb' => 'PUT'],
+		['name' => 'hosting#joinInfo', 'url' => '/api/v1/join/info', 'verb' => 'POST'],
+		['name' => 'hosting#joinAccept', 'url' => '/api/v1/join/accept', 'verb' => 'POST'],
+		// A hosted guest's storage (token) and its public read address (anonymous, read-only).
+		['name' => 'hosted#getFile', 'url' => '/hosted/{guestId}/files/{path}', 'verb' => 'GET', 'requirements' => ['path' => '.+']],
+		['name' => 'hosted#putFile', 'url' => '/hosted/{guestId}/files/{path}', 'verb' => 'PUT', 'requirements' => ['path' => '.+']],
+		['name' => 'hosted#deleteFile', 'url' => '/hosted/{guestId}/files/{path}', 'verb' => 'DELETE', 'requirements' => ['path' => '.+']],
+		['name' => 'hosted#listFiles', 'url' => '/hosted/{guestId}/list', 'verb' => 'GET'],
+		['name' => 'hosted#publicFile', 'url' => '/hosted/{guestId}/pub/{path}', 'verb' => 'GET', 'requirements' => ['path' => '.+']],
+		['name' => 'hosted#preflight', 'url' => '/hosted/{guestId}/{path}', 'verb' => 'OPTIONS', 'requirements' => ['path' => '.*'], 'defaults' => ['path' => '']],
 	],
 ];
