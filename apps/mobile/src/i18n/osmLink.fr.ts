@@ -203,6 +203,8 @@ export const osmLinkFr: Messages = {
   'existence.temporarilyClosedUntil': 'Fermé temporairement — réouverture prévue le {date}',
   'existence.seen': 'Vu sur place le {date}',
   'existence.sawOpen': 'Je l’ai vu ouvert',
+  'existence.checkGoogle': 'Vérifier sur Google Maps',
+  'existence.checkOsm': 'Vérifier sur OpenStreetMap',
   'existence.sawOpenDone': 'Noté : vu ouvert aujourd’hui.',
   'addOsm.open': 'Ajouter à OpenStreetMap',
   'addOsm.title': 'Ajouter « {name} » à OpenStreetMap',

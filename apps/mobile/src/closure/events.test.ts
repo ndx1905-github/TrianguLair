@@ -131,3 +131,25 @@ describe('closed-place news (What’s new)', () => {
     expect(translate('fr', fr, en, 'whatsNew.osmFound', { count: 2, names: 'Kiosque, Fontaine' })).toBe('2 de mes lieux sont peut-être maintenant sur OpenStreetMap : Kiosque, Fontaine');
   });
 });
+
+describe('removing the entries of false flags', () => {
+  it('drops the place\'s own entries and its id in grouped entries, and forgets it as flagged', () => {
+    const log = new ClosureEventLog(new MemoryStateStore());
+    log.recordChecks([det('osm:node/1', 'Café Imaginaire'), det('osm:node/2', 'Le Zinc')], {}, T0);
+    log.recordImport([det('osm:node/1', 'Café Imaginaire', [sig('lifecycle_prefix', 'high')]), det('osm:node/3', 'Chez Nous'), det('osm:node/4', 'Le Coin')], { 'osm:node/1': { decision: 'still_open', decidedAt: new Date(T0 + 1).toISOString() } }, T0 + DAY);
+    expect(log.removePlaces(['osm:node/1'])).toBe(1);
+    const left = log.entries();
+    expect(left.filter((e) => e.kind === 'closure').map((e) => e.placeId)).toEqual(['osm:node/2']);
+    expect(left.find((e) => e.kind === 'closureImport')).toMatchObject({ placeIds: ['osm:node/3', 'osm:node/4'], count: 2 });
+    expect(log.flagged()['osm:node/1']).toBeUndefined();
+    // A real closure later gets its own entry again.
+    expect(log.recordChecks([det('osm:node/1', 'Café Imaginaire')], {}, T0 + 2 * DAY)).toHaveLength(1);
+    expect(log.removePlaces([])).toBe(0);
+  });
+
+  it('a check entry carries my save id', () => {
+    const log = new ClosureEventLog(new MemoryStateStore());
+    const [e] = log.recordChecks([{ ...det('osm:node/9', 'Le Zinc'), saveId: 'save-9' }], {}, T0);
+    expect(e).toMatchObject({ placeId: 'osm:node/9', saveId: 'save-9' });
+  });
+});

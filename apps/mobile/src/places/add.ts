@@ -127,6 +127,8 @@ export function manualCandidate(at: { lat: number; lon: number }, name = ''): Ca
 export interface KnownState {
   mine: boolean;
   friendsCount: number;
+  /** My place for it, when another place id holds it (a point of mine linked to that OSM object). */
+  myPlaceId?: string;
 }
 
 /** Marks candidates already saved by me or by friends; keeps the first of duplicates. */
@@ -137,7 +139,7 @@ export function annotate(list: readonly Candidate[], known: (placeId: string) =>
     if (seen.has(c.key)) continue;
     seen.add(c.key);
     const k = c.placeId ? known(c.placeId) : null;
-    out.push(k ? { ...c, alreadyMine: k.mine, friendsCount: k.friendsCount } : c);
+    out.push(k ? { ...c, alreadyMine: k.mine, friendsCount: k.friendsCount, ...(k.mine && k.myPlaceId ? { placeId: k.myPlaceId } : {}) } : c);
   }
   return out;
 }

@@ -18,6 +18,7 @@ import { useAppState } from '../state/AppState';
 import { isEditableGeometry } from './editShape';
 import { bufferLines } from './raster';
 import { linesLengthM, linesOf } from './streets';
+import { myPlaceIdFor } from '../places/myPlace';
 
 interface Props {
   placeId: string;
@@ -30,8 +31,12 @@ interface Props {
 /** The place card, or the zone card when the place is a zone. Drop-in for PlaceCard. */
 export function PlaceOrZoneCard(props: Props) {
   const { repo, version } = useData();
-  const isZone = useMemo(() => repo.getPlace(props.placeId)?.kind === 'zone', [repo, props.placeId, version]);
-  return isZone ? <ZoneCard {...props} /> : <PlaceCard {...props} />;
+  // An OpenStreetMap object that is already one of my places (by its save or its OSM id) opens my
+  // place's card, never "Add to my places" (places/myPlace.ts).
+  const placeId = useMemo(() => myPlaceIdFor(repo, { placeId: props.placeId }) ?? props.placeId, [repo, props.placeId, version]);
+  const isZone = useMemo(() => repo.getPlace(placeId)?.kind === 'zone', [repo, placeId, version]);
+  const shown = { ...props, placeId };
+  return isZone ? <ZoneCard key={placeId} {...shown} /> : <PlaceCard key={placeId} {...shown} />;
 }
 
 /** Area a zone covers, for "places inside" (a street: within STREET_BUFFER_M of it). */

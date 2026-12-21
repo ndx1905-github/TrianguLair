@@ -72,6 +72,9 @@ describe('card info', () => {
     expect(chips.map((c) => c.label)).toContain('Entrée 16 EUR');
     expect(cuisineLabel('italian', tr('fr'))).toBe('Italien');
     expect(cuisineLabel('new_style', tr('fr'))).toBe('New style');
+    // Chips of a café in the app language, not raw OSM words.
+    expect(['coffee_shop', 'cake', 'tea', 'seafood'].map((v) => cuisineLabel(v, tr('fr')))).toEqual(['Café', 'Gâteaux', 'Thé', 'Fruits de mer']);
+    expect(['coffee_shop', 'cake', 'tea'].map((v) => cuisineLabel(v, tr('en')))).toEqual(['Coffee shop', 'Cakes', 'Tea']);
   });
 
   it('a manual place without OSM data has no OSM link and no chips', () => {

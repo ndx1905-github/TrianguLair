@@ -53,6 +53,7 @@ import { haversineM } from '@triangulair/data';
 import type { CommunityPlace } from '@triangulair/sync';
 import { candidateOsmId, communityPlaceInput } from '../community/add';
 import { useMaybeSync } from '../sync/SyncProvider';
+import { knownState } from '../places/myPlace';
 
 type Load = { kind: 'idle' } | { kind: 'loading' } | { kind: 'ok'; list: Candidate[] } | { kind: 'error'; failure: OsmFailure };
 
@@ -109,11 +110,8 @@ function AddScreen() {
     return nearbyRadius(haversineM({ lat: s, lon: w }, { lat: n, lon: e }));
   }, [region, atPoint]);
 
-  const known = (placeId: string) => {
-    const mine = repo.getMySaveForPlace(placeId);
-    const friends = repo.savesForPlace(placeId).filter((s) => s.ownerId !== repo.meId && s.deletedAt === null && s.sharing !== 'private').length;
-    return { mine: !!mine && mine.deletedAt === null, friendsCount: friends };
-  };
+  // Mine also when a point of mine is linked to the same OpenStreetMap object (places/myPlace.ts).
+  const known = (placeId: string) => knownState(repo, placeId);
   const localNearby = () =>
     repo.queryPlaces({ sort: 'distance', from: center, limit: 30 }).map(fromLocal).filter((x) => (x.distance ?? 0) < 5000);
 

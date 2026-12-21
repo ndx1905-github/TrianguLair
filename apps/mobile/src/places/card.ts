@@ -16,6 +16,8 @@ import {
 } from '@triangulair/osm';
 
 import type { Params } from '../i18n/core';
+import { conceptLabel, conceptOfOsm } from '../tags/concepts';
+import { CUISINE_NAMES } from '../tags/cuisine';
 
 export interface Translator {
   t: (key: string, params?: Params) => string;
@@ -65,9 +67,20 @@ export function describeHappyHourLine(value: string | undefined, now: Date, tr: 
 }
 
 /** "Italian", or the raw OSM value made readable ("bubble_tea" -> "Bubble tea"). */
+/**
+ * An OSM cuisine value as a chip, in the app language: the app's own label, else the cuisine table
+ * (tags/cuisine.ts), else the tag dictionary (tags/concepts.ts, `cuisine=tea` → "Salon de thé"),
+ * else the value made readable.
+ */
 export function cuisineLabel(value: string, tr: Translator): string {
   const key = `cuisine.${value}`;
   if (tr.has(key)) return tr.t(key);
+  const lang = tr.locale.slice(0, 2).toLowerCase() === 'fr' ? 'fr' : 'en';
+  const known = CUISINE_NAMES[value]?.[lang];
+  if (known) return known;
+  const concept = conceptOfOsm(`cuisine=${value}`);
+  const label = concept ? conceptLabel(concept, lang) : null;
+  if (label) return label;
   const s = value.replace(/_/g, ' ').trim();
   return s.charAt(0).toUpperCase() + s.slice(1);
 }

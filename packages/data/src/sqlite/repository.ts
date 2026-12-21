@@ -883,6 +883,21 @@ export class Repository {
     return r ? rowToSave(r) : null;
   }
 
+  /**
+   * The place of my live save on an OpenStreetMap object, whatever its place id: `osm:<type>/<id>`,
+   * or a point of mine linked to that object (it keeps its `local:` id). Null when it is not one
+   * of my places. Lets a card of an OSM object open my place instead of offering to add it again.
+   */
+  myPlaceIdForOsm(osmType: string, osmId: number): string | null {
+    const r = this.db.get<{ id: string }>(
+      `SELECT p.id FROM places p JOIN saves s ON s.place_id = p.id
+       WHERE s.owner_id = ? AND s.deleted_at IS NULL AND p.osm_type = ? AND p.osm_id = ?
+       ORDER BY (p.id = ?) DESC LIMIT 1`,
+      [this.meId, osmType, osmId, `osm:${osmType}/${osmId}`],
+    );
+    return r?.id ?? null;
+  }
+
   /** Every save on a place visible to me (mine first, then friends by date). */
   savesForPlace(placeId: string): SaveRecord[] {
     return this.db

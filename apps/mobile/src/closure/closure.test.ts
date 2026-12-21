@@ -12,9 +12,9 @@ import { createFixtureFetch } from '../osm/fixtureFetch';
 import { loadFixtures } from '../osm/fixtures';
 import { TAGS } from '../theme/tags';
 import { closureTagsHash } from '@triangulair/osm';
-import { checkInputOf, dueCandidates, isDueOnCardOpen, isTemporary, noticeFor, openSignals, parseResolutions, patchFromResolution, patchFromResult, readSignals, reopeningOf, signalsSince, tagsHashOf } from './glue';
+import { checkInputOf, dueCandidates, falseFlagPatch, isDueOnCardOpen, isTemporary, noticeFor, openSignals, parseResolutions, patchFromResolution, patchFromResult, readSignals, reopeningOf, signalsSince, tagsHashOf } from './glue';
 import { osmDate, signalText } from './labels';
-import { closureLogOf, loadResolutions, myOsmPlaces, resolveClosure, runDueChecks } from './run';
+import { clearFalseFlags, closureLogOf, loadResolutions, myOsmPlaces, recordDetections, resolveClosure, runDueChecks } from './run';
 
 const DAY = 24 * 3600_000;
 const NOW = new Date('2026-10-23T16:30:00Z');
@@ -149,5 +149,49 @@ describe('closed-place check against the fixtures (run.ts)', () => {
     expect(store.repo.getPlace(closedId)!.status).toBe('closed');
     // Confirmed closed: never checked again.
     expect(dueCandidates(myOsmPlaces(store.repo), new Date(later.getTime() + 60 * DAY)).map((c) => c.placeId)).not.toContain(closedId);
+  });
+});
+
+describe('false closure flags of older versions (a former use next to an active feature)', () => {
+  const wasPastry: ClosureSignal = {
+    code: 'lifecycle_prefix', reliability: 'medium', source: 'osm', detail: 'Tagged was:shop=pastry', observedAt: NOW.toISOString(), data: { key: 'was:shop', value: 'pastry' },
+  };
+  const cafeTags = { amenity: 'cafe', opening_hours: 'Mo-Su 08:00-17:00', cuisine: 'coffee_shop;cake;tea', outdoor_seating: 'yes', internet_access: 'wlan', 'was:shop': 'pastry' };
+
+  it('are not read, and are cleared: the place is open again', () => {
+    const flagged = rec({ status: 'maybe_closed', closedSignals: [wasPastry], osmTags: cafeTags });
+    expect(readSignals(flagged)).toEqual([]);
+    expect(falseFlagPatch(flagged)).toEqual({ status: 'open', closedSignals: [] });
+    // A real closure (`disused:` only, no active feature) stays.
+    const disused = rec({ status: 'maybe_closed', closedSignals: [{ ...wasPastry, reliability: 'high' }], osmTags: { 'disused:shop': 'pastry' } });
+    expect(readSignals(disused)).toHaveLength(1);
+    expect(falseFlagPatch(disused)).toBeNull();
+    // Another sign still waiting: kept, still "maybe closed".
+    const named: ClosureSignal = { ...wasPastry, code: 'name_changed', detail: 'Name changed' };
+    expect(falseFlagPatch(rec({ status: 'maybe_closed', closedSignals: [wasPastry, named], osmTags: cafeTags }))).toEqual({ status: 'maybe_closed', closedSignals: [named] });
+  });
+
+  it('on the next run: cleared in the place cache and removed from What\'s new', async () => {
+    const SQL = await initSqlJs();
+    let n = 0;
+    const store = DataStore.open({ driver: new SqlJsDriver(new SQL.Database()), meId: 'ed25519:test-owner', actor: 'dd'.repeat(16), newId: () => `id${++n}` });
+    const mutate = <T,>(fn: (s: DataStore) => T): T => fn(store);
+    const pt = { type: 'Point' as const, coordinates: [2.35, 48.85] as [number, number] };
+    store.putSave({ place: { osm: { type: 'node', id: 501 }, name: 'Café Imaginaire', category: 'amenity=cafe', geometry: pt } });
+    store.putSave({ place: { osm: { type: 'node', id: 502 }, name: 'Ancienne Librairie', category: 'shop=books', geometry: pt } });
+    store.repo.updatePlaceOsmData('osm:node/501', { status: 'maybe_closed', closedSignals: [wasPastry], osmTags: cafeTags });
+    store.repo.updatePlaceOsmData('osm:node/502', { status: 'maybe_closed', closedSignals: [{ ...wasPastry, reliability: 'high' }], osmTags: { 'disused:shop': 'books' } });
+    recordDetections(store, [
+      { placeId: 'osm:node/501', name: 'Café Imaginaire', signals: [wasPastry] },
+      { placeId: 'osm:node/502', name: 'Ancienne Librairie', signals: [wasPastry] },
+    ], 'check', NOW.getTime());
+    expect(closureLogOf(store).entries()).toHaveLength(2);
+
+    expect(clearFalseFlags(myOsmPlaces(store.repo), mutate)).toEqual(['osm:node/501']);
+    expect(store.repo.getPlace('osm:node/501')).toMatchObject({ status: 'open', closedSignals: [] });
+    expect(store.repo.getPlace('osm:node/502')!.status).toBe('maybe_closed');
+    expect(closureLogOf(store).entries().map((e) => e.placeId)).toEqual(['osm:node/502']);
+    // Nothing left to clear the next time.
+    expect(clearFalseFlags(myOsmPlaces(store.repo), mutate)).toEqual([]);
   });
 });

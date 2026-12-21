@@ -235,6 +235,10 @@ export const en: Messages = {
   'cuisine.lebanese': 'Lebanese',
   'cuisine.moroccan': 'Moroccan',
   'cuisine.coffee_shop': 'Coffee shop',
+  'cuisine.cake': 'Cakes',
+  'cuisine.tea': 'Tea',
+  'cuisine.pastry': 'Pastries',
+  'cuisine.coffee': 'Coffee',
   'cuisine.bubble_tea': 'Bubble tea',
 
   'category.restaurant': 'Restaurant',

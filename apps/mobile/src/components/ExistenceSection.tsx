@@ -9,7 +9,7 @@
 import { useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { shownName, type PlaceRecord, type SaveRecord } from '@triangulair/data';
-import { noteText, osmEditUrls, type CreatedNote } from '@triangulair/osm';
+import { isOpenAt, noteText, osmEditUrls, type CreatedNote } from '@triangulair/osm';
 
 import { readSignals } from '../closure/glue';
 import { osmDate, signalDate } from '../closure/labels';
@@ -22,6 +22,7 @@ import { reviewState } from '../osmLink/useReview';
 import { categoryLabel } from '../places/card';
 import { existenceOf, isDoubtful, type Existence } from '../places/existence';
 import { categoryOf } from '../places/filters';
+import { googleMapsSearchUrl, osmObjectUrl } from '../places/verifyLinks';
 import { Button } from './ui';
 
 /** Web only: data attributes for the end-to-end tests. */
@@ -46,7 +47,9 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
   const [note, setNote] = useState<NoteState>({ s: 'idle' });
   const [sawNow, setSawNow] = useState(false);
   const friendsSeenAt = Math.max(0, ...friendSaves.map((s) => s.seenOpenAt ?? 0));
-  const input = { place, signals: readSignals(place), notFound: reviewState().matches[place.id]?.kind === 'none', friendsSeenAt };
+  const hours = place.openingHours ?? place.osmTags?.opening_hours;
+  const openNow = hours ? isOpenAt(hours, new Date(), { lat: place.lat, lon: place.lon }) : null;
+  const input = { place, signals: readSignals(place), notFound: reviewState().matches[place.id]?.kind === 'none', friendsSeenAt, openNow };
   // "Seen on site" and "I saw it open" only when its existence is in doubt (closed, temporarily
   // closed, to check, not on OpenStreetMap); otherwise it simply "Exists".
   const doubtful = isDoubtful(input);
@@ -115,6 +118,13 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
             testID="card-saw-open"
           />}
           {!place.osmType && <Button kind="secondary" label={t('addOsm.open')} onPress={() => setAdding((v) => !v)} testID="card-add-osm" />}
+        </View>
+      )}
+      {doubtful && place.kind !== 'zone' && (
+        // Plain links to check it before answering: nothing is sent beyond opening them.
+        <View style={styles.wrap} testID="card-check-links">
+          {link(t('existence.checkGoogle'), googleMapsSearchUrl(place), 'card-check-google')}
+          {osmObjectUrl(place) && link(t('existence.checkOsm'), osmObjectUrl(place)!, 'card-check-osm')}
         </View>
       )}
       {sawNow && (

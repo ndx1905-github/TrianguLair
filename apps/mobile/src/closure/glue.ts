@@ -17,6 +17,7 @@
 import { parseOsmPlaceId, type PlaceOsmData, type PlaceRecord } from '@triangulair/data';
 import {
   closureTagsHash,
+  hasActiveFeature,
   isCheckDue,
   placesDueForCheck,
   shouldShowClosureNotice,
@@ -141,14 +142,43 @@ const SIGNAL_CODES = new Set([
   'category_changed', 'opening_hours_removed', 'opening_hours_off', 'temporarily_closed', 'user_report', 'friend_report',
 ]);
 
-/** Signals stored on a place (tolerant: anything else is skipped). */
-export function readSignals(place: Pick<PlaceRecord, 'closedSignals'>): ClosureSignal[] {
+type SignalSource = Pick<PlaceRecord, 'closedSignals'> & Partial<Pick<PlaceRecord, 'osmTags'>>;
+
+/** Signals stored on a place, as stored (tolerant: anything else is skipped). */
+function storedSignals(place: SignalSource): ClosureSignal[] {
   const list = place.closedSignals;
   if (!Array.isArray(list)) return [];
   return list.filter(
     (s): s is ClosureSignal =>
       !!s && typeof s === 'object' && SIGNAL_CODES.has((s as ClosureSignal).code) && typeof (s as ClosureSignal).observedAt === 'string',
   );
+}
+
+/**
+ * A stored signal that the current rule no longer raises: a lifecycle-prefixed former use
+ * (`was:shop=pastry`) on a place whose cached OSM tags have an active main feature (`amenity=cafe`).
+ * Older versions flagged those "maybe closed".
+ */
+function isFalseFlag(s: ClosureSignal, tags: Readonly<Record<string, string>> | null | undefined): boolean {
+  return s.code === 'lifecycle_prefix' && !!tags && hasActiveFeature(tags);
+}
+
+/** Signals stored on a place (tolerant: anything else is skipped), without the false flags of older versions. */
+export function readSignals(place: SignalSource): ClosureSignal[] {
+  return storedSignals(place).filter((s) => !isFalseFlag(s, place.osmTags));
+}
+
+/**
+ * The patch that clears a place's false closure flags stored by an older version (see
+ * `isFalseFlag`), or null when there is none. With no other sign left waiting for an answer, a
+ * "maybe closed" place is open again.
+ */
+export function falseFlagPatch(place: Pick<PlaceRecord, 'closedSignals' | 'osmTags' | 'status'>): PlaceOsmData | null {
+  const stored = storedSignals(place);
+  const kept = stored.filter((s) => !isFalseFlag(s, place.osmTags));
+  if (kept.length === stored.length) return null;
+  const status = place.status === 'maybe_closed' && !kept.some((s) => !s.acknowledged) ? 'open' : place.status;
+  return { status, closedSignals: kept };
 }
 
 /** Earliest date of the signals ("maybe closed since"). */

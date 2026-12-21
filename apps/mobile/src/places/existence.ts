@@ -12,6 +12,9 @@
  * - `seen`: seen open on site on a date ("I saw it open", mine or a friend's), after any sign of
  *   a closure: it wins over the others.
  *
+ * Open now by its opening hours with no strong sign of a closure, it is never `closed` (never
+ * "Closed or gone" next to "Open, closes at…"): a linked place then `exists`.
+ *
  * `needsVisit`: what "To check on site" lists (closed or gone but not confirmed by me, or not
  * found and not confirmed). Pure, unit-tested.
  */
@@ -36,7 +39,16 @@ export interface ExistenceInput {
   notFound?: boolean;
   /** When friends saw it open on site (ms), the latest. */
   friendsSeenAt?: number | null;
+  /** Its opening hours say it is open now (the card's "Open, closes at…"); null or absent: unknown. */
+  openNow?: boolean | null;
 }
+
+/**
+ * A sign strong enough to say "closed or gone" even when the opening hours say "open now": my
+ * confirmation aside, a high-reliability sign (deleted, not found, `disused:` only, vacant, end
+ * date past…) or a report from people.
+ */
+const strong = (s: ClosureSignal) => s.reliability === 'high' || s.source !== 'osm';
 
 const since = (signals: readonly ClosureSignal[]) => {
   const t = signals.map((s) => Date.parse(s.since ?? s.observedAt)).filter(Number.isFinite);
@@ -55,7 +67,9 @@ export function existenceOf(i: ExistenceInput): Existence | null {
   const temp = signals.filter((s) => s.code === 'temporarily_closed' || s.code === 'opening_hours_off');
   const seen = Math.max(p.seenOpenAt ?? 0, i.friendsSeenAt ?? 0);
   if (seen > 0 && p.status !== 'closed' && seen >= since(signals)) return { kind: 'seen', at: seen };
-  if (closed) return { kind: 'closed', confirmed: p.status === 'closed' };
+  // Never "Closed or gone" next to "Open, closes at…": open now with no strong sign, not closed.
+  const openAnyway = i.openNow === true && p.status !== 'closed' && !signals.some((s) => HARD.has(s.code) && strong(s));
+  if (closed && !openAnyway) return { kind: 'closed', confirmed: p.status === 'closed' };
   if (temp.length > 0) return { kind: 'temporarilyClosed', reopening: temp.find((s) => s.data?.reopening)?.data?.reopening ?? null };
   if (p.osmType) return { kind: 'exists' };
   if (p.osmAbsentAt || i.notFound) return { kind: 'unverified' };
