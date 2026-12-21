@@ -33,6 +33,11 @@
  * `seen_open` (places minor 4): when the owner saw the place open on site
  * ("I saw it open", an ISO date). Only in friends' packs, declared only when
  * one of its places has it: an older reader reads the pack leniently.
+ *
+ * `labels` on a tag (places minor 5): the tag's labels per language, so a
+ * friend sees it in their language. Only in friends' packs (lists packs and
+ * the public file are read strictly by earlier versions), declared only when
+ * one of its tags has them: an older reader reads the pack leniently.
  */
 import {
   assertValidGeometry,
@@ -50,6 +55,9 @@ import {
   MAX_COMMENT_TRANSLATIONS,
   MAX_TRANSLATION_CHARS,
   cleanCommentTr,
+  cleanTagLabels,
+  MAX_TAG_LABELS,
+  MAX_TAG_LABEL_CHARS,
   normalizeLangTag,
   type SavePlaceSnapshot,
   type SaveStatus,
@@ -73,7 +81,8 @@ export const PLACES_VERSION = 1;
  * them; an older reader then reads the pack leniently, without them).
  */
 /** Minor 4: `seen_open` on a place (friends' packs only; declared only when one of its places has it). */
-export const PLACES_MINOR = 4;
+/** Minor 5: `labels` on a tag (friends' packs only; declared only when one of its tags has them). */
+export const PLACES_MINOR = 5;
 /**
  * Reader limits (checked before projecting anything). The writer puts at
  * most `capacity` places in a pack (default 200, never more than this).
@@ -93,6 +102,8 @@ export interface TagOut {
   color?: string;
   icon?: string;
   parent?: string;
+  /** Its labels per language, `{"fr":"Glaces","en":"Ice cream"}` (places minor 5; friends' packs only). */
+  labels?: Record<string, string>;
 }
 
 export interface PlaceFeature {
@@ -159,8 +170,8 @@ export interface OwnItem {
 /** Every live (not trashed) save of mine, with its place and tags, in one pass over SQLite. */
 export function readOwnItems(repo: Repository): OwnItem[] {
   const me = repo.meId;
-  const tagRows = repo.db.all<{ id: string; parent_id: string | null; name: string; color: string | null; icon: string | null }>(
-    `SELECT id, parent_id, name, color, icon FROM tags WHERE owner_id = ? AND active = 1`,
+  const tagRows = repo.db.all<{ id: string; parent_id: string | null; name: string; color: string | null; icon: string | null; labels: string | null }>(
+    `SELECT id, parent_id, name, color, icon, labels FROM tags WHERE owner_id = ? AND active = 1`,
     [me],
   );
   const tags = new Map(tagRows.map((t) => [t.id, t]));
@@ -173,6 +184,14 @@ export function readOwnItems(repo: Repository): OwnItem[] {
     if (t.icon && ICON_RE.test(t.icon)) out.icon = t.icon;
     const p = t.parent_id ? tags.get(t.parent_id) : undefined;
     if (p) out.parent = p.name;
+    if (t.labels) {
+      try {
+        const labels = cleanTagLabels(JSON.parse(t.labels));
+        if (Object.keys(labels).length) out.labels = labels;
+      } catch {
+        // A bad value is left out.
+      }
+    }
     return out;
   };
   const byS = new Map<string, TagOut[]>();
@@ -303,8 +322,18 @@ export function featureFor(item: OwnItem, audience: 'friends' | 'public', opts: 
   if (audience === 'friends' && item.seenOpenAt) props.seen_open = iso(item.seenOpenAt);
   if (item.tags.length && (audience === 'friends' || opts.tagNames)) {
     props.tags = item.tags.map((t) => {
-      const o: TagOut = { ...t, name: clean(t.name, 100) };
+      const { labels, ...rest } = t;
+      const o: TagOut = { ...rest, name: clean(t.name, 100) };
       if (t.parent !== undefined) o.parent = clean(t.parent, 100);
+      // Labels per language: friends' packs only (earlier readers of lists and public files refuse them).
+      if (audience === 'friends' && labels) {
+        const l: Record<string, string> = {};
+        for (const [k, v] of Object.entries(cleanTagLabels(labels))) {
+          const c = clean(v, MAX_TAG_LABEL_CHARS).trim();
+          if (c) l[k] = c;
+        }
+        if (Object.keys(l).length) o.labels = l;
+      }
       return o;
     });
   }
@@ -338,7 +367,9 @@ export function featureHash(f: PlaceFeature): string {
 }
 
 export function placesCollection(features: PlaceFeature[]): Uint8Array {
-  const minor = features.some((f) => f.properties.seen_open !== undefined)
+  const minor = features.some((f) => f.properties.tags?.some((t) => t.labels !== undefined))
+    ? { minor: 5 }
+    : features.some((f) => f.properties.seen_open !== undefined)
     ? { minor: 4 }
     : features.some(hasCommentLang)
     ? { minor: 3 }
@@ -354,7 +385,7 @@ export function placesCollection(features: PlaceFeature[]): Uint8Array {
 
 const STATUSES = new Set(['to_try', 'tried', 'favorite']);
 const PROPS = new Set(['name', 'category', 'kind', 'edge', 'comment', 'comment_visibility', 'comment_lang', 'comment_tr', 'status', 'price_level', 'rating', 'seen_open', 'tags', 'photos', 'created', 'updated']);
-const TAG_KEYS = new Set(['name', 'color', 'icon', 'parent']);
+const TAG_KEYS = new Set(['name', 'color', 'icon', 'parent', 'labels']);
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/;
 
 function fail(msg: string): never {
@@ -466,6 +497,16 @@ export function parseFeatureArray(features: unknown, lenient: boolean, opts: { f
         if (t.color !== undefined && (typeof t.color !== 'string' || !COLOR_RE.test(t.color))) fail('tag color must be #RRGGBB');
         if (t.icon !== undefined && (typeof t.icon !== 'string' || !ICON_RE.test(t.icon))) fail('tag icon must be a symbol name');
         if (t.parent !== undefined) str(t.parent, 100, 'tag parent');
+        if (t.labels !== undefined) {
+          // Only friends' places packs carry labels (lists packs and public files never do).
+          if (!opts.friendsPack) fail('tag labels are not allowed here');
+          const l = t.labels;
+          if (!isObj(l) || Object.keys(l).length === 0 || Object.keys(l).length > MAX_TAG_LABELS) fail('bad tag labels');
+          for (const [k, v] of Object.entries(l as Record<string, unknown>)) {
+            if (normalizeLangTag(k) !== k) fail('bad tag label language');
+            if (!str(v, MAX_TAG_LABEL_CHARS, 'tag label').trim()) fail('empty tag label');
+          }
+        }
       }
     }
     if (p.photos !== undefined) {
@@ -495,6 +536,7 @@ export function toForeignSave(owner: string, f: PlaceFeature, now: number = Date
     ...(t.color !== undefined && { color: t.color }),
     ...(t.icon !== undefined && { icon: t.icon }),
     ...(t.parent !== undefined && { parent: t.parent }),
+    ...(t.labels !== undefined && { labels: { ...t.labels } }),
   }));
   return {
     id: saveIdFor(owner, f.id),

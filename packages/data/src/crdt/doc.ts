@@ -74,7 +74,7 @@ import { canonicalJson } from '../filter.ts';
 import { assertValidGeometry, photoPosition } from '../geo.ts';
 import { parseOsmPlaceId, randomId, type IdGenerator } from '../ids.ts';
 import { cleanCustomName, normalizeSnapshot, type PlaceSnapshotInput } from '../place.ts';
-import { MAX_COMMENT_TRANSLATIONS, MAX_TRANSLATION_CHARS, cleanCommentTr, normalizeLangTag } from '../lang.ts';
+import { MAX_COMMENT_TRANSLATIONS, MAX_TAG_LABEL_CHARS, MAX_TRANSLATION_CHARS, cleanCommentTr, normalizeLangTag } from '../lang.ts';
 import type {
   AreaGeometry,
   CommentVisibility,
@@ -669,6 +669,32 @@ export interface TagInput {
   color?: string | null;
   icon?: string | null;
   osmCategories?: readonly string[];
+  /**
+   * Labels per language (`TagRecord.labels`): on create, the labels; on update, the languages
+   * changed (null or blank removes one; the others are kept). Each language is its own value, so
+   * two devices editing two languages both keep their edit.
+   */
+  labels?: Readonly<Record<string, string | null>>;
+}
+
+/** Writes label changes on a tag (validated first: a refused edit writes nothing). */
+function writeTagLabels(t: YMap, labels: Readonly<Record<string, string | null>>): void {
+  const changes = new Map<string, string | null>();
+  for (const [k, v] of Object.entries(labels)) {
+    const lang = normalizeLangTag(k);
+    if (!lang) throw new TypeError(`invalid language tag: ${k}`);
+    if (v !== null && typeof v !== 'string') throw new TypeError(`invalid label for ${lang}`);
+    const label = v === null ? '' : v.replace(/\s+/g, ' ').trim();
+    if (label.length > MAX_TAG_LABEL_CHARS) throw new TypeError(`label too long (${lang})`);
+    changes.set(lang, label || null);
+  }
+  if (changes.size === 0) return;
+  const m = nestedOf(t, 'labels');
+  for (const [lang, label] of changes) {
+    if (label === null) {
+      if (m.has(lang)) m.delete(lang);
+    } else if (m.get(lang) !== label) m.set(lang, label);
+  }
 }
 
 /** What `deleteTag` did. */
@@ -1269,6 +1295,9 @@ export class DocTx {
     const cats = new Y.Map<unknown>();
     t.set('osmCategories', cats);
     for (const c of input.osmCategories ?? []) cats.set(c, true);
+    // Created with the tag, so two devices adding labels later write into the same map.
+    t.set('labels', new Y.Map<unknown>());
+    if (input.labels) writeTagLabels(t, input.labels);
     t.set('createdAt', now);
     t.set('updatedAt', now);
     return id;
@@ -1297,6 +1326,7 @@ export class DocTx {
     if (patch.color !== undefined) t.set('color', patch.color);
     if (patch.icon !== undefined) t.set('icon', patch.icon);
     if (patch.osmCategories !== undefined) setKeys(nestedOf(t, 'osmCategories'), patch.osmCategories);
+    if (patch.labels !== undefined) writeTagLabels(t, patch.labels);
     this.touch(t);
   }
 

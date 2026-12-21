@@ -102,7 +102,7 @@ describe('demo data', () => {
     const { store } = openStore();
     seedDemoData(store, { tagName: (id) => TAGS[id].label, fixtures: false });
     const repo = store.repo;
-    const tags = repo.tags().filter((t) => t.active).map(toAppTag);
+    const tags = repo.tags().filter((t) => t.active).map((t) => toAppTag(t));
     const byId = new Map(tags.map((t) => [t.id, t]));
     const active = new Set(byId.keys());
     const pins = repo.mapPins([2.2, 48.8, 2.5, 48.95]);

@@ -32,7 +32,7 @@ import {
 } from '../geo.ts';
 import { foreignMediaId } from '../ids.ts';
 import { cleanCustomName, normalizeSnapshot } from '../place.ts';
-import { cleanCommentTr, normalizeLangTag } from '../lang.ts';
+import { cleanCommentTr, cleanTagLabels, normalizeLangTag } from '../lang.ts';
 import { ftsMatchQuery, normalizeText, tokenize } from '../text.ts';
 import { latinForms, needsLatin } from '../latin.ts';
 import type {
@@ -162,6 +162,8 @@ export interface ForeignTag {
    * they published one. Absent from saves cached before it was kept (they still display).
    */
   parent?: string | null;
+  /** Its labels per language (`TagRecord.labels`), when its author's version publishes them. */
+  labels?: Record<string, string>;
 }
 
 /** One friend's tag on one of their saves (`Repository.friendTags`). */
@@ -174,6 +176,24 @@ export interface FriendTagRow {
   icon: string | null;
   /** Its parent's name in the friend's tree (null or absent: top-level, or not known). */
   parent?: string | null;
+  /** Its labels per language, when received: shown in my language. */
+  labels?: Record<string, string>;
+}
+
+/** A tag's labels as stored in the `labels` column (null: none). */
+function labelsJson(labels: Readonly<Record<string, string>> | undefined): string | null {
+  return labels && Object.keys(labels).length ? JSON.stringify(labels) : null;
+}
+
+/** The `labels` column read back (tolerant). */
+function parseLabelsColumn(v: unknown): { labels?: Record<string, string> } {
+  if (typeof v !== 'string') return {};
+  try {
+    const labels = cleanTagLabels(JSON.parse(v));
+    return Object.keys(labels).length ? { labels } : {};
+  } catch {
+    return {};
+  }
 }
 
 /** Valid tags of a `their_tags` value (tolerant: bad entries are skipped). */
@@ -190,6 +210,10 @@ export function parseTheirTags(value: unknown): ForeignTag[] {
         ...(typeof t.color === 'string' ? { color: t.color } : {}),
         ...(typeof t.icon === 'string' ? { icon: t.icon } : {}),
         ...(typeof t.parent === 'string' && t.parent.trim() ? { parent: t.parent.trim() } : {}),
+        ...(() => {
+          const labels = cleanTagLabels(t.labels);
+          return Object.keys(labels).length ? { labels } : {};
+        })(),
       });
     }
   }
@@ -612,14 +636,14 @@ export class Repository {
            AND (owner_id = ? OR comment_visibility <> 'private') ORDER BY owner_id`,
         [id, this.meId],
       );
-      const tags = this.db.all<{ name: string }>(
-        `SELECT t.name FROM saves s JOIN save_tags st ON st.save_id = s.id JOIN tags t ON t.id = st.tag_id
+      const tags = this.db.all<{ name: string; labels: string | null }>(
+        `SELECT t.name, t.labels FROM saves s JOIN save_tags st ON st.save_id = s.id JOIN tags t ON t.id = st.tag_id
          WHERE s.place_id = ? AND s.owner_id = ? AND s.deleted_at IS NULL AND t.active = 1 ORDER BY t.name`,
         [id, this.meId],
       );
       const category = p.category ? (p.category.split('=')[1] ?? p.category).replace(/_/g, ' ') : '';
       const text = normalizeText(
-        [p.name, ...latinForms(p.name, parseTags(p.osm_tags)), myName ?? '', category, p.address ?? '', ...comments.map((c) => c.comment), ...tags.map((t) => t.name)].join(' '),
+        [p.name, ...latinForms(p.name, parseTags(p.osm_tags)), myName ?? '', category, p.address ?? '', ...comments.map((c) => c.comment), ...tags.flatMap((t) => [t.name, ...Object.values(parseLabelsColumn(t.labels).labels ?? {})])].join(' '),
       );
       if (text !== p.search_text) this.db.run(`UPDATE places SET search_text = ? WHERE id = ?`, [text, id]);
     }
@@ -681,8 +705,8 @@ export class Repository {
   writeOwnTags(tags: readonly (TagRecord & { active: boolean })[]): void {
     const before = new Map(
       this.db
-        .all<{ id: string; name: string; active: number }>(`SELECT id, name, active FROM tags WHERE owner_id = ?`, [this.meId])
-        .map((r) => [r.id, `${r.name}\u0000${r.active}`]),
+        .all<{ id: string; name: string; labels: string | null; active: number }>(`SELECT id, name, labels, active FROM tags WHERE owner_id = ?`, [this.meId])
+        .map((r) => [r.id, `${r.name}\u0000${r.labels ?? ''}\u0000${r.active}`]),
     );
     const keep = new Set(tags.map((t) => t.id));
     const changed = new Set<string>();
@@ -692,7 +716,7 @@ export class Repository {
       }
     }
     for (const t of tags) {
-      if (before.get(t.id) !== `${t.name}\u0000${t.active ? 1 : 0}`) changed.add(t.id);
+      if (before.get(t.id) !== `${t.name}\u0000${labelsJson(t.labels) ?? ''}\u0000${t.active ? 1 : 0}`) changed.add(t.id);
     }
     // Places whose search text includes a changed tag name.
     const affected =
@@ -708,14 +732,14 @@ export class Repository {
     for (const id of before.keys()) if (!keep.has(id)) this.db.run(`DELETE FROM tags WHERE id = ?`, [id]);
     for (const t of tags) {
       this.db.run(
-        `INSERT INTO tags (id, owner_id, parent_id, name, color, icon, osm_categories, deleted_at, active)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO tags (id, owner_id, parent_id, name, color, icon, osm_categories, deleted_at, active, labels)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET parent_id = excluded.parent_id, name = excluded.name, color = excluded.color,
            icon = excluded.icon, osm_categories = excluded.osm_categories, deleted_at = excluded.deleted_at,
-           active = excluded.active`,
+           active = excluded.active, labels = excluded.labels`,
         [
           t.id, this.meId, t.parentId, t.name, t.color, t.icon, JSON.stringify(t.osmCategories), t.deletedAt,
-          t.active ? 1 : 0,
+          t.active ? 1 : 0, labelsJson(t.labels),
         ],
       );
     }
@@ -922,6 +946,7 @@ export class Repository {
         icon: r.icon as string | null,
         osmCategories: JSON.parse(r.osm_categories as string) as string[],
         deletedAt: r.deleted_at as number | null,
+        ...parseLabelsColumn(r.labels),
         active: r.active === 1,
       }));
   }
@@ -946,7 +971,11 @@ export class Repository {
         continue;
       }
       for (const t of parseTheirTags(parsed)) {
-        out.push({ personId: r.owner_id, saveId: r.id, placeId: r.place_id, name: t.name, color: t.color ?? null, icon: t.icon ?? null, ...(t.parent ? { parent: t.parent } : {}) });
+        out.push({
+          personId: r.owner_id, saveId: r.id, placeId: r.place_id, name: t.name, color: t.color ?? null, icon: t.icon ?? null,
+          ...(t.parent ? { parent: t.parent } : {}),
+          ...(t.labels ? { labels: t.labels } : {}),
+        });
       }
     }
     return out;

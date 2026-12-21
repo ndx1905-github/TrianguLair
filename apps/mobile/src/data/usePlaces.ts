@@ -9,7 +9,8 @@ import { readSignals } from '../closure/glue';
 import { reviewState } from '../osmLink/useReview';
 import { tagsByCategory } from '../pins/build';
 import { existenceOf, needsVisit } from '../places/existence';
-import { placeFacts, toAppTag, type AppTag, type PlaceFacts } from '../places/model';
+import { placeFacts, toAppTags, type AppTag, type PlaceFacts } from '../places/model';
+import { useI18n } from '../i18n';
 import { useNameDisplay } from '../places/useNames';
 import { buildFriendTagIndex, type FriendTagIndex } from '../tags/friendTags';
 import { foldText } from '../tags/text';
@@ -27,24 +28,24 @@ export interface TagIndex {
 
 export function useTags(): TagIndex {
   const { repo, version } = useData();
+  const { locale } = useI18n();
   return useMemo(() => {
-    const tags = repo
-      .tags()
-      .filter((t) => t.active)
-      .map(toAppTag);
+    // Shown in the app language; a sub-tag without its own color or icon takes its parent's.
+    const tags = toAppTags(repo.tags().filter((t) => t.active), locale);
     return { tags, byId: new Map(tags.map((t) => [t.id, t])) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, version]);
+  }, [repo, version, locale]);
 }
 
 /** Friends' tags mapped to mine (manually or by name) or kept with their author's color. */
 export function useFriendTags(): FriendTagIndex {
   const { repo, version } = useData();
   const { tags } = useTags();
+  const { locale } = useI18n();
   return useMemo(
-    () => buildFriendTagIndex(repo.friendTags(), tags, repo.tagMappings(), (id) => repo.getPerson(id)?.displayName || id),
+    () => buildFriendTagIndex(repo.friendTags(), tags, repo.tagMappings(), (id) => repo.getPerson(id)?.displayName || id, locale),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [repo, version, tags],
+    [repo, version, tags, locale],
   );
 }
 

@@ -127,6 +127,15 @@ describe('tag paths', () => {
     expect(resolveTagPaths(splitTagCell('Thaï'), tags)).toEqual([thai]);
     expect(resolveTagPaths(splitTagCell('Restaurant › Lao; Museum'), tags)).toEqual(['new:Restaurant › Lao', 'new:Museum']);
   });
+
+  it('maps a cell to my tag by any of its labels per language (each level of the path)', () => {
+    const { store, thai, bar } = seed();
+    store.updateTag(thai, { labels: { fr: 'Thaïe', en: 'Thai food' } });
+    store.updateTag(bar, { labels: { fr: 'Bar', en: 'Pub' } });
+    const tags = store.repo.tags();
+    expect(resolveTagPaths(splitTagCell('Restaurant › Thai food; pub'), tags)).toEqual([thai, bar]);
+    expect(resolveTagPaths(splitTagCell('Thaïe'), tags)).toEqual([thai]);
+  });
 });
 
 describe('spreadsheet re-import', () => {

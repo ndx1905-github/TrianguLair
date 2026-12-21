@@ -75,6 +75,8 @@ test('a new sub-tag gets a shade of its parent; the picker has the lotus and lau
   await expect(page.getByTestId('tag-icon-lotus')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('tag-name').fill('Laveries');
   await expect(page.getByTestId('tag-icon-laundry')).toHaveAttribute('aria-checked', 'true');
+  // A French name: its French label; the app is in English, so it reads "Laundry" (the dictionary).
+  await expect(page.getByTestId('tag-name-other')).toHaveValue('Laveries');
   await page.getByTestId('tag-save').click();
-  await expect(page.getByTestId('tag-row-Laveries')).toBeVisible();
+  await expect(page.getByTestId('tag-row-Laundry')).toBeVisible();
 });

@@ -110,7 +110,7 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, 
         onToggle={(id) => onChange({ tagIds: toggleIn(value.tagIds, id) })}
         onLongPress={(id) => onChange({ tagIds: makeMain(value.tagIds, id) })}
         tagHint={t('save.tagHint')}
-        {...(data && { onCreate: (d: NewTagDraft) => data.mutate((s) => s.createTag({ name: d.name, parentId: d.parentId, color: d.color, icon: d.icon })) })}
+        {...(data && { onCreate: (d: NewTagDraft) => data.mutate((s) => s.createTag({ name: d.name, parentId: d.parentId, color: d.color, icon: d.icon, ...(d.labels && { labels: d.labels }) })) })}
         chipTestID={(tag) => `tag-option-${tag.name}`}
         testID="tag-picker"
       />

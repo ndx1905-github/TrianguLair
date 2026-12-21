@@ -66,7 +66,7 @@ export function TagPicker({
   trailing,
 }: TagPickerProps) {
   const c = useUiColors();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const model = useMemo(() => pickerModel(tags, selected), [tags, selected]);
   const [levelId, setLevelId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -97,7 +97,7 @@ export function TagPicker({
       setQuery('');
       return;
     }
-    const r = newTagAtLevel(name, level, tags);
+    const r = newTagAtLevel(name, level, tags, locale);
     if ('problem' in r) {
       setProblem(r.problem);
       return;

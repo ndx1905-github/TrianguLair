@@ -7,6 +7,7 @@ import type { PlaceRecord, SaveRecord, TagRecord } from '@triangulair/data';
 import { normalizeElement, type PlaceInfo } from '@triangulair/osm';
 
 import { LATIN_DISPLAY, shownPlaceName, type NameDisplay } from './names';
+import { tagLabel } from '../tags/concepts';
 import type { IconName } from '../theme/icons';
 import { UNTAGGED_COLOR, iconForCategory, isIconName } from '../theme/tags';
 
@@ -18,17 +19,42 @@ export interface AppTag {
   parentId: string | null;
   /** OSM categories (`key=value`) linked to the tag. */
   osmCategories: string[];
+  /** Its labels per language as stored (`TagRecord.labels`); `name` is the one shown. */
+  labels?: Record<string, string>;
+  /** The name as stored (the label as the user wrote it); absent: `name`. */
+  storedName?: string;
 }
 
-export function toAppTag(t: TagRecord): AppTag {
+/**
+ * A tag for the screens: `name` in the app language (`tagLabel`: its label in that language, the
+ * dictionary's, or its name), and its color and icon, failing its own, its parent's (and so on up),
+ * so a sub-tag without them looks like its parent ("Café › Brunch" with no icon: the café's).
+ */
+export function toAppTag(t: TagRecord, locale?: string, parentOf?: (id: string) => TagRecord | undefined): AppTag {
+  let color = t.color;
+  let icon = isIconName(t.icon) && t.icon !== 'fallback' ? t.icon : null;
+  const seen = new Set([t.id]);
+  for (let p = t.parentId ? parentOf?.(t.parentId) : undefined; p && (!color || !icon) && !seen.has(p.id); p = p.parentId ? parentOf?.(p.parentId) : undefined) {
+    seen.add(p.id);
+    color ??= p.color;
+    if (!icon && isIconName(p.icon) && p.icon !== 'fallback') icon = p.icon;
+  }
   return {
     id: t.id,
-    name: t.name,
-    color: t.color ?? UNTAGGED_COLOR,
-    icon: isIconName(t.icon) ? t.icon : 'fallback',
+    name: locale ? tagLabel(t, locale) : t.name,
+    color: color ?? UNTAGGED_COLOR,
+    icon: icon ?? 'fallback',
     parentId: t.parentId,
     osmCategories: [...t.osmCategories],
+    ...(t.labels ? { labels: { ...t.labels } } : {}),
+    storedName: t.name,
   };
+}
+
+/** `toAppTag` for a set of tags (parents looked up among them). */
+export function toAppTags(records: readonly TagRecord[], locale?: string): AppTag[] {
+  const byId = new Map(records.map((r) => [r.id, r]));
+  return records.map((r) => toAppTag(r, locale, (id) => byId.get(id)));
 }
 
 /** Facts about one place used by filters, pins and rows. */
@@ -134,7 +160,7 @@ export function placeFacts(
   };
 }
 
-/** Icon of a place: its main tag's icon, failing that its OSM category's. */
+/** Icon of a place: its main tag's icon (a sub-tag's, else its parent's: `toAppTag`), failing that its OSM category's. */
 export function placeIcon(facts: Pick<PlaceFacts, 'tagIds' | 'category'>, tags: ReadonlyMap<string, AppTag>): IconName {
   for (const id of facts.tagIds) {
     const t = tags.get(id);
