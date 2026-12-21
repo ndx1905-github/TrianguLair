@@ -84,6 +84,7 @@ Votre administrateur peut restreindre ces adresses (voir la documentation).]]></
 		</uninstall>
 	</repair-steps>
 	<settings>
+		<admin>OCA\TrianguLair\Settings\Admin</admin>
 		<personal>OCA\TrianguLair\Settings\Personal</personal>
 		<personal-section>OCA\TrianguLair\Settings\PersonalSection</personal-section>
 	</settings>

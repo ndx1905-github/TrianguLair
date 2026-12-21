@@ -92,7 +92,7 @@ function SetupScreen() {
         onStep: setSteps,
       });
       setSteps(r.steps);
-      const tested: StorageConfig = config.kind !== 'https' && r.conditionalWrites !== null ? { ...config, conditionalWrites: r.conditionalWrites } : config;
+      const tested: StorageConfig = config.kind !== 'https' && config.kind !== 'hosted' && r.conditionalWrites !== null ? { ...config, conditionalWrites: r.conditionalWrites } : config;
       setReport({ config: tested, report: r });
     } finally {
       setTesting(false);

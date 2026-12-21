@@ -52,7 +52,10 @@ cd apps/mobile && npm ci --workspaces=false && npm run build:nextcloud   # → b
 `occ app:remove triangulair` deletes the app and its settings (every user's folder choice and Ollama address;
 Nextcloud runs the app's uninstall step when it is disabled, too, so disabling it also resets them). Your
 users' TrianguLair folders are their own files (encrypted) and are kept, with their public links: each user decides
-what to delete. Phones' app passwords stay in Settings › Security › Devices & sessions until revoked.
+what to delete. Phones' app passwords stay in Settings › Security › Devices & sessions until revoked. Hosted guests
+(their tokens in the app's tables, their files in the owners' `.triangulair-guests` folders) are kept too, so enabling
+the app again gives them their storage back, unless you checked **Delete the guests' spaces when the app is disabled
+or removed** (Administration › Sharing): then disabling or removing the app deletes them.
 
 ## What goes where (privacy)
 
@@ -154,6 +157,68 @@ those.
 longer write to your folder. To also stop it from reading what it already has, declare it lost in TrianguLair
 (Settings › Devices), which changes your keys.
 
+## This computer
+
+In the page inside Nextcloud, **Settings › Storage › Open full screen on this computer** (also under Settings ›
+Devices › Add a device › My phone) opens TrianguLair in its own tab, at the public route (same origin: same identity
+and places as the page inside Nextcloud).
+
+1. **Allow this computer**: Nextcloud's Login Flow opens in a new tab; tap **Grant access**. The computer gets **an
+   app password of its own** (listed and revocable in Settings › Security › Devices & sessions) and from then on
+   writes with it (Basic auth, without cookies), like a phone: it works without the Nextcloud page or session. The
+   folder and the read address stay the same (no new certificate).
+2. **Install as an app**: on Chrome and Edge, the browser's own install prompt; on Safari (macOS), File › Add to
+   Dock; Firefox does not install web apps (bookmark or pin the tab). The manifest's `start_url` and `scope` are the
+   web app's route (`/index.php/apps/triangulair/web/`), `display: standalone`, with 192 and 512 px icons; the
+   service worker's scope is the same route.
+
+## Hosted guests
+
+A Nextcloud user (the **owner**) can invite someone who has no storage: the guest uses TrianguLair with a space in the
+owner's files, without a Nextcloud account and without ever seeing Nextcloud.
+
+**Administrator** (Administration › Sharing › TrianguLair: hosted guests): **Allow users to host guests** (off by
+default), the default space per guest (100 MB) and the largest a user may give (1 GB), and whether disabling or
+removing the app deletes the guests' spaces. Same settings with `occ config:app:set triangulair hosting_enabled
+--value=yes`, `hosting_default_quota_mb`, `hosting_max_quota_mb`, `hosting_max_file_mb` (largest file, 32 MB),
+`hosting_delete_on_uninstall`. Turning hosting off stops new invitations and the guests' writes; their files stay
+readable, so they can move to another storage.
+
+**Owner** (TrianguLair › Settings › Storage › **Invite someone on my server**):
+
+- **Create the invitation**: a link `<web>/join#<token>` and its QR code. The token is random (43 characters),
+  single use, valid 7 days, with an optional label; it travels after `#`, so no server log sees it, and only its
+  SHA-256 hash is stored.
+- **Guests**: label, space used, last activity, the space they get (quota), **Delete their space** (their token stops
+  working and their files are deleted). Open invitations can be cancelled.
+- Hosting someone does not make you friends: each side decides that separately.
+
+**Guest**: the link opens the web app (the Nextcloud app's public route): "You are invited to use TrianguLair on this
+server", a first name, **Accept**. The identity is made on the device, then the invitation is accepted and the space
+becomes the storage without a question; the usual first-launch steps (app lock, location, import) follow. Later,
+**Settings › Storage › Change storage** copies everything to another storage and switches (the usual move).
+
+How the space works:
+
+- Files: `<owner's files>/.triangulair-guests/<guestId>/`, outside the owner's TrianguLair folder (the owner's app
+  never counts, moves or publishes them, and they are not under the owner's public link); they count in the owner's
+  Nextcloud quota.
+- The guest's app writes through `index.php/apps/triangulair/hosted/<guestId>/files/<path>` (GET, HEAD, PUT, DELETE,
+  and `…/list?prefix=`) with its token in `X-TrianguLair-Token` (never `Authorization`, which Nextcloud would try as
+  a login). `If-Match` and `If-None-Match: *` are checked and the file written under a per-guest lock (atomic), the
+  quota is enforced (507), paths are plain segments (`[A-Za-z0-9._-]`, no `..`, at most 8 deep). The token is a
+  random 43-character string, stored as a SHA-256 hash and compared in constant time.
+- Friends read anonymously at `index.php/apps/triangulair/hosted/<guestId>/pub/` (GET and HEAD only), with
+  `Access-Control-Allow-Origin: *` and no credentials, served as `application/octet-stream` attachments with
+  `nosniff` (never rendered on your server's origin).
+- **Photos**: refused by the server when recognisable (an image, video or audio content type, file name or file
+  signature: 415) and above the largest file size (413). Encrypted photos look like any other encrypted file, so the
+  real guarantee is the guest's app: with this storage it never uploads photos (they stay on the device that took
+  them and are not shared), and says so once.
+- Rate limits for anonymous callers on every route, and Nextcloud's brute-force protection on a wrong token or
+  invitation.
+- End-to-end encryption is unchanged: the owner and the server see file names (opaque) and sizes, never content.
+
 ## How it works
 
 - **One archive for every Nextcloud.** The web app is exported once with a placeholder base path. The Nextcloud app
@@ -179,7 +244,8 @@ longer write to your folder. To also stop it from reading what it already has, d
 - `bash nextcloud/tests/smoke.sh nextcloud:30-apache`: installs the built app in a real Nextcloud (Docker) and checks
   its routes (CSP, service worker scope, caching, config, public link read anonymously, CORS for friends: preflight
   and reads of the TrianguLair link from `https://friend.example.org`, none on another link or for writes, settings
-  and their French translation, removal). CI runs it on Nextcloud 28 and on the latest Nextcloud (job "nextcloud app
+  and their French translation, the installable app's manifest, hosted guests: invitation, single use, the guest's
+  files with their token, conditional writes, quota, media refused, public read with CORS, revocation; removal). CI runs it on Nextcloud 28 and on the latest Nextcloud (job "nextcloud app
   (docker)", not a required check), after validating the built `info.xml` against the app store's schema
   (`xmllint`) and checking the archive's contents.
 - `packages/storage/test/nextcloud-cors.test.ts`: the friend-side reader against those CORS answers, with a fetch that

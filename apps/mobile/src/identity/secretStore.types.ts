@@ -37,6 +37,7 @@ export type SecretKey =
   | 'pending-invitation'
   | 'recovery-copy'
   | 'pending-move'
+  | 'hosted-pending'
   | 'db-key';
 
 export const SECRET_KEYS: readonly SecretKey[] = [
@@ -52,5 +53,6 @@ export const SECRET_KEYS: readonly SecretKey[] = [
   'pending-invitation',
   'recovery-copy',
   'pending-move',
+  'hosted-pending',
   'db-key',
 ];

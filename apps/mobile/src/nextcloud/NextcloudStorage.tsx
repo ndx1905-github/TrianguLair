@@ -20,7 +20,9 @@ import { useIdentity } from '../identity/IdentityProvider';
 import type { MasterKeySource } from '../storage/certify';
 import { MasterKeyPrompt, Muted, Section } from '../storage/components';
 import { useStorage, type StorageApi } from '../storage/StorageProvider';
+import { isJoining } from '../hosted/pending';
 import { ensureNextcloudShare, type NextcloudConfig } from './config';
+import { computerUrl } from './install';
 import type { NextcloudUrls } from './env';
 import { reloadNextcloud, setNextcloudProblem, useNextcloud } from './state';
 import { folderChanged, isSessionConfig, sessionStorageConfig } from './storage';
@@ -56,11 +58,31 @@ export function NextcloudAutoStorage() {
   const primary = !!ready?.record.primary;
   useEffect(() => {
     const config = nc.config;
-    if (tried.current || !nc.urls || !config?.user || !storage.loaded || storage.state.current || storage.state.pendingMove || !primary) return;
+    // A guest accepting an invitation (src/hosted) in a browser where someone is logged in to Nextcloud: not their folder.
+    if (tried.current || !nc.urls || !config?.user || !storage.loaded || storage.state.current || storage.state.pendingMove || !primary || isJoining()) return;
     tried.current = true;
     connect(nc.urls, config, storage, { kind: 'primary' }).catch((e: unknown) => console.warn('Could not connect the Nextcloud folder', e));
   }, [nc.urls, nc.config, storage, primary]);
   return null;
+}
+
+/**
+ * "Open full screen on this computer" (the page inside Nextcloud only): the standalone app in its own
+ * tab, which then sets this computer up with its own app password (app/computer.tsx).
+ */
+export function ComputerButton() {
+  const { t } = useI18n();
+  const nc = useNextcloud();
+  if (!nc.urls || !nc.embedded || !nc.config?.user) return null;
+  const url = computerUrl(nc.urls.web);
+  return (
+    <View style={{ gap: 6 }}>
+      <View style={{ alignSelf: 'flex-start' }}>
+        <Button kind="secondary" label={t('computer.button')} onPress={() => void globalThis.open?.(url, '_blank')} testID="nc-computer" />
+      </View>
+      <Muted>{t('computer.buttonHelp')}</Muted>
+    </View>
+  );
 }
 
 export function NextcloudStorageCard() {
@@ -117,6 +139,10 @@ export function NextcloudStorageCard() {
           </View>
         </View>
       )}
+      <ComputerButton />
+      <View style={{ alignSelf: 'flex-start' }}>
+        <Button kind="secondary" label={t('hosting.open')} onPress={() => router.push('/hosting')} testID="nc-hosting" />
+      </View>
       {!cur && !storage.state.pendingMove && (
         <MasterKeyPrompt onReady={(m) => void run(() => connect(urls, config, storage, m))} busy={busy} actionLabel={t('nextcloud.storage.connect')} testID="nc-storage-connect" />
       )}

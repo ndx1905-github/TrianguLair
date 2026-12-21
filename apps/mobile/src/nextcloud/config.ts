@@ -46,6 +46,8 @@ export interface NextcloudConfig {
   /** Null: nobody is logged in (a phone before Login Flow). */
   user: NextcloudUser | null;
   share: NextcloudShare | null;
+  /** The administrator allows this user to host guests (src/hosted). */
+  hosting: boolean;
 }
 
 const SHARE_PROBLEMS: readonly ShareProblem[] = ['linksDisabled', 'passwordEnforced', 'publicDavMissing', 'failed'];
@@ -101,7 +103,15 @@ export function parseNextcloudConfig(v: unknown, urls: NextcloudUrls): Nextcloud
     if (!davUrl.startsWith(`${urls.server}/remote.php/dav/files/`) || !davUrl.endsWith('/')) throw new Error('nextcloud config: davUrl');
     user = { uid, displayName: str(r, 'displayName', false) || uid, folder: str(r, 'folder'), davUrl, requestToken: str(r, 'requestToken', false) };
   }
-  return { version: str(o, 'version', false), server: urls.server, web: urls.web, user, share: parseShare(o['share'], urls.server) };
+  const hosting = o['hosting'];
+  return {
+    version: str(o, 'version', false),
+    server: urls.server,
+    web: urls.web,
+    user,
+    share: parseShare(o['share'], urls.server),
+    hosting: !!user && !!hosting && typeof hosting === 'object' && (hosting as Record<string, unknown>)['enabled'] === true,
+  };
 }
 
 /** Basic-auth credentials (a phone's app password from Login Flow v2). */

@@ -294,6 +294,8 @@ export class SyncController implements StorageMoveHooks {
       friendKeys: (owner) => this.keysFor(owner),
       media: this.media,
       friendsCacheBytes: cacheCapMb() * MB,
+      // A storage hosted by a friend's Nextcloud takes no photos: they stay on this device (src/hosted).
+      ...(cfg?.kind === 'hosted' && { localPhotos: true }),
       ...(author && { author }),
       ...(k.move && { move: k.move }),
       onSharingKey: (nk) => {

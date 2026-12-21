@@ -26,6 +26,7 @@ import { OpenNoticeView } from '../../links/OpenNoticeView';
 import { useOpenLink } from '../../links/useOpenLink';
 import { NEXTCLOUD_BUILD } from '../../nextcloud/env';
 import { pairUrl } from '../../nextcloud/pairing';
+import { ComputerButton } from '../../nextcloud/NextcloudStorage';
 import { useNextcloud } from '../../nextcloud/state';
 import { CopyBlock, Field, MasterKeyPrompt, Muted, StorageScreen } from '../../storage/components';
 import { useStorage } from '../../storage/StorageProvider';
@@ -256,6 +257,7 @@ function PhoneWay({ deps, web }: { deps: OldDeviceDeps; web: string }) {
         <Muted>{t('nextcloud.phone.waiting')}</Muted>
       </View>
       <Muted>{t('nextcloud.phone.revoke')}</Muted>
+      <ComputerButton />
       <Button kind="secondary" label={t('add.cancel')} onPress={() => void sender.cancel()} testID="add-cancel" />
     </View>
   );
