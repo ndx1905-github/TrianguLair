@@ -25,6 +25,7 @@ import {
   listsCollection,
   type ListDef,
 } from './lists.ts';
+import { personalRecipient } from './personal-links.ts';
 
 export interface DesiredListPack {
   audience: Audience;
@@ -50,6 +51,8 @@ export function desiredListPacks(input: {
   author?: string;
   /** Publish my tag names in link-only lists (opt-in, review L-03). */
   tagNames?: boolean;
+  /** Live personal links (personal-links.ts): each one's key is a recipient of its list's packs. */
+  personalLinks?: readonly { list: string; key: string }[];
   now: Date;
 }): DesiredListPack[] {
   const { repo, items, myCert } = input;
@@ -100,12 +103,24 @@ export function desiredListPacks(input: {
     }
   }
 
-  // 2. Link-only lists with a link: the definition and the places, to the list key.
+  // Recipients of a link-only list: its link key (the single link), and every live personal link.
+  const personal = new Map<string, string[]>();
+  for (const p of input.personalLinks ?? []) {
+    let v = personal.get(p.list);
+    if (!v) personal.set(p.list, (v = []));
+    v.push(personalRecipient(p.key));
+  }
+  const linkKeys = (l: { id: string; linkKey: string | null }): string[] => {
+    const secret = listSecretOf(l.linkKey);
+    return [...(secret ? [formatKey('x25519', listKeyPair(secret).publicKey)] : []), ...(personal.get(l.id) ?? [])];
+  };
+
+  // 2. Link-only lists with a link: the definition and the places, to the list key and personal links.
   for (const l of live) {
     if (l.visibility !== 'link') continue;
-    const secret = listSecretOf(l.linkKey);
-    if (!secret) continue;
-    const audience = audienceOf([myCert.key, formatKey('x25519', listKeyPair(secret).publicKey)]);
+    const keys = linkKeys(l);
+    if (!keys.length) continue;
+    const audience = audienceOf([myCert.key, ...keys]);
     const its = shared(l.id);
     for (let i = 0; i === 0 || i < its.length; i += LIST_PACK_CAPACITY) {
       const part = its.slice(i, i + LIST_PACK_CAPACITY);
@@ -118,11 +133,11 @@ export function desiredListPacks(input: {
   const now = input.now.getTime();
   for (const l of repo.lists({ includeDeleted: true })) {
     if (l.deletedAt === null || l.visibility !== 'link') continue;
-    const secret = listSecretOf(l.linkKey);
-    if (!secret) continue;
+    const keys = linkKeys(l);
+    if (!keys.length) continue;
     const until = Date.parse(dayOf(l.deletedAt + LIST_TOMBSTONE_MS)) + 24 * 3600 * 1000; // the next day boundary
     if (until <= now) continue;
-    const audience = audienceOf([myCert.key, formatKey('x25519', listKeyPair(secret).publicKey)]);
+    const audience = audienceOf([myCert.key, ...keys]);
     const body = listsCollection([{ id: l.id, deleted: true, updated: dayOf(l.deletedAt), until: iso(until) }], []);
     out.push({ audience, body, h: packHash(body), role: 'tombstone', lists: [l.id], until });
   }

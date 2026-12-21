@@ -56,6 +56,15 @@ import {
   type ListPreview,
   type ListReport,
   heldPublicPlaces,
+  inboxKeyPair,
+  listsReady,
+  newLinkId,
+  newPersonalSecret,
+  parseSuggestionLinkFragment,
+  personalLinkFragment,
+  type PersonalLinkInfo,
+  type ReceivedSuggestion,
+  type Suggestion,
   listLinkFragment,
   listSecretOf,
   readOwnItems,
@@ -80,6 +89,7 @@ import { isSessionConfig } from '../nextcloud/storage';
 import type { OpenInvitationSummary, StorageAccess, StorageMoveHooks } from '../storage/interfaces';
 import type { SyncKeys } from './keys';
 import { confirmInFilter } from '../lists/sharing';
+import { makeDrop, removeDrop } from '../lists/drops';
 import { invitationsLogLine, logLine } from './problems';
 import { WhatsNewLog } from './whatsNew';
 import { BLOCKED_STATE, BLOCKED_VALUE, REPORTED_STATE, parseBlocked, parseReported, withBlocked, withoutBlocked, type BlockedPerson, type ReportedList } from '../privacy/blocked';
@@ -819,6 +829,7 @@ export class SyncController implements StorageMoveHooks {
 
   private afterPass(engine: SyncEngine, report: SyncReport, firstRead: ReadonlySet<string>): void {
     this.lastPassAt = this.now();
+    if (!report.wiped && engine.own && engine.personalLinks().length) void this.refreshSuggestions().catch(() => undefined);
     if (report.wiped) {
       this.wiped = true;
       this.d.onChange();
@@ -1179,6 +1190,109 @@ export class SyncController implements StorageMoveHooks {
       engine.setListAccess(owner, listId, on);
       this.d.onChange();
     }).then(() => this.publishNow().catch(() => this.localChange()));
+  }
+
+  // ------------------------------------------------------------------ personal links and suggestions
+
+  private inbox: ReceivedSuggestion[] = [];
+
+  /** The page fragment (`p.…`, after `/v#`) of one of my personal links, or null without a read address. */
+  personalFragment(l: PersonalLinkInfo): string | null {
+    const owner = this.owner();
+    const location = this.readAddress();
+    if (!owner || !location) return null;
+    const { share: _share, ...drop } = l.drop ?? ({} as NonNullable<PersonalLinkInfo['drop']>);
+    return personalLinkFragment({
+      owner,
+      location,
+      secret: fromB64Url(l.key, 'link key', 32),
+      inbox: inboxKeyPair(l.inbox).publicKey,
+      ...(l.drop && { drop: drop as NonNullable<PersonalLinkInfo['drop']> }),
+    });
+  }
+
+  /** My personal links of a list (oldest first). */
+  personalLinks(listId: string): PersonalLinkInfo[] {
+    return this.engine && !this.wiped ? safe(() => this.engine!.personalLinks(listId), []) : [];
+  }
+
+  /**
+   * "New link for…": a personal link named `name`, with a drop when my storage can make one
+   * (lists/drops.ts), kept in my vault, then published so that it works when handed out. Returns
+   * its page fragment.
+   */
+  async newPersonalLink(listId: string, name: string): Promise<string> {
+    await ready();
+    await listsReady();
+    const list = this.d.store.repo.getList(listId);
+    if (!list) throw new Error('lists: no such list');
+    const engine = await this.engineReady();
+    const id = newLinkId();
+    const drop = await makeDrop(this.d.access.config(), id);
+    const entry = { list: listId, name: name.trim(), key: newPersonalSecret(), inbox: newPersonalSecret(), created: this.now(), ...(drop && { drop }) };
+    if (list.visibility !== 'link') this.d.store.updateList(listId, { visibility: 'link' });
+    engine.putPersonalLink(id, entry);
+    this.d.onData();
+    try {
+      await this.publishNow();
+    } catch (e) {
+      await engine.revokePersonalLink(id).catch(() => undefined);
+      await removeDrop(this.d.access.config(), drop ?? undefined);
+      this.d.onData();
+      throw e;
+    }
+    const f = this.personalFragment({ id, ...entry });
+    if (!f) throw new Error('lists: no link');
+    return f;
+  }
+
+  /**
+   * Revokes one personal link: its drop goes, its pending suggestions too, and the publication
+   * re-seals the list's packs (a new content key) for the links that remain, which keep working.
+   */
+  async revokePersonalLink(id: string): Promise<void> {
+    const engine = await this.engineReady();
+    const l = engine.personalLinks().find((x) => x.id === id);
+    await removeDrop(this.d.access.config(), l?.drop);
+    await engine.revokePersonalLink(id);
+    this.inbox = this.inbox.filter((s) => s.link !== id);
+    this.d.onData();
+    await this.publishNow();
+  }
+
+  /** Suggestions read at the last pass (of `listId`, or all). */
+  pendingSuggestions(listId?: string): ReceivedSuggestion[] {
+    return listId === undefined ? this.inbox : this.inbox.filter((s) => s.list === listId);
+  }
+
+  /** Reads my personal links' inboxes now. */
+  async refreshSuggestions(): Promise<ReceivedSuggestion[]> {
+    await ready();
+    await listsReady();
+    const engine = await this.engineReady();
+    this.inbox = await engine.readSuggestions();
+    this.d.onChange();
+    return this.inbox;
+  }
+
+  /** A suggestion added to my list or refused: its file goes from the inbox. */
+  async dropSuggestion(link: string, file: string): Promise<void> {
+    const engine = await this.engineReady();
+    await engine.dropSuggestion(link, file);
+    this.inbox = this.inbox.filter((s) => !(s.link === link && s.file === file));
+    this.d.onChange();
+  }
+
+  /** A suggestion link (`/s#…`) opened here: stored in its link's inbox. Throws SuggestionError('notForMe'). */
+  async importSuggestion(fragment: string): Promise<{ list: string; linkName: string; suggestion: Suggestion }> {
+    await ready();
+    await listsReady();
+    const sealed = parseSuggestionLinkFragment(fragment);
+    if (!sealed) throw new Error('not a suggestion link');
+    const engine = await this.engineReady();
+    const r = await engine.storeSuggestion(sealed);
+    await this.refreshSuggestions().catch(() => undefined);
+    return { list: r.link.list, linkName: r.link.name, suggestion: r.suggestion };
   }
 
   /** Reads a list from its link, without following it (throws ListGoneError when it is gone). */

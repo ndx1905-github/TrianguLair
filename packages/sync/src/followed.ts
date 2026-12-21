@@ -41,6 +41,7 @@ import {
   isTombstone,
   listKeyPair,
   listsReady,
+  listLinkFragment,
   parseListLinkFragment,
   parseLists,
   parsePublicList,
@@ -48,6 +49,7 @@ import {
   type ListLink,
 } from './lists.ts';
 import { resolveLimits, type SyncLimits } from './limits.ts';
+import { parsePersonalLinkFragment, readLinkOf, type PersonalLink } from './personal-links.ts';
 import { decodePayload } from './payload.ts';
 import { READ_MAJORS, prunePlaces, type WhatsNew } from './reader.ts';
 import type { SyncStateStore } from './state.ts';
@@ -487,4 +489,20 @@ export class ListReader {
       gone: null,
     };
   }
+}
+
+/**
+ * The web page of a personal link (personal-links.ts): reads the list with the link's key, like a
+ * preview, without any local database or state (the visitor has no account). Throws ListGoneError,
+ * ListLinkError or the read's error.
+ */
+export async function previewPersonalLink(
+  fragment: string,
+  o: { readAdapter: (location: string) => StorageAdapter; limits?: Partial<SyncLimits>; now?: () => Date },
+): Promise<{ link: PersonalLink; preview: ListPreview }> {
+  await listsReady();
+  const link = parsePersonalLinkFragment(fragment);
+  // preview() reads only the author's storage: no store or state is touched.
+  const reader = new ListReader({ store: null as never, state: null as never, readAdapter: o.readAdapter, ...(o.limits && { limits: o.limits }), ...(o.now && { now: o.now }) });
+  return { link, preview: await reader.preview(listLinkFragment(readLinkOf(link))) };
 }

@@ -112,6 +112,16 @@ server sends CORS headers. The app sends them itself (`lib/Dav/FriendsCorsPlugin
   (`PUT`, `DELETE`, `MOVE`…) and their preflight get no CORS header, so a browser refuses them from another origin;
 - never `Access-Control-Allow-Credentials`: friends' apps send no password and no cookie (the reader uses plain
   `GET` and `HEAD`, without any header that needs a preflight). The folder holds only encrypted files.
+- **one write, for suggestions through personal links** ([SPEC](SPEC.md), "Personal links and suggestions"): on a
+  TrianguLair *file drop*, an upload-only (create permission only), password-less, unexpired public link of
+  `<TrianguLair folder>/inbox/<link id>/` that the owner's app makes for each personal link of a list (OCS Share
+  API, `permissions=4`), `PUT` and its preflight get `Access-Control-Allow-Origin: *` (preflight:
+  `Access-Control-Allow-Methods: PUT, OPTIONS`, `Access-Control-Allow-Headers: Content-Type, X-Requested-With`).
+  Only a file named like a suggestion (`<8 to 64 letters, digits, - or _>.tls`) directly in the inbox is accepted
+  (else `403`), with a declared `Content-Length` of at most 8,192 bytes (else `413`), while the inbox holds fewer
+  than 50 files (else `507`). Reads on a drop, any other method, an upload-only link of another folder (or of the
+  TrianguLair folder itself), and `PUT` on the read link get no CORS header. Suggestions are sealed boxes to the
+  owner's inbox key: the drop holds nothing anyone else can read. Revoking the personal link deletes the share.
 
 How: a Sabre plugin added to Nextcloud's public WebDAV server. On Nextcloud 31 and later through
 `OCP\BeforeSabrePubliclyLoadedEvent`, which `public.php/dav` dispatches before authentication, so the preflight is
@@ -243,7 +253,9 @@ How the space works:
   placeholder base path everywhere, the service worker's file list).
 - `bash nextcloud/tests/smoke.sh nextcloud:30-apache`: installs the built app in a real Nextcloud (Docker) and checks
   its routes (CSP, service worker scope, caching, config, public link read anonymously, CORS for friends: preflight
-  and reads of the TrianguLair link from `https://friend.example.org`, none on another link or for writes, settings
+  and reads of the TrianguLair link from `https://friend.example.org`, none on another link or for writes; a
+  personal link's file drop: preflight and `PUT` of a suggestion allowed, a too big or misnamed upload refused, no
+  CORS for a `PUT` on another upload link or on the read link; settings
   and their French translation, the installable app's manifest, hosted guests: invitation, single use, the guest's
   files with their token, conditional writes, quota, media refused, public read with CORS, revocation; removal). CI runs it on Nextcloud 28 and on the latest Nextcloud (job "nextcloud app
   (docker)", not a required check), after validating the built `info.xml` against the app store's schema

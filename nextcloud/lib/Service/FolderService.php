@@ -179,6 +179,47 @@ class FolderService {
 		}
 	}
 
+	/** Sub-folder of the TrianguLair folder holding one inbox per personal link (`inbox/<link id>/`). */
+	public const INBOX = 'inbox';
+
+	/**
+	 * The inbox folder of a TrianguLair file drop, or null: an upload-only (create permission
+	 * only), password-less, unexpired public link that the owner's app made for a personal link's
+	 * inbox, `<TrianguLair folder>/inbox/<link id>/` (recognised like the read links: by the
+	 * owner's TrianguLair folder). Any other link (another folder, more permissions) is not one.
+	 */
+	public function dropFolder(string $token): ?Folder {
+		try {
+			$share = $this->shareManager->getShareByToken($token);
+		} catch (\Throwable) {
+			return null;
+		}
+		$expires = $share->getExpirationDate();
+		if ($share->getShareType() !== IShare::TYPE_LINK
+			|| $share->getPermissions() !== Constants::PERMISSION_CREATE
+			|| ($share->getPassword() !== null && $share->getPassword() !== '')
+			|| ($expires !== null && $expires <= new \DateTime())) {
+			return null;
+		}
+		try {
+			$node = $share->getNode();
+			$inbox = $node->getParent();
+			$root = $this->existingFolder($share->getSharedBy());
+			if (!$node instanceof Folder || $root === null || $inbox->getName() !== self::INBOX
+				|| $inbox->getParent()->getId() !== $root->getId()
+				|| !preg_match('/^[A-Za-z0-9_-]{8,32}$/', $node->getName())) {
+				return null;
+			}
+			return $node;
+		} catch (\Throwable) {
+			return null;
+		}
+	}
+
+	public function isDropShare(string $token): bool {
+		return $this->dropFolder($token) !== null;
+	}
+
 	/** @return array{readUrl: ?string, shareUrl: ?string, expiration: ?string, problem: ?string} */
 	private function describe(?IShare $share, ?string $problem): array {
 		$token = $share?->getToken();

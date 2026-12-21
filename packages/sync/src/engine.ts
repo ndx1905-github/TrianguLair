@@ -25,7 +25,9 @@ import {
 } from '@triangulair/crypto';
 import { saveIdFor, type DataStore } from '@triangulair/data';
 import { HttpsReadOnlyAdapter, fetchHighestIndex, type StorageAdapter } from '@triangulair/storage';
-import { ContactBook, type Contact, type SharePolicy } from './contacts.ts';
+import { ContactBook, type Contact, type PersonalLinkInfo, type SharePolicy } from './contacts.ts';
+import { clearInbox, dropSuggestion, readSuggestions, storeSuggestion, type ReceivedSuggestion } from './inbox.ts';
+import type { Suggestion } from './personal-links.ts';
 import type { DeviceEntry, EntrySigner, TrustContext } from './devices.ts';
 import { DeviceRevokedError, classifyError, tagStage, type SyncProblem } from './errors.ts';
 import type { SyncLimits } from './limits.ts';
@@ -287,6 +289,43 @@ export class SyncEngine {
   setPublicTagNames(on: boolean): void {
     this.book.setPublicTagNames(on, this.nowMs());
     this.saveBook();
+  }
+
+  // ------------------------------------------------------------------ personal links (personal-links.ts)
+
+  /** My live personal links (of `listId`, or all). */
+  personalLinks(listId?: string): PersonalLinkInfo[] {
+    return this.book.personalLinks(listId);
+  }
+
+  /** Adds or updates a personal link (kept in the vault: all my devices); publish after. */
+  putPersonalLink(id: string, e: Omit<PersonalLinkInfo, 'id'>): void {
+    this.book.putPersonalLink(id, e, this.nowMs());
+    this.saveBook();
+  }
+
+  /** Revokes a personal link (its pending suggestions are deleted); publish after, which rotates its list's packs. */
+  async revokePersonalLink(id: string): Promise<void> {
+    this.book.revokePersonalLink(id, this.nowMs());
+    this.saveBook();
+    if (this.o.storage) await clearInbox(this.o.storage, id);
+  }
+
+  /** Suggestions waiting in my personal links' inboxes (of `listId`, or all). */
+  readSuggestions(listId?: string): Promise<ReceivedSuggestion[]> {
+    return this.o.storage ? readSuggestions(this.book, this.o.storage, listId) : Promise.resolve([]);
+  }
+
+  /** A suggestion processed (added or refused): its file goes. */
+  dropSuggestion(linkId: string, file: string): Promise<void> {
+    if (!this.o.storage) throw new Error('suggestions: no storage of mine');
+    return dropSuggestion(this.o.storage, linkId, file);
+  }
+
+  /** A suggestion link opened here: stored in its link's inbox. Throws SuggestionError('notForMe'). */
+  storeSuggestion(sealed: Uint8Array): Promise<{ link: PersonalLinkInfo; file: string; suggestion: Suggestion }> {
+    if (!this.o.storage) throw new Error('suggestions: no storage of mine');
+    return storeSuggestion(this.book, this.o.storage, sealed, this.nowMs());
   }
 
   // ------------------------------------------------------------------ lists followed by link

@@ -157,6 +157,7 @@ the web test build) from meeting a v1 promise.
 | Create list | Exceptions: add or remove by hand | done | `ListsSection.tsx` ("Add by hand", "Leave out", "Follow the filter"); shot `phone-list-reasons.png` | — |
 | Create list | Preview: map, colored or faded, count | done | `app/lists/PreviewMap.tsx`; shot `phone-list-preview.png` | — |
 | Create list | Sharing: link-only or public | done | `/lists/share`; e2e `lists-sharing.spec.ts` | — |
+| Create list | Personal links (one per person, revocable) and suggestions through them (drop or suggestion link) | done | sync `personal-links.ts`, `inbox.ts`; `/lists/share`, `/lists/suggestions`, `/v#p.`, `/s`; sync `personal-links.test.ts`; app `viewer/personal.test.ts`; e2e `personal-links.spec.ts`; Nextcloud `smoke.sh` | Native deep link for `/s` |
 | Create list | Filter stored as JSON, zones by OSM id + simplified polygon | done | `lists.filter` JSON (`data/sqlite/schema.ts`), `app/zones/simplify.ts` | — |
 
 ### Following a list without following the person

@@ -8,7 +8,7 @@ export { SyncEngine, type SyncEngineOptions, type SyncReport, type WipeHooks } f
 export { OwnSync, VAULT_PATH, keyPath, type OwnSyncOptions, type PublishReport, type PullResult, type PreviousVaultKey, type SpaceUsed, type SpaceKind } from './own.ts';
 export { FriendReader, READ_MAJORS, type ReaderOptions, type FriendTarget, type FriendReport, type WhatsNew, type ChangedItem } from './reader.ts';
 export { SyncScheduler, type SchedulerOptions, type SyncStatus, type SyncReason, type Timers, type RunOptions } from './scheduler.ts';
-export { ContactBook, mergeBooks, laterAnchor, listsSeenBy, OWN_ANCHOR_STEP, MAX_FOLLOWED_LISTS, FOLLOWED_REMOVED_KEEP_MS, TooManyFollowedListsError, type Contact, type ContactPolicy, type SharePolicy, type FollowedListEntry, type PublishPrefs } from './contacts.ts';
+export { ContactBook, mergeBooks, laterAnchor, listsSeenBy, OWN_ANCHOR_STEP, MAX_FOLLOWED_LISTS, FOLLOWED_REMOVED_KEEP_MS, TooManyFollowedListsError, type Contact, type ContactPolicy, type SharePolicy, type FollowedListEntry, type PublishPrefs, type PersonalLinkEntry, type PersonalLinkInfo, type DropRecord } from './contacts.ts';
 export {
   DEVICES_KEY,
   VALUES_KEY,
@@ -23,7 +23,7 @@ export {
   type EntrySigner,
   type TrustContext,
 } from './devices.ts';
-export { ListReader, ListGoneError, type ListGone, type ListPreview, type ListReport, type ListMeta, type FollowedListInfo, type ListReaderOptions } from './followed.ts';
+export { ListReader, ListGoneError, previewPersonalLink, type ListGone, type ListPreview, type ListReport, type ListMeta, type FollowedListInfo, type ListReaderOptions } from './followed.ts';
 export {
   encodeListLink,
   decodeListLink,
@@ -55,6 +55,44 @@ export {
   type ListEntry,
 } from './lists.ts';
 export { desiredListPacks, type DesiredListPack } from './list-packs.ts';
+export {
+  PERSONAL_PREFIX,
+  MAX_PERSONAL_LINKS,
+  MAX_LINK_NAME,
+  MAX_SUGGESTION_BYTES,
+  MAX_SEALED_BYTES,
+  DROP_MAX_BYTES,
+  MAX_INBOX_FILES,
+  INBOX_DIR,
+  SuggestionError,
+  checkDrop,
+  checkSuggestion,
+  decodePersonalLink,
+  encodePersonalLink,
+  inboxKeyPair,
+  inboxPrefix,
+  isInboxFile,
+  isLinkId,
+  isPersonalFragment,
+  newInboxFile,
+  newLinkId,
+  newPersonalSecret,
+  openSuggestion,
+  parsePersonalLinkFragment,
+  parseSuggestionLinkFragment,
+  personalLinkFragment,
+  personalRecipient,
+  readLinkOf,
+  s3DropFields,
+  s3DropPolicy,
+  sealSuggestion,
+  signS3Drop,
+  suggestionLinkFragment,
+  type DropTarget,
+  type PersonalLink,
+  type Suggestion,
+} from './personal-links.ts';
+export { readSuggestions, dropSuggestion, storeSuggestion, clearInbox, type ReceivedSuggestion } from './inbox.ts';
 export { DEFAULT_LIMITS, resolveLimits, type SyncLimits } from './limits.ts';
 export { ByteBudget, LimitError, Semaphore } from './util.ts';
 export { computeAudiences, audienceOf, fingerprint, type Audience } from './audience.ts';

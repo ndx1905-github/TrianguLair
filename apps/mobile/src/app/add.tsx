@@ -88,7 +88,7 @@ function AddScreen() {
   const { tags } = useTags();
   const nameDisplay = useNameDisplay();
   const { region, focusPlace } = useAppState();
-  const params = useLocalSearchParams<{ lat?: string; lon?: string; manual?: string; poi?: string; name?: string; cat?: string; osm?: string; names?: string }>();
+  const params = useLocalSearchParams<{ lat?: string; lon?: string; manual?: string; poi?: string; name?: string; cat?: string; osm?: string; names?: string; q?: string; toList?: string; suggestion?: string }>();
   // A place of the base map tapped on the map: its form, at once.
   const basePoi = useMemo(
     () => basePoiFromParams(params),
@@ -116,7 +116,8 @@ function AddScreen() {
     repo.queryPlaces({ sort: 'distance', from: center, limit: 30 }).map(fromLocal).filter((x) => (x.distance ?? 0) < 5000);
 
   const [nearby, setNearby] = useState<NearbyState | null>(null);
-  const [text, setText] = useState('');
+  // A suggestion added from the suggestions screen: its words searched, the place then put in the list.
+  const [text, setText] = useState(() => (typeof params.q === 'string' ? params.q.slice(0, 300) : ''));
   const [search, setSearch] = useState<Load>({ kind: 'idle' });
   const [picked, setPicked] = useState<Candidate | null>(null);
   const [form, setForm] = useState<SaveForm | null>(null);
@@ -293,8 +294,11 @@ function AddScreen() {
           osmSyncedAt: Date.now(),
         });
       }
+      if (typeof params.toList === 'string' && store.repo.getList(params.toList)) store.addToList(params.toList, id);
       return id;
     });
+    const sug = typeof params.suggestion === 'string' ? /^([A-Za-z0-9_-]{8,32})\/([A-Za-z0-9_.-]{8,80})$/.exec(params.suggestion) : null;
+    if (sug) void ctl?.dropSuggestion(sug[1]!, sug[2]!).catch(() => undefined);
     focusPlace(placeId);
     if (router.canGoBack()) router.back();
     else router.replace('/');

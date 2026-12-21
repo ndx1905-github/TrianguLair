@@ -25,6 +25,13 @@ use Sabre\HTTP\ResponseInterface;
  * only encrypted files. Any other link, any other request (PUT, DELETE, MOVE…, or their preflight)
  * gets no CORS header, so a browser keeps refusing them from another origin.
  *
+ * One exception, for suggestions sent through a personal link: on a TrianguLair *file drop*
+ * (FolderService::dropFolder: an upload-only link of `<TrianguLair folder>/inbox/<link id>/`), PUT
+ * and its preflight are allowed from any origin, and only that: a file named like a suggestion
+ * (`<8-64 letters, digits, - or _>.tls`) directly in the inbox, at most DROP_MAX_BYTES (a declared
+ * Content-Length), and while the inbox holds fewer than DROP_MAX_FILES files. Anything else on such
+ * a link is refused (403, 413, 507). Read links never accept PUT; other links get nothing.
+ *
  * Added by lib/Listener/SabreListener.php:
  * - Nextcloud 31 and later: on BeforeSabrePubliclyLoadedEvent, before authentication, so the
  *   preflight is answered here (`beforeMethod:OPTIONS`, emitted before `beforeMethod:*`).
@@ -41,6 +48,14 @@ class FriendsCorsPlugin extends ServerPlugin {
 	public const ALLOW_HEADERS = 'Depth, Range, If-None-Match, If-Modified-Since, Content-Type, X-Requested-With';
 
 	public const EXPOSE_HEADERS = 'ETag, OC-ETag, Content-Length, Content-Range, Content-Type, Last-Modified, Accept-Ranges, DAV';
+
+	/** A sealed suggestion is at most ~4 KB (packages/sync personal-links.ts DROP_MAX_BYTES). */
+	public const DROP_MAX_BYTES = 8192;
+
+	/** Files an inbox may hold (packages/sync personal-links.ts MAX_INBOX_FILES). */
+	public const DROP_MAX_FILES = 50;
+
+	public const DROP_FILE = '/^[A-Za-z0-9_-]{8,64}\.tls$/';
 
 	private ?Server $server = null;
 
@@ -71,6 +86,19 @@ class FriendsCorsPlugin extends ServerPlugin {
 			return;
 		}
 		$method = strtoupper($request->getMethod());
+		if ($method === 'OPTIONS' && $this->isPreflight($request, ['PUT']) && $this->folders->isDropShare($token)) {
+			$server->on('beforeMethod:OPTIONS', [$this, 'dropPreflightBeforeAuth'], 1);
+			$server->on('method:OPTIONS', [$this, 'dropPreflight'], 1);
+			return;
+		}
+		if ($method === 'PUT') {
+			$inbox = $this->folders->dropFolder($token);
+			if ($inbox !== null) {
+				self::addReadHeaders($server->httpResponse);
+				$server->on('beforeMethod:PUT', fn (RequestInterface $r) => $this->checkDrop($r, $token, $inbox), 1);
+			}
+			return;
+		}
 		if ($method === 'OPTIONS') {
 			if (!$this->isReadPreflight($request) || !$this->folders->isFriendsShare($token)) {
 				return;
@@ -87,8 +115,56 @@ class FriendsCorsPlugin extends ServerPlugin {
 	}
 
 	private function isReadPreflight(RequestInterface $request): bool {
+		return $this->isPreflight($request, self::READ_METHODS);
+	}
+
+	/** @param list<string> $methods */
+	private function isPreflight(RequestInterface $request, array $methods): bool {
 		$wanted = strtoupper(trim((string)$request->getHeader('Access-Control-Request-Method')));
-		return $request->getHeader('Origin') !== null && in_array($wanted, self::READ_METHODS, true);
+		return $request->getHeader('Origin') !== null && in_array($wanted, $methods, true);
+	}
+
+	/** A suggestion upload to a file drop: one small file, named like a suggestion, in an inbox that is not full. */
+	public function checkDrop(RequestInterface $request, string $token, \OCP\Files\Folder $inbox): bool {
+		$path = (string)parse_url($request->getUrl(), PHP_URL_PATH);
+		$prefix = '/public.php/dav/files/' . $token . '/';
+		$at = strpos($path, $prefix);
+		$name = $at === false ? '' : rawurldecode(substr($path, $at + strlen($prefix)));
+		if (!preg_match(self::DROP_FILE, $name)) {
+			throw new DropRefused(403, 'not a suggestion');
+		}
+		$length = $request->getHeader('Content-Length');
+		if ($length === null || !ctype_digit(trim($length)) || (int)$length > self::DROP_MAX_BYTES
+			|| $request->getHeader('Transfer-Encoding') !== null) {
+			throw new DropRefused(413, 'a suggestion is at most ' . self::DROP_MAX_BYTES . ' bytes');
+		}
+		try {
+			$count = count($inbox->getDirectoryListing());
+		} catch (\Throwable) {
+			$count = 0;
+		}
+		if ($count >= self::DROP_MAX_FILES) {
+			throw new DropRefused(507, 'this inbox is full');
+		}
+		return true;
+	}
+
+	/** The preflight of a suggestion upload to a file drop. */
+	public function dropPreflight(RequestInterface $request, ResponseInterface $response): bool {
+		self::addReadHeaders($response);
+		$response->setHeader('Access-Control-Allow-Methods', 'PUT, OPTIONS');
+		$response->setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Requested-With');
+		$response->setHeader('Access-Control-Max-Age', '3600');
+		$response->setHeader('Content-Length', '0');
+		$response->setStatus(204);
+		$response->setBody('');
+		return false;
+	}
+
+	public function dropPreflightBeforeAuth(RequestInterface $request, ResponseInterface $response): bool {
+		$this->dropPreflight($request, $response);
+		$this->server?->sapi->sendResponse($response);
+		return false;
 	}
 
 	public static function addReadHeaders(ResponseInterface $response): void {

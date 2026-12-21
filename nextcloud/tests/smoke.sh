@@ -202,6 +202,56 @@ if [ "${version:-0}" -ge 29 ]; then
     else
       ko "another link: could not be made"
     fi
+
+    # File drops of personal links (suggestions): PUT and its preflight are allowed from another
+    # origin only on an upload-only link of <TrianguLair folder>/inbox/<link id>/, size-capped.
+    ocs_share() { # <path> <permissions>: the token of a new public link
+      curl -fsS -u "$ADMIN:$PASS" -H 'OCS-APIRequest: true' -H 'Accept: application/json' -X POST \
+        -d "path=$1&shareType=3&permissions=$2" "$BASE/ocs/v2.php/apps/files_sharing/api/v1/shares" | jq -r '.ocs.data.token // empty'
+    }
+    curl -fsS -u "$ADMIN:$PASS" -X MKCOL "$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox" >/dev/null || true
+    curl -fsS -u "$ADMIN:$PASS" -X MKCOL "$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox/abcdefghijkl" >/dev/null || true
+    drop=$(ocs_share /TrianguLair/inbox/abcdefghijkl 4)
+    if [ -n "$drop" ]; then
+      D="$BASE/public.php/dav/files/$drop"
+      head -c 300 /dev/urandom > "$TMP/s.tls"
+      head -c 9000 /dev/urandom > "$TMP/big.tls"
+      cors OPTIONS "$D/lz0abc-AAAAAAAAAAAA.tls" -H 'Access-Control-Request-Method: PUT' -H 'Access-Control-Request-Headers: content-type'
+      check "drop: preflight of a PUT answered (2xx)" grep -Eq '^HTTP/[0-9.]+ 20[04]' "$TMP/c"
+      check "drop: preflight has ACAO * once, no credentials" acao_is_star
+      check "drop: preflight allows PUT only" sh -c "grep -i '^access-control-allow-methods:' $TMP/c | grep -q 'PUT, OPTIONS' && ! grep -i '^access-control-allow-methods:' $TMP/c | grep -Eq 'GET|DELETE|PROPFIND'"
+      cors OPTIONS "$D/lz0abc-AAAAAAAAAAAA.tls" -H 'Access-Control-Request-Method: GET'
+      check "drop: preflight of a read gets no CORS header" no_cors
+      cors PUT "$D/lz0abc-AAAAAAAAAAAA.tls" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/s.tls"
+      check "drop: PUT of a suggestion 2xx" grep -Eq '^HTTP/[0-9.]+ 20[1-4]' "$TMP/c"
+      check "drop: PUT has ACAO *, no credentials" acao_is_star
+      check "drop: the suggestion is in the owner's inbox" sh -c "curl -fsS -u '$ADMIN:$PASS' -o /dev/null '$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox/abcdefghijkl/lz0abc-AAAAAAAAAAAA.tls'"
+      cors PUT "$D/lz0abd-AAAAAAAAAAAA.tls" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/big.tls"
+      check "drop: a PUT over the size cap is refused (413)" sh -c "grep -Eq '^HTTP/[0-9.]+ 413' $TMP/c"
+      cors PUT "$D/evil.php" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/s.tls"
+      check "drop: a PUT of another file name is refused (403)" sh -c "grep -Eq '^HTTP/[0-9.]+ 403' $TMP/c"
+      cors GET "$D/lz0abc-AAAAAAAAAAAA.tls"
+      check "drop: a GET gets no CORS header" no_cors
+    else
+      ko "drop: could not be made"
+    fi
+    # Not a TrianguLair drop: an upload-only link of another folder, an upload-only link of the
+    # TrianguLair folder itself, and the read link: PUT gets no CORS header.
+    curl -fsS -u "$ADMIN:$PASS" -X MKCOL "$BASE/remote.php/dav/files/$ADMIN/Drop" >/dev/null || true
+    for tok in "$(ocs_share /Drop 4)" "$(ocs_share /TrianguLair 4)"; do
+      if [ -n "$tok" ]; then
+        cors OPTIONS "$BASE/public.php/dav/files/$tok/lz0abc-AAAAAAAAAAAA.tls" -H 'Access-Control-Request-Method: PUT'
+        check "other upload link: preflight of a PUT gets no CORS header" no_cors
+        cors PUT "$BASE/public.php/dav/files/$tok/lz0abc-AAAAAAAAAAAA.tls" --data-binary "@$TMP/s.tls"
+        check "other upload link: PUT gets no CORS header" no_cors
+      else
+        ko "other upload link: could not be made"
+      fi
+    done
+    cors OPTIONS "${read_url}lz0abc-AAAAAAAAAAAA.tls" -H 'Access-Control-Request-Method: PUT'
+    check "read link: preflight of a suggestion PUT gets no CORS header" no_cors
+    cors PUT "${read_url}lz0abc-AAAAAAAAAAAA.tls" --data-binary "@$TMP/s.tls"
+    check "read link: PUT of a suggestion gets no CORS header" no_cors
   else
     ko "share: no read address"
   fi

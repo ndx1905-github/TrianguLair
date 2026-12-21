@@ -8,6 +8,7 @@ import { syncEn } from './sync.en';
 import { contactsEn } from './contacts.en';
 import { devicesEn } from './devices.en';
 import { sharedListsEn } from './sharedLists.en';
+import { personalLinksEn } from './personalLinks.en';
 import { photosEn } from './photos.en';
 import { privacyEn } from './privacy.en';
 import { pwaEn } from './pwa.en';
@@ -36,6 +37,7 @@ export const en: Messages = {
   ...devicesEn,
   // Sharing lists, following a list by link (T-211, T-212), kept in their own file.
   ...sharedListsEn,
+  ...personalLinksEn,
   ...photosEn,
   // Trash, delete all my content, blocking and reporting, map attribution, kept in their own file.
   ...privacyEn,
