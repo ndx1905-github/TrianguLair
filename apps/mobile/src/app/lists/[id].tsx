@@ -20,6 +20,7 @@ import { useNameDisplay } from '../../places/useNames';
 import { categoryIdOf } from '../../lists/listLogic';
 import { useAppState } from '../../state/AppState';
 import { PlaceOrZoneCard } from '../../zones/ZoneCard';
+import { SuggestionsBanner } from '../../lists/PersonalLinks';
 
 /** One list (T-112): its places on a map and as a list; the card of the selected one. */
 function ListScreen() {
@@ -113,6 +114,7 @@ function ListScreen() {
       <View style={{ alignSelf: 'flex-start' }}>
         <Button label={t('sharing.open')} onPress={() => router.push({ pathname: '/lists/share', params: { id: list.id } })} testID="share-list" />
       </View>
+      <SuggestionsBanner listId={list.id} onOpen={() => router.push({ pathname: '/lists/suggestions', params: { id: list.id } })} />
     </View>
   );
 

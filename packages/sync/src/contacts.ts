@@ -46,6 +46,7 @@ import {
   type EntrySigner,
   type TrustContext,
 } from './devices.ts';
+import { MAX_LINK_NAME, MAX_PERSONAL_LINKS, checkDrop, type DropTarget } from './personal-links.ts';
 
 /** What a contact may read: everything I share with friends, nothing, or only the places of some of my lists. */
 export type SharePolicy = boolean | { lists: string[] };
@@ -150,7 +151,60 @@ type AppPart = {
   lists?: Record<string, FollowedListEntry>;
   /** What forwardable lists (link-only, public) publish: tag names only on opt-in (review L-03). */
   publish?: PublishPrefs;
+  /** Personal links of my link-only lists (personal-links.ts), by link id. */
+  plinks?: Record<string, PersonalLinkEntry>;
 };
+
+/**
+ * A personal link of one of my link-only lists (personal-links.ts), kept in the vault so that all my
+ * devices seal the list to it and read its inbox: the list, the name I gave it ("Léa's link"), its
+ * key (reads the list), its inbox key (opens the suggestions), when it was made, its drop (where its
+ * holder uploads suggestions) and the time of the last change. A revoked link keeps only
+ * `{ at, removed: true }` (no key), so that a merge never brings it back, for
+ * FOLLOWED_REMOVED_KEEP_MS.
+ */
+export interface PersonalLinkEntry {
+  list?: string;
+  name?: string;
+  key?: string;
+  inbox?: string;
+  created?: number;
+  drop?: DropRecord;
+  at: number;
+  removed?: true;
+}
+
+/** A link's drop and what is needed to remove it (the Nextcloud share id). */
+export type DropRecord = DropTarget & { share?: string };
+
+const B64_32 = /^[A-Za-z0-9_-]{43}$/;
+
+function checkedPersonalLink(e: unknown, maxAt: number): PersonalLinkEntry | undefined {
+  const x = e as PersonalLinkEntry | undefined;
+  if (!x || typeof x !== 'object' || !Number.isSafeInteger(x.at) || x.at < 0 || x.at > maxAt) return undefined;
+  if (x.removed === true) return { at: x.at, removed: true };
+  if (typeof x.list !== 'string' || typeof x.name !== 'string' || typeof x.key !== 'string' || !B64_32.test(x.key) || typeof x.inbox !== 'string' || !B64_32.test(x.inbox)) return undefined;
+  if (!Number.isSafeInteger(x.created)) return undefined;
+  let drop: DropRecord | undefined;
+  if (x.drop) {
+    try {
+      drop = { ...checkDrop(x.drop), ...(typeof x.drop.share === 'string' && /^[0-9]{1,20}$/.test(x.drop.share) && { share: x.drop.share }) };
+    } catch {
+      drop = undefined;
+    }
+  }
+  return { list: x.list, name: x.name.slice(0, MAX_LINK_NAME), key: x.key, inbox: x.inbox, created: x.created!, ...(drop && { drop }), at: x.at };
+}
+
+export interface PersonalLinkInfo {
+  id: string;
+  list: string;
+  name: string;
+  key: string;
+  inbox: string;
+  created: number;
+  drop?: DropRecord;
+}
 
 /** Shared by all my devices (they must publish the same packs and public file). */
 export interface PublishPrefs {
@@ -234,8 +288,15 @@ export function mergeBooks(a: VaultRecords, b: VaultRecords, ctx: TrustContext =
     if (e) lists[k] = e;
   }
   const publish = laterEntry(checkedPrefs(appPart(a).publish, maxAt), checkedPrefs(appPart(b).publish, maxAt));
+  const pa2 = appPart(a).plinks ?? {};
+  const pb2 = appPart(b).plinks ?? {};
+  const plinks: Record<string, PersonalLinkEntry> = {};
+  for (const k of [...new Set([...Object.keys(pa2), ...Object.keys(pb2)])].sort()) {
+    const e = laterEntry(checkedPersonalLink(pa2[k], maxAt), checkedPersonalLink(pb2[k], maxAt));
+    if (e) plinks[k] = e;
+  }
   return mergeDeviceParts(
-    withApp(merged, { version: 1, contacts, ...(own && { own }), ...(Object.keys(lists).length && { lists }), ...(publish && { publish }) }),
+    withApp(merged, { version: 1, contacts, ...(own && { own }), ...(Object.keys(lists).length && { lists }), ...(publish && { publish }), ...(Object.keys(plinks).length && { plinks }) }),
     a,
     b,
     ctx,
@@ -425,6 +486,46 @@ export class ContactBook {
     const part = appPart(this.r);
     const cur = checkedPrefs(part.publish);
     this.r = withApp(this.r, { ...part, publish: { tagNames: on, at: Math.max(now, (cur?.at ?? 0) + 1) } });
+  }
+
+  // ---------------------------------------------------------------- personal links
+
+  /** Live personal links (of `listId`, or all), oldest first. */
+  personalLinks(listId?: string): PersonalLinkInfo[] {
+    const out: PersonalLinkInfo[] = [];
+    for (const [id, raw] of Object.entries(appPart(this.r).plinks ?? {})) {
+      const e = checkedPersonalLink(raw, Number.MAX_SAFE_INTEGER);
+      if (!e || e.removed || (listId !== undefined && e.list !== listId)) continue;
+      out.push({ id, list: e.list!, name: e.name!, key: e.key!, inbox: e.inbox!, created: e.created!, ...(e.drop && { drop: e.drop }) });
+    }
+    return out.sort((a, b) => a.created - b.created || (a.id < b.id ? -1 : 1));
+  }
+
+  /** Adds (or updates: its drop) a personal link. Throws beyond MAX_PERSONAL_LINKS live links for its list. */
+  putPersonalLink(id: string, e: Omit<PersonalLinkInfo, 'id'>, now = Date.now()): void {
+    const part = appPart(this.r);
+    const cur = part.plinks?.[id];
+    if (cur?.removed) throw new Error('personal link: revoked');
+    if (!cur && this.personalLinks(e.list).length >= MAX_PERSONAL_LINKS) throw new Error(`personal links: at most ${MAX_PERSONAL_LINKS} per list`);
+    const entry: PersonalLinkEntry = { list: e.list, name: e.name.trim().slice(0, MAX_LINK_NAME), key: e.key, inbox: e.inbox, created: e.created, ...(e.drop && { drop: e.drop }), at: Math.max(now, (cur?.at ?? 0) + 1) };
+    this.r = withApp(this.r, { ...part, plinks: { ...this.prunedPersonalLinks(now), [id]: entry } });
+  }
+
+  /** Revokes a personal link: only `{ at, removed }` is kept (no key: the vault forgets it). */
+  revokePersonalLink(id: string, now = Date.now()): void {
+    const part = appPart(this.r);
+    const cur = part.plinks?.[id];
+    if (!cur || cur.removed) return;
+    this.r = withApp(this.r, { ...part, plinks: { ...this.prunedPersonalLinks(now), [id]: { at: Math.max(now, cur.at + 1), removed: true } } });
+  }
+
+  private prunedPersonalLinks(now: number): Record<string, PersonalLinkEntry> {
+    const out: Record<string, PersonalLinkEntry> = {};
+    for (const [id, e] of Object.entries(appPart(this.r).plinks ?? {})) {
+      if (e.removed && e.at < now - FOLLOWED_REMOVED_KEEP_MS) continue;
+      out[id] = e;
+    }
+    return out;
   }
 
   /** Removes a contact: they no longer see my places and I stop reading theirs (spec "Remove a friend"). */

@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Personal links of a list**: in a link-only list's sharing, "New link for…" makes a link for one person ("Léa's link"), who views the list on the web page without an account. Each link has its own key, wrapped in every pack of the list next to the others; the owner sees each link with its date. "Revoke" re-encrypts the list (new content key) for the remaining links, which keep working with nothing to do; the revoked link keeps only what was already seen. The single link of a list keeps working as before.
+- **Suggestions through a personal link**: on the page, "Suggest a place or a comment" (no account): sealed to the owner's inbox key for that link (only the owner's devices can read it), at most 4 KB. It goes to the link's drop when there is one (Nextcloud: an upload-only share of the link's inbox folder; S3: a presigned POST policy limited to the inbox prefix and size), else the page gives a suggestion link to send ("Send my suggestion"), which the owner opens or pastes. The owner's app reads the inboxes at each sync and shows "Suggestions (N) — via Léa's link" on the list: "Add to my list" (a place through the usual add screen with its "already in my places" marks, a comment into my comment after editing) or "Refuse"; processed files are deleted, nothing enters the list without the owner.
+- **Nextcloud app**: PUT and its preflight are allowed from other origins only on TrianguLair file drops (upload-only links of `<folder>/inbox/<link id>/`), for files named like a suggestion, at most 8 KB, at most 50 per inbox; never on other links or on the read link.
+
 ## [0.9.0-beta.37] - 2026-12-21
 
 The installable web app is now the reference version (no native builds). Host guests on your Nextcloud, install full screen on a computer, simpler place form, spreadsheet export/re-import, bilingual tags with a tidy-up assistant, fewer false closures, check links to Google Maps and OpenStreetMap.

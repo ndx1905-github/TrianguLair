@@ -5,7 +5,8 @@
  * - **Link only**: "Create the link" makes the list's key and publishes (the link works the moment
  *   it is handed out), then the link `https://example.org/l#…` (the key is after the `#`,
  *   never sent to a server), its QR code, share / copy; "New link" cuts everyone who has the old
- *   one; "Stop sharing by link".
+ *   one; "Stop sharing by link". Then "Personal links" (lists/PersonalLinks.tsx): one link per
+ *   person, each revocable on its own, through which its holder can suggest places.
  * - **Public**: a warning first (anyone can read it, the author is responsible, places that look
  *   like a home; confirming publishes those of a filter list as explicit "include"s), the places
  *   a public filter list holds back because they look like a home (publish them or leave them out,
@@ -39,6 +40,7 @@ import { useI18n } from '../../i18n';
 import { HomeConfirm, PublicWarning } from '../../lists/PublicWarning';
 import { checkPublicFile, type PublicFileCheck } from '../../lists/publicFileCheck';
 import { buildListLink, confirmInFilter, homeLikePlaces } from '../../lists/sharing';
+import { PersonalLinks } from '../../lists/PersonalLinks';
 import { useListPlaceIds } from '../../lists/useListData';
 import { linkOrigin, linkOriginIsPlaceholder } from '../../links/origin';
 import { Muted, Section, StorageScreen } from '../../storage/components';
@@ -195,6 +197,8 @@ function ShareListScreen() {
           )}
         </Section>
       )}
+
+      {list.visibility === 'link' && !confirmPublic && engineReady && <PersonalLinks listId={list.id} listName={list.name} disabled={!connected} />}
 
       {held.length > 0 && busy !== 'public' && (
         <Section title={t('sharing.public.heldTitle')}>

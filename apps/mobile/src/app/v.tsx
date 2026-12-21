@@ -37,6 +37,9 @@ import { loadPublicFile, type ViewerLoad } from '../viewer/load';
 import { viewerPins, viewerShapes } from '../viewer/pins';
 import type { ViewerFile, ViewerList, ViewerPlace } from '../viewer/publicFile';
 import { CommentText } from '../translation/CommentText';
+import { isPersonalFragment } from '@triangulair/sync';
+import { loadPersonal, type PersonalLoad } from '../viewer/personal';
+import { SuggestPanel } from '../viewer/SuggestPanel';
 
 const WEB = Platform.OS === 'web';
 
@@ -117,7 +120,87 @@ function hostOf(url: string): string {
   }
 }
 
-export default function PublicViewerRoute() {
+/** The page's raw fragment (web: the address bar; phones: the link that opened the app). */
+function useRawFragment(): string {
+  const native = ExpoLinking.useLinkingURL();
+  const [hash, setHash] = useState(webHash);
+  useEffect(() => {
+    if (!WEB || typeof window === 'undefined') return;
+    const on = () => setHash(window.location.hash);
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  if (WEB) return hash;
+  const i = native ? native.indexOf('#') : -1;
+  return i >= 0 ? native!.slice(i) : '';
+}
+
+/** `/v#p.…`: a personal link of a link-only list (viewer/personal.ts); anything else: a public file. */
+export default function ViewerRoute() {
+  const raw = useRawFragment();
+  return isPersonalFragment(raw) ? <PersonalViewer fragment={raw.replace(/^#/, '')} /> : <PublicViewerRoute />;
+}
+
+function PersonalViewer({ fragment }: { fragment: string }) {
+  const c = useUiColors();
+  const { t } = useI18n();
+  const insets = useSafeAreaInsets();
+  const [attempt, setAttempt] = useState(0);
+  const [load, setLoad] = useState<PersonalLoad | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    setLoad(null);
+    void loadPersonal(fragment).then((r) => {
+      if (!cancelled) setLoad(r);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [fragment, attempt]);
+  const list = load?.kind === 'ok' ? (load.file.lists[0] ?? null) : null;
+  useWebHead(list?.name ? `${list.name} · TrianguLair` : `${t('viewer.title')} · TrianguLair`);
+  return (
+    <View style={[styles.root, { backgroundColor: c.background, paddingTop: insets.top }]} testID="viewer" data-personal="1">
+      {!load ? (
+        <Centered>
+          <Text style={{ color: c.textMuted, fontSize: 15 }} maxFontSizeMultiplier={2} testID="viewer-loading">
+            {t('viewer.loading')}
+          </Text>
+        </Centered>
+      ) : load.kind !== 'ok' ? (
+        <Centered>
+          <Banner tone="warning" testID={`viewer-personal-${load.kind === 'gone' ? load.gone : load.kind}`}>
+            {load.kind === 'gone' ? t(load.gone === 'deleted' ? 'sharing.gone.deleted' : 'plinks.page.revoked') : load.kind === 'badLink' ? t('viewer.badLink') : t('plinks.page.unreachable')}
+          </Banner>
+          {load.kind === 'unreachable' && (
+            <View style={styles.row}>
+              <Button label={t('viewer.retry')} onPress={() => setAttempt((n) => n + 1)} testID="viewer-retry" />
+            </View>
+          )}
+          <GetApp />
+        </Centered>
+      ) : (
+        <View style={styles.root}>
+          <Lists
+            file={load.file}
+            list={list}
+            fileUrl={load.link.location}
+            onPickList={() => undefined}
+            extra={
+              <View style={styles.row}>
+                <Button kind="secondary" label={t('plinks.page.suggest')} onPress={() => setSuggesting(true)} testID="viewer-suggest" />
+              </View>
+            }
+          />
+          {suggesting && <SuggestPanel link={load.link} places={list?.places ?? []} onClose={() => setSuggesting(false)} />}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function PublicViewerRoute() {
   const c = useUiColors();
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
@@ -242,7 +325,7 @@ function GetApp() {
   );
 }
 
-function Lists({ file, list, fileUrl, onPickList }: { file: ViewerFile; list: ViewerList | null; fileUrl: string; onPickList: (id: string) => void }) {
+function Lists({ file, list, fileUrl, onPickList, extra }: { file: ViewerFile; list: ViewerList | null; fileUrl: string; onPickList: (id: string) => void; extra?: ReactNode }) {
   const c = useUiColors();
   const { t, locale } = useI18n();
   const insets = useSafeAreaInsets();
@@ -315,6 +398,7 @@ function Lists({ file, list, fileUrl, onPickList }: { file: ViewerFile; list: Vi
             testID="viewer-mode"
           />
         )}
+        {extra}
       </View>
 
       {file.lists.length === 0 ? (
