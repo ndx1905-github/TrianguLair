@@ -169,8 +169,15 @@ code=$(same -I "$D/TrianguLair/.triangulair-test-smoke.bin")
 [ "$code" = 200 ] && ok "app password: HEAD 200" || ko "app password HEAD answered $code"
 code=$(same -X DELETE "$D/TrianguLair/.triangulair-test-smoke.bin")
 [ "$code" = 204 ] && ok "app password: DELETE 204" || ko "app password DELETE answered $code"
-# A logged-in browser session (its cookies), as in the page inside Nextcloud.
-curl -sS -o /dev/null -c "$TMP/sess" -u "$ADMIN:$PASS" "$BASE/index.php/apps/triangulair/"
+# A logged-in browser session (its cookies), as in the page inside Nextcloud: the login form, as
+# a browser posts it (a session made by a Basic-auth request is a client login, not this).
+curl -sS -c "$TMP/sess" -b "$TMP/sess" -o "$TMP/login.html" "$BASE/index.php/login"
+ltoken=$(grep -o 'data-requesttoken="[^"]*"' "$TMP/login.html" | head -n1 | cut -d'"' -f2)
+code=$(curl -sS -c "$TMP/sess" -b "$TMP/sess" -o /dev/null -w '%{http_code}' -H "Origin: $BASE" \
+  --data-urlencode "user=$ADMIN" --data-urlencode "password=$PASS" --data-urlencode "requesttoken=$ltoken" \
+  --data-urlencode 'timezone=UTC' --data-urlencode 'timezone_offset=0' "$BASE/index.php/login")
+stoken=$(curl -fsS -b "$TMP/sess" -c "$TMP/sess" -H 'X-Requested-With: XMLHttpRequest' "$BASE/index.php/apps/triangulair/api/v1/config" | jq -r '.user.requestToken // empty')
+[ -n "$stoken" ] && ok "browser login: a session (login answered $code)" || ko "browser login: no session (login answered $code)"
 code=$(same -b "$TMP/sess" -T "$TMP/m.json" "$D/TrianguLair/.triangulair-test-cookie.bin")
 if [ "$code" = 401 ]; then
   ok "app password + session cookie: PUT refused (401, $(grep -o 'CSRF check not passed' "$TMP/dav" | head -n1 || echo 'no message'))"
@@ -179,7 +186,6 @@ else
 fi
 code=$(same -b "$TMP/sess" -X PROPFIND -H 'Depth: 0' "$D/TrianguLair/")
 [ "$code" = 401 ] && echo "  note app password + session cookie: PROPFIND refused too (401)" || echo "  note app password + session cookie: PROPFIND answered $code"
-stoken=$(curl -fsS -b "$TMP/sess" -c "$TMP/sess" -H 'X-Requested-With: XMLHttpRequest' "$BASE/index.php/apps/triangulair/api/v1/config" | jq -r '.user.requestToken // empty')
 code=$(curl -sS -o /dev/null -w '%{http_code}' -b "$TMP/sess" -H "Origin: $BASE" -H 'X-Requested-With: XMLHttpRequest' -H "requesttoken: $stoken" -T "$TMP/m.json" "$D/TrianguLair/.triangulair-test-session.bin")
 case "$code" in 201|204) ok "session cookie + its CSRF token (the page's own way): PUT ($code)" ;; *) ko "session PUT answered $code" ;; esac
 curl -sS -o /dev/null -u "$ADMIN:$apppw" -X DELETE "$D/TrianguLair/.triangulair-test-session.bin" || true
