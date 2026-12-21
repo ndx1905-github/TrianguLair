@@ -115,6 +115,12 @@ const SAVE_KEYS = new Set(['place', 'comment', 'commentVisibility', 'commentLang
 const TAG = 't:';
 /** My version of the comment in another language (`tr:<lang>`, a string; last writer wins per language). */
 const TRANSLATION = 'tr:';
+/**
+ * A version of the comment marked "possibly outdated" (`tro:<lang>`, true): the comment changed
+ * since that version was written (for instance in a re-imported spreadsheet). Cleared when the
+ * version is written again; an older app keeps the key as an unknown one (backward compatible).
+ */
+const TR_OUTDATED = 'tro:';
 const MEDIA = 'm:';
 const SHARING = 's:';
 const DELETED = 'd:';
@@ -123,7 +129,7 @@ const ABSORBED = 'a:';
 const UPLOAD = 'u:';
 /** On a deleted sub-tag: what its deletion moved to its parent (`TagInheritance`). */
 const INHERITED = 'inherited';
-const SAVE_PREFIXES = [TAG, TRANSLATION, MEDIA, SHARING, DELETED, ABSORBED, UPLOAD];
+const SAVE_PREFIXES = [TAG, TRANSLATION, TR_OUTDATED, MEDIA, SHARING, DELETED, ABSORBED, UPLOAD];
 const isKnownSaveKey = (k: string) => SAVE_KEYS.has(k) || SAVE_PREFIXES.some((p) => k.startsWith(p));
 
 let baseUpdate: Uint8Array | null = null;
@@ -650,6 +656,11 @@ export interface SavePatch {
    * are left as they are.
    */
   commentTr?: Readonly<Record<string, string | null>>;
+  /**
+   * Marks versions of the comment as possibly outdated (true) or not (false), per language.
+   * Writing a version (`commentTr`) clears its mark unless this sets it in the same patch.
+   */
+  commentTrOutdated?: Readonly<Record<string, boolean>>;
   /** When I marked it "not on OpenStreetMap" (ms; null: no longer, the key is removed). */
   osmAbsentAt?: number | null;
   /** When I saw it open on site (ms; null: none, the key is removed). */
@@ -871,6 +882,17 @@ export function readCommentTr(m: YMap): Record<string, string> {
   for (const [k, v] of m.entries()) if (k.startsWith(TRANSLATION)) raw[k.slice(TRANSLATION.length)] = v;
   return cleanCommentTr(raw);
 }
+/** Languages of my versions of the comment marked possibly outdated (only versions that exist), sorted. */
+export function readCommentTrOutdated(m: YMap): string[] {
+  const tr = readCommentTr(m);
+  const out = new Set<string>();
+  for (const [k, v] of m.entries()) {
+    if (!k.startsWith(TR_OUTDATED) || v !== true) continue;
+    const tag = normalizeLangTag(k.slice(TR_OUTDATED.length));
+    if (tag && tag in tr) out.add(tag);
+  }
+  return [...out].sort();
+}
 /**
  * Validates a change of translations against the entry's current ones (a
  * refused edit writes nothing): normalized tags, texts within the limit, and
@@ -1022,6 +1044,13 @@ export class DocTx {
     const customName = patch.customName === undefined ? undefined : checkCustomName(patch.customName);
     const commentLang = patch.commentLang === undefined ? undefined : checkLang(patch.commentLang);
     const tr = patch.commentTr === undefined ? null : checkTr(s, patch.commentTr);
+    const trOutdated = new Map<string, boolean>();
+    for (const [tag] of tr ?? []) trOutdated.set(tag, false);
+    for (const [k, v] of Object.entries(patch.commentTrOutdated ?? {})) {
+      const tag = normalizeLangTag(k);
+      if (!tag) throw new TypeError(`invalid language tag: ${k}`);
+      trOutdated.set(tag, v === true);
+    }
     const osmAbsentAt = patch.osmAbsentAt === undefined ? undefined : checkTime(patch.osmAbsentAt, 'osmAbsentAt');
     const seenOpenAt = patch.seenOpenAt === undefined ? undefined : checkTime(patch.seenOpenAt, 'seenOpenAt');
     const sharing = patch.sharing === undefined ? undefined : check(patch.sharing, SHARINGS, 'sharing');
@@ -1068,6 +1097,12 @@ export class DocTx {
       } else if (s.get(k) !== v) s.set(k, v);
     }
     if (tr) writeTr(s, tr);
+    for (const [tag, on] of trOutdated) {
+      const k = TR_OUTDATED + tag;
+      if (on && s.has(TRANSLATION + tag)) {
+        if (s.get(k) !== true) s.set(k, true);
+      } else if (s.has(k)) s.delete(k);
+    }
     if (sharing !== undefined) mvSet(new Slots(s, SHARING), this.me, sharing);
     if (patch.mainTagId !== undefined) {
       if (patch.mainTagId !== null && !s.has(TAG + patch.mainTagId)) s.set(TAG + patch.mainTagId, true);

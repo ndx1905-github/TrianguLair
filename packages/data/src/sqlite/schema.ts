@@ -354,6 +354,15 @@ const V10 = `
 ALTER TABLE tags ADD COLUMN labels TEXT;
 `;
 
+/**
+ * Version 11: my versions of a comment marked possibly outdated (`comment_tr_outdated`, JSON array
+ * of language tags; null when none). The projection is rebuilt after the upgrade
+ * (PROJECTION_VERSION 11).
+ */
+const V11 = `
+ALTER TABLE saves ADD COLUMN comment_tr_outdated TEXT;
+`;
+
 const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -416,6 +425,12 @@ const MIGRATIONS: readonly Migration[] = [
     version: 10,
     up(db) {
       db.exec(V10);
+    },
+  },
+  {
+    version: 11,
+    up(db) {
+      db.exec(V11);
     },
   },
 ];
