@@ -345,16 +345,35 @@ export function splitTagCell(cell: string): string[][] {
 /**
  * Resolves tag paths against my tags: the full path first, then (for a single label) the one tag
  * of that name; otherwise the missing part of the path is to be created under the deepest
- * existing parent. Returns ids, `new:<path>` for those to create.
+ * existing parent. Returns ids, `new:<path>` for those to create. A tag answers to its name and to
+ * any of its labels per language (`TagRecord.labels`), at every level of the path ("Ice cream" finds
+ * my "Glaces" labelled so).
  */
-export function resolveTagPaths(paths: readonly (readonly string[])[], tags: readonly Pick<TagRecord, 'id' | 'name' | 'parentId'>[]): string[] {
+export function resolveTagPaths(
+  paths: readonly (readonly string[])[],
+  tags: readonly (Pick<TagRecord, 'id' | 'name' | 'parentId'> & { labels?: Readonly<Record<string, string>> })[],
+): string[] {
   const byId = new Map(tags.map((t) => [t.id, t]));
   const byPath = new Map<string, string>();
   const byLabel = new Map<string, string[]>();
+  const namesOf = (t: (typeof tags)[number]) => [...new Set([t.name, ...Object.values(t.labels ?? {})].map((x) => normalizeText(x)).filter(Boolean))];
+  /** Every path key of a tag (each level by any of its names), bounded. */
+  const keysOf = (id: string): string[] => {
+    let keys: string[] = [''];
+    const seen = new Set<string>();
+    const chain: (typeof tags)[number][] = [];
+    for (let cur = byId.get(id); cur && !seen.has(cur.id); cur = cur.parentId ? byId.get(cur.parentId) : undefined) {
+      seen.add(cur.id);
+      chain.unshift(cur);
+    }
+    for (const t of chain) keys = keys.flatMap((k) => namesOf(t).map((n) => (k ? `${k}>${n}` : n))).slice(0, 64);
+    return keys;
+  };
+  // The stored path first, so a label never takes over another tag's own name.
+  for (const t of tags) byPath.set(tagKey(tagPathOf(t.id, byId)), t.id);
   for (const t of tags) {
-    byPath.set(tagKey(tagPathOf(t.id, byId)), t.id);
-    const l = normalizeText(t.name);
-    byLabel.set(l, [...(byLabel.get(l) ?? []), t.id]);
+    for (const k of keysOf(t.id)) if (!byPath.has(k)) byPath.set(k, t.id);
+    for (const l of namesOf(t)) if (!byLabel.get(l)?.includes(t.id)) byLabel.set(l, [...(byLabel.get(l) ?? []), t.id]);
   }
   const out: string[] = [];
   for (const path of paths) {

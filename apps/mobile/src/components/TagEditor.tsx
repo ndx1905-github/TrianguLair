@@ -7,6 +7,7 @@ import { useI18n } from '../i18n';
 import { categoryLabel } from '../places/card';
 import type { AppTag } from '../places/model';
 import { ICON_GROUPS } from '../tags/iconSet';
+import { autoLabels, conceptOf, labelLang, tagLabel } from '../tags/concepts';
 import { suggestTagStyle } from '../tags/suggest';
 import { MAX_TAG_NAME, parentOptions, PATH_SEPARATOR, tagPath, validateTagName } from '../tags/tree';
 import type { IconName } from '../theme/icons';
@@ -18,7 +19,10 @@ import { Button, Pill, SectionTitle } from './ui';
 const NO_TAGS: readonly string[] = [];
 
 export interface TagDraft {
+  /** The label in the app language. */
   name: string;
+  /** Labels per language (an empty one: removed). */
+  labels: Record<string, string>;
   parentId: string | null;
   color: string;
   icon: IconName;
@@ -57,6 +61,11 @@ export function TagEditor({ tag, initialParentId = null, tags, onSave, onCancel,
   const { t } = tr;
   const byId = new Map(tags.map((x) => [x.id, x]));
   const [name, setName] = useState(tag?.name ?? '');
+  // The label in the other language (fr ↔ en): filled from the dictionary until the user edits it.
+  const other = tr.locale === 'fr' ? 'en' : 'fr';
+  const stored = tag ? { name: tag.storedName ?? tag.name, ...(tag.labels && { labels: tag.labels }) } : null;
+  const [otherName, setOtherName] = useState(stored ? tagLabel(stored, other) : '');
+  const [otherTouched, setOtherTouched] = useState(!!tag);
   const [parentId, setParentId] = useState<string | null>(tag ? tag.parentId : initialParentId);
   const initial = tag ? { color: tag.color, icon: tag.icon } : suggestTagStyle('', tags, { parentId: initialParentId });
   const [color, setColor] = useState(initial.color);
@@ -67,8 +76,14 @@ export function TagEditor({ tag, initialParentId = null, tags, onSave, onCancel,
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const problem = validateTagName(name, parentId, tags, tag?.id);
+  // Names that depend on the parent ("Grec" under "Snack" is a kebab).
+  const parentConcept = (pid: string | null) => {
+    const p = pid ? byId.get(pid) : undefined;
+    return p ? conceptOf({ name: p.storedName ?? p.name, ...(p.labels && { labels: p.labels }) }) : null;
+  };
   const onName = (v: string) => {
     setName(v);
+    if (!otherTouched) setOtherName(autoLabels(v, tr.locale, parentConcept(parentId))[other] ?? '');
     if (!tag && (!picked.color || !picked.icon)) {
       const s = suggestTagStyle(v, tags, { parentId });
       if (!picked.color) setColor(s.color);
@@ -91,7 +106,10 @@ export function TagEditor({ tag, initialParentId = null, tags, onSave, onCancel,
   const submit = () => {
     setTouched(true);
     if (problem) return;
-    onSave({ name: name.trim(), parentId, color, icon, osmCategories: osm });
+    const n = name.trim();
+    // A new tag typed in the other language ("Ice cream" in French): it is its label in that language.
+    const labels = !tag && !otherTouched && labelLang(n) === other ? autoLabels(n, tr.locale, parentConcept(parentId)) : { [tr.locale]: n, [other]: otherName.trim() };
+    onSave({ name: n, labels, parentId, color, icon, osmCategories: osm });
   };
   const parents = parentOptions(tag?.id ?? null, tags).map((n) => n.tag);
   const osmList = [...new Set([...osm, ...OSM_CHOICES])];
@@ -124,6 +142,22 @@ export function TagEditor({ tag, initialParentId = null, tags, onSave, onCancel,
           {t(`tags.error.${problem}`, { max: MAX_TAG_NAME })}
         </Text>
       )}
+
+      <Text style={[styles.groupLabel, { color: c.textMuted, marginTop: 10 }]} maxFontSizeMultiplier={1.8}>
+        {t('tags.nameIn', { lang: t(`tags.lang.${other}`) })}
+      </Text>
+      <TextInput
+        value={otherName}
+        onChangeText={(v) => {
+          setOtherName(v);
+          setOtherTouched(true);
+        }}
+        placeholderTextColor={c.textMuted}
+        maxLength={MAX_TAG_NAME + 10}
+        style={[styles.input, { color: c.text, borderColor: c.border, backgroundColor: c.surface }]}
+        accessibilityLabel={t('tags.nameIn', { lang: t(`tags.lang.${other}`) })}
+        testID="tag-name-other"
+      />
 
       <SectionTitle>{t('tags.parent')}</SectionTitle>
       <TagPicker

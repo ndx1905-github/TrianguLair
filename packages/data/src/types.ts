@@ -173,6 +173,12 @@ export interface TagRecord {
   icon: string | null;
   osmCategories: string[];
   deletedAt: number | null;
+  /**
+   * The tag's labels per language (language tag → label), e.g. `{ fr: 'Glaces', en: 'Ice cream' }`:
+   * one concept, shown in the app's language. Optional: tags from before have none (`name` alone),
+   * and `name` stays the label as the user wrote it (what older versions show).
+   */
+  labels?: Record<string, string>;
 }
 
 export interface TagMappingRecord {

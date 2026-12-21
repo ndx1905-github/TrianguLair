@@ -8,6 +8,7 @@
  * or a parent cycle) is shown at the top level.
  */
 import type { AppTag } from '../places/model';
+import { autoLabels, conceptOf, sameConcept } from './concepts';
 import { foldText } from './text';
 import { buildTagTree, MAX_TAG_NAME, validateTagName, type TagNameProblem } from './tree';
 import { suggestTagStyle } from './suggest';
@@ -138,6 +139,8 @@ export function searchTags(model: PickerModel, query: string): PickItem[] {
 
 export interface NewTagDraft {
   name: string;
+  /** Labels per language: the name in its language, the other one from the dictionary (concepts.ts). */
+  labels?: Record<string, string>;
   parentId: string | null;
   color: string;
   icon: IconName;
@@ -147,17 +150,26 @@ export interface NewTagDraft {
  * A tag created from the picker at the level shown: a sub-tag of that level's tag (a shade of its
  * colour, PR #62's helper) or a top-level tag. The name is checked like in tag management.
  */
-export function newTagAtLevel(name: string, parentId: string | null, tags: readonly AppTag[]): { draft: NewTagDraft } | { problem: TagNameProblem } {
+export function newTagAtLevel(name: string, parentId: string | null, tags: readonly AppTag[], locale?: string): { draft: NewTagDraft } | { problem: TagNameProblem } {
   const problem = validateTagName(name, parentId, tags);
   if (problem) return { problem };
-  const n = name.trim();
+  const n = name.trim().slice(0, MAX_TAG_NAME);
   const style = suggestTagStyle(n, tags, { parentId });
-  return { draft: { name: n.slice(0, MAX_TAG_NAME), parentId, color: style.color, icon: style.icon } };
+  const parent = parentId ? tags.find((t) => t.id === parentId) : undefined;
+  const parentConcept = parent ? conceptOf({ name: parent.storedName ?? parent.name, ...(parent.labels && { labels: parent.labels }) }) : null;
+  return { draft: { name: n, ...(locale && { labels: autoLabels(n, locale, parentConcept) }), parentId, color: style.color, icon: style.icon } };
 }
 
-/** A tag of this level with this name already (accents and case ignored), for "create" vs "select". */
+/**
+ * A tag of this level with this name already (accents and case ignored), or the same concept in
+ * another language ("Ice cream" when I have "Glaces"), for "create" vs "select".
+ */
 export function sameNameAtLevel(model: PickerModel, name: string, parentId: string | null): PickItem | undefined {
   const key = foldText(name);
   if (!key) return undefined;
-  return levelItems(model, parentId).find((it) => foldText(it.tag.name) === key);
+  const items = levelItems(model, parentId);
+  return (
+    items.find((it) => foldText(it.tag.name) === key) ??
+    items.find((it) => sameConcept({ name }, { name: it.tag.storedName ?? it.tag.name, ...(it.tag.labels && { labels: it.tag.labels }) }))
+  );
 }
