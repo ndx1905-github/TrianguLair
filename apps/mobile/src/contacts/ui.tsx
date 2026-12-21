@@ -9,6 +9,7 @@ import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { ToggleRow } from '../firstLaunch/ToggleRow';
 import { classifyLink } from '../links/classify';
+import { withIphoneNote } from '../links/iosLinks';
 import { copyLink, mayPaste, readClipboard, rememberCopied, rememberLink, silentClipboardLink } from '../links/clipboard';
 import { safetyRows, type AnswerWarning, type ShareScope } from './model';
 import { isRetryable, type LinkProblem } from './problems';
@@ -48,7 +49,11 @@ export async function shareOrCopy(message: string): Promise<'shared' | 'copied'>
   return 'shared';
 }
 
-/** The link as text, with Share and Copy. */
+/**
+ * The link as text, with Share and Copy. A shared action link (invitation, answer, list, device,
+ * community map) carries a note for iPhone recipients: iOS opens links in Safari, not in the
+ * installed app (links/iosLinks.ts).
+ */
 export function LinkActions({ link, message, testID, shareLabel, onDone }: { link: string; message: string; testID: string; shareLabel?: string; onDone?: () => void }) {
   const c = useUiColors();
   const { t } = useI18n();
@@ -59,7 +64,7 @@ export function LinkActions({ link, message, testID, shareLabel, onDone }: { lin
         {link}
       </Text>
       <View style={styles.row}>
-        <Button label={shareLabel ?? t('contacts.share')} onPress={() => void shareOrCopy(message).then((d) => { setDone(d); onDone?.(); }, () => {})} testID={`${testID}-share`} />
+        <Button label={shareLabel ?? t('contacts.share')} onPress={() => void shareOrCopy(withIphoneNote(message, link, t('iosLink.shareNote'))).then((d) => { setDone(d); onDone?.(); }, () => {})} testID={`${testID}-share`} />
         <Button
           kind="secondary"
           label={done === 'copied' ? t('contacts.copied') : t('contacts.copy')}

@@ -503,9 +503,11 @@ guide, keeps them apart; that is why it is the recommended setup.
 - **Data lives in the Home Screen app.** Deleting the icon deletes the app's data (places, keys).
   Keep the recovery kit. A site used only in a Safari tab can lose its data after 7 days without a
   visit; the Home Screen app is exempt from that rule, and the app asks for persistent storage when it starts.
-- **Links do not open the Home Screen app.** An invitation or list link opens Safari, which has a
-  separate storage: copy the link and paste it in the app (Invite › received invitation, or Follow
-  a list). The same holds on Android for the web app (the APK opens links directly).
+- **Links do not open the Home Screen app.** An invitation, device, list or community link opens
+  Safari, which has a separate storage. Opened in Safari, such a link first shows "Already installed
+  TrianguLair on your home screen?" with **Copy the link**; then open the app from the Home Screen:
+  the map offers to paste the copied link (or Settings › **I have a link**). Links shared from the
+  app carry a one-line reminder for iPhone recipients.
 - **Sync only while the app is open.** iOS suspends web apps in the background: no sync, no
   notifications in the background. Changes made offline are sent the next time the app is opened
   online.

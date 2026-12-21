@@ -170,6 +170,7 @@ function SettingsScreen() {
             <Muted>{t('settings.friendsHelp')}</Muted>
             <Button label={t('inviting.title')} onPress={() => router.push('/invite')} testID="settings-invite" />
             <Button kind="secondary" label={t('contacts.open')} onPress={() => router.push('/contacts')} testID="settings-contacts" />
+            <Button kind="secondary" label={t('open.haveLink')} onPress={() => router.push('/open')} testID="settings-open-link" />
             {LINK_ORIGIN_EDITABLE && <LinkOriginSection />}
           </Section>
 

@@ -231,7 +231,7 @@ export const contactsEn: Messages = {
   'friend.scanTitle': 'Scan their code',
   'friend.scanHelp': 'Point the camera at the code on your friend’s screen: their invitation, or their answer to yours.',
   'friend.scanNote': 'Scanning a code face to face adds the person right away, marked as verified: you read their key from their own screen.',
-  'friend.pasteMenu': 'Paste a link received',
+  'friend.pasteMenu': 'I have a link',
   'friend.pendingTitle': 'Invitations sent',
   'friend.other': 'Other ways',
   'friend.empty': 'No friends yet. Tap “Add a friend”: show them your code, or send them the link.',
