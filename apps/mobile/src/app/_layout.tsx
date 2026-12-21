@@ -12,8 +12,10 @@ import { ThemeProvider, useIsDark, useUiColors } from '../hooks/useUiColors';
 import { I18nProvider } from '../i18n';
 import { IdentityProvider } from '../identity/IdentityProvider';
 import { LockProvider } from '../identity/LockGate';
+import { HostedAutoStorage } from '../hosted/HostedStorage';
 import { NextcloudAutoStorage } from '../nextcloud/NextcloudStorage';
 import { NEXTCLOUD_BUILD } from '../nextcloud/env';
+import { catchInstallPrompt } from '../nextcloud/install';
 import { StatusBarBand } from '../pwa/StatusBarBand';
 import { PwaUpdatePrompt } from '../pwa/UpdatePrompt';
 import { SaveFailedPrompt } from '../data/SaveFailedPrompt';
@@ -28,6 +30,9 @@ import { isViewerPath } from '../viewer/link';
  * mounted, so opening it creates no key and touches no data of this browser. Decided once, from
  * the page's first address; "Get TrianguLair" leaves it with a full page load.
  */
+// The browser's install prompt fires once, soon after the page loads (app/computer.tsx offers it).
+if (NEXTCLOUD_BUILD) catchInstallPrompt();
+
 const PUBLIC_PAGE = Platform.OS === 'web' && isViewerPath(globalThis.location?.pathname, process.env.EXPO_BASE_URL ?? '');
 
 function ThemedStack() {
@@ -77,6 +82,7 @@ export default function RootLayout() {
                     <PwaUpdatePrompt />
                     <SaveFailedPrompt />
                     {NEXTCLOUD_BUILD && <NextcloudAutoStorage />}
+                    <HostedAutoStorage />
                   </LockProvider>
                 </ContactsProvider>
               </AppStateProvider>

@@ -11,6 +11,7 @@ import { Banner, Button } from '../../components/ui';
 import { useUiColors } from '../../hooks/useUiColors';
 import { useI18n } from '../../i18n';
 import { NEXTCLOUD_BUILD } from '../../nextcloud/env';
+import { HostedStorageNotice } from '../../hosted/HostedStorage';
 import { NextcloudStorageCard } from '../../nextcloud/NextcloudStorage';
 import { protocolOf, writeAddressOf } from '../../storage/config';
 import { runConnectionTest, type TestStep } from '../../storage/connectionTest';
@@ -50,7 +51,7 @@ function StorageOverview() {
       });
       setSteps(r.steps);
       if (r.ok) {
-        if (r.conditionalWrites !== null && cur.kind !== 'https' && r.conditionalWrites !== cur.conditionalWrites) await storage.updateCurrent({ ...cur, conditionalWrites: r.conditionalWrites });
+        if (r.conditionalWrites !== null && cur.kind !== 'https' && cur.kind !== 'hosted' && r.conditionalWrites !== cur.conditionalWrites) await storage.updateCurrent({ ...cur, conditionalWrites: r.conditionalWrites });
         else await storage.markTested(r.at);
       }
     } finally {
@@ -77,7 +78,7 @@ function StorageOverview() {
             {writeAddressOf(cur) && <Address label={t('storage.writeAddress')} value={writeAddressOf(cur)!} testID="storage-write-address" />}
             <Address label={t('storage.readAddress')} value={cur.readUrl} testID="storage-read-address" />
             <Muted>{t('storage.readAddressHelp')}</Muted>
-            {cur.kind !== 'https' && !cur.conditionalWrites && <Banner tone="warning">{t('storage.conditionalEmulated')}</Banner>}
+            {cur.kind !== 'https' && cur.kind !== 'hosted' && !cur.conditionalWrites && <Banner tone="warning">{t('storage.conditionalEmulated')}</Banner>}
             {storage.state.republishPending && <Banner testID="storage-republish">{t('storage.republishPending')}</Banner>}
             {storage.state.lastTestAt && <Muted>{t('storage.lastTest', { date: date(storage.state.lastTestAt) })}</Muted>}
             <View style={styles.row}>
@@ -90,6 +91,7 @@ function StorageOverview() {
         )}
       </Section>
 
+      <HostedStorageNotice />
       {NEXTCLOUD_BUILD && <NextcloudStorageCard />}
 
       {storage.state.previous.length > 0 && (

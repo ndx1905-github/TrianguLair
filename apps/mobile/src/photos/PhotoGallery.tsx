@@ -20,6 +20,7 @@ import * as Clipboard from 'expo-clipboard';
 import { isFollowId, type PhotoItem, type Photos } from '@triangulair/sync';
 
 import { Banner, Button, SectionTitle, Segmented } from '../components/ui';
+import { HostedPhotosNotice } from '../hosted/HostedStorage';
 import { formatDistance, type Translator } from '../places/card';
 import { useData } from '../data/DataProvider';
 import { useUiColors } from '../hooks/useUiColors';
@@ -196,6 +197,7 @@ export function PhotoGallery({ placeId, mine, readOnly = false }: { placeId: str
           <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
             {t('photos.privacy')}
           </Text>
+          <HostedPhotosNotice />
         </View>
       )}
       {note && !error && (

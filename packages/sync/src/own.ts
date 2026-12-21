@@ -216,6 +216,12 @@ export interface OwnSyncOptions {
    * and the photos my other devices uploaded are stored in it when a pull meets them.
    */
   media?: MediaCache;
+  /**
+   * My storage takes no photos (a storage hosted for me by a friend's Nextcloud: docs/nextcloud-app.md,
+   * "Hosted guests"): my photos stay on the device that has them, never uploaded nor shared; they are
+   * reported as waiting.
+   */
+  localPhotos?: boolean;
 }
 
 /** What a publication did with my photos (T-111b). */
@@ -1133,7 +1139,7 @@ export class OwnSync {
           plan.dropped++;
           return;
         }
-        if (!full || !thumb || plan.quota !== undefined) return stop();
+        if (!full || !thumb || plan.quota !== undefined || this.o.localPhotos) return stop();
         const key = newPhotoKey();
         const kp = photoKeyPair(key);
         const a = aud ?? me;

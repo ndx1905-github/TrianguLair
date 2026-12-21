@@ -82,6 +82,8 @@ export interface SyncEngineOptions
   media?: MediaCache;
   /** Cap of the friends' photos kept on this device (default 500 MiB); their places are never evicted. */
   friendsCacheBytes?: number;
+  /** My storage takes no photos (OwnSyncOptions.localPhotos): they stay on this device. */
+  localPhotos?: boolean;
 }
 
 export interface SyncReport {
@@ -146,7 +148,7 @@ export class SyncEngine {
             saveBook,
             media,
             community: { packs: () => this.communities.packs(), keys: () => this.communities.keys() },
-            ...pick(o, ['capacity', 'maxOwnDeltas', 'blur', 'author', 'onSharingKey', 'newId', 'random', 'fullCheckMs', 'raceCheckMs', 'concurrency', 'now', 'limits', 'move']),
+            ...pick(o, ['capacity', 'maxOwnDeltas', 'blur', 'author', 'onSharingKey', 'newId', 'random', 'fullCheckMs', 'raceCheckMs', 'concurrency', 'now', 'limits', 'move', 'localPhotos']),
           })
         : null;
     this.reader = new FriendReader({

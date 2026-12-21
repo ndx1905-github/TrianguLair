@@ -8,7 +8,7 @@
 import { protocolOf, type StorageConfig } from '../storage/config';
 import type { StorageState } from '../storage/state';
 
-export type GuideProtocol = 'nextcloud' | 'webdav' | 's3' | 'https';
+export type GuideProtocol = 'nextcloud' | 'webdav' | 's3' | 'https' | 'hosted';
 
 export interface GuideItem {
   role: 'current' | 'previous';
@@ -39,7 +39,7 @@ function isAws(endpoint: string): boolean {
 
 export function guideFor(config: StorageConfig, role: GuideItem['role'], keepUntil?: number): GuideItem {
   const protocol = protocolOf(config);
-  const base = { role, protocol, canUpdateHere: role === 'current' && config.kind !== 'https', ...(keepUntil !== undefined && { keepUntil }) };
+  const base = { role, protocol, canUpdateHere: role === 'current' && config.kind !== 'https' && config.kind !== 'hosted', ...(keepUntil !== undefined && { keepUntil }) };
   if (config.kind === 'webdav' && config.flavor === 'nextcloud') {
     const server = config.nextcloud?.server ?? origin(config.url) ?? '';
     return {
@@ -59,6 +59,10 @@ export function guideFor(config: StorageConfig, role: GuideItem['role'], keepUnt
       steps: ['lost.guide.s3.deactivate', 'lost.guide.s3.create', role === 'current' ? 'lost.guide.updateHere' : 'lost.guide.previousKeep'],
       links: isAws(config.endpoint) ? [{ label: 'lost.guide.s3.link', url: 'https://console.aws.amazon.com/iam/home#/security_credentials' }] : [],
     };
+  }
+  if (config.kind === 'hosted') {
+    // The guest's token cannot be changed: a new space (a new invitation, or another storage), then a move.
+    return { ...base, address: config.url, steps: ['lost.guide.hosted.ask', 'lost.guide.hosted.move'], links: [] };
   }
   return { ...base, address: config.readUrl, steps: ['lost.guide.https.publish', 'lost.guide.domain'], links: [] };
 }

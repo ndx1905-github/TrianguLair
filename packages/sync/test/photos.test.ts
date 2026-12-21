@@ -794,3 +794,26 @@ describe('photos: "Only me" (private photos on a shared place)', () => {
     expect(() => alice.engine.photos.setPrivate(P1, 'nope', true)).toThrow(PhotoError);
   });
 });
+
+describe('photos: a storage that takes none (hosted guest)', () => {
+  it('localPhotos: the photo stays on the device, nothing is uploaded nor shared, the text is published', async () => {
+    const w = new World();
+    const alice = addDevice(w, makeUser(w, 'alice'), { localPhotos: true });
+    const bob = addDevice(w, makeUser(w, 'bob'));
+    alice.store.putSave({ place: point(1, 'Chez Lili'), comment: 'Great pizza' });
+    await alice.engine.sync();
+    await bob.engine.sync();
+    await befriend(w, alice, bob);
+    const before = await mediaFiles(alice);
+    const id = alice.engine.photos.add(P1, photo(3));
+    const r = await alice.engine.sync();
+    expect(r.ok).toBe(true);
+    expect(r.own!.photos).toMatchObject({ uploaded: 0, waiting: 1 });
+    const added = (await mediaFiles(alice)).filter((f) => !before.includes(f));
+    // Only my own document's delta and manifest (under media/ too), never the photo's two files.
+    for (const f of added) expect((await alice.user.storage.head(f))!.size).toBeLessThan(MAX_THUMB_BYTES);
+    expect(alice.engine.photos.list(P1)[0]).toMatchObject({ id, state: 'waiting', fullLocal: true });
+    await bob.engine.sync();
+    expect(photosOf(bob)).toHaveLength(0);
+  });
+});

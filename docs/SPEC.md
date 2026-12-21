@@ -59,8 +59,11 @@ The owner writes with the protocol of their choice; their friends always read th
 | S3-compatible | Yes, with an access key limited to the bucket | Public HTTPS address of the bucket or of a CDN | Scaleway, OVH, Backblaze B2, AWS, MinIO, Garage |
 | SFTP | Yes, with an SSH key | HTTPS address of a web server that serves the same folder | Personal server, shared hosting |
 | HTTPS only | No: publishing by another means (export from the app, Git, sync tool) | Yes | Static pages (Codeberg Pages, GitHub Pages), personal site |
+| Hosted by a friend's Nextcloud | Yes, with a token of its own (no account) | Read-only public address of the space | Someone without storage, invited by a Nextcloud user who has the TrianguLair app |
 
 In the app, one adapter per protocol exposes the same operations (list, read, write, delete, get a file's version); the rest of the app does not know which protocol is used. To tell whether a file has changed, the app uses the ETag or the modification date depending on the protocol.
+
+A **hosted** storage (docs/nextcloud-app.md, "Hosted guests") is for someone who has no storage: a Nextcloud user with the TrianguLair app invites them (single-use link), and their storage is a space in that user's files with its own token and quota. Their files stay end-to-end encrypted; such a storage takes no photos (they stay on the device that took them, not shared). Being hosted does not make the guest and the owner friends. The guest can move to another storage at any time (the usual move).
 
 HTTPS-only mode suits someone who publishes rarely (a travel list, a guide); the other three allow automatic synchronization and use on several devices.
 

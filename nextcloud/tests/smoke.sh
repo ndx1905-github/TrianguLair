@@ -4,7 +4,8 @@
 # the service worker's narrow scope, caching, the SPA fallback, the iPhone pairing manifest, the
 # config with and without an account, the folder's public link read anonymously over public
 # WebDAV and its CORS for friends (reads of that link only), the personal setting and its French
-# translation, and a clean removal. Not a required check (CI job "nextcloud app
+# translation, the installable app's manifest, hosted guests (invitation, the guest's storage with
+# its token, quota, media refused, public read with CORS, revocation), and a clean removal. Not a required check (CI job "nextcloud app
 # (docker)"); run it by hand with Docker:
 #
 #   (cd apps/mobile && npm run build:nextcloud) && bash nextcloud/tests/smoke.sh nextcloud:30-apache
@@ -227,6 +228,99 @@ occ user:setting "$ADMIN" core lang en >/dev/null
 
 # Login Flow v2 on the same server (what a phone starts).
 check "Login Flow v2 answers" sh -c "curl -fsS -X POST -H 'Accept: application/json' '$BASE/index.php/login/v2' | grep -q '\"poll\"'"
+
+# The installable app on a computer ("Open full screen on this computer"): the manifest's start
+# address and scope stay under the web app's route, standalone, with icons, as the service worker.
+curl -fsS "$W/manifest.webmanifest" -o "$TMP/manifest.json"
+check "manifest: start_url and scope under the app's route" jq -e '.start_url == "/index.php/apps/triangulair/web/" and .scope == "/index.php/apps/triangulair/web/"' "$TMP/manifest.json"
+check "manifest: standalone, 192 and 512 px icons" jq -e '.display == "standalone" and ([.icons[].sizes] | index("192x192") != null and index("512x512") != null)' "$TMP/manifest.json"
+check "route /computer: the app" sh -c "curl -fsS '$W/computer' | grep -q 'entry-'"
+check "route /join: the app" sh -c "curl -fsS '$W/join' | grep -q 'entry-'"
+
+# Hosted guests (lib/Controller/HostingController.php, HostedController.php).
+API="$BASE/index.php/apps/triangulair/api/v1"
+owner() { curl -sS -u "$ADMIN:$PASS" -b "$TMP/jar2" -c "$TMP/jar2" -H "requesttoken: $token" -H 'X-Requested-With: XMLHttpRequest' -H 'Content-Type: application/json' "$@"; }
+anon() { curl -sS -H 'Content-Type: application/json' "$@"; }
+code=$(owner -o /dev/null -w '%{http_code}' -X POST -d '{"label":"Sam"}' "$API/hosting/invites")
+[ "$code" = 403 ] && ok "hosting: off by default (403)" || ko "hosting: off by default answered $code"
+# Through the administrator's setting (the web server's app config cache sees it at once; occ may not).
+owner -X PUT -d '{"enabled":true,"defaultQuotaMb":100}' "$API/hosting/admin" -o "$TMP/adm.json"
+check "admin: hosting allowed" jq -e '.settings.enabled == true and .settings.defaultQuota == 104857600' "$TMP/adm.json"
+owner -X POST -d '{"label":"Sam","days":7}' "$API/hosting/invites" -o "$TMP/inv.json"
+invite_url=$(jq -r '.invite.url // empty' "$TMP/inv.json")
+itok="${invite_url#*#}"
+case "$invite_url" in
+  *"/index.php/apps/triangulair/web/join#"*) ok "invite: link to the web app's join page, token in the fragment" ;;
+  *) ko "invite: $(cat "$TMP/inv.json")" ;;
+esac
+sql() { docker exec -u www-data "$NAME" php -r '$d = new PDO("sqlite:/var/www/html/data/nextcloud.db"); foreach ($d->query($argv[1])->fetchAll(PDO::FETCH_COLUMN) as $v) echo $v, "\n";' "$1"; }
+stored=$(sql "select token_hash from oc_triangulair_invites" 2>/dev/null)
+[ -n "$stored" ] && echo "$stored" | grep -qx "$(printf %s "$itok" | sha256sum | cut -d' ' -f1)" && ! echo "$stored" | grep -q "$itok" && ok "invite: only the token's SHA-256 is stored" || ko "invite: stored token hash ($stored)"
+anon -X POST -d "{\"token\":\"$itok\"}" "$API/join/info" -o "$TMP/info.json"
+check "join: the invitation names who invites" jq -e --arg u "$ADMIN" '.invite.owner == $u' "$TMP/info.json"
+anon -X POST -d "{\"token\":\"$itok\"}" "$API/join/accept" -o "$TMP/guest.json" -w '%{http_code}\n' > "$TMP/accept.code"
+check "join: accepted (201)" grep -q 201 "$TMP/accept.code"
+gid=$(jq -r '.guest.guestId // empty' "$TMP/guest.json")
+gtok=$(jq -r '.guest.token // empty' "$TMP/guest.json")
+code=$(anon -o /dev/null -w '%{http_code}' -X POST -d "{\"token\":\"$itok\"}" "$API/join/accept")
+[ "$code" = 404 ] && ok "join: single use (second accept 404)" || ko "join: second accept answered $code"
+H="$BASE/index.php/apps/triangulair/hosted/$gid"
+T="X-TrianguLair-Token: $gtok"
+gstored=$(sql "select token_hash from oc_triangulair_guests" 2>/dev/null)
+[ -n "$gstored" ] && ! echo "$gstored" | grep -q "$gtok" && ok "guest: token stored hashed only" || ko "guest: stored token ($gstored)"
+printf '{"v":1}' > "$TMP/i1"; printf '{"v":2}' > "$TMP/i2"
+curl -sS -D "$TMP/h" -o /dev/null -H "$T" -H 'Content-Type: application/octet-stream' -H 'If-None-Match: *' -T "$TMP/i1" "$H/files/index.json"
+check "guest: PUT 201 with an ETag" sh -c "grep -Eq '^HTTP/[0-9.]+ 201' $TMP/h && grep -qi '^etag:' $TMP/h"
+e1=$(header "$TMP/h" etag)
+check "guest: GET returns the file" sh -c "curl -fsS -H '$T' '$H/files/index.json' | grep -q '\"v\":1'"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "$T" -H 'If-None-Match: *' -T "$TMP/i2" "$H/files/index.json")
+[ "$code" = 412 ] && ok "guest: If-None-Match * on an existing file: 412" || ko "guest: If-None-Match answered $code"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "$T" -H 'If-Match: "nope"' -T "$TMP/i2" "$H/files/index.json")
+[ "$code" = 412 ] && ok "guest: wrong If-Match: 412" || ko "guest: wrong If-Match answered $code"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "$T" -H "If-Match: $e1" -T "$TMP/i2" "$H/files/index.json")
+[ "$code" = 201 ] && ok "guest: right If-Match: 201" || ko "guest: right If-Match answered $code"
+curl -fsS -H "$T" -T "$TMP/i1" "$H/files/packs/a1.bin" >/dev/null
+check "guest: list under a prefix" sh -c "curl -fsS -H '$T' '$H/list?prefix=packs/' | jq -e '.files | length == 1 and .[0].path == \"packs/a1.bin\"'"
+check "guest: HEAD gives the size" sh -c "curl -sS -I -H '$T' '$H/files/index.json' | grep -qi '^x-triangulair-size: 7'"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "X-TrianguLair-Token: ${gtok}x" "$H/files/index.json")
+[ "$code" = 401 ] && ok "guest: wrong token 401" || ko "guest: wrong token answered $code"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -u "$ADMIN:$PASS" "$H/files/index.json")
+[ "$code" = 401 ] && ok "guest: a Nextcloud login is not a guest token (401)" || ko "guest: Nextcloud login answered $code"
+code=$(curl -sS --path-as-is -o /dev/null -w '%{http_code}' -H "$T" -T "$TMP/i1" "$H/files/a/%2e%2e/%2e%2e/x.bin")
+case "$code" in 400|404|405) ok "guest: no path traversal ($code)" ;; *) ko "guest: traversal answered $code" ;; esac
+printf '\xff\xd8\xff\xe0JFIF' > "$TMP/photo"
+code=$(curl -sS -o "$TMP/r" -w '%{http_code}' -H "$T" -T "$TMP/photo" "$H/files/packs/p.bin")
+[ "$code" = 415 ] && ok "guest: a JPEG refused (415, $(jq -r .error "$TMP/r"))" || ko "guest: JPEG answered $code"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "$T" -T "$TMP/i1" "$H/files/media/x.webp")
+[ "$code" = 415 ] && ok "guest: a media file name refused (415)" || ko "guest: media name answered $code"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "$T" -H 'Content-Type: image/png' -T "$TMP/i1" "$H/files/media/y.bin")
+[ "$code" = 415 ] && ok "guest: an image content type refused (415)" || ko "guest: image type answered $code"
+owner -X PUT -d '{"quota":1}' "$API/hosting/guests/$gid" -o "$TMP/q.json"
+check "owner: quota set (at least 1 MB)" jq -e '.quota == 1048576' "$TMP/q.json"
+head -c 1200000 /dev/urandom > "$TMP/big"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "$T" -T "$TMP/big" "$H/files/packs/big.bin")
+[ "$code" = 507 ] && ok "guest: quota exceeded (507)" || ko "guest: quota answered $code"
+cors GET "$H/pub/index.json"
+check "friend: public read 200 with ACAO *, no credentials" sh -c "grep -Eq '^HTTP/[0-9.]+ 200' $TMP/c && [ \"\$(grep -ci '^access-control-allow-origin: \\*' $TMP/c)\" = 1 ] && ! grep -qi '^access-control-allow-credentials:' $TMP/c"
+check "friend: served as an attachment, nosniff" sh -c "grep -qi '^content-disposition: attachment' $TMP/c && grep -qi '^x-content-type-options: nosniff' $TMP/c"
+check "friend: the file's content" sh -c "curl -fsS '$H/pub/index.json' | grep -q '\"v\":2'"
+cors OPTIONS "$H/pub/index.json" -H 'Access-Control-Request-Method: GET'
+check "friend: preflight allows reads only" sh -c "grep -i '^access-control-allow-methods:' $TMP/c | grep -q 'GET' && ! grep -i '^access-control-allow-methods:' $TMP/c | grep -Eq 'PUT|DELETE'"
+cors OPTIONS "$H/files/index.json" -H 'Access-Control-Request-Method: PUT' -H 'Access-Control-Request-Headers: x-triangulair-token, if-match'
+check "guest: preflight allows the token header and writes" sh -c "grep -i '^access-control-allow-headers:' $TMP/c | grep -qi 'X-TrianguLair-Token' && grep -i '^access-control-allow-methods:' $TMP/c | grep -q PUT"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -X PUT --data-binary x "$H/pub/x.bin")
+case "$code" in 2*) ko "friend: a write to the public address answered $code" ;; *) ok "friend: no write to the public address ($code)" ;; esac
+owner "$API/hosting" -o "$TMP/ov.json"
+check "owner: the guest listed with label and space used" jq -e --arg g "$gid" '.guests | map(select(.id == $g)) | .[0] | .label == "Sam" and .used > 0' "$TMP/ov.json"
+check "owner: their files are in the owner's files (sizes only, encrypted by the app)" sh -c "curl -fsS -u '$ADMIN:$PASS' -X PROPFIND -H 'Depth: 1' '$BASE/remote.php/dav/files/$ADMIN/.triangulair-guests/$gid/' | grep -q 'index.json'"
+curl -fsS -H "$T" -X DELETE "$H/files/packs/a1.bin" >/dev/null
+check "guest: DELETE removes the file" sh -c "[ \"\$(curl -sS -o /dev/null -w '%{http_code}' -H '$T' '$H/files/packs/a1.bin')\" = 404 ]"
+owner -X DELETE "$API/hosting/guests/$gid" -o /dev/null
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "$T" "$H/files/index.json")
+[ "$code" = 401 ] && ok "revoked: the token is refused (401)" || ko "revoked: token answered $code"
+code=$(curl -sS -o /dev/null -w '%{http_code}' "$H/pub/index.json")
+[ "$code" = 404 ] && ok "revoked: nothing public left (404)" || ko "revoked: public read answered $code"
+owner -X PUT -d '{"enabled":false}' "$API/hosting/admin" -o /dev/null
 
 # Clean removal.
 occ app:disable triangulair >/dev/null

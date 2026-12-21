@@ -1,0 +1,196 @@
+/**
+ * Hosted guests (docs/nextcloud-app.md, "Hosted guests"; nextcloud/lib/Controller/HostingController.php):
+ *
+ * - the guest's side: the invitation link `<web>/join#<token>` (the token after "#", never sent to
+ *   a server by the browser), what it offers (`fetchInviteInfo`) and its acceptance
+ *   (`acceptInvite`), which gives the guest's storage settings (`HostedConfig`);
+ * - the owner's side (the page inside Nextcloud, browser session and its CSRF token): invitations,
+ *   guests, their quota, "Delete their space".
+ *
+ * Every answer is parsed defensively: addresses must be the hosted routes of this same server.
+ */
+import type { FetchLike } from '@triangulair/storage';
+
+import type { HostedConfig } from '../storage/config';
+import { nextcloudHeaders } from '../nextcloud/config';
+
+const TOKEN = /^[A-Za-z0-9]{32,64}$/;
+const GUEST_ID = /^[a-z0-9]{20}$/;
+
+/** The invitation token of the join page's address (`#<token>`, or `?t=<token>`), or null. */
+export function joinTokenOf(hash: string | null | undefined, search?: string | null): string | null {
+  const h = (hash ?? '').replace(/^#/, '').trim();
+  if (TOKEN.test(h)) return h;
+  const t = new URLSearchParams((search ?? '').replace(/^\?/, '')).get('t')?.trim() ?? '';
+  return TOKEN.test(t) ? t : null;
+}
+
+/** `<web>/join#<token>`. */
+export function joinUrl(web: string, token: string): string {
+  return `${web.replace(/\/+$/, '')}/join#${token}`;
+}
+
+export interface InviteInfo {
+  /** Display name of who invites. */
+  owner: string;
+  expiresAt: number;
+  /** Bytes. */
+  quota: number;
+}
+
+export type JoinProblem = 'invalidInvite' | 'hostingDisabled' | 'tooMany' | 'failed';
+
+export class JoinError extends Error {
+  constructor(readonly problem: JoinProblem) {
+    super(problem);
+  }
+}
+
+const fetchOf = (f?: FetchLike): FetchLike => f ?? ((i, init) => globalThis.fetch(i, init));
+
+async function post(api: string, path: string, body: unknown, f?: FetchLike): Promise<Record<string, unknown>> {
+  let res: Response;
+  try {
+    res = await fetchOf(f)(`${api}${path}`, {
+      method: 'POST',
+      headers: { ...nextcloudHeaders(), 'Content-Type': 'application/json' },
+      // Public: no Nextcloud session of this browser goes along.
+      credentials: 'omit',
+      cache: 'no-store',
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new JoinError('failed');
+  }
+  let json: Record<string, unknown> = {};
+  try {
+    json = (await res.json()) as Record<string, unknown>;
+  } catch {
+    // keep {}
+  }
+  if (res.status === 429) throw new JoinError('tooMany');
+  if (!res.ok) throw new JoinError(json['error'] === 'hostingDisabled' ? 'hostingDisabled' : res.status === 404 ? 'invalidInvite' : 'failed');
+  return json;
+}
+
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+export async function fetchInviteInfo(api: string, token: string, f?: FetchLike): Promise<InviteInfo> {
+  const j = await post(api, '/join/info', { token }, f);
+  const i = j['invite'] as Record<string, unknown> | undefined;
+  if (!i || typeof i !== 'object') throw new JoinError('failed');
+  return { owner: typeof i['owner'] === 'string' ? i['owner'].slice(0, 100) : '', expiresAt: num(i['expiresAt']), quota: num(i['quota']) };
+}
+
+/**
+ * The guest's storage settings from the server's answer. The addresses are built here, on the server
+ * this page comes from (never taken from the answer): only the guest id and token are read.
+ */
+export function hostedConfigFrom(v: unknown, server: string): HostedConfig {
+  const g = v as Record<string, unknown> | null;
+  if (!g || typeof g !== 'object') throw new JoinError('failed');
+  const guestId = g['guestId'];
+  const token = g['token'];
+  if (typeof guestId !== 'string' || !GUEST_ID.test(guestId) || typeof token !== 'string' || !TOKEN.test(token)) throw new JoinError('failed');
+  const base = `${server.replace(/\/+$/, '')}/index.php/apps/triangulair/hosted/${guestId}/`;
+  return { kind: 'hosted', url: `${base}files/`, token, readUrl: `${base}pub/`, host: typeof g['owner'] === 'string' ? g['owner'].slice(0, 100) : '' };
+}
+
+/** Accepts the invitation (single use): the guest's storage settings. */
+export async function acceptInvite(api: string, server: string, token: string, f?: FetchLike): Promise<HostedConfig> {
+  const j = await post(api, '/join/accept', { token }, f);
+  return hostedConfigFrom(j['guest'], server);
+}
+
+// ------------------------------------------------------------------ owner
+
+export interface HostedGuest {
+  id: string;
+  label: string | null;
+  quota: number;
+  used: number;
+  createdAt: number;
+  lastActive: number | null;
+}
+
+export interface OpenInvite {
+  id: number;
+  label: string | null;
+  expiresAt: number;
+}
+
+export interface HostingOverview {
+  enabled: boolean;
+  defaultQuota: number;
+  maxQuota: number;
+  invites: OpenInvite[];
+  guests: HostedGuest[];
+}
+
+export interface CreatedInvite {
+  id: number;
+  url: string;
+  label: string | null;
+  expiresAt: number;
+}
+
+async function ownerCall(api: string, requestToken: string, method: string, path: string, body?: unknown, f?: FetchLike): Promise<Record<string, unknown>> {
+  const res = await fetchOf(f)(`${api}${path}`, {
+    method,
+    headers: { ...nextcloudHeaders(undefined, requestToken), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+    credentials: 'same-origin',
+    cache: 'no-store',
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  let json: Record<string, unknown> = {};
+  try {
+    json = (await res.json()) as Record<string, unknown>;
+  } catch {
+    // keep {}
+  }
+  if (!res.ok) throw new Error(typeof json['error'] === 'string' ? json['error'] : `HTTP ${res.status}`);
+  return json;
+}
+
+const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+
+export function parseOverview(j: Record<string, unknown>): HostingOverview {
+  const s = (j['settings'] ?? {}) as Record<string, unknown>;
+  const invites = Array.isArray(j['invites']) ? (j['invites'] as Record<string, unknown>[]) : [];
+  const guests = Array.isArray(j['guests']) ? (j['guests'] as Record<string, unknown>[]) : [];
+  return {
+    enabled: s['enabled'] === true,
+    defaultQuota: num(s['defaultQuota']),
+    maxQuota: num(s['maxQuota']),
+    invites: invites.map((i) => ({ id: num(i['id']), label: str(i['label']), expiresAt: num(i['expiresAt']) })),
+    guests: guests
+      .filter((g) => typeof g['id'] === 'string' && GUEST_ID.test(g['id']))
+      .map((g) => ({ id: g['id'] as string, label: str(g['label']), quota: num(g['quota']), used: num(g['used']), createdAt: num(g['createdAt']), lastActive: num(g['lastActive']) || null })),
+  };
+}
+
+export async function hostingOverview(api: string, requestToken: string, f?: FetchLike): Promise<HostingOverview> {
+  return parseOverview(await ownerCall(api, requestToken, 'GET', '/hosting', undefined, f));
+}
+
+export async function createInvite(api: string, requestToken: string, label: string, days: number, f?: FetchLike): Promise<CreatedInvite> {
+  const j = await ownerCall(api, requestToken, 'POST', '/hosting/invites', { label, days }, f);
+  const i = (j['invite'] ?? {}) as Record<string, unknown>;
+  const url = str(i['url']);
+  if (!url || !joinTokenOf(new URL(url).hash)) throw new Error('failed');
+  return { id: num(i['id']), url, label: str(i['label']), expiresAt: num(i['expiresAt']) };
+}
+
+export async function deleteInvite(api: string, requestToken: string, id: number, f?: FetchLike): Promise<void> {
+  await ownerCall(api, requestToken, 'DELETE', `/hosting/invites/${id}`, undefined, f);
+}
+
+export async function revokeGuest(api: string, requestToken: string, guestId: string, f?: FetchLike): Promise<void> {
+  await ownerCall(api, requestToken, 'DELETE', `/hosting/guests/${guestId}`, undefined, f);
+}
+
+export async function setGuestQuota(api: string, requestToken: string, guestId: string, bytes: number, f?: FetchLike): Promise<number> {
+  return num((await ownerCall(api, requestToken, 'PUT', `/hosting/guests/${guestId}`, { quota: bytes }, f))['quota']);
+}
+
+export const MB = 1024 * 1024;
