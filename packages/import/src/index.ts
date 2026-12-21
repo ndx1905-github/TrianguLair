@@ -77,7 +77,9 @@ export { IMPORT_LIMITS, ImportLimitError, ImportUnsupportedError } from './budge
 export { writeXlsx, readXlsx, isXlsx, columnName, columnIndex, XLSX_MIME, type SheetCell } from './sheet/xlsx.ts';
 export {
   SHEET_COLUMNS,
+  SHEET_APP_LANGS,
   DETAILED_COLUMNS,
+  translationColumn,
   TAG_SEPARATOR,
   TAG_PATH_SEPARATOR,
   sheetColumns,
@@ -97,6 +99,7 @@ export {
   type SheetColumn,
   type SheetOptions,
   type SheetTable,
+  type SheetWarning,
   type SheetField,
   type SheetChange,
   type SheetUpdate,

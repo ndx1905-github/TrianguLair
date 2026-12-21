@@ -150,6 +150,11 @@ export interface SaveRecord {
   commentLang?: string | null;
   /** Versions of the comment in other languages, by language tag (absent: none). See lang.ts. */
   commentTr?: Readonly<Record<string, string>>;
+  /**
+   * Languages of `commentTr` marked possibly outdated: the comment changed since (absent: none).
+   * My saves only.
+   */
+  commentTrOutdated?: readonly string[];
   /** When I marked it "not on OpenStreetMap" (ms): never proposed again by the matching. My saves only. */
   osmAbsentAt?: number | null;
   /** When its owner saw it open on site (ms; null or absent: never). */

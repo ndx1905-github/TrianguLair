@@ -7,14 +7,20 @@
  * - `readSheet`: a picked .xlsx or .csv as a table, columns found by their header (any order,
  *   removed or extra columns, a few French aliases).
  * - `diffSheet`: rows matched to my places by `id`; for each, only the fields that changed
- *   (comment, tags, name, favourite, not tested, rating, price, status, position). Rows whose id
- *   is not one of my places can be created as new places.
+ *   (comment, its language, its versions in other languages, tags, name, favourite, not tested,
+ *   rating, price, status, position). A version left as it was while the comment changed is marked
+ *   possibly outdated. Rows whose id is not one of my places can be created as new places.
+ * - Languages: `comment_lang` holds the comment's BCP-47 code (fr, en…); one `comment (xx)`
+ *   column per version in another language. Invalid codes are ignored with a warning.
  * - `applySheet`: applies the chosen rows in one change of my document (never deletes a place),
  *   creating the missing tags under their parent; returns what `undoSheet` needs to put
  *   everything back.
  */
 import {
+  MAX_COMMENT_TRANSLATIONS,
+  MAX_TRANSLATION_CHARS,
   newLocalPlaceId,
+  normalizeLangTag,
   normalizeText,
   parseOsmPlaceId,
   pickNewTagColor,
@@ -45,6 +51,7 @@ export const SHEET_COLUMNS = [
   'category',
   'tags',
   'comment',
+  'comment_lang',
   'favorite',
   'not_tested',
   'rating',
@@ -75,6 +82,7 @@ const ALIASES: Record<SheetColumn, readonly string[]> = {
   category: ['category', 'categorie'],
   tags: ['tags', 'etiquettes', 'tag'],
   comment: ['comment', 'commentaire', 'note text'],
+  comment_lang: ['comment lang', 'comment language', 'langue du commentaire', 'langue commentaire', 'lang', 'language', 'langue'],
   favorite: ['favorite', 'favourite', 'coup de coeur', 'favori'],
   not_tested: ['not tested', 'not tried', 'pas encore teste', 'a tester', 'to try'],
   rating: ['rating', 'note', 'stars', 'etoiles'],
@@ -89,11 +97,20 @@ const ALIASES: Record<SheetColumn, readonly string[]> = {
   updated_at: ['updated at', 'updated', 'modifie le'],
 };
 
+/** Header of the column of the comment's version in `lang`: `comment (en)`. */
+export const translationColumn = (lang: string): string => `comment (${lang})`;
+/** First words of a version column's header ("comment (en)", "commentaire (fr)", "comment_en"…). */
+const TRANSLATION_HEADS = ['comment', 'commentaire', 'translation', 'traduction'];
+/** Languages of the app: their version columns are always exported (empty, to fill). */
+export const SHEET_APP_LANGS: readonly string[] = ['en', 'fr'];
+
 export interface SheetOptions {
   /** Only these places (of mine); default: all of them. */
   placeIds?: readonly string[];
   /** The detailed form: rating, price and status columns too. */
   detailed?: boolean;
+  /** Languages whose version column is always written, even empty (default `SHEET_APP_LANGS`). */
+  langs?: readonly string[];
 }
 
 /** Full path of a tag, "Parent › Child". */
@@ -132,11 +149,24 @@ export function sheetColumns(detailed: boolean): SheetColumn[] {
   return SHEET_COLUMNS.filter((c) => detailed || !DETAILED_COLUMNS.includes(c));
 }
 
-/** The header row and one row per place of mine. */
-export function sheetRows(repo: Repository, opts: SheetOptions = {}): { columns: SheetColumn[]; rows: SheetCell[][] } {
-  const columns = sheetColumns(!!opts.detailed);
+/**
+ * The header row and one row per place of mine. After `comment_lang`, one `comment (xx)` column
+ * per language of a version among the exported places and per app language (`opts.langs`).
+ */
+export function sheetRows(repo: Repository, opts: SheetOptions = {}): { columns: string[]; rows: SheetCell[][] } {
+  const base = sheetColumns(!!opts.detailed);
   const tags = new Map(repo.tags().filter((t) => t.deletedAt === null).map((t) => [t.id, t]));
-  const rows = mySaves(repo, opts.placeIds).map(({ save, place }) => {
+  const saves = mySaves(repo, opts.placeIds);
+  const langSet = new Set<string>();
+  for (const l of opts.langs ?? SHEET_APP_LANGS) {
+    const tag = normalizeLangTag(l);
+    if (tag) langSet.add(tag);
+  }
+  for (const { save } of saves) for (const l of Object.keys(save.commentTr ?? {})) langSet.add(l);
+  const langs = [...langSet].sort();
+  const at = base.indexOf('comment_lang') + 1;
+  const columns: string[] = [...base.slice(0, at), ...langs.map(translationColumn), ...base.slice(at)];
+  const rows = saves.map(({ save, place }) => {
     const simple = simpleStatusOf(save.status);
     const values: Record<SheetColumn, SheetCell> = {
       id: place.id,
@@ -148,6 +178,7 @@ export function sheetRows(repo: Repository, opts: SheetOptions = {}): { columns:
         .map((id) => tagPathOf(id, tags))
         .join(TAG_SEPARATOR),
       comment: save.comment,
+      comment_lang: save.commentLang ?? '',
       favorite: simple.favorite ? 'yes' : '',
       not_tested: simple.notTested ? 'yes' : '',
       rating: save.rating,
@@ -161,7 +192,7 @@ export function sheetRows(repo: Repository, opts: SheetOptions = {}): { columns:
       created_at: iso(save.createdAt),
       updated_at: iso(save.updatedAt),
     };
-    return columns.map((c) => values[c]);
+    return [...base.slice(0, at).map((c) => values[c]), ...langs.map((l) => save.commentTr?.[l] ?? ''), ...base.slice(at).map((c) => values[c])];
   });
   return { columns, rows };
 }
@@ -183,26 +214,62 @@ export function sheetFileName(ext: 'xlsx' | 'csv', now = new Date()): string {
 
 // ------------------------------------------------------------------ reading
 
+/** Something of the file that was ignored. */
+export interface SheetWarning {
+  /**
+   * `langColumn`: a version column whose language code is invalid; `lang`: an invalid code in
+   * `comment_lang`; `tooLong`: a version longer than allowed; `tooMany`: more versions than allowed.
+   */
+  kind: 'langColumn' | 'lang' | 'tooLong' | 'tooMany';
+  /** The header, the code, or the language concerned. */
+  value: string;
+  /** Row number (row warnings). */
+  row?: number;
+}
+
 export interface SheetTable {
   /** Column index of each known column found in the header. */
   columns: Partial<Record<SheetColumn, number>>;
+  /** Column index of each version of the comment, by language tag. */
+  translations: Record<string, number>;
   /** Data rows (the header excluded). */
   rows: string[][];
   /** Header cells not recognized (ignored). */
   extra: string[];
+  /** Version columns ignored (invalid language code). */
+  warnings: SheetWarning[];
+}
+
+/** The language of a version column's header, null when it is not one, `false` when its code is invalid. */
+function translationHeader(h: string): string | null | false {
+  const key = normalizeText(h.replace(/_/g, ' '));
+  const head = TRANSLATION_HEADS.find((w) => key.startsWith(`${w} `));
+  if (!head) return null;
+  const rest = key.slice(head.length + 1).split(' ');
+  // "comment (english)" is meant as a version column; "comment visibility" is another column.
+  if (!/[([]/.test(h) && !/^[a-z]{2,3}$/.test(rest[0]!)) return null;
+  return normalizeLangTag(rest.join('-')) ?? false;
 }
 
 /** Finds the known columns in a header row. */
-export function mapHeader(header: readonly string[]): { columns: Partial<Record<SheetColumn, number>>; extra: string[] } {
+export function mapHeader(header: readonly string[]): Pick<SheetTable, 'columns' | 'translations' | 'extra' | 'warnings'> {
   const columns: Partial<Record<SheetColumn, number>> = {};
+  const translations: Record<string, number> = {};
   const extra: string[] = [];
+  const warnings: SheetWarning[] = [];
   header.forEach((h, i) => {
     const key = normalizeText(h.replace(/_/g, ' '));
     const col = SHEET_COLUMNS.find((c) => ALIASES[c].includes(key));
-    if (col && columns[col] === undefined) columns[col] = i;
+    if (col && columns[col] === undefined) {
+      columns[col] = i;
+      return;
+    }
+    const lang = col ? null : translationHeader(h);
+    if (lang === false) warnings.push({ kind: 'langColumn', value: h.trim() });
+    else if (lang && translations[lang] === undefined) translations[lang] = i;
     else if (h.trim()) extra.push(h);
   });
-  return { columns, extra };
+  return { columns, translations, extra, warnings };
 }
 
 /** A picked file (.xlsx, or CSV text) as a table. */
@@ -215,21 +282,25 @@ export function readSheet(bytes: Uint8Array): SheetTable {
   }
   const headerIndex = grid.findIndex((r) => r.some((c) => c.trim() !== ''));
   if (headerIndex < 0) throw new ImportUnsupportedError('The spreadsheet is empty. Nothing was imported.');
-  const { columns, extra } = mapHeader(grid[headerIndex]!);
+  const { columns, translations, extra, warnings } = mapHeader(grid[headerIndex]!);
   if (columns.id === undefined && columns.name === undefined) throw new ImportUnsupportedError('No "id" or "name" column was found. Nothing was imported.');
   const rows = grid.slice(headerIndex + 1).filter((r) => r.some((c) => c.trim() !== ''));
-  return { columns, rows, extra };
+  return { columns, translations, rows, extra, warnings };
 }
 
 // ------------------------------------------------------------------ diff
 
-export type SheetField = 'name' | 'comment' | 'tags' | 'favorite' | 'notTested' | 'status' | 'rating' | 'price' | 'position';
+export type SheetField = 'name' | 'comment' | 'commentLang' | 'translation' | 'tags' | 'favorite' | 'notTested' | 'status' | 'rating' | 'price' | 'position';
 
 export interface SheetChange {
   field: SheetField;
   /** As shown in the preview. */
   before: string;
   after: string;
+  /** `translation`: the language of the version. */
+  lang?: string;
+  /** `translation`: the comment changed but not this version, marked possibly outdated (before = after). */
+  outdated?: boolean;
 }
 
 /** The tag cell resolved: existing tag ids, and paths still to create (in order). */
@@ -258,6 +329,8 @@ export interface SheetNewRow {
   lon: number;
   category: string | null;
   comment: string;
+  commentLang: string | null;
+  commentTr: Record<string, string>;
   status: SaveStatus | null;
   rating: Rating | null;
   priceLevel: PriceLevel | null;
@@ -275,6 +348,8 @@ export interface SheetDiff {
   skipped: number[];
   /** Tag paths the chosen rows would create. */
   newTagPaths: string[];
+  /** What was ignored: invalid language codes, versions too long or too many. */
+  warnings: SheetWarning[];
 }
 
 const YES = new Set(['yes', 'y', 'true', '1', 'x', 'oui', 'o', 'vrai', '✓', '✔', '♥', '❤', '❤️']);
@@ -404,6 +479,27 @@ function statusLabel(s: SaveStatus | null): string {
 export function diffSheet(repo: Repository, table: SheetTable): SheetDiff {
   const col = table.columns;
   const cell = (row: string[], c: SheetColumn): string | undefined => (col[c] === undefined ? undefined : (row[col[c]!] ?? ''));
+  const trCols = Object.entries(table.translations ?? {}).sort(([a], [b]) => (a < b ? -1 : 1));
+  const warnings: SheetWarning[] = [...(table.warnings ?? [])];
+  /** The `comment_lang` cell: a tag, null when empty, undefined when absent or invalid (warned). */
+  const langCell = (row: string[], rowNo: number): string | null | undefined => {
+    const v = cell(row, 'comment_lang')?.trim();
+    if (v === undefined) return undefined;
+    if (!v) return null;
+    const tag = normalizeLangTag(v);
+    if (!tag) warnings.push({ kind: 'lang', value: v, row: rowNo });
+    return tag ?? undefined;
+  };
+  /** The version cells: text by language ('' when empty), too long ones left out (warned). */
+  const trCells = (row: string[], rowNo: number): Map<string, string> => {
+    const out = new Map<string, string>();
+    for (const [lang, i] of trCols) {
+      const v = normComment(row[i] ?? '');
+      if (v.length > MAX_TRANSLATION_CHARS) warnings.push({ kind: 'tooLong', value: lang, row: rowNo });
+      else out.set(lang, v.trim() ? v : '');
+    }
+    return out;
+  };
   const tags = repo.tags().filter((t) => t.deletedAt === null);
   const tagsById = new Map(tags.map((t) => [t.id, t]));
   const pathOf = (id: string) => (id.startsWith('new:') ? id.slice(4) : tagPathOf(id, tagsById));
@@ -432,6 +528,15 @@ export function diffSheet(repo: Repository, table: SheetTable): SheetDiff {
         return;
       }
       const osmRef = id ? parseOsmPlaceId(id) : null;
+      const newComment = normComment(cell(row, 'comment') ?? '');
+      const commentTr: Record<string, string> = {};
+      if (newComment.trim()) {
+        for (const [lang, v] of trCells(row, rowNo)) {
+          if (!v) continue;
+          if (Object.keys(commentTr).length >= MAX_COMMENT_TRANSLATIONS) warnings.push({ kind: 'tooMany', value: lang, row: rowNo });
+          else commentTr[lang] = v;
+        }
+      }
       const fav = cell(row, 'favorite');
       const nt = cell(row, 'not_tested');
       const st = cell(row, 'status');
@@ -444,7 +549,9 @@ export function diffSheet(repo: Repository, table: SheetTable): SheetDiff {
         lat,
         lon,
         category: cell(row, 'category')?.trim() || null,
-        comment: normComment(cell(row, 'comment') ?? ''),
+        comment: newComment,
+        commentLang: newComment.trim() ? (langCell(row, rowNo) ?? null) : null,
+        commentTr,
         status,
         rating: parseRating(cell(row, 'rating') ?? '') ?? null,
         priceLevel: parsePrice(cell(row, 'price') ?? '') ?? null,
@@ -479,6 +586,46 @@ export function diffSheet(repo: Repository, table: SheetTable): SheetDiff {
       if (!patch.comment.trim()) patch.commentLang = null;
       changes.push({ field: 'comment', before: save.comment, after: patch.comment });
     }
+    const hasComment = (patch.comment ?? save.comment).trim() !== '';
+
+    // The comment's language (cleared with the comment).
+    const lang = langCell(row, rowNo);
+    const curLang = save.commentLang ?? null;
+    if (hasComment && lang !== undefined && lang !== curLang) {
+      patch.commentLang = lang;
+      changes.push({ field: 'commentLang', before: curLang ?? '', after: lang ?? '' });
+    } else if (patch.commentLang === null && curLang !== null) {
+      changes.push({ field: 'commentLang', before: curLang, after: '' });
+    }
+
+    // Versions in other languages: set, replaced or cleared from their column; those left as they
+    // were while the comment changed are marked possibly outdated.
+    const curTr = save.commentTr ?? {};
+    const outdatedNow = new Set(save.commentTrOutdated ?? []);
+    const trPatch: Record<string, string | null> = {};
+    const count = new Set(Object.keys(curTr));
+    for (const [l, v] of trCells(row, rowNo)) {
+      const before = curTr[l] ?? '';
+      if (normComment(before) === v) continue;
+      if (v && !count.has(l) && count.size >= MAX_COMMENT_TRANSLATIONS) {
+        warnings.push({ kind: 'tooMany', value: l, row: rowNo });
+        continue;
+      }
+      trPatch[l] = v || null;
+      if (v) count.add(l);
+      else count.delete(l);
+      changes.push({ field: 'translation', lang: l, before, after: v });
+    }
+    if (patch.comment !== undefined && hasComment) {
+      const outdated: Record<string, boolean> = {};
+      for (const [l, text] of Object.entries(curTr)) {
+        if (l in trPatch || outdatedNow.has(l)) continue;
+        outdated[l] = true;
+        changes.push({ field: 'translation', lang: l, before: text, after: text, outdated: true });
+      }
+      if (Object.keys(outdated).length) patch.commentTrOutdated = outdated;
+    }
+    if (Object.keys(trPatch).length) patch.commentTr = trPatch;
 
     let tagUpdate: TagTarget | undefined;
     if (tagTarget) {
@@ -540,7 +687,7 @@ export function diffSheet(repo: Repository, table: SheetTable): SheetDiff {
     else updates.push({ row: rowNo, placeId: id, name: shown, changes, patch, ...(tagUpdate && { tags: tagUpdate }) });
   });
   for (const n of newRows) for (const t of n.tags?.ids ?? []) if (t.startsWith('new:')) newTagPaths.add(t.slice(4));
-  return { updates, newRows, unchanged, skipped, newTagPaths: [...newTagPaths] };
+  return { updates, newRows, unchanged, skipped, newTagPaths: [...newTagPaths], warnings };
 }
 
 // ------------------------------------------------------------------ apply and undo
@@ -567,9 +714,19 @@ export interface ApplySheetOptions {
 /** The before-values of the fields a patch touches. */
 function beforeOf(save: SaveRecord, place: PlaceRecord, patch: SavePatch): SavePatch {
   const b: SavePatch = {};
-  if ('comment' in patch) {
-    b.comment = save.comment;
-    b.commentLang = save.commentLang ?? null;
+  if ('comment' in patch) b.comment = save.comment;
+  if ('comment' in patch || 'commentLang' in patch) b.commentLang = save.commentLang ?? null;
+  if (patch.commentTr || patch.commentTrOutdated) {
+    // Each version touched as it was, with its mark (writing a version clears its mark).
+    const tr: Record<string, string | null> = {};
+    const outdated: Record<string, boolean> = {};
+    const was = new Set(save.commentTrOutdated ?? []);
+    for (const l of new Set([...Object.keys(patch.commentTr ?? {}), ...Object.keys(patch.commentTrOutdated ?? {})])) {
+      tr[l] = save.commentTr?.[l] ?? null;
+      outdated[l] = was.has(l);
+    }
+    b.commentTr = tr;
+    b.commentTrOutdated = outdated;
   }
   if ('status' in patch) b.status = save.status;
   if ('rating' in patch) b.rating = save.rating;
@@ -637,6 +794,8 @@ export function applySheet(store: DataStore, diff: SheetDiff, opts: ApplySheetOp
           ? { osm: n.osm, name: n.name, category: n.category, geometry: { type: 'Point', coordinates: [n.lon, n.lat] } }
           : { id: newLocalPlaceId(opts.newId), name: n.name, category: n.category, geometry: { type: 'Point', coordinates: [n.lon, n.lat] } },
         comment: n.comment,
+        ...(n.commentLang && { commentLang: n.commentLang }),
+        ...(Object.keys(n.commentTr ?? {}).length > 0 && { commentTr: n.commentTr }),
         status: n.status,
         rating: n.rating,
         priceLevel: n.priceLevel,

@@ -31,6 +31,9 @@ test('in iPhone Safari, an action link first says to paste it into the installed
   await expect(card).toBeVisible({ timeout: 30_000 });
   await expect(card).toContainText('Already installed TrianguLair on your home screen?');
   await expect(card).toContainText('paste it in “I have a link”');
+  // The secret part of the link is no longer in the address bar while the card is shown.
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('');
+  expect(page.url()).not.toContain(LIST);
 
   await page.getByTestId('ios-link-copy').click();
   await expect(page.getByTestId('ios-link-copied')).toBeVisible();

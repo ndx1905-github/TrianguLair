@@ -12,7 +12,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import * as Linking from 'expo-linking';
-import { useRouter } from 'expo-router';
+import { useNavigation, useRouter } from 'expo-router';
 
 import { useUiColors } from '../hooks/useUiColors';
 import { useIdentity } from '../identity/IdentityProvider';
@@ -33,15 +33,20 @@ export type LinkRoute = 'i' | 'r' | 'l' | 'd' | 'c';
 function currentUrl(route: LinkRoute, native: string | null): string | null {
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
     const hash = window.location.hash.slice(1);
-    try {
-      // Keep the secret out of the address bar and the history.
-      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
-    } catch {
-      // Not allowed: harmless.
-    }
+    clearAddressBarHash();
     return hash ? `${linkOrigin()}/${route}#${hash}` : null;
   }
   return native;
+}
+
+/** Keeps the secret out of the address bar and the history entry (web). */
+function clearAddressBarHash(): void {
+  if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.location.hash) return;
+  try {
+    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+  } catch {
+    // Not allowed: harmless.
+  }
 }
 
 export function LinkOpener({ route }: { route: LinkRoute }) {
@@ -53,6 +58,22 @@ export function LinkOpener({ route }: { route: LinkRoute }) {
   const native = Linking.useLinkingURL();
   const [url] = useState(() => currentUrl(route, native));
   const started = useRef(false);
+
+  // The router keeps the fragment as a route parameter and writes it back to the address bar
+  // (expo-router `#` param): once the link is in memory, drop it there too, so that it stays out
+  // of the address bar while this screen shows (the iPhone card included).
+  const navigation = useNavigation();
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !url) return;
+    try {
+      // This screen's own parameters (not the root router, which may not be ready yet).
+      navigation.setParams({ '#': '' } as never);
+    } catch {
+      // No navigator: the address bar is still cleared below.
+    }
+    clearAddressBarHash();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [warn, setWarn] = useState(() => {
     const b = Platform.OS === 'web' ? currentBrowser() : null;
     return !!b && shouldWarnIosLink(b, url);
