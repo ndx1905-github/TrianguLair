@@ -83,6 +83,8 @@ describe('never "Closed or gone" next to "Open, closes at…"', () => {
     // Hours unknown or closed right now: unchanged.
     expect(existenceOf({ place: flagged, signals: [s('lifecycle_prefix', 'medium')], openNow: null })!.kind).toBe('closed');
     expect(existenceOf({ place: flagged, signals: [s('lifecycle_prefix', 'medium')], openNow: false })!.kind).toBe('closed');
+    // Only "closed" is overridden: a point of mine not on OpenStreetMap stays "to check".
+    expect(existenceOf({ place: { ...mine, osmAbsentAt: 1 }, openNow: true })).toEqual({ kind: 'unverified' });
   });
   it('a strong sign (high reliability, a report from people) or my confirmation still says closed', () => {
     expect(existenceOf({ place: flagged, signals: [s('deleted', 'high')], openNow: true })!.kind).toBe('closed');
