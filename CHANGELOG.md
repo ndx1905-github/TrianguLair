@@ -7,6 +7,8 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **The installable web app is the reference version**: releases publish the web app (two zips) and the Nextcloud app only; no Android APK or iPhone .ipa is built any more (the code stays one Expo app). On an iPhone, an invitation, device, list or community link opened in Safari first says "Already installed TrianguLair on your home screen?" with "Copy the link" (Safari does not share the home-screen app's storage); the home-screen app offers to paste a copied link, Settings has "I have a link", and shared links carry a one-line note for iPhone recipients.
+
 ## [0.9.0-beta.36] - 2026-12-20
 
 Dependencies updated (Expo 57 patches, maplibre-gl 6.22, security fixes).

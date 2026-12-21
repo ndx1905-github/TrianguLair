@@ -82,8 +82,9 @@ CI runs the same in its *storage (real servers)* job.
 
 `.github/workflows/ci.yml`, on every pull request and on `main`: for each package a standalone install, type-check and
 tests; the crypto vectors and the Python reader; the real-server job; for the app, type-check, unit tests, the
-Android and iOS JavaScript bundles, the fixture web export and the end-to-end tests. The native builds
-(`native-android.yml`, `native-ios.yml`) and the release (`release.yml`) are run by hand.
+fixture web export, the installable web app, the Nextcloud app and the end-to-end tests. The release (`release.yml`)
+is run by hand. Native apps are not distributed for now: `native-android.yml` and `native-ios.yml` are no longer
+maintained (manual runs only).
 
 ## Rules
 

@@ -6,16 +6,15 @@ name: Release
 #
 # 1. checks the version: a CHANGELOG.md section "## [<version>]" must exist, the tag v<version>
 #    must not, and apps/mobile/app.json "version" must be <version> or, for a pre-release such as
-#    0.9.0-beta.1, its numeric core 0.9.0 (iOS only accepts digits and dots there);
-# 2. builds the Android APK and the unsigned iOS .ipa with native-android.yml and native-ios.yml,
-#    and the installable web app (PWA, docs/self-host-web.md) twice: for a sub-path (/triangulair/)
-#    and for the root of a domain,
-#    and the Nextcloud app archive (docs/nextcloud-app.md);
-# 3. creates the tag v<version> on the commit it built and a GitHub Release with the APK, the
-#    .ipa, the two web zips, the Nextcloud app, SHA256SUMS.txt and the CHANGELOG.md section as notes.
+#    0.9.0-beta.1, its numeric core 0.9.0;
+# 2. builds the installable web app (PWA, docs/self-host-web.md), the reference version, twice: for
+#    a sub-path (/triangulair/) and for the root of a domain, and the Nextcloud app archive
+#    (docs/nextcloud-app.md);
+# 3. creates the tag v<version> on the commit it built and a GitHub Release with the two web zips,
+#    the Nextcloud app, SHA256SUMS.txt and the CHANGELOG.md section as notes.
 #
-# A tag created with the GITHUB_TOKEN does not trigger other workflows, so the tag does not start
-# a second pair of native builds. Uses macOS minutes (the iOS build): run it only to publish.
+# Native executables (Android APK, iOS .ipa) are no longer built or published: the app is still one
+# Expo codebase, but the web app is what is distributed (README.md, "Install").
 on:
   workflow_dispatch:
     inputs:
@@ -107,25 +106,6 @@ jobs:
           path: build/notes.md
           if-no-files-found: error
           retention-days: 7
-
-  # A called workflow's jobs get at most these permissions: actions: read lets a job of
-  # native-android.yml download artifacts with the API (the emulator smoke test does).
-  android:
-    name: Android
-    needs: prepare
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/native-android.yml
-
-  ios:
-    name: iOS
-    needs: prepare
-    permissions:
-      contents: read
-    uses: ./.github/workflows/native-ios.yml
-    with:
-      build: ipa
 
   # The web app (PWA) for self-hosting: TrianguLair-web-<version>.zip is built for the sub-path
   # /triangulair/ (e.g. https://cloud.example.org/triangulair/), TrianguLair-web-<version>-root.zip
@@ -231,25 +211,13 @@ jobs:
 
   publish:
     name: Tag and GitHub Release
-    needs: [prepare, android, ios, web, nextcloud]
+    needs: [prepare, web, nextcloud]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      # The called workflows name their artifacts after the commit (github.sha is the same here).
-      - name: Download the APK
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: TrianguLair-android-apk-${{ github.sha }}
-          path: dl/android
-
-      - name: Download the .ipa
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: TrianguLair-ios-ipa-${{ github.sha }}
-          path: dl/ios
-
+      # The jobs name their artifacts after the commit (github.sha is the same here).
       - name: Download the web zips
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -273,23 +241,21 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           mkdir -p release
-          cp dl/android/TrianguLair.apk "release/TrianguLair-$VERSION.apk"
-          cp dl/ios/TrianguLair-unsigned.ipa "release/TrianguLair-$VERSION-unsigned.ipa"
           cp "dl/web/TrianguLair-web-$VERSION.zip" "dl/web/TrianguLair-web-$VERSION-root.zip" release/
           cp dl/nextcloud/TrianguLair-nextcloud-app-*.tar.gz* release/
-          (cd release && sha256sum -- *.apk *.ipa *.zip *.tar.gz > SHA256SUMS.txt)
+          (cd release && sha256sum -- *.zip *.tar.gz > SHA256SUMS.txt)
           cat release/SHA256SUMS.txt
           {
             cat dl/notes/notes.md
             echo
             echo '### Files'
             echo
-            echo "- \`TrianguLair-$VERSION.apk\`: Android (arm64-v8a, armeabi-v7a, x86_64), signed with a test key. See docs/beta-testing.md."
-            echo "- \`TrianguLair-$VERSION-unsigned.ipa\`: iPhone, unsigned: install it with Sideloadly or AltStore and a free Apple ID (re-sign every 7 days)."
-            echo "- \`TrianguLair-web-$VERSION-root.zip\`: the web app (installable, works offline) for the root of a domain, e.g. https://triangulair.example.org/. Host it yourself: see docs/self-host-web.md. On an iPhone: Safari › Share › Add to Home Screen, no re-signing."
+            echo "- \`TrianguLair-web-$VERSION-root.zip\`: the web app (installable, works offline), the reference version, for the root of a domain, e.g. https://triangulair.example.org/. Host it yourself: see docs/self-host-web.md. On a phone, open it in the browser and add it to the home screen (iPhone: Safari › Share › Add to Home Screen)."
             echo "- \`TrianguLair-web-$VERSION.zip\`: the same, built for the sub-path /triangulair/, e.g. https://cloud.example.org/triangulair/."
             echo "- \`TrianguLair-nextcloud-app-$VERSION.tar.gz\`: the Nextcloud app (Nextcloud 28 to 35): extract it into the server's custom_apps folder, then \`occ app:enable triangulair\`. See docs/nextcloud-app.md."
             echo "- \`SHA256SUMS.txt\`: SHA-256 checksums (\`sha256sum -c SHA256SUMS.txt\`)."
+            echo
+            echo "No Android or iPhone executables: native apps are not distributed for now. Install the web app, or the Nextcloud app."
             echo
             echo '```'
             cat release/SHA256SUMS.txt
@@ -322,8 +288,6 @@ jobs:
             --title "TrianguLair $VERSION" \
             --notes-file release/notes.md \
             "${flags[@]}" \
-            "release/TrianguLair-$VERSION.apk" \
-            "release/TrianguLair-$VERSION-unsigned.ipa" \
             "release/TrianguLair-web-$VERSION.zip" \
             "release/TrianguLair-web-$VERSION-root.zip" \
             "release/TrianguLair-nextcloud-app-$VERSION.tar.gz" \

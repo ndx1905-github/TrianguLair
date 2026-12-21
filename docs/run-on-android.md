@@ -1,5 +1,8 @@
 # Run TrianguLair on an Android phone
 
+> **Not maintained.** Native apps are not distributed for now and releases no longer build them; the installable web
+> app is the reference version ([self-host-web.md](self-host-web.md)). Kept for manual experiments.
+
 GitHub Actions builds an installable **APK** (release build with the app's
 JavaScript inside, works without a computer nearby). No Android Studio needed.
 
