@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.37] - 2026-12-21
+
+The installable web app is now the reference version (no native builds). Host guests on your Nextcloud, install full screen on a computer, simpler place form, spreadsheet export/re-import, bilingual tags with a tidy-up assistant, fewer false closures, check links to Google Maps and OpenStreetMap.
+
 - **No false "maybe closed" for a former use**: a lifecycle-prefixed key (`was:`, `disused:`, `abandoned:`, `demolished:`, `razed:`, `closed:`…) only signals a closure when the object has no active main feature (amenity, shop, tourism, leisure, craft, office, healthcare…); an active café tagged `was:shop=pastry` is no longer flagged. Flags stored by earlier versions are re-evaluated when the app opens: false ones are cleared with their What's new entries. A place whose opening hours say "open now" shows "Exists" unless a strong sign (deleted, not found, a report, a confirmation) says otherwise.
 - **My place's card, everywhere**: a What's new entry about one of my places opens my place's card (by my save, then by the place or its OpenStreetMap object, then by name close by when my save moved since); a card, a base-map place or a search result for an OpenStreetMap object that is already one of my places shows "In my places" and opens my card, never "Add to my places".
 - **Check before answering**: on a place whose existence is in doubt, "Check on Google Maps" and "Check on OpenStreetMap" links next to "I saw it open" / "Still open" (plain links: no automatic check, nothing sent beyond opening them).
