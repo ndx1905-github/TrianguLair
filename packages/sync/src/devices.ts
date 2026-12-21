@@ -64,6 +64,12 @@ export interface DeviceEntry {
   added: number;
   /** It keeps the master key, as said by the device itself. Display only. */
   primary?: boolean;
+  /**
+   * The device signed its own entry, which it does at its first publication: it is connected to my
+   * storage. False for a device approved by another one that has not published yet ("paired, not
+   * connected to the storage yet").
+   */
+  connected: boolean;
   /** Time of the visible display entry (ms). */
   at: number;
 }
@@ -247,11 +253,13 @@ export function devicesOf(r: VaultRecords, ctx: TrustContext = {}): DeviceEntry[
     let shown: InfoSlot | undefined;
     for (const [by, s] of Object.entries(e.info)) if (infoOk(t, id, by, s)) shown = newer(shown, s);
     const self = e.info[id];
+    const selfOk = !!self && infoOk(t, id, id, self);
     out.push({
       cert,
       name: shown?.name ?? '',
       added: shown?.added ?? 0,
-      ...(self?.primary && infoOk(t, id, id, self) && { primary: true }),
+      ...(self?.primary && selfOk && { primary: true }),
+      connected: selfOk,
       at: shown?.at ?? 0,
     });
   }

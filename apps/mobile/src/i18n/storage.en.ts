@@ -212,6 +212,7 @@ export const storageEn: Messages = {
   'storage.test.existing.found': 'The folder already holds a TrianguLair index.',
 
   'storage.fix.checkAddress': 'Check the address, that the server is online, and try again.',
+  'storage.fix.nextcloudUseAccount': 'On this Nextcloud, “Use my Nextcloud account” above connects this device without typing anything (one click, “Grant access”). The user name and address used are shown in brackets.',
   'storage.fix.nextcloudAppPassword': 'Create an app password in Nextcloud › Settings › Security › Devices & sessions and paste it here. Check the user name in Personal info.',
   'storage.fix.davCredentials': 'Check the user name and password, and that this account may write to the folder.',
   'storage.fix.s3Keys': 'Check the access key and secret key, and the region.',

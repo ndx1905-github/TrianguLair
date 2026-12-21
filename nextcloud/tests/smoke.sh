@@ -5,7 +5,8 @@
 # config with and without an account, the folder's public link read anonymously over public
 # WebDAV and its CORS for friends (reads of that link only), the personal setting and its French
 # translation, the installable app's manifest, hosted guests (invitation, the guest's storage with
-# its token, quota, media refused, public read with CORS, revocation), and a clean removal. Not a required check (CI job "nextcloud app
+# its token, quota, media refused, public read with CORS, revocation), WebDAV with an app password
+# on the Nextcloud origin (with and without the browser's session cookie), and a clean removal. Not a required check (CI job "nextcloud app
 # (docker)"); run it by hand with Docker:
 #
 #   (cd apps/mobile && npm run build:nextcloud) && bash nextcloud/tests/smoke.sh nextcloud:30-apache
@@ -146,6 +147,46 @@ check "config anonymous: no user" sh -c "curl -fsS '$BASE/index.php/apps/triangu
 curl -fsS -u "$ADMIN:$PASS" -H 'X-Requested-With: XMLHttpRequest' -c "$TMP/jar2" "$BASE/index.php/apps/triangulair/api/v1/config" -o "$TMP/config.json"
 check "config with an account: uid" jq -e --arg u "$ADMIN" '.user.uid == $u' "$TMP/config.json"
 check "config with an account: WebDAV folder" jq -e --arg u "$ADMIN" '.user.davUrl | endswith("/remote.php/dav/files/" + $u + "/TrianguLair/")' "$TMP/config.json"
+
+# WebDAV with an app password on the Nextcloud origin itself (the web app served by this app: a
+# paired device, or "Use my Nextcloud account"): Basic auth, same Origin, X-Requested-With, no
+# cookies, as the app sends it (credentials: 'omit'). Then the same request with the browser's
+# Nextcloud session cookie too: Nextcloud takes the session, ignores Authorization, and refuses
+# methods other than GET/HEAD/OPTIONS without the session's CSRF token (401 "CSRF check not passed",
+# with a right app password): the cause of "HTTP 401" on the Nextcloud origin, why the app never
+# sends cookies with an app password. With the session's token, the page's own session way works.
+apppw=$(docker exec -u www-data -e NC_PASS="$PASS" "$NAME" php occ user:auth-tokens:add --password-from-env "$ADMIN" 2>/dev/null | tail -n1 | tr -d '\r')
+[ ${#apppw} -ge 20 ] && ok "app password created with occ (user:auth-tokens:add)" || ko "app password: \"$apppw\""
+D="$BASE/remote.php/dav/files/$ADMIN"
+same() { curl -sS -o "$TMP/dav" -w '%{http_code}' -H "Origin: $BASE" -H 'X-Requested-With: XMLHttpRequest' -u "$ADMIN:$apppw" "$@"; }
+code=$(same -X PROPFIND -H 'Depth: 0' "$D/")
+[ "$code" = 207 ] && ok "app password, same origin, no cookies: PROPFIND 207" || ko "app password PROPFIND answered $code"
+code=$(same -X MKCOL "$D/TrianguLair/")
+case "$code" in 201|405) ok "app password: MKCOL ($code)" ;; *) ko "app password MKCOL answered $code" ;; esac
+code=$(same -T "$TMP/m.json" "$D/TrianguLair/.triangulair-test-smoke.bin")
+case "$code" in 201|204) ok "app password: PUT ($code)" ;; *) ko "app password PUT answered $code" ;; esac
+code=$(same -I "$D/TrianguLair/.triangulair-test-smoke.bin")
+[ "$code" = 200 ] && ok "app password: HEAD 200" || ko "app password HEAD answered $code"
+code=$(same -X DELETE "$D/TrianguLair/.triangulair-test-smoke.bin")
+[ "$code" = 204 ] && ok "app password: DELETE 204" || ko "app password DELETE answered $code"
+# A logged-in browser session (its cookies), as in the page inside Nextcloud.
+curl -sS -o /dev/null -c "$TMP/sess" -u "$ADMIN:$PASS" "$BASE/index.php/apps/triangulair/"
+code=$(same -b "$TMP/sess" -T "$TMP/m.json" "$D/TrianguLair/.triangulair-test-cookie.bin")
+if [ "$code" = 401 ]; then
+  ok "app password + session cookie: PUT refused (401, $(grep -o 'CSRF check not passed' "$TMP/dav" | head -n1 || echo 'no message'))"
+else
+  echo "  note app password + session cookie: PUT answered $code (this Nextcloud does not refuse it)"
+fi
+code=$(same -b "$TMP/sess" -X PROPFIND -H 'Depth: 0' "$D/TrianguLair/")
+[ "$code" = 401 ] && echo "  note app password + session cookie: PROPFIND refused too (401)" || echo "  note app password + session cookie: PROPFIND answered $code"
+stoken=$(curl -fsS -b "$TMP/sess" -c "$TMP/sess" -H 'X-Requested-With: XMLHttpRequest' "$BASE/index.php/apps/triangulair/api/v1/config" | jq -r '.user.requestToken // empty')
+code=$(curl -sS -o /dev/null -w '%{http_code}' -b "$TMP/sess" -H "Origin: $BASE" -H 'X-Requested-With: XMLHttpRequest' -H "requesttoken: $stoken" -T "$TMP/m.json" "$D/TrianguLair/.triangulair-test-session.bin")
+case "$code" in 201|204) ok "session cookie + its CSRF token (the page's own way): PUT ($code)" ;; *) ko "session PUT answered $code" ;; esac
+curl -sS -o /dev/null -u "$ADMIN:$apppw" -X DELETE "$D/TrianguLair/.triangulair-test-session.bin" || true
+curl -sS -o /dev/null -u "$ADMIN:$apppw" -X DELETE "$D/TrianguLair/.triangulair-test-cookie.bin" || true
+# After the refusal above, the app password still works without cookies (no lockout).
+code=$(same -X PROPFIND -H 'Depth: 0' "$D/TrianguLair/")
+[ "$code" = 207 ] && ok "app password, no cookies, after the refused cookie request: PROPFIND 207" || ko "app password after refusal answered $code"
 
 # The public link (POST share, with the session's CSRF token).
 token=$(jq -r '.user.requestToken' "$TMP/config.json")

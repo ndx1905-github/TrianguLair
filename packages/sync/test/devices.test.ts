@@ -234,6 +234,25 @@ describe('declare a device lost (rotateKey)', () => {
   });
 });
 
+describe('a device approved by another one (listed before it connects)', () => {
+  it('is listed as not connected until it signs its own entry; deliverKeysTo keeps the routine delivery from it', async () => {
+    const w = new World();
+    const user = makeUser(w, 'alice');
+    const a = addDevice(w, user, { deliverKeysTo: (d) => d.connected });
+    a.engine.putDevice(a.signer.cert, { name: 'Phone' }); // its own entry, as the app writes it
+    await a.engine.sync();
+    const keys = generateDeviceKeys();
+    const cert = issueDeviceCert(user.identity, devicePublicKeys(keys));
+    a.engine.putDevice(cert, { name: 'Laptop' });
+    a.store.putSave({ place: point(2, 'P2') });
+    await a.engine.sync();
+    const listed = a.engine.devices().find((d) => d.cert.device === cert.device);
+    expect(listed).toMatchObject({ name: 'Laptop', connected: false });
+    expect(a.engine.devices().find((d) => d.cert.device === a.signer.keys.id)?.connected).toBe(true);
+    expect(await user.storage.get(keyPath(cert.device))).toBeNull();
+  });
+});
+
 describe('a friend changes identity (theft of their primary device)', () => {
   it('is followed to the new identity at the same certified address, not verified any more', async () => {
     const w = new World();

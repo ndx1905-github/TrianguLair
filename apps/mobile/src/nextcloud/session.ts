@@ -48,7 +48,13 @@ export function sessionFetch(token: () => Promise<string>, refresh: () => Promis
   };
 }
 
-/** WebDAV with an app password (the adapter adds the Authorization header): no cookies. */
+/**
+ * WebDAV with an app password (the adapter adds the Authorization header): no cookies, whatever
+ * the storage type chosen (Nextcloud or plain WebDAV), as soon as the server is this page's origin.
+ * Nextcloud authenticates a request that carries its session cookie by the session and ignores
+ * `Authorization`; its WebDAV then wants the session's CSRF token on every method but GET, HEAD
+ * and OPTIONS, and answers 401 ("CSRF check not passed") without it, however right the password.
+ */
 export function appPasswordFetch(base?: FetchLike): FetchLike {
   const f: FetchLike = base ?? ((i, init) => globalThis.fetch(i, init));
   return (input, init) => f(input, withHeaders({ ...init, credentials: 'omit' }, { 'X-Requested-With': 'XMLHttpRequest' }));

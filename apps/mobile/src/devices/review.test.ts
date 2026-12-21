@@ -207,7 +207,7 @@ describe('review F-03: link + code releases every secret before the comparison',
 });
 
 describe('review F-04: QR "cancel" after approval', () => {
-  it('cancelling the QR transfer after approval does not leave a certified, listed device behind', async () => {
+  it('cancelling the QR transfer after approval hands no key to the device (listed, not connected, removable)', async () => {
     const anna = person('anna');
     await anna.d.ctl.refresh();
     const registered: string[] = [];
@@ -229,11 +229,12 @@ describe('review F-04: QR "cancel" after approval', () => {
     // The user changes their mind (wrong device, the code was pasted from a message…).
     await sender.cancel();
     expect(sender.state.phase).toBe('cancelled');
-    // Nothing was listed: the device is registered only once it fetched its package, so no
-    // publication seals the sharing key to it at keys/<device>.bin.
+    // Listed at the approval (every device shows it, and can remove it), but as not connected: it
+    // never signed its own entry, so no publication seals the sharing key to it at keys/<device>.bin.
     await anna.d.ctl.refresh();
     const id = receiver.deviceKeys.id;
-    expect(anna.d.ctl.devices().map((x) => x.cert.device)).not.toContain(id);
+    expect(registered).toEqual([id]);
+    expect(anna.d.ctl.devices().find((x) => x.cert.device === id)).toMatchObject({ connected: false });
     expect(await anna.storage.get(keyPath(id))).toBeNull();
   });
 });

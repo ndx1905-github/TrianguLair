@@ -232,8 +232,9 @@ describe('link + code', () => {
     expect(sender.state).toMatchObject({ phase: 'request', error: 'phrase-mismatch' });
     await sender.approve({ kind: 'primary' }, lastDigits(w.fingerprint));
     expect(sender.state).toMatchObject({ phase: 'sent', name: 'Anna’s tablet' });
-    // Not listed until the new device has picked its approval up.
-    expect(a.registered).toEqual([]);
+    // Listed at once (shown "not connected yet" on every device until it publishes its own entry).
+    await Promise.resolve();
+    expect(a.registered).toEqual([{ device: receiver.deviceKeys.id, name: 'Anna’s tablet' }]);
     expect(await files(a)).toEqual([slotFiles(slot).approval]);
 
     await receiver.poll();
@@ -360,7 +361,7 @@ describe('link + code', () => {
 });
 
 describe('QR code (side by side)', () => {
-  it('new device shows its code, old device checks the digits, approves and answers; listed once the package is fetched', async () => {
+  it('new device shows its code, old device checks the digits, approves and answers; listed at the approval', async () => {
     const a = await anna();
     const receiver = new QrReceiver(newDeviceDeps(a), 'Anna’s tablet');
     const shown = receiver.state;
@@ -376,7 +377,8 @@ describe('QR code (side by side)', () => {
     await sender.approve({ kind: 'primary' }, lastDigits(shown.fingerprint));
     const sh = sender.state;
     if (sh.phase !== 'showing') throw new Error(sh.phase);
-    expect(a.registered).toEqual([]);
+    await Promise.resolve();
+    expect(a.registered.map((x) => x.name)).toEqual(['Anna’s tablet']);
     expect((await files(a)).length).toBe(1);
     // A reply from another transfer does not open it.
     await receiver.scanned(encodeReply({ slot: newSlot(), ephemeral: ephemeralKeys().publicKey, location: LOCATION }));
@@ -441,7 +443,7 @@ describe('identity move (theft of the primary device)', () => {
 
 describe('declaring a device that may keep the master key (review F-06)', () => {
   it('its own primary mark, or nothing that tells, keeps the plain declaration away', () => {
-    const entry = (id: string, extra: { primary?: boolean } = {}) => ({ cert: { device: id } as never, name: id, added: 1, at: 1, ...extra });
+    const entry = (id: string, extra: { primary?: boolean } = {}) => ({ cert: { device: id } as never, name: id, added: 1, connected: true, at: 1, ...extra });
     const devices = [entry('me'), entry('tablet'), entry('phone', { primary: true })];
     expect(primaryRisk('phone', devices, { id: 'me', primary: false })).toBe('primary');
     // Another device says it keeps the master key: the tablet does not (single primary device).

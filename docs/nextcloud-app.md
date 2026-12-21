@@ -182,6 +182,38 @@ and places as the page inside Nextcloud).
    web app's route (`/index.php/apps/triangulair/web/`), `display: standalone`, with 192 and 512 px icons; the
    service worker's scope is the same route.
 
+## A device paired inside Nextcloud ("Reconnect your storage")
+
+A computer that joins an existing account from the page inside Nextcloud ("I already have a device", then the
+pairing with the phone) receives the keys and the storage settings of the account. If they hold no usable password
+(the folder was set up with the Nextcloud session, or the password is refused), the map shows **Reconnect your
+storage**. The storage form then offers first **Use my Nextcloud account**: Nextcloud's Login Flow opens in this
+browser, one click on **Grant access**, and this device gets an app password of its own. It keeps the folder and
+read address the account already uses (received through the pairing); if the Nextcloud app's own folder setting
+names another folder, the screen offers to point the setting at the account's folder, so that its automatic public
+link is the right one. The user name and app password fields stay below as an advanced fallback.
+
+The device that approved the pairing lists the new device at once (Settings › Devices, on every device), marked
+**Paired — not connected to the storage yet** until the new device has synced once; it can be removed from there
+like any device. My key is delivered by later publications only to devices that signed their own entry (a transfer
+cancelled before the new device picked its package up hands it nothing).
+
+**"HTTP 401" with a right app password on the Nextcloud origin.** On the Nextcloud origin the browser also holds
+Nextcloud's session cookie (and, on YunoHost, the SSO cookie). A WebDAV request that carries it is authenticated by
+the session, not by its `Authorization` header, and Nextcloud refuses every method but GET, HEAD and OPTIONS without
+the session's CSRF token: `401 CSRF check not passed`, whatever the app password. Up to 0.9.0-beta.38 the app left
+cookies out only for storage set up as "Nextcloud"; a folder of this same Nextcloud set up as plain "WebDAV" sent
+them. Every request with an app password to the page's own origin is now sent without cookies (`credentials:
+'omit'`). A refused login shows the user name and the exact address used (never the password), to tell a wrong
+account id (login name vs user id, e.g. with LDAP) or folder at a glance. `nextcloud/tests/smoke.sh` checks both
+cases on a real Nextcloud.
+
+**Safari (macOS and iPhone) groups site data by domain.** Safari › Settings › Privacy › **Manage Website Data**
+lists one entry per registrable domain: `cloud.example.org` and `example.org` (or every app of a YunoHost server on
+subdomains of the same domain) are grouped under `example.org`. Removing that entry erases TrianguLair's data on
+this device (keys, local copy) along with every other site of the domain, and so does "Remove All". Keep the 12
+words, and remove the entry only to start this device over.
+
 ## Hosted guests
 
 A Nextcloud user (the **owner**) can invite someone who has no storage: the guest uses TrianguLair with a space in the

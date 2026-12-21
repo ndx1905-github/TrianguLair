@@ -298,6 +298,8 @@ export class SyncController implements StorageMoveHooks {
       previousSharingKeys: k.previousSharingKeys,
       previousVaultKeys: k.previousVaultKeys,
       device: k.device,
+      // Keys go to a device once it signed its own entry (approved devices are listed at once, F-04).
+      deliverKeysTo: (d) => d.connected,
       ...(write && { storage: write }),
       readAdapter: (loc) => this.readAdapter(loc),
       online: () => this.online,

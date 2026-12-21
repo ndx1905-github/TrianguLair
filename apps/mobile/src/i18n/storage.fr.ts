@@ -212,6 +212,7 @@ export const storageFr: Messages = {
   'storage.test.existing.found': 'Le dossier contient déjà un index TrianguLair.',
 
   'storage.fix.checkAddress': 'Vérifiez l’adresse et que le serveur est en ligne, puis réessayez.',
+  'storage.fix.nextcloudUseAccount': 'Sur ce Nextcloud, « Utiliser mon compte Nextcloud » ci-dessus connecte cet appareil sans rien taper (un clic, « Autoriser l’accès »). L’utilisateur et l’adresse utilisés sont indiqués entre parenthèses.',
   'storage.fix.nextcloudAppPassword': 'Créez un mot de passe d’application dans Nextcloud › Paramètres › Sécurité › Appareils et sessions et collez-le ici. Vérifiez le nom d’utilisateur dans Informations personnelles.',
   'storage.fix.davCredentials': 'Vérifiez l’utilisateur et le mot de passe, et que ce compte peut écrire dans le dossier.',
   'storage.fix.s3Keys': 'Vérifiez l’ID de clé, la clé secrète et la région.',
