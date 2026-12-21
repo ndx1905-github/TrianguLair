@@ -243,7 +243,9 @@ owner() { curl -sS -u "$ADMIN:$PASS" -b "$TMP/jar2" -c "$TMP/jar2" -H "requestto
 anon() { curl -sS -H 'Content-Type: application/json' "$@"; }
 code=$(owner -o /dev/null -w '%{http_code}' -X POST -d '{"label":"Sam"}' "$API/hosting/invites")
 [ "$code" = 403 ] && ok "hosting: off by default (403)" || ko "hosting: off by default answered $code"
-occ config:app:set triangulair hosting_enabled --value=yes >/dev/null
+# Through the administrator's setting (the web server's app config cache sees it at once; occ may not).
+owner -X PUT -d '{"enabled":true,"defaultQuotaMb":100}' "$API/hosting/admin" -o "$TMP/adm.json"
+check "admin: hosting allowed" jq -e '.settings.enabled == true and .settings.defaultQuota == 104857600' "$TMP/adm.json"
 owner -X POST -d '{"label":"Sam","days":7}' "$API/hosting/invites" -o "$TMP/inv.json"
 invite_url=$(jq -r '.invite.url // empty' "$TMP/inv.json")
 itok="${invite_url#*#}"
@@ -318,7 +320,7 @@ code=$(curl -sS -o /dev/null -w '%{http_code}' -H "$T" "$H/files/index.json")
 [ "$code" = 401 ] && ok "revoked: the token is refused (401)" || ko "revoked: token answered $code"
 code=$(curl -sS -o /dev/null -w '%{http_code}' "$H/pub/index.json")
 [ "$code" = 404 ] && ok "revoked: nothing public left (404)" || ko "revoked: public read answered $code"
-occ config:app:set triangulair hosting_enabled --value=no >/dev/null
+owner -X PUT -d '{"enabled":false}' "$API/hosting/admin" -o /dev/null
 
 # Clean removal.
 occ app:disable triangulair >/dev/null
