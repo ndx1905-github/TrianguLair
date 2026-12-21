@@ -1,4 +1,5 @@
 import type { Messages } from './core';
+import { sheetFr } from './sheet.fr';
 import { firstLaunchFr } from './firstLaunch.fr';
 import { frFiltersTags } from './filtersTags.fr';
 import { zonesListsFr } from './zonesLists.fr';
@@ -112,7 +113,7 @@ export const fr: Messages = {
   'osm.fixtureMode': 'Mode démo : les réponses OpenStreetMap viennent de données d’exemple intégrées.',
 
   'status.none': 'Sans statut',
-  'status.to_try': 'À tester',
+  'status.to_try': 'Pas encore testé',
   'status.tried': 'Testé',
   'status.favorite': 'Coup de cœur',
   'price.none': '—',
@@ -496,4 +497,6 @@ export const fr: Messages = {
   ...frFiltersTags,
   // Linking to OpenStreetMap in bulk, the review, my name for a place, cuisine sub-tags.
   ...osmLinkFr,
+  // The simple and detailed place form, the spreadsheet export and re-import.
+  ...sheetFr,
 };

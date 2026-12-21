@@ -27,6 +27,8 @@ export interface MapPin extends LatLon {
   greyed: boolean;
   /** Maybe closed: small grey cross on the pin (spec "Pins" > "Statuses"). */
   maybeClosed?: boolean;
+  /** My place, not tested yet: a small dashed badge (spec "Simple and detailed form"). */
+  notTested?: boolean;
   /** Zone badge: a rounded square without a tip, centred on the point (spec "Zones"). */
   badge?: boolean;
   /** Friends shown who saved it: their coloured dots at the head's top right (spec "Pins" > "Whose map"). */

@@ -15,7 +15,8 @@ import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { osmClient } from '../osm/client';
 import { classifyOsmError } from '../osm/errors';
-import { cardInfo } from '../places/card';
+import { cardInfo, officialStars } from '../places/card';
+import { useDetailedForm } from '../places/formMode';
 import { shownPlaceName } from '../places/names';
 import { useNameDisplay } from '../places/useNames';
 import { placeInfoOf } from '../places/model';
@@ -108,10 +109,16 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
   useEffect(() => setComment(save?.comment ?? ''), [save?.id, save?.comment]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [mode, setMode] = useState<CardMode>('read');
+  // The simple form (places/formMode.ts): "More details" shows every field for this place.
+  const detailed = useDetailedForm();
+  const [expanded, setExpanded] = useState(false);
+  const full = detailed || expanded;
+  const inLists = useMemo(() => (save ? repo.listsContaining(save.id).length > 0 : false), [repo, save, version]);
   // "Link to OpenStreetMap…": picked by hand (osmLink/ManualLink.tsx), for the place shown.
   const [manualFor, setManualFor] = useState<string | null>(null);
   useEffect(() => {
     setMode('read');
+    setExpanded(false);
     setConfirmDelete(false);
     setPhotoCopy(null);
   }, [placeId]);
@@ -302,6 +309,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
 
   const tagsById = new Map(tags.map((x) => [x.id, x]));
   const myTags = (fields?.tagIds ?? []).map((id) => tagsById.get(id)).filter((x): x is (typeof tags)[number] => !!x);
+  const stars = officialStars(place.osmTags);
   const toneColor = card.opening?.tone === 'open' ? c.open : card.opening?.tone === 'closed' ? c.closed : c.textMuted;
 
   return (
@@ -367,20 +375,38 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
       {/* Everyone's comments first, right under the name (mine, then each friend's). */}
       <CommentsSection placeId={placeId} myComment={save?.comment ?? ''} myLang={save?.commentLang ?? null} friendTags={!save && friendSaves.length > 1} />
 
-      {save && (save.status || save.rating !== null) ? (
+      {/* Only what exists: ♥, "Not tested yet", my rating and price level ("tested" is the default, not shown). */}
+      {save && (save.status === 'favorite' || save.status === 'to_try' || save.rating !== null || save.priceLevel !== null || (full && save.status === 'tried')) ? (
         <View style={styles.summary} testID="card-summary">
-          {save.status ? (
-            <Text style={[styles.summaryText, { color: c.text }]} maxFontSizeMultiplier={2}>
-              {t(`status.${save.status}`)}
+          {save.status === 'favorite' ? (
+            <Text style={[styles.summaryText, { color: c.text }]} maxFontSizeMultiplier={2} testID="card-favorite">
+              {`♥ ${t('status.favorite')}`}
             </Text>
           ) : null}
-          {save.status && save.rating !== null ? (
-            <Text style={{ color: c.textMuted }} maxFontSizeMultiplier={2}>
-              ·
+          {save.status === 'to_try' ? (
+            <View style={[styles.badge, { borderColor: c.border, backgroundColor: c.surfaceAlt }]} testID="card-not-tested">
+              <Text style={{ color: c.text, fontSize: 13, fontWeight: '600' }} maxFontSizeMultiplier={2}>
+                {t('status.to_try')}
+              </Text>
+            </View>
+          ) : null}
+          {full && save.status === 'tried' ? (
+            <Text style={[styles.summaryText, { color: c.text }]} maxFontSizeMultiplier={2}>
+              {t('status.tried')}
             </Text>
           ) : null}
           {save.rating !== null ? <RatingBadge value={save.rating} testID="card-my-rating" /> : null}
+          {save.priceLevel !== null ? (
+            <Text style={{ color: c.textMuted, fontSize: 15 }} maxFontSizeMultiplier={2} testID="card-my-price">
+              {'€'.repeat(save.priceLevel)}
+            </Text>
+          ) : null}
         </View>
+      ) : null}
+      {stars !== null ? (
+        <Text style={[styles.line, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="card-official-stars" accessibilityLabel={t('card.officialStarsA11y', { count: stars })}>
+          {`${'★'.repeat(stars)} ${t('card.officialStars')}`}
+        </Text>
       ) : null}
 
       {manage ? (
@@ -488,7 +514,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
 
           <FriendsSection placeId={placeId} />
           <CommunitySection placeId={placeId} />
-          {save && <MyPlaceInMaps placeId={placeId} />}
+          {save && <MyPlaceInMaps placeId={placeId} onlyIfLinked={!full} />}
 
           {fields && (
             <>
@@ -496,6 +522,9 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
                 value={fields}
                 tags={tags}
                 onChange={apply}
+                expanded={expanded}
+                onExpand={() => setExpanded(true)}
+                inLists={inLists}
                 onCommentCommit={(text) => {
                   // Typing only updates the field; the comment is saved when the field is left.
                   if (!save || text === save.comment) return;
@@ -521,7 +550,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
                   <Button kind="secondary" label={t('closure.report')} onPress={() => resolveClosure(place, 'closed', mutate)} testID="closure-report" />
                 )}
               </View>
-              {save && <ListsSection placeId={placeId} save={save} />}
+              {save && <ListsSection placeId={placeId} save={save} onlyIfIn={!full} />}
               <View style={{ marginTop: 20 }}>
                 {confirmDelete ? (
                   <View style={{ gap: 8 }}>
@@ -677,6 +706,7 @@ const styles = StyleSheet.create({
   modeBtn: { minHeight: 44, borderRadius: 22, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
   summary: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 },
   summaryText: { fontSize: 15, fontWeight: '600' },
+  badge: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
   opening: { fontSize: 15, fontWeight: '700', marginTop: 10 },
   line: { fontSize: 15, marginTop: 6 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },

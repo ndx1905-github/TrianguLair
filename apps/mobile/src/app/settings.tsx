@@ -32,6 +32,7 @@ import { TranslationSettings } from '../translation/TranslationSettings';
 import { BaseMapSettings } from '../components/map/BaseMapSettings';
 import { MyContentSection } from '../privacy/SettingsSection';
 import { OsmLinkSettings } from '../osmLink/OsmLinkSettings';
+import { FormModeSetting } from '../places/FormModeSetting';
 import { BrowserStorageSection } from '../pwa/BrowserStorageSection';
 import { VersionSection } from '../pwa/VersionSection';
 import { LinkOriginSection } from '../links/LinkOriginSection';
@@ -169,6 +170,7 @@ function SettingsScreen() {
             <Muted>{t('settings.friendsHelp')}</Muted>
             <Button label={t('inviting.title')} onPress={() => router.push('/invite')} testID="settings-invite" />
             <Button kind="secondary" label={t('contacts.open')} onPress={() => router.push('/contacts')} testID="settings-contacts" />
+            <Button kind="secondary" label={t('open.haveLink')} onPress={() => router.push('/open')} testID="settings-open-link" />
             {LINK_ORIGIN_EDITABLE && <LinkOriginSection />}
           </Section>
 
@@ -289,6 +291,7 @@ function SettingsScreen() {
             <Button kind="secondary" label={t('settings.devices')} onPress={() => router.push('/devices')} testID="settings-devices" />
           </Section>
 
+          <FormModeSetting />
           <OsmLinkSettings />
           <BaseMapSettings />
           <PhotoSettings />

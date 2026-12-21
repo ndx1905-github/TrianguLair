@@ -68,6 +68,7 @@ export function buildPin(
     faded: false,
     greyed,
     ...(facts.status === 'maybe_closed' ? { maybeClosed: true } : {}),
+    ...(facts.mine && facts.saveStatus === 'to_try' ? { notTested: true } : {}),
     ...(colorOf && facts.friendIds?.length ? { dots: pinDots(facts.friendIds, colorOf) } : {}),
   };
 }

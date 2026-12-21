@@ -4,6 +4,11 @@ Thanks for helping! TrianguLair is an app to save your favorite places on a map 
 everything encrypted. This is its **first beta**: it has never been used on a real phone before, so things will break.
 That is exactly what we want to find out.
 
+> **Native apps are not distributed for now.** The installable web app is the reference version: open its address
+> on the phone and add it to the home screen ([self-host-web.md](self-host-web.md#5-install-the-app-on-a-phone)), or
+> use the Nextcloud app ([nextcloud-app.md](nextcloud-app.md)). Releases no longer include an APK or an .ipa; the
+> Android and iPhone sections below are kept for older betas only.
+
 Before you start:
 
 - **Keep a copy of anything you care about.** In the app: list view (the list icon) › *Import and export* ›

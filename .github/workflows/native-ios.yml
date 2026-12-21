@@ -1,6 +1,8 @@
 name: Native iOS build
 
-# Manual only (plus version tags): macOS minutes are scarce on a private repo
+# Not maintained: native apps are not distributed for now (the installable web app is the reference
+# version; release.yml no longer builds an .ipa). Kept for manual experiments only.
+# Manual only: macOS minutes are scarce on a private repo
 # (GitHub bills them 10x, ~200 macOS minutes/month on the free plan).
 # Actions › "Native iOS build" › Run workflow. See docs/run-on-iphone.md.
 on:
@@ -21,26 +23,6 @@ on:
         default: ''
       xcode:
         description: 'Xcode version to select, e.g. 26.1 (empty: newest stable on the runner)'
-        type: string
-        required: false
-        default: ''
-  push:
-    tags: ['v*']
-  # Called by release.yml, which builds the sideloadable .ipa with the defaults.
-  workflow_call:
-    inputs:
-      build:
-        description: 'What to build: ipa, simulator or both'
-        type: string
-        required: false
-        default: ipa
-      bundle_id:
-        description: 'Bundle identifier (empty: org.triangulair.app.dev)'
-        type: string
-        required: false
-        default: ''
-      xcode:
-        description: 'Xcode version to select (empty: newest stable on the runner)'
         type: string
         required: false
         default: ''
