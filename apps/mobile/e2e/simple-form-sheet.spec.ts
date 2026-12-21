@@ -134,3 +134,52 @@ test('spreadsheet: export, edit comments in the file, re-import with a preview, 
   card = await openRow(page, BAKERY);
   await expect(card.getByTestId('card-my-comment')).toContainText('Escargot pistache-chocolat.');
 });
+
+test('spreadsheet: comment language and versions in other languages, possibly outdated versions, invalid codes', async ({ page }, testInfo) => {
+  await page.goto(autostart('/sheet'));
+  await expect(page.getByTestId('sheet-screen')).toBeVisible();
+  // The language column and one column per app language, to fill.
+  const download = page.waitForEvent('download');
+  await page.getByTestId('sheet-export-xlsx').click();
+  const sheet = sheetOf(new Uint8Array(await readFile(await (await download).path())));
+  for (const h of ['comment_lang', 'comment (en)', 'comment (fr)']) expect(sheet.xml).toContain(`>${h}<`);
+
+  const reimport = async (name: string, csv: string) => {
+    const file = testInfo.outputPath(name);
+    await writeFile(file, csv);
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByTestId('sheet-pick').click();
+    await (await chooser).setFiles(file);
+    await expect(page.getByTestId('sheet-preview')).toBeVisible();
+  };
+
+  // French headers, a version in English, an invalid column and an invalid code.
+  await reimport(
+    'langs.csv',
+    `id,comment,langue du commentaire,commentaire (en),comment (english)\n${demo(1)},Escargot pistache-chocolat.,fr,Pistachio-chocolate escargot.,x\n${demo(6)},Oysters on Sunday morning.,not a code,,\n`,
+  );
+  await expect(page.getByTestId('sheet-preview-counts')).toContainText('Changed: 1');
+  const warnings = page.getByTestId('sheet-warnings');
+  await expect(warnings).toContainText('Column "comment (english)" ignored');
+  await expect(warnings).toContainText('Row 3: language "not a code" ignored');
+  const bakery = page.getByTestId(`sheet-row-${BAKERY}`);
+  await expect(bakery.getByTestId('sheet-change-commentLang')).toHaveText('Comment language: (empty) → fr');
+  await expect(bakery.getByTestId('sheet-change-translation-en')).toHaveText('Comment (en): (empty) → Pistachio-chocolate escargot.');
+  await page.getByTestId('sheet-apply').click();
+  await expect(page.getByTestId('sheet-message')).toHaveText('1 place updated.');
+
+  // The comment changes in the file, not its English version: marked possibly outdated.
+  await reimport('outdated.csv', `id,comment,comment (en)\n${demo(1)},"Escargot pistache-chocolat, servi tiède.",Pistachio-chocolate escargot.\n`);
+  await expect(bakery.getByTestId('sheet-change-comment')).toBeVisible();
+  await expect(bakery.getByTestId('sheet-change-translation-en')).toHaveText('Comment (en): possibly outdated, the comment changed but not this version');
+  await page.getByTestId('sheet-apply').click();
+  await expect(page.getByTestId('sheet-message')).toHaveText('1 place updated.');
+  await savedOnDevice(page);
+
+  // Exported again: the language and the version are in the file.
+  const csvDownload = page.waitForEvent('download');
+  await page.getByTestId('sheet-export-csv').click();
+  const csv = await readFile(await (await csvDownload).path(), 'utf8');
+  expect(csv).toContain('comment_lang,comment (en),comment (fr)');
+  expect(csv).toContain('"Escargot pistache-chocolat, servi tiède.",fr,Pistachio-chocolate escargot.,');
+});

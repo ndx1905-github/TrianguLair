@@ -10,7 +10,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { strToU8 } from 'fflate';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { applySheet, diffSheet, readSheet, sheetCsv, sheetFileName, sheetXlsx, undoSheet, XLSX_MIME, type SheetDiff, type SheetUndo } from '@triangulair/import';
+import { applySheet, diffSheet, readSheet, sheetCsv, sheetFileName, sheetXlsx, undoSheet, XLSX_MIME, type SheetChange, type SheetDiff, type SheetUndo, type SheetWarning } from '@triangulair/import';
+import { MAX_COMMENT_TRANSLATIONS } from '@triangulair/data';
 
 import { DataGate } from '../components/DataGate';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -23,6 +24,7 @@ import { useFactsLookup, useTags } from '../data/usePlaces';
 import { useLayout } from '../hooks/useLayout';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
+import { SUPPORTED_LOCALES } from '../i18n/core';
 import { pickImportFile, saveExportFile } from '../importExport/files';
 import { UNDO_DAYS } from '../importExport/logic';
 import { expandTagSelection, isFilterActive, matchPlace } from '../places/filters';
@@ -96,7 +98,7 @@ function SheetScreen() {
     }
     try {
       const name = sheetFileName(kind);
-      const opts = { placeIds: ids, detailed };
+      const opts = { placeIds: ids, detailed, langs: SUPPORTED_LOCALES };
       // CSV: a byte order mark, so that Excel reads it as UTF-8.
       if (kind === 'xlsx') await saveExportFile(name, sheetXlsx(repo, opts), XLSX_MIME, t('sheet.title'));
       else await saveExportFile(name, `\uFEFF${sheetCsv(repo, opts)}`, 'text/csv', t('sheet.title'));
@@ -138,12 +140,22 @@ function SheetScreen() {
   };
 
   const value = (s: string) => (s ? short(s) : t('sheet.empty'));
+  const changeText = (ch: SheetChange) =>
+    ch.outdated
+      ? t('sheet.outdated', { lang: ch.lang ?? '' })
+      : t('sheet.change', { field: ch.field === 'translation' ? t('sheet.field.translation', { lang: ch.lang ?? '' }) : t(`sheet.field.${ch.field}`), before: value(ch.before), after: value(ch.after) });
+  const warningText = (w: SheetWarning) => t(`sheet.warn.${w.kind}`, { value: w.value, row: w.row ?? 0, max: MAX_COMMENT_TRANSLATIONS });
 
   const body = preview ? (
     <View style={{ gap: 12 }} testID="sheet-preview">
       <Text style={[styles.small, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="sheet-preview-counts">
         {t('sheet.preview.counts', { changed: preview.diff.updates.length, unchanged: preview.diff.unchanged, created: preview.diff.newRows.length, skipped: preview.diff.skipped.length })}
       </Text>
+      {preview.diff.warnings.length > 0 && (
+        <Banner tone="warning" testID="sheet-warnings">
+          {preview.diff.warnings.slice(0, 20).map(warningText).join('\n')}
+        </Banner>
+      )}
       {preview.diff.updates.length === 0 && preview.diff.newRows.length === 0 ? <Banner testID="sheet-preview-none">{t('sheet.preview.none')}</Banner> : null}
       {preview.diff.updates.length > 0 && (
         <View style={styles.row}>
@@ -171,11 +183,14 @@ function SheetScreen() {
             <Text style={{ color: c.text, fontWeight: '700', fontSize: 15 }} maxFontSizeMultiplier={2}>
               {`${on ? '☑' : '☐'} ${u.name}`}
             </Text>
-            {u.changes.map((ch) => (
-              <Text key={ch.field} style={[styles.small, { color: c.text }]} maxFontSizeMultiplier={2} testID={`sheet-change-${ch.field}`}>
-                {t('sheet.change', { field: t(`sheet.field.${ch.field}`), before: value(ch.before), after: value(ch.after) })}
-              </Text>
-            ))}
+            {u.changes.map((ch) => {
+              const id = `${ch.field}${ch.lang ? `-${ch.lang}` : ''}`;
+              return (
+                <Text key={id} style={[styles.small, { color: ch.outdated ? c.textMuted : c.text }]} maxFontSizeMultiplier={2} testID={`sheet-change-${id}`}>
+                  {changeText(ch)}
+                </Text>
+              );
+            })}
           </Pressable>
         );
       })}

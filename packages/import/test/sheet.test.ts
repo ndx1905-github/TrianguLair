@@ -65,7 +65,7 @@ describe('spreadsheet export', () => {
   it('writes the simple columns, and the detailed ones on demand', () => {
     const { store, osm } = seed();
     const simple = sheetRows(store.repo);
-    expect(simple.columns).toEqual(['id', 'name', 'custom_name', 'category', 'tags', 'comment', 'favorite', 'not_tested', 'address', 'latitude', 'longitude', 'osm_url', 'existence', 'created_at', 'updated_at']);
+    expect(simple.columns).toEqual(['id', 'name', 'custom_name', 'category', 'tags', 'comment', 'comment_lang', 'comment (en)', 'comment (fr)', 'favorite', 'not_tested', 'address', 'latitude', 'longitude', 'osm_url', 'existence', 'created_at', 'updated_at']);
     const detailed = sheetRows(store.repo, { detailed: true });
     expect(detailed.columns).toContain('rating');
     expect(detailed.columns).toContain('price');
@@ -107,7 +107,7 @@ describe('spreadsheet export', () => {
   it('a CSV with the same columns', () => {
     const { store } = seed();
     const csv = sheetCsv(store.repo);
-    expect(csv.split('\r\n')[0]).toBe('id,name,custom_name,category,tags,comment,favorite,not_tested,address,latitude,longitude,osm_url,existence,created_at,updated_at');
+    expect(csv.split('\r\n')[0]).toBe('id,name,custom_name,category,tags,comment,comment_lang,comment (en),comment (fr),favorite,not_tested,address,latitude,longitude,osm_url,existence,created_at,updated_at');
   });
 
   it('column names', () => {
@@ -135,6 +135,104 @@ describe('tag paths', () => {
     const tags = store.repo.tags();
     expect(resolveTagPaths(splitTagCell('Restaurant › Thai food; pub'), tags)).toEqual([thai, bar]);
     expect(resolveTagPaths(splitTagCell('Thaïe'), tags)).toEqual([thai]);
+  });
+});
+
+describe('comment languages in the spreadsheet', () => {
+  function seedLangs() {
+    const { store, osm, local, plain } = seed();
+    store.updateSave(osm, { commentLang: 'th', commentTr: { en: 'Wide noodles', de: 'Breite Nudeln' } });
+    return { store, osm, local, plain };
+  }
+
+  it('exports the language, the versions present and the app languages (empty, to fill)', () => {
+    const { store, osm, plain } = seedLangs();
+    const { columns, rows } = sheetRows(store.repo);
+    expect(columns.slice(5, 10)).toEqual(['comment', 'comment_lang', 'comment (de)', 'comment (en)', 'comment (fr)']);
+    const row = (id: string) => Object.fromEntries(columns.map((c, i) => [c, rows.find((r) => r[0] === id)![i]]));
+    expect(row(osm)).toMatchObject({ comment_lang: 'th', 'comment (de)': 'Breite Nudeln', 'comment (en)': 'Wide noodles', 'comment (fr)': '' });
+    expect(row(plain)).toMatchObject({ comment_lang: '', 'comment (de)': '', 'comment (en)': '' });
+    // Only the chosen places' languages; other app languages on demand.
+    expect(sheetRows(store.repo, { placeIds: [plain], langs: ['es'] }).columns.filter((c) => c.startsWith('comment ('))).toEqual(['comment (es)']);
+  });
+
+  it('reads language headers and aliases; ignores invalid codes with a warning', () => {
+    const t = readSheet(strToU8('id,Langue du commentaire,Commentaire (FR),comment_en,comment (english),comment visibility,translation (pt-br)\nx,fr,a,b,c,d,e\n'));
+    expect(t.columns.comment_lang).toBe(1);
+    expect(t.translations).toEqual({ fr: 2, en: 3, 'pt-BR': 6 });
+    expect(t.warnings).toEqual([{ kind: 'langColumn', value: 'comment (english)' }]);
+    expect(t.extra).toEqual(['comment visibility']);
+    expect(readSheet(strToU8('id,lang\nx,fr\n')).columns.comment_lang).toBe(1);
+  });
+
+  it('sets the language, sets/replaces/clears versions, marks unchanged versions outdated, undoes it all', () => {
+    const { store, osm, plain } = seedLangs();
+    const g = grid(sheetXlsx(store.repo));
+    g.set(osm, 'comment', 'Pad see ew, extra spicy');
+    g.set(osm, 'comment (de)', '');
+    g.set(osm, 'comment (fr)', 'Nouilles larges, très épicées');
+    g.set(plain, 'comment', 'Croissants');
+    g.set(plain, 'comment_lang', 'FR');
+    g.set(plain, 'comment (en)', 'Croissants (great)');
+    const diff = diffSheet(store.repo, readSheet(g.bytes()));
+    expect(diff.warnings).toEqual([]);
+    const o = diff.updates.find((u) => u.placeId === osm)!;
+    expect(o.changes).toEqual([
+      { field: 'comment', before: 'Pad see ew', after: 'Pad see ew, extra spicy' },
+      { field: 'translation', lang: 'de', before: 'Breite Nudeln', after: '' },
+      { field: 'translation', lang: 'fr', before: '', after: 'Nouilles larges, très épicées' },
+      { field: 'translation', lang: 'en', before: 'Wide noodles', after: 'Wide noodles', outdated: true },
+    ]);
+    const p = diff.updates.find((u) => u.placeId === plain)!;
+    expect(p.changes.map((c) => [c.field, c.lang ?? null, c.after])).toEqual([
+      ['comment', null, 'Croissants'],
+      ['commentLang', null, 'fr'],
+      ['translation', 'en', 'Croissants (great)'],
+    ]);
+
+    const undo = applySheet(store, diff);
+    const s = store.repo.getMySaveForPlace(osm)!;
+    expect(s.commentTr).toEqual({ en: 'Wide noodles', fr: 'Nouilles larges, très épicées' });
+    expect(s.commentTrOutdated).toEqual(['en']);
+    expect(store.repo.getMySaveForPlace(plain)).toMatchObject({ commentLang: 'fr', commentTr: { en: 'Croissants (great)' }, commentTrOutdated: [] });
+    // Exported again and re-imported as is: nothing to change (the mark is not set twice).
+    const again = diffSheet(store.repo, readSheet(sheetXlsx(store.repo)));
+    expect(again.updates).toEqual([]);
+
+    undoSheet(store, undo);
+    expect(store.repo.getMySaveForPlace(osm)).toMatchObject({ comment: 'Pad see ew', commentLang: 'th', commentTr: { en: 'Wide noodles', de: 'Breite Nudeln' }, commentTrOutdated: [] });
+    expect(store.repo.getMySaveForPlace(plain)).toMatchObject({ comment: '', commentLang: null, commentTr: {} });
+  });
+
+  it('a version written in the file is not outdated; invalid codes and too long versions are ignored with a warning', () => {
+    const { store, osm } = seedLangs();
+    const g = grid(sheetXlsx(store.repo));
+    g.set(osm, 'comment', 'Pad see ew, extra spicy');
+    g.set(osm, 'comment (en)', 'Wide noodles, extra spicy');
+    g.set(osm, 'comment (de)', 'x'.repeat(6000));
+    g.set(osm, 'comment_lang', 'thai food');
+    const diff = diffSheet(store.repo, readSheet(g.bytes()));
+    expect(diff.warnings).toEqual([
+      { kind: 'lang', value: 'thai food', row: 2 },
+      { kind: 'tooLong', value: 'de', row: 2 },
+    ]);
+    const o = diff.updates.find((u) => u.placeId === osm)!;
+    expect(o.changes.map((c) => [c.field, c.lang ?? null, !!c.outdated])).toEqual([
+      ['comment', null, false],
+      ['translation', 'en', false],
+      ['translation', 'de', true],
+    ]);
+    applySheet(store, diff);
+    expect(store.repo.getMySaveForPlace(osm)).toMatchObject({ commentLang: 'th', commentTr: { en: 'Wide noodles, extra spicy', de: 'Breite Nudeln' }, commentTrOutdated: ['de'] });
+  });
+
+  it('new rows carry their language and versions', () => {
+    const { store } = seed();
+    const csv = 'id,name,latitude,longitude,comment,comment_lang,comment (en)\n,Café X,48.8,2.3,Très bon café,fr,Very good coffee\n';
+    const diff = diffSheet(store.repo, readSheet(strToU8(csv)));
+    expect(diff.newRows[0]).toMatchObject({ commentLang: 'fr', commentTr: { en: 'Very good coffee' } });
+    const undo = applySheet(store, diff, { newRows: new Set([2]), newId: () => 'cafexxx1' });
+    expect(store.repo.getMySaveForPlace(undo.created[0]!)).toMatchObject({ commentLang: 'fr', commentTr: { en: 'Very good coffee' } });
   });
 });
 

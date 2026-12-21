@@ -7,6 +7,9 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Spreadsheet: comment languages**: the export has a `comment_lang` column (the comment's language code: fr, en…) and one `comment (xx)` column per language of my versions of the comment, plus the app's languages, empty to fill. Re-importing sets the language and sets, replaces or clears each version, shown per field in the preview; a version left unchanged while the comment changed is marked "possibly outdated" (a new, backward-compatible mark on the version). Invalid language codes are ignored with a warning.
+- **iPhone link card**: while the "Already installed TrianguLair?" card is shown, the secret part of the link (after "#") is no longer in the address bar; "Copy the link" still copies the full link and "continue here" still opens it.
+
 ## [0.9.0-beta.37] - 2026-12-21
 
 The installable web app is now the reference version (no native builds). Host guests on your Nextcloud, install full screen on a computer, simpler place form, spreadsheet export/re-import, bilingual tags with a tidy-up assistant, fewer false closures, check links to Google Maps and OpenStreetMap.

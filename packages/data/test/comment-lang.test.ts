@@ -78,6 +78,29 @@ describe('comment language and versions on my save', () => {
     expect(s.repo.dumpOwnData()).toBe(dump);
   });
 
+  it('marks versions possibly outdated; writing a version clears its mark; only existing versions', () => {
+    const s = openStore();
+    s.putSave({ place: osmPoint(1, 'Napoli', 48.85, 2.35), comment: 'Super pizza', commentLang: 'fr', commentTr: { en: 'Great pizza', de: 'Tolle Pizza' } });
+    expect(s.repo.getSave(s.saveId(P1))!.commentTrOutdated).toEqual([]);
+    s.updateSave(P1, { comment: 'Super pizza, pâte fine', commentTrOutdated: { EN: true, de: true, it: true } });
+    expect(saveEntry(s.doc, P1)!.get('tro:en')).toBe(true);
+    expect(saveEntry(s.doc, P1)!.has('tro:it')).toBe(false);
+    expect(s.repo.getSave(s.saveId(P1))!.commentTrOutdated).toEqual(['de', 'en']);
+    expect(readSave(s.doc, P1, ME)!.save.commentTrOutdated).toEqual(['de', 'en']);
+    const dump = s.repo.dumpOwnData();
+    s.reproject();
+    expect(s.repo.dumpOwnData()).toBe(dump);
+    s.updateSave(P1, { commentTr: { en: 'Great pizza, thin crust' } });
+    expect(s.repo.getSave(s.saveId(P1))!.commentTrOutdated).toEqual(['de']);
+    s.updateSave(P1, { commentTr: { de: null } });
+    expect(saveEntry(s.doc, P1)!.has('tro:de')).toBe(false);
+    s.updateSave(P1, { commentTr: { en: 'Pizza' }, commentTrOutdated: { en: true } });
+    expect(s.repo.getSave(s.saveId(P1))!.commentTrOutdated).toEqual(['en']);
+    s.updateSave(P1, { commentTrOutdated: { en: false } });
+    expect(s.repo.getSave(s.saveId(P1))!.commentTrOutdated).toEqual([]);
+    expect(() => s.updateSave(P1, { commentTrOutdated: { 'bad tag': true } })).toThrow(TypeError);
+  });
+
   it('refuses bad tags, too long texts and too many languages, and writes nothing', () => {
     const s = openStore();
     expect(() => s.putSave({ place: osmPoint(9, 'X', 1, 1), commentLang: 'french' })).toThrow(/language/);
@@ -169,7 +192,7 @@ describe('migration to schema 5 (comment language)', () => {
     const file = join(dir, 'v4.db');
     const s = DataStore.open({ driver: new NodeSqliteDriver(file), meId: ME, actor: hexActor(7) });
     s.putSave({ place: osmPoint(1, 'Napoli', 48.85, 2.35), comment: 'Super', commentLang: 'fr', commentTr: { en: 'Great' } });
-    s.repo.db.exec(`ALTER TABLE saves DROP COLUMN comment_lang; ALTER TABLE saves DROP COLUMN comment_tr; ALTER TABLE saves DROP COLUMN custom_name; ALTER TABLE media DROP COLUMN lat; ALTER TABLE media DROP COLUMN lon; ALTER TABLE media DROP COLUMN taken_at; ALTER TABLE media DROP COLUMN private; ALTER TABLE saves DROP COLUMN osm_absent_at; ALTER TABLE saves DROP COLUMN seen_open_at; ALTER TABLE tags DROP COLUMN labels; PRAGMA user_version = 4`);
+    s.repo.db.exec(`ALTER TABLE saves DROP COLUMN comment_lang; ALTER TABLE saves DROP COLUMN comment_tr; ALTER TABLE saves DROP COLUMN custom_name; ALTER TABLE media DROP COLUMN lat; ALTER TABLE media DROP COLUMN lon; ALTER TABLE media DROP COLUMN taken_at; ALTER TABLE media DROP COLUMN private; ALTER TABLE saves DROP COLUMN osm_absent_at; ALTER TABLE saves DROP COLUMN seen_open_at; ALTER TABLE tags DROP COLUMN labels; ALTER TABLE saves DROP COLUMN comment_tr_outdated; PRAGMA user_version = 4`);
     s.repo.db.run(`UPDATE meta SET value = '4' WHERE key = 'projection_version'`);
     s.close();
     const r = DataStore.open({ driver: new NodeSqliteDriver(file), meId: ME, actor: hexActor(7) });
