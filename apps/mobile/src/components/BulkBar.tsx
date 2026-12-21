@@ -20,6 +20,7 @@ import type { AppTag } from '../places/model';
 import { useAppState } from '../state/AppState';
 import { BulkToMap, useWritableMaps } from '../community/BulkToMap';
 import { TagPicker } from './TagPicker';
+import { handSelectionToSheet } from '../sheet/scope';
 import { Button, Pill, Segmented } from './ui';
 
 type Panel = 'none' | 'delete' | 'list' | 'tag' | 'status' | 'community';
@@ -187,6 +188,17 @@ export function BulkBar({
           }}
           disabled={disabled}
           testID="bulk-osm-link"
+        />
+        <Button
+          kind="secondary"
+          label={t('sheet.bulk')}
+          onPress={() => {
+            handSelectionToSheet(mine);
+            router.push('/sheet');
+            onDone(null);
+          }}
+          disabled={disabled}
+          testID="bulk-sheet"
         />
         {communityMaps.length > 0 && (
           <Button kind="secondary" label={t('community.bulk.button')} onPress={() => toggle('community')} disabled={disabled} testID="bulk-community" />

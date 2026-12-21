@@ -231,7 +231,7 @@ export const contactsFr: Messages = {
   'friend.scanTitle': 'Scanner son code',
   'friend.scanHelp': 'Visez le code affiché sur l’écran de votre ami : son invitation, ou sa réponse à la vôtre.',
   'friend.scanNote': 'Scanner un code en face à face ajoute la personne tout de suite, marquée « vérifiée » : vous lisez sa clé sur son propre écran.',
-  'friend.pasteMenu': 'Coller un lien reçu',
+  'friend.pasteMenu': 'J’ai un lien',
   'friend.pendingTitle': 'Invitations envoyées',
   'friend.other': 'Autres moyens',
   'friend.empty': 'Pas encore d’amis. Touchez « Ajouter un ami » : montrez-lui votre code, ou envoyez-lui le lien.',

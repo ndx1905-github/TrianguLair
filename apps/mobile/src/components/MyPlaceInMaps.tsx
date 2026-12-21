@@ -35,7 +35,8 @@ export function useMinePlace(placeId: string): MinePlace | null {
   }, [repo, placeId, version]);
 }
 
-export function MyPlaceInMaps({ placeId }: { placeId: string }) {
+/** `onlyIfLinked`: the simple form shows the section only when the place is in a community map. */
+export function MyPlaceInMaps({ placeId, onlyIfLinked = false }: { placeId: string; onlyIfLinked?: boolean }) {
   const c = useUiColors();
   const { t } = useI18n();
   const router = useRouter();
@@ -60,6 +61,7 @@ export function MyPlaceInMaps({ placeId }: { placeId: string }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   if (!m || !svc || !ctl || maps.length === 0) return null;
+  if (onlyIfLinked && links.length === 0) return null;
 
   const mapName = (id: string) => maps.find((x) => x.id === id)?.name || t('community.unnamed');
   const linked = new Set(links.map((l) => l.map));

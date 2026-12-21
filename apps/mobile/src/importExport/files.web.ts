@@ -13,11 +13,12 @@ export const IMPORT_ACCEPT = '.json,.geojson,.umap,.kml,.kmz,.zip,.csv,.tsv,.txt
  * before it is read; the read is streamed into a buffer of the announced size and can be cancelled
  * with `signal`.
  */
-export function pickImportFile(signal?: AbortSignal, onSelected?: () => void): Promise<ImportFile | null> {
+/** `accept`: the file types offered (default: the import formats). */
+export function pickImportFile(signal?: AbortSignal, onSelected?: () => void, accept: string = IMPORT_ACCEPT): Promise<ImportFile | null> {
   return new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = IMPORT_ACCEPT;
+    input.accept = accept;
     input.style.display = 'none';
     input.setAttribute('data-testid', 'import-file-input');
     let settled = false;

@@ -25,7 +25,7 @@ test('a failed save is shown, the changes are kept, Retry saves them', async ({ 
   await page.evaluate(() => {
     (window as unknown as { __tlFailPut?: boolean }).__tlFailPut = true;
   });
-  await card.getByTestId('status').getByRole('radio', { name: 'Favorite' }).click();
+  await card.getByTestId('favorite-toggle').click();
 
   const prompt = page.getByTestId('save-failed');
   await expect(prompt).toBeVisible();

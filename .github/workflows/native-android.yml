@@ -1,6 +1,8 @@
 name: Native Android build
 
-# Manual (plus version tags). Actions › "Native Android build" › Run workflow.
+# Not maintained: native apps are not distributed for now (the installable web app is the reference
+# version; release.yml no longer builds an APK). Kept for manual experiments only.
+# Manual only. Actions › "Native Android build" › Run workflow.
 # Produces an installable APK (release build, JS bundle embedded, signed with the
 # debug keystore of the Expo template: fine for testing, not for a store) after an
 # F-Droid dependency check (fails on proprietary Google libraries), then runs a smoke test of the APK
@@ -18,10 +20,6 @@ on:
         type: string
         required: false
         default: ''
-  push:
-    tags: ['v*']
-  # Called by release.yml (default ABIs).
-  workflow_call:
 
 permissions:
   contents: read

@@ -14,7 +14,8 @@ import { abortError } from './readBoundedStream';
  * `onSelected`: a file was chosen and is being read. A file over the import size limit is refused
  * before it is read into memory.
  */
-export async function pickImportFile(signal?: AbortSignal, onSelected?: () => void): Promise<ImportFile | null> {
+/** `_accept`: web only (the picker here offers every type, see below). */
+export async function pickImportFile(signal?: AbortSignal, onSelected?: () => void, _accept?: string): Promise<ImportFile | null> {
   // Any type: the formats are told apart by content (a Mapstr or TrianguLair ZIP, KMZ, CSV, GeoJSON…);
   // pickers often give a .geojson or .kmz a generic type, so a type list would grey them out.
   const r = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true, multiple: false });

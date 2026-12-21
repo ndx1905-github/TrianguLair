@@ -4,6 +4,7 @@ import type { Messages } from './core';
 export const linksEn: Messages = {
   'open.title': 'Open a link',
   'open.received': 'I received a link',
+  'open.haveLink': 'I have a link',
   'open.paste': 'Paste the link',
   'open.lead': 'Paste any link someone sent you, or the whole message: the app recognizes what it is and takes you to the right place.',
   'open.label': 'Link or message',
@@ -32,6 +33,19 @@ export const linksEn: Messages = {
   'open.clipboard.ignore': 'Not now',
   'open.clipboard.paste': 'Paste from the clipboard',
   'open.clipboard.empty': 'The clipboard is empty, or this browser did not allow reading it. Paste the link in the field instead.',
+  'open.clipboard.iosAsk': 'Copied a TrianguLair link? Paste it to open it here.',
+  'open.clipboard.iosPaste': 'Paste and open',
+  'open.clipboard.iosNone': 'No TrianguLair link in the clipboard. Copy the whole link, then try again.',
+
+  'iosLink.title': 'Already installed TrianguLair on your home screen?',
+  'iosLink.body': 'Don’t continue here: copy this link, open TrianguLair from your home screen, then paste it in “I have a link”.',
+  'iosLink.why': 'On iPhone and iPad, links open in Safari, which cannot see the installed app’s data: continuing here would start a second, empty TrianguLair.',
+  'iosLink.copy': 'Copy the link',
+  'iosLink.copied': 'Link copied',
+  'iosLink.copiedHelp': 'Now open TrianguLair from your home screen: it offers to paste the link (otherwise: Settings › I have a link).',
+  'iosLink.copyFailed': 'Copying did not work. Select and copy the link:',
+  'iosLink.continue': 'I don’t have the app yet — continue here',
+  'iosLink.shareNote': 'On iPhone with the app already installed: copy this link and paste it into the app.',
 
   'open.notice.no-link': 'No TrianguLair link found in this text. A TrianguLair link starts with https:// and has a “#” followed by a long code (for example https://…/i#…). Paste the whole message you received; if the link was cut when copied, ask for it again.',
   'open.notice.device-here': 'This link adds a new device to your account. Open it on the new device (the one without TrianguLair set up yet): “I already have TrianguLair on another device” › Link and 6-word code. This device already has your account.',

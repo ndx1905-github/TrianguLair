@@ -328,6 +328,27 @@ Processing:
 - Final summary: number of places imported, linked to OSM, to check, ignored; import can be undone in one gesture for a few days.
 - Network: matching a large file takes minutes, not hours, while staying light on the public OSM servers. Only a small area around each place is asked for, and many such areas go in one Overpass query (about 40 per query: 500 places spread over 200 towns take about 13 queries). Two queries run at a time, on two different servers; a busy or failing server (rate limit, error, no answer within 30 s) is skipped at once for the next one and set aside for a while. A query that fails on every server is tried once more at the end; its places then become manual points "to check". Places without coordinates are searched by name with Photon, two at a time. The progress shows the places matched so far ("120 of 505 places").
 
+### Simple and detailed form
+
+My part of a place is edited in a **simple form** by default; the **detailed form** is a setting (Settings › Place form, per device).
+
+- Always shown when editing: the name, my tags, my comment, ♥ "Favourite" (one toggle), "Not tested yet" (a toggle, off by default: a place of mine is "tested" unless I say otherwise), sharing (private or shared with friends) and "Add a photo".
+- Shown only when filled: my star rating, price level, comment visibility (other than the default), the lists and community maps the place is in. Empty ones take no space. "More details" on a place shows them all for that place (with the full status choice); the detailed form shows them all everywhere.
+- Status model: the stored status does not change (`to_try`, `tried`, `favorite` or none), so older versions and friends read and write the same values. "Not tested yet" is `to_try`, ♥ is `favorite`, `tried` and no status are both "tested"; the two toggles exclude each other, and turning them off stores no status. No data is migrated; an imported "to try" or "want to go" is "Not tested yet".
+- The card in read mode shows only what exists: my comment, photos, tags, ♥, a "Not tested yet" badge, my rating and price when set, plus the OpenStreetMap information. A hotel's official classification (`stars=*`) is shown as information, apart from my rating.
+- On the map, a place of mine not tested yet has a small dashed badge on its pin; the filter panel has "Not tested yet" among my statuses.
+
+### Spreadsheet export and re-import
+
+My places can be edited in bulk in a spreadsheet application and brought back (Import / export › Spreadsheet, or "Spreadsheet" on a selection in the list).
+
+- Export: all my places, those the current filter shows, or the selection; optionally only those without a comment. As .xlsx or CSV (UTF-8), one row per place, columns `id` (the stable place id), `name`, `custom_name`, `category`, `tags` (paths "Parent › Child" separated by "; "), `comment`, `favorite`, `not_tested`, in the detailed form also `rating`, `price`, `status`; then `address`, `latitude`, `longitude`, `osm_url`, `existence`, `created_at`, `updated_at`. Saved through the share sheet (phones) or downloaded (web).
+- Re-import: the file is read by its header (columns in any order, missing or extra columns, a few French names accepted); rows are matched to my places by `id`. The preview lists, per place, only the fields that changed (name, comment, tags, favourite, not tested, status, rating, price, and the position of my own points: an OpenStreetMap place keeps its OpenStreetMap position), each row ticked, with select all / none. Only the ticked rows are applied, in one change of my document. A missing column changes nothing; an empty cell in a present column clears the value.
+- No place is ever deleted. Rows whose id is not one of my places, with a name and a position, can be created as new places (off by default); others are ignored and counted.
+- Tags in cells are matched to my tags by their path, then by a label that only one tag has; missing ones are created under the given parent (created too when missing).
+- The whole import can be undone in one gesture for a few days (fields and tags as they were; places and tags it created go to the trash).
+- The .xlsx is written and read by a small built-in Office Open XML reader and writer on top of fflate (MIT), within the import's size limits; no spreadsheet library is bundled.
+
 ### Closed place detection
 
 A background task rechecks every saved place once a month, and also when its place card is opened if the last check is more than a month old. It marks the place "maybe closed" at the first signal; the user confirms, and nothing is deleted automatically.

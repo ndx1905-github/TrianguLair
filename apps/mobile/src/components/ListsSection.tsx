@@ -19,7 +19,8 @@ import { homesToConfirm } from '../lists/sharing';
 import { useLists } from '../lists/useListData';
 import { Button, SectionTitle } from './ui';
 
-export function ListsSection({ placeId, save }: { placeId: string; save: SaveRecord }) {
+/** `onlyIfIn`: the simple form shows the section only when the place is in a list. */
+export function ListsSection({ placeId, save, onlyIfIn = false }: { placeId: string; save: SaveRecord; onlyIfIn?: boolean }) {
   const c = useUiColors();
   const { t } = useI18n();
   const router = useRouter();
@@ -56,6 +57,8 @@ export function ListsSection({ placeId, save }: { placeId: string; save: SaveRec
       else if (action === 'remove') s.removeFromList(listId, placeId);
     });
   };
+
+  if (onlyIfIn && automaticIn.length === 0 && !rows.some((r) => r.inList)) return null;
 
   return (
     <View testID="card-lists">

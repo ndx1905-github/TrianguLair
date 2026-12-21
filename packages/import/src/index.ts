@@ -74,3 +74,34 @@ export * from './plan.ts';
 export * from './apply.ts';
 export { suggestTag, tagKey, tagRole, editDistance, TAG_SYNONYMS, TAG_ROLE_NAMES, type TagSuggestion, type TagMatchReason, type MatchableTag, type TagRole } from './tagMatch.ts';
 export { IMPORT_LIMITS, ImportLimitError, ImportUnsupportedError } from './budgets.ts';
+export { writeXlsx, readXlsx, isXlsx, columnName, columnIndex, XLSX_MIME, type SheetCell } from './sheet/xlsx.ts';
+export {
+  SHEET_COLUMNS,
+  DETAILED_COLUMNS,
+  TAG_SEPARATOR,
+  TAG_PATH_SEPARATOR,
+  sheetColumns,
+  sheetRows,
+  sheetXlsx,
+  sheetCsv,
+  sheetFileName,
+  readSheet,
+  mapHeader,
+  diffSheet,
+  applySheet,
+  undoSheet,
+  resolveTagPaths,
+  splitTagCell,
+  tagPathOf,
+  parseBool,
+  type SheetColumn,
+  type SheetOptions,
+  type SheetTable,
+  type SheetField,
+  type SheetChange,
+  type SheetUpdate,
+  type SheetNewRow,
+  type SheetDiff,
+  type SheetUndo,
+  type ApplySheetOptions,
+} from './sheet/sheet.ts';

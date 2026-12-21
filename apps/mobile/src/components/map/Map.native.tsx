@@ -145,7 +145,7 @@ function PinMarker({ pin, selected, z, onPress }: { pin: MapPin; selected: boole
   const scale = pinScale(pin, selected);
   const dotsKey = dotsKeyOf(pin.dots);
   const { xml, width, height, offset } = useMemo(() => {
-    const spec = { colors: pin.colors, iconPath: pin.iconPath, faded: pin.faded, greyed: pin.greyed, maybeClosed: !!pin.maybeClosed, dots: pin.dots ?? null };
+    const spec = { colors: pin.colors, iconPath: pin.iconPath, faded: pin.faded, greyed: pin.greyed, maybeClosed: !!pin.maybeClosed, notTested: !!pin.notTested, dots: pin.dots ?? null };
     if (pin.badge) {
       const size = { width: BADGE_VIEWBOX.width * scale, height: BADGE_VIEWBOX.height * scale };
       return { xml: badgeSvg(spec, size), ...size, offset: [0, 0] as [number, number] };
@@ -155,7 +155,7 @@ function PinMarker({ pin, selected, z, onPress }: { pin: MapPin; selected: boole
     const layout = pinLayout(spec, scale);
     return { xml: pinSvg(spec, { width: PIN_VIEWBOX.width * scale, height: PIN_VIEWBOX.height * scale }), width: layout.width, height: layout.height, offset: layout.offset };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pin.colors, pin.iconPath, pin.faded, pin.greyed, pin.maybeClosed, pin.badge, dotsKey, scale]);
+  }, [pin.colors, pin.iconPath, pin.faded, pin.greyed, pin.maybeClosed, pin.notTested, pin.badge, dotsKey, scale]);
   if (pin.chip) return <ChipMarker pin={pin} chip={pin.chip} selected={selected} z={z} onPress={onPress} />;
   // A caption over the head: the view grows upwards (and is wide enough for it), the tip stays on
   // the point.
