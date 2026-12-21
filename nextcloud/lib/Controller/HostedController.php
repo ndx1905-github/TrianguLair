@@ -92,8 +92,9 @@ class HostedController extends Controller {
 			'Content-Type' => $type,
 			'Content-Length' => (string)strlen($data),
 			'X-TrianguLair-Size' => (string)strlen($data),
-			'Content-Disposition' => 'attachment',
 		]);
+		// After the constructor: DataDisplayResponse sets its own "inline" disposition there.
+		$r->addHeader('Content-Disposition', 'attachment');
 		$r->setETag(trim(HostingService::etag($file), '"'));
 		$r->setLastModified((new \DateTime())->setTimestamp($file->getMTime()));
 		return self::cors($r);
