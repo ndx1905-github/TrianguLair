@@ -56,6 +56,14 @@ export interface SyncEngineOptions
   /** My current sharing key (friends wrap their packs to it), with its certificate and the vault data key. */
   sharing: SharingKey;
   previousSharingKeys?: KeyPair[];
+  /**
+   * Which listed devices the routine key delivery before a publication seals my key to (default:
+   * all). The app gives it only to devices that signed their own entry (`DeviceEntry.connected`):
+   * a device approved by another one is listed at once but got the key in its approval package, so
+   * a transfer cancelled before the package was picked up hands nothing (devices review F-04). A
+   * key change (`rotateKey`) still seals the new key to every listed device.
+   */
+  deliverKeysTo?: (d: DeviceEntry) => boolean;
   /** Earlier vault data keys (`engine.own.previousVaultKeys`, persisted by the app with the sharing keys). */
   previousVaultKeys?: PreviousVaultKey[];
   /** Size limits (downloads before verification, decompression, per friend and per pass). */
@@ -500,6 +508,7 @@ export class SyncEngine {
   /**
    * Seals my current sharing key to every listed device of mine that does not have it yet (a device
    * added since the last rotation, or one a previous delivery missed). Runs before each publication.
+   * Only to the devices `deliverKeysTo` accepts (default: all).
    */
   private async deliverKeys(): Promise<string[]> {
     const own = this.own;
@@ -509,7 +518,7 @@ export class SyncEngine {
     const done: string[] = [];
     for (const d of this.book.devices({ revoked: k.cert.revoked_devices, now: this.nowMs() })) {
       const id = d.cert.device;
-      if (id === own.device.keys.id || this.o.state.get<string>(deliveredKey(id)) === mark) continue;
+      if (id === own.device.keys.id || (this.o.deliverKeysTo && !this.o.deliverKeysTo(d)) || this.o.state.get<string>(deliveredKey(id)) === mark) continue;
       await own.rotate(k, [d.cert]); // same key: only writes keys/<device>.bin
       this.o.state.set(deliveredKey(id), mark);
       done.push(id);

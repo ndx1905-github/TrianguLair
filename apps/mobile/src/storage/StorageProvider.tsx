@@ -30,6 +30,12 @@ export interface StorageApi {
   switchTo(to: StorageConfig, master: MasterKeySource): Promise<SwitchResult>;
   /** New credentials or probe result for the current storage, same read address (no new certificate). */
   updateCurrent(config: StorageConfig): Promise<void>;
+  /**
+   * No storage settings yet, but my read address is already certified (a device paired without
+   * credentials in the vault): these settings for it, no new certificate. Throws when the read
+   * address is not the certified one.
+   */
+  adopt(config: StorageConfig): Promise<void>;
   markTested(at: number): Promise<void>;
   /** Forget a previous storage (after its redirect period). */
   forgetPrevious(readUrl: string): Promise<void>;
@@ -138,6 +144,13 @@ export function StorageProvider({ children }: { children: ReactNode }) {
         const cur = stateRef.current.current;
         if (!cur || cur.readUrl !== config.readUrl) throw new Error('storage: the read address changed, use switchTo');
         await save({ ...stateRef.current, current: config, lastTestAt: Date.now() });
+      },
+      async adopt(config) {
+        if (stateRef.current.current) throw new Error('storage: settings exist, use updateCurrent');
+        const location = (await identityRef.current.currentSharingKey()).cert.location;
+        if (!location || location !== config.readUrl) throw new Error('otherFolder');
+        const now = Date.now();
+        await save({ ...stateRef.current, current: config, connectedAt: now, lastTestAt: now });
       },
       async markTested(at) {
         await save({ ...stateRef.current, lastTestAt: at });

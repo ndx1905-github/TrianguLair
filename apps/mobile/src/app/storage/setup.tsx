@@ -32,6 +32,9 @@ import {
 import { runConnectionTest, type TestReport, type TestStep } from '../../storage/connectionTest';
 import { ChoiceCard, CopyBlock, Field, MasterKeyPrompt, Muted, Section, StorageScreen, TestResults } from '../../storage/components';
 import { NextcloudConnect } from '../../storage/NextcloudConnect';
+import { NextcloudReconnect } from '../../nextcloud/NextcloudReconnect';
+import { NEXTCLOUD_BUILD } from '../../nextcloud/env';
+import { isSameOrigin } from '../../nextcloud/session';
 import { useStorage } from '../../storage/StorageProvider';
 import { safeReturn } from '../../storage/useStorageForSharing';
 import { s3AccessKeyPolicy } from '../../storage/fixes';
@@ -90,6 +93,7 @@ function SetupScreen() {
         platform: Platform.OS === 'web' ? 'web' : 'native',
         origin: Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : null,
         onStep: setSteps,
+        nextcloudAccount: NEXTCLOUD_BUILD && config.kind === 'webdav' && isSameOrigin(config.url),
       });
       setSteps(r.steps);
       const tested: StorageConfig = config.kind !== 'https' && config.kind !== 'hosted' && r.conditionalWrites !== null ? { ...config, conditionalWrites: r.conditionalWrites } : config;
@@ -145,6 +149,7 @@ function SetupScreen() {
   return (
     <StorageScreen title={editing ? t('storage.setup.editTitle') : current ? t('storage.setup.moveTitle') : t('storage.setup.title')} testID="storage-setup">
       {reason ? <Banner testID="storage-reason">{t(`storage.reason.${reason}`)}</Banner> : null}
+      {NEXTCLOUD_BUILD && (editing || !current) && <NextcloudReconnect onDone={finish} />}
       {!editing && !chosen && (
         <Section title={t('storage.setup.choose')}>
           {!current && <ChoiceCard title={t('storage.choice.local')} help={t('storage.choice.localHelp')} onPress={finish} testID="choice-local" />}

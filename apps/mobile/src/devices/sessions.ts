@@ -8,8 +8,10 @@
  *   LinkSender  idle → creating → waiting → request → approving → sent → done
  *                                                   (+ refused, expired, cancelled, failed)
  *   QrSender    idle → confirm → approving → showing → done              (+ refused, expired, cancelled, failed)
- *   The new device is listed (`register`) only once it has picked its keys up (review F-04); a
- *   refusal (or digits that differ) releases nothing, and the screen offers a key change (F-03).
+ *   The new device is listed (`register`) as soon as it is approved, "paired, not connected to
+ *   the storage yet" until it signs its own entry; my key is delivered to it by publications only
+ *   after that (review F-04: a transfer cancelled before pickup hands nothing). A refusal (or
+ *   digits that differ) releases nothing, and the screen offers a key change (F-03).
  * New device (first launch, "I already have TrianguLair on another device"):
  *   LinkReceiver enter → opening → waiting (request link shown) → approved   (+ wrong-code, expired, gone, failed)
  *   QrReceiver   showing → opening → approved                            (+ gone, failed)
@@ -113,6 +115,20 @@ async function quietDelete(a: StorageAdapter, path: string): Promise<void> {
   }
 }
 
+/**
+ * Lists the new device in the vault as soon as it is approved, before it picks its keys up: every
+ * device of mine shows it at once ("Paired, not connected to the storage yet" until it signs its
+ * own entry, which it does at its first publication) and can remove it. Without this, a new device
+ * that cannot write to my storage (credentials missing or refused) was listed nowhere. In the
+ * background: the approval itself never waits for, nor fails on, this publication.
+ */
+function registerNow(d: OldDeviceDeps, cert: DeviceCert, name: string): Promise<boolean> {
+  return d.register(cert, name).then(
+    () => true,
+    () => false, // listed again when it picks its keys up, and by itself at its first publication
+  );
+}
+
 function errorCode(e: unknown): string {
   const m = e instanceof Error ? e.message : '';
   if (m === 'phrase-mismatch' || m === 'master-key-needed' || m === 'bad-link' || m === 'bad-code') return m;
@@ -181,6 +197,7 @@ export class LinkSender extends Machine<LinkSenderState> {
   private slot = '';
   private key: Uint8Array | null = null;
   private cert: DeviceCert | null = null;
+  private early: Promise<boolean> | null = null;
   constructor(private readonly d: OldDeviceDeps) {
     super({ phase: 'idle' });
   }
@@ -245,6 +262,7 @@ export class LinkSender extends Machine<LinkSenderState> {
       this.cert = cert;
       this.wipe();
       this.set({ phase: 'sent', name: s.device.name, device: cert.device, expiresAt: s.expiresAt });
+      this.early = registerNow(this.d, cert, s.device.name);
     } catch (e) {
       const error = errorCode(e);
       // A wrong phrase can be typed again; anything else ends the transfer.
@@ -297,6 +315,7 @@ export class LinkSender extends Machine<LinkSenderState> {
     const s = this.s;
     if (s.phase !== 'sent' || !this.cert) return;
     this.set({ phase: 'done', name: s.name, device: s.device });
+    if (this.early && (await this.early)) return; // listed at the approval already
     try {
       await this.d.register(this.cert, s.name);
     } catch {
@@ -355,13 +374,16 @@ export type QrSenderState =
 
 /**
  * "QR code" on the old device: scan the new device's code, check the number (last 4 digits typed),
- * approve, show the answer code. The new device is listed only once it has fetched its package
- * (devices review F-04): "Cancel" before that leaves nothing behind.
+ * approve, show the answer code. The new device is listed in the vault at the approval, as
+ * "paired, not connected to the storage yet" until it publishes its own entry; it holds nothing
+ * before it fetches its package (devices review F-04), and like any listed device it is removed
+ * from Settings › Devices.
  */
 export class QrSender extends Machine<QrSenderState> {
   private offer: DeviceOffer | null = null;
   private slot = '';
   private cert: DeviceCert | null = null;
+  private early: Promise<boolean> | null = null;
   constructor(private readonly d: OldDeviceDeps) {
     super({ phase: 'idle' });
   }
@@ -394,6 +416,7 @@ export class QrSender extends Machine<QrSenderState> {
       this.d.trackSlot?.(this.slot, expiresAt);
       await this.d.storage.put(slotFiles(this.slot).qr, bytes, { contentType: 'application/octet-stream' });
       this.cert = cert;
+      this.early = registerNow(this.d, cert, s.device.name);
       this.set({ phase: 'showing', reply: encodeReply({ slot: this.slot, ephemeral: eph.publicKey, location: this.d.location }), name: s.device.name, expiresAt });
     } catch (e) {
       const error = errorCode(e);
@@ -423,6 +446,7 @@ export class QrSender extends Machine<QrSenderState> {
     const s = this.s;
     if (s.phase !== 'showing' || !this.cert) return;
     this.set({ phase: 'done', name: s.name, device: this.cert.device });
+    if (this.early && (await this.early)) return; // listed at the approval already
     try {
       await this.d.register(this.cert, s.name);
     } catch {

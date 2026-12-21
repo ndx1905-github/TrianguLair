@@ -11,6 +11,7 @@ import { Banner, Button } from '../../components/ui';
 import { useUiColors } from '../../hooks/useUiColors';
 import { useI18n } from '../../i18n';
 import { NEXTCLOUD_BUILD } from '../../nextcloud/env';
+import { isSameOrigin } from '../../nextcloud/session';
 import { HostedStorageNotice } from '../../hosted/HostedStorage';
 import { NextcloudStorageCard } from '../../nextcloud/NextcloudStorage';
 import { protocolOf, writeAddressOf } from '../../storage/config';
@@ -48,6 +49,7 @@ function StorageOverview() {
         platform: Platform.OS === 'web' ? 'web' : 'native',
         origin: Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : null,
         onStep: setSteps,
+        nextcloudAccount: NEXTCLOUD_BUILD && cur.kind === 'webdav' && isSameOrigin(cur.url),
       });
       setSteps(r.steps);
       if (r.ok) {

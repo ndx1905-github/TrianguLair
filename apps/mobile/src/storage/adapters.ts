@@ -26,9 +26,12 @@ export function writeAdapter(c: StorageConfig, opts: AdapterOptions = {}): Stora
     });
   }
   if (c.kind === 'webdav') {
-    // A Nextcloud on the server that serves this web app (a phone added from the Nextcloud app):
-    // the app password only, without the cookies of a Nextcloud session of the same browser.
-    const sameOriginNextcloud = c.flavor === 'nextcloud' && isSameOrigin(c.url);
+    // A WebDAV server on the origin that serves this web app (the Nextcloud app's web app, or a
+    // folder set up as plain WebDAV on that same Nextcloud): the app password only, never the
+    // cookies of a Nextcloud (or YunoHost SSO) session of the same browser. With its session
+    // cookie Nextcloud ignores the Authorization header, takes the session, and refuses every
+    // PROPFIND/PUT/DELETE without the session's CSRF token: "HTTP 401" with a correct password.
+    const sameOriginNextcloud = isSameOrigin(c.url);
     return new WebDavAdapter({
       baseUrl: c.url,
       auth: { username: c.username, password: c.password },

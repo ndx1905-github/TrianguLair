@@ -40,7 +40,7 @@ export interface TestStep {
   status: StepStatus;
   /** i18n key suffix: `storage.test.<id>.<outcome>`. */
   outcome: string;
-  /** Technical detail shown small ("HTTP 403"). Never contains credentials. */
+  /** Technical detail shown small ("HTTP 403"; a refused login adds the user name and address). Never a password or key. */
   detail?: string;
   fixes: Fix[];
 }
@@ -66,6 +66,11 @@ export interface TestOptions {
   /** Injected in tests (memory adapters). */
   makeWriteAdapter?: (c: StorageConfig, conditionalWrites: boolean) => StorageAdapter;
   signal?: AbortSignal;
+  /**
+   * The web app runs from the Nextcloud app on this storage's server: a refused password also
+   * offers "Use my Nextcloud account" (fix `nextcloudUseAccount`).
+   */
+  nextcloudAccount?: boolean;
   /** Random suffix of the test files (tests). */
   random?: () => string;
   now?: () => number;
@@ -94,6 +99,16 @@ function equal(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
+}
+
+/**
+ * A refused login: the status, the user name sent and the exact address (never the password), so
+ * that a wrong user id (login name vs account id) or folder shows at once.
+ */
+export function authDetail(c: StorageConfig, e: unknown, path: string): string {
+  const status = httpDetail(e);
+  if (c.kind !== 'webdav') return status;
+  return `${status} · ${c.username} · ${c.url}${path}`;
 }
 
 function httpDetail(e: unknown): string {
@@ -215,7 +230,9 @@ export async function runConnectionTest(config: StorageConfig, opts: TestOptions
       end(reach, 'ok', 'ok');
     } catch (e) {
       if (e instanceof AuthError) {
-        end(reach, 'fail', 'auth', { detail: httpDetail(e), fixes: [{ id: config.kind === 's3' ? 's3Keys' : config.kind === 'webdav' && config.flavor === 'nextcloud' ? 'nextcloudAppPassword' : 'davCredentials' }] });
+        const fixes: Fix[] = opts.nextcloudAccount && config.kind === 'webdav' ? [{ id: 'nextcloudUseAccount' }] : [];
+        fixes.push({ id: config.kind === 's3' ? 's3Keys' : config.kind === 'webdav' && config.flavor === 'nextcloud' ? 'nextcloudAppPassword' : 'davCredentials' });
+        end(reach, 'fail', 'auth', { detail: authDetail(config, e, 'index.json'), fixes });
       } else if (e instanceof NetworkError && web && origin && (await reachableNoCors(fetchFn, writeUrl(config)))) {
         end(reach, 'fail', 'cors', { detail: 'CORS', fixes: writeCorsFixes(config, origin) });
       } else if (e instanceof NetworkError) {
@@ -251,8 +268,8 @@ export async function runConnectionTest(config: StorageConfig, opts: TestOptions
     } catch (e) {
       const quota = e instanceof StorageError && e.status === 507;
       end(w, 'fail', e instanceof AuthError ? 'readOnlyCredentials' : quota ? 'quota' : 'failed', {
-        detail: httpDetail(e),
-        fixes: e instanceof AuthError ? [{ id: config.kind === 's3' ? 's3KeyPolicy' : 'davCredentials' }] : [{ id: 'checkAddress' }],
+        detail: e instanceof AuthError ? authDetail(config, e, testPath) : httpDetail(e),
+        fixes: e instanceof AuthError ? [...(opts.nextcloudAccount && config.kind === 'webdav' ? [{ id: 'nextcloudUseAccount' }] : []), { id: config.kind === 's3' ? 's3KeyPolicy' : 'davCredentials' }] : [{ id: 'checkAddress' }],
       });
       certifiable();
       return report();

@@ -60,6 +60,7 @@ export const devicesFr: Messages = {
   'devices.help': 'Chaque appareil a sa propre clé, certifiée par votre clé maîtresse. Ajoutez des appareils d’ici ; retirez-en un ou déclarez-le perdu quand il n’est plus là.',
   'devices.thisDevice': 'Cet appareil',
   'devices.primary': 'Principal',
+  'devices.notConnected': 'Associé — pas encore connecté au stockage. Il apparaîtra connecté après sa première synchronisation ; sinon, retirez-le.',
   'devices.added': 'Ajouté le {date}',
   'devices.unnamed': 'Un de vos appareils',
   'devices.rename': 'Renommer',

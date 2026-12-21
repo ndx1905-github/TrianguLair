@@ -7,13 +7,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { writeAdapter } from '../storage/adapters';
-import { parseConfig } from '../storage/config';
+import { parseConfig, type WebDavConfig } from '../storage/config';
 import { base64Utf8, ensureNextcloudShare, fetchNextcloudConfig, nextcloudHeaders, parseNextcloudConfig } from './config';
 import { hostLanguage, isDarkColor } from './embed';
 import { nextcloudUrls, WEB_ROUTE } from './env';
 import { pairManifestUrl, pairReference, pairUrl, parsePairReference } from './pairing';
 import { appPasswordFetch, sessionFetch, setSessionToken } from './session';
 import { folderChanged, isSessionConfig, phoneStorageConfig, sessionStorageConfig } from './storage';
+import { davFolderOf, reconnectConfig, reconnectTarget, setNextcloudFolder } from './reconnect';
+import { authDetail, runConnectionTest } from '../storage/connectionTest';
+import { AuthError } from '@triangulair/storage';
 
 
 const ORIGIN = 'https://cloud.example.org';
@@ -213,6 +216,85 @@ describe('WebDAV: session and app password', () => {
     expect(h1['Authorization']).toBe(`Basic ${base64Utf8('alice@example.org:p4ss')}`);
     expect(h1['requesttoken']).toBeUndefined();
     expect(seen[1]!.init.credentials).toBe('omit');
+  });
+});
+
+describe('the 401 with a right app password on the Nextcloud origin (session cookie)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('a folder set up as plain WebDAV on this same Nextcloud sends no cookies either', async () => {
+    vi.stubGlobal('location', { origin: ORIGIN });
+    const seen: RequestInit[] = [];
+    const f = async (_u: string | URL | Request, init?: RequestInit) => {
+      seen.push(init ?? {});
+      return new Response(null, { status: 404 });
+    };
+    const generic = parseConfig({ kind: 'webdav', flavor: 'generic', url: `${urls.server}/remote.php/dav/files/alice/TrianguLair/`, username: 'alice', password: 'app-pass', readUrl: answer.share.readUrl, conditionalWrites: true });
+    await writeAdapter(generic, { fetch: f }).head('index.json');
+    expect(seen[0]!.credentials).toBe('omit');
+    expect((seen[0]!.headers as Record<string, string>)['Authorization']).toBe(`Basic ${base64Utf8('alice:app-pass')}`);
+    expect((seen[0]!.headers as Record<string, string>)['X-Requested-With']).toBe('XMLHttpRequest');
+    // Another origin: the browser sends no cookies of this page anyway; the given fetch is used as is.
+    const other = { ...(generic as WebDavConfig), url: 'https://dav.example.net/TrianguLair/' };
+    await writeAdapter(other, { fetch: f }).head('index.json');
+    expect(seen[1]!.credentials).toBeUndefined();
+  });
+
+  it('the refused login names the user id and the exact address, never the password, and offers the Nextcloud account', async () => {
+    vi.stubGlobal('location', { origin: ORIGIN });
+    const c = parseConfig({ kind: 'webdav', flavor: 'nextcloud', url: `${urls.server}/remote.php/dav/files/alice/TrianguLair/`, username: 'alice', password: 'secret-app-pass', readUrl: answer.share.readUrl, conditionalWrites: true, nextcloud: { server: urls.server, user: 'alice', shareLink: '' } });
+    expect(authDetail(c, new AuthError('no', { status: 401 }), 'index.json')).toBe(`HTTP 401 · alice · ${urls.server}/remote.php/dav/files/alice/TrianguLair/index.json`);
+    const r = await runConnectionTest(c, { platform: 'web', origin: ORIGIN, nextcloudAccount: true, fetch: async () => new Response(null, { status: 401 }) });
+    const reach = r.steps.find((x) => x.id === 'reach')!;
+    expect(reach).toMatchObject({ status: 'fail', outcome: 'auth' });
+    expect(reach.detail).toContain('alice');
+    expect(reach.detail).toContain('/remote.php/dav/files/alice/TrianguLair/index.json');
+    expect(reach.detail).not.toContain('secret-app-pass');
+    expect(reach.fixes.map((x) => x.id)).toEqual(['nextcloudUseAccount', 'nextcloudAppPassword']);
+  });
+});
+
+describe('"Use my Nextcloud account": the folder my account already uses', () => {
+  const user = parseNextcloudConfig(answer, urls).user!;
+  const creds = { loginName: 'alice', appPassword: 'new-app-pass' };
+
+  it('reads the folder of a WebDAV address of this account on this server', () => {
+    expect(davFolderOf(`${urls.server}/remote.php/dav/files/alice/TrianguLair/`, urls.server, 'alice')).toBe('TrianguLair');
+    expect(davFolderOf(`${urls.server}/remote.php/dav/files/alice/Apps/My%20Places/`, urls.server, 'alice')).toBe('Apps/My Places');
+    expect(davFolderOf(`${urls.server}/remote.php/dav/files/bob/TrianguLair/`, urls.server, 'alice')).toBeNull();
+    expect(davFolderOf('https://other.example/remote.php/dav/files/alice/TrianguLair/', urls.server, 'alice')).toBeNull();
+    expect(davFolderOf(`${urls.server}/remote.php/dav/files/alice/`, urls.server, 'alice')).toBeNull();
+  });
+
+  it('keeps the paired folder and read address (any storage type), and says when the Nextcloud app names another folder', () => {
+    const paired = parseConfig({ kind: 'webdav', flavor: 'generic', url: `${urls.server}/remote.php/dav/files/alice/Apps/Places/`, username: 'alice', password: 'old', readUrl: `${urls.server}/public.php/dav/files/ZZZ/`, conditionalWrites: true });
+    const t = reconnectTarget(paired, urls.server, user, answer.share, null);
+    expect(t).toMatchObject({ url: `${urls.server}/remote.php/dav/files/alice/Apps/Places/`, readUrl: `${urls.server}/public.php/dav/files/ZZZ/`, folder: 'Apps/Places', ncFolderDiffers: true });
+    const c = reconnectConfig(t, urls.server, user, creds);
+    expect(c).toMatchObject({ kind: 'webdav', flavor: 'nextcloud', url: t.url, readUrl: t.readUrl, username: 'alice', password: 'new-app-pass' });
+    expect(isSessionConfig(c)).toBe(false);
+    const same = reconnectTarget({ ...(paired as WebDavConfig), url: user.davUrl }, urls.server, user, answer.share, null);
+    expect(same.ncFolderDiffers).toBe(false);
+  });
+
+  it('refuses another account; without settings, takes the app folder only when its link is my certified read address', () => {
+    const bobs = parseConfig({ kind: 'webdav', flavor: 'generic', url: `${urls.server}/remote.php/dav/files/bob/TrianguLair/`, username: 'bob', password: 'x', readUrl: answer.share.readUrl, conditionalWrites: true });
+    expect(() => reconnectTarget(bobs, urls.server, user, answer.share, null)).toThrow('otherFolder');
+    expect(() => reconnectTarget(null, urls.server, user, answer.share, 'https://elsewhere.example/r/')).toThrow('otherFolder');
+    expect(reconnectTarget(null, urls.server, user, answer.share, answer.share.readUrl)).toMatchObject({ url: user.davUrl, readUrl: answer.share.readUrl, folder: 'TrianguLair' });
+  });
+
+  it('points the Nextcloud app setting at that folder with the session token', async () => {
+    let seen: { url: string; init: RequestInit } | null = null;
+    await setNextcloudFolder(urls, 'tok1', 'Apps/Places', {
+      fetch: async (u, init) => {
+        seen = { url: String(u), init: init ?? {} };
+        return new Response('{}', { status: 200 });
+      },
+    });
+    expect(seen!.url).toBe(`${urls.api}/settings`);
+    expect(seen!.init).toMatchObject({ method: 'PUT', credentials: 'same-origin', body: JSON.stringify({ folder: 'Apps/Places' }) });
+    expect((seen!.init.headers as Record<string, string>)['requesttoken']).toBe('tok1');
   });
 });
 

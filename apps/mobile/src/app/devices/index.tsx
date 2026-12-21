@@ -112,6 +112,7 @@ function DevicesScreen() {
                   {d.primary && <Badge label={t('devices.primary')} testID="device-badge-primary" />}
                 </View>
                 {d.added > 0 && <Muted>{t('devices.added', { date: date(d.added) })}</Muted>}
+                {!mine && !d.connected && <Muted testID="device-not-connected">{t('devices.notConnected')}</Muted>}
                 {editing === id ? (
                   <>
                     <Field label={t('devices.nameLabel')} value={name} onChange={setName} testID="device-rename-input" />

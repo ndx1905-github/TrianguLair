@@ -62,6 +62,7 @@ export const devicesEn: Messages = {
   'devices.help': 'Each device has its own key; your master key certifies it. Add devices from here; remove one or declare it lost when it is gone.',
   'devices.thisDevice': 'This device',
   'devices.primary': 'Primary',
+  'devices.notConnected': 'Paired — not connected to the storage yet. It appears as connected once it has synced; if it never does, remove it.',
   'devices.added': 'Added on {date}',
   'devices.unnamed': 'A device of yours',
   'devices.rename': 'Rename',
