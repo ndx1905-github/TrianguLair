@@ -32,6 +32,8 @@ export interface Kv {
 /** A place a check or an import found "maybe closed". */
 export interface Detection {
   placeId: string;
+  /** My save of it, when known: What's new opens my card by it. */
+  saveId?: string;
   name: string;
   signals: readonly ClosureSignal[];
 }
@@ -124,6 +126,40 @@ export class ClosureEventLog {
     return entry;
   }
 
+  /**
+   * Removes the closure entries of places that are no longer flagged (a false flag cleared, see
+   * glue.ts `falseFlagPatch`): their own entries, and their ids in grouped import entries; they
+   * are forgotten as flagged too, so a real closure later gets its own entry. Returns the number
+   * of entries removed.
+   */
+  removePlaces(placeIds: readonly string[]): number {
+    if (placeIds.length === 0) return 0;
+    const ids = new Set(placeIds);
+    const before = this.entries();
+    const after: WhatsNewEntry[] = [];
+    for (const e of before) {
+      if (e.kind === 'closure' && e.placeId && ids.has(e.placeId)) continue;
+      if (e.kind === 'closureImport' && Array.isArray(e.placeIds) && e.placeIds.some((id) => ids.has(id))) {
+        const left = e.placeIds.filter((id) => !ids.has(id));
+        if (left.length === 0) continue;
+        const removed = e.placeIds.length - left.length;
+        after.push({ ...e, placeIds: left, count: Math.max(left.length, (e.count ?? e.placeIds.length) - removed) });
+        continue;
+      }
+      after.push(e);
+    }
+    const flagged = this.flagged();
+    const forgot = placeIds.filter((id) => id in flagged);
+    for (const id of forgot) delete flagged[id];
+    if (forgot.length > 0) this.kv.set(CLOSURE_FLAGGED_KEY, flagged);
+    const changed = after.length !== before.length || after.some((e, i) => e !== before[i]);
+    if (changed) {
+      this.kv.set(CLOSURE_LOG_KEY, after);
+      for (const l of listeners) l();
+    }
+    return before.length - after.length;
+  }
+
   /** An import: one grouped entry ("N imported places…"), or a single place's own entry. */
   recordImport(found: readonly Detection[], resolutions: Readonly<Record<string, UserResolution>>, now: number): WhatsNewEntry | null {
     const fresh = this.takeNew(found, resolutions, now);
@@ -152,6 +188,7 @@ function entryOf(d: Detection, now: number, i: number): WhatsNewEntry {
     kind: 'closure',
     at: now,
     placeId: d.placeId,
+    ...(d.saveId && { saveId: d.saveId }),
     name: d.name,
     ...(signal && { signal }),
   };

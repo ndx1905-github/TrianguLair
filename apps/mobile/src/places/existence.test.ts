@@ -71,3 +71,22 @@ describe('"I saw it open" only when in doubt', () => {
     expect(isDoubtful({ place: { ...linked, kind: 'zone' as const } })).toBe(false);
   });
 });
+
+describe('never "Closed or gone" next to "Open, closes at…"', () => {
+  const s = (code: ClosureSignal['code'], reliability: ClosureSignal['reliability'], source: ClosureSignal['source'] = 'osm') =>
+    ({ code, reliability, source, detail: code, observedAt: '2026-11-01T00:00:00.000Z' }) as ClosureSignal;
+  const flagged = { ...linked, status: 'maybe_closed' as const };
+  it('open now by its hours with only a medium sign: it exists', () => {
+    // A stored flag of an older version: `was:shop=pastry` next to an active café (medium).
+    expect(existenceOf({ place: flagged, signals: [s('lifecycle_prefix', 'medium')], openNow: true })).toEqual({ kind: 'exists' });
+    expect(isDoubtful({ place: flagged, signals: [s('lifecycle_prefix', 'medium')], openNow: true })).toBe(false);
+    // Hours unknown or closed right now: unchanged.
+    expect(existenceOf({ place: flagged, signals: [s('lifecycle_prefix', 'medium')], openNow: null })!.kind).toBe('closed');
+    expect(existenceOf({ place: flagged, signals: [s('lifecycle_prefix', 'medium')], openNow: false })!.kind).toBe('closed');
+  });
+  it('a strong sign (high reliability, a report from people) or my confirmation still says closed', () => {
+    expect(existenceOf({ place: flagged, signals: [s('deleted', 'high')], openNow: true })!.kind).toBe('closed');
+    expect(existenceOf({ place: flagged, signals: [s('friend_report', 'medium', 'friend')], openNow: true })!.kind).toBe('closed');
+    expect(existenceOf({ place: { ...linked, status: 'closed' as const }, openNow: true })).toEqual({ kind: 'closed', confirmed: true });
+  });
+});

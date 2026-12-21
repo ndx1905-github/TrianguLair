@@ -25,6 +25,8 @@ export interface WhatsNewEntry {
   at: number;
   /** Place (none for key / moved). */
   placeId?: string;
+  /** My save of that place (my own entries, kind `closure`): opens my card even if the place id changed since. */
+  saveId?: string;
   /** Place name when recorded (it may leave the cache later). */
   name?: string;
   /** Their comment (added / comment). */

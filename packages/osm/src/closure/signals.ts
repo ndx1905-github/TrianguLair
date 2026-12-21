@@ -165,10 +165,26 @@ export function temporaryClosure(tags: Readonly<Record<string, string>>, now: Da
     PRIMARY_KEYS.some((k) => tags[`construction:${k}`] !== undefined || tags[k] === 'construction') || tags.building === 'construction';
   if (construction) return { reason: 'construction' };
   if (isPermanentlyOff(tags.opening_hours)) return { reason: 'opening_hours' };
-  const paused = Object.keys(tags).some((k) => PAUSE_PREFIXES.has(k.split(':')[0]!) && (PRIMARY_KEYS as readonly string[]).includes(k.split(':')[1] ?? '')) || tags.disused === 'yes';
+  const paused = !hasActiveFeature(tags) && Object.keys(tags).some((k) => PAUSE_PREFIXES.has(k.split(':')[0]!) && (PRIMARY_KEYS as readonly string[]).includes(k.split(':')[1] ?? '')) || tags.disused === 'yes';
   const hint = Object.entries(tags).some(([k, v]) => /^(note|description|fixme|opening_hours:note)(:|$)/.test(k) && TEMP_HINT.test(v));
   if (paused && hint) return { reason: 'note' };
   return null;
+}
+
+/** Main feature keys whose (non-lifecycle) value makes an element an active place. */
+const ACTIVE_KEYS: readonly string[] = [...PRIMARY_KEYS, 'healthcare', 'club', 'emergency'];
+/** Values of a main key that do not describe an active feature. */
+const INACTIVE_VALUES = new Set(['no', 'vacant', 'disused', 'abandoned', 'closed', 'demolished', 'razed', 'removed']);
+
+/**
+ * True when the element has an active main feature tag (`amenity=cafe`, `shop=bakery`,
+ * `healthcare=doctor`…): lifecycle-prefixed keys (`was:shop=…`) then record a former use only.
+ */
+export function hasActiveFeature(tags: Readonly<Record<string, string>>): boolean {
+  return ACTIVE_KEYS.some((k) => {
+    const v = tags[k];
+    return v !== undefined && v.trim() !== '' && !INACTIVE_VALUES.has(v.trim());
+  });
 }
 
 /** Signals from OSM. `previous` is the snapshot stored at the last check (if any). */
@@ -199,21 +215,22 @@ export function osmSignals(obs: OsmObservation, previous: PlaceSnapshot | undefi
     ...(el.timestamp ? { since: el.timestamp } : {}),
     ...(el.version !== undefined ? { osmVersion: el.version } : {}),
   };
-  const live = PRIMARY_KEYS.some((k) => tags[k] !== undefined && tags[k] !== 'vacant' && tags[k] !== 'no');
-
-  // Lifecycle prefixes: disused:shop=…, was:amenity=…, abandoned:…
-  for (const prefix of LIFECYCLE_PREFIXES) {
-    for (const key of PRIMARY_KEYS) {
-      const v = tags[`${prefix}:${key}`];
-      if (v === undefined) continue;
-      out.push({
-        ...base,
-        code: 'lifecycle_prefix',
-        // With a live main tag too, it records a previous use (a new business may be there).
-        reliability: live ? 'medium' : 'high',
-        detail: `Tagged ${prefix}:${key}=${v}`,
-        data: { key: `${prefix}:${key}`, value: v },
-      });
+  // Lifecycle prefixes: disused:shop=…, was:amenity=…, abandoned:… They only mean "closed" when
+  // the element has no active main feature: next to one (`amenity=cafe` + `was:shop=pastry`) they
+  // record a former use of a place that is still active, and say nothing about a closure.
+  if (!hasActiveFeature(tags)) {
+    for (const prefix of LIFECYCLE_PREFIXES) {
+      for (const key of PRIMARY_KEYS) {
+        const v = tags[`${prefix}:${key}`];
+        if (v === undefined) continue;
+        out.push({
+          ...base,
+          code: 'lifecycle_prefix',
+          reliability: 'high',
+          detail: `Tagged ${prefix}:${key}=${v}`,
+          data: { key: `${prefix}:${key}`, value: v },
+        });
+      }
     }
   }
   for (const k of ['disused', 'abandoned']) {

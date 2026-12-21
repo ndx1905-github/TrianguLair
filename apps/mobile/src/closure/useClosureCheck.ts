@@ -21,7 +21,7 @@ import { classifyOsmError } from '../osm/errors';
 import { LAST_NOTICE_KEY, noticeFor, RUN_EVERY_MS } from './glue';
 import { RECHECK_KEY, recheckDue, runRecheck } from '../osmLink/recheck';
 import { reviewState, updateReview } from '../osmLink/useReview';
-import { closureLogOf, runDueChecks } from './run';
+import { clearFalseFlags, closureLogOf, myOsmPlaces, runDueChecks } from './run';
 
 export interface ClosureNoticeState {
   places: { id: string; name: string }[];
@@ -85,6 +85,12 @@ export function useClosureCheck(): { notice: ClosureNoticeState | null; dismiss:
   }, [evaluateNotice]);
 
   useEffect(() => {
+    // Flags stored by an older rule are re-evaluated at once, without waiting for the next check.
+    try {
+      clearFalseFlags(myOsmPlaces(repoRef.current), mutateRef.current);
+    } catch (e) {
+      console.warn('Could not re-evaluate the closed-place flags', e);
+    }
     void run();
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') void run();

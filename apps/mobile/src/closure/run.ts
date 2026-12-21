@@ -11,6 +11,7 @@ import { getSetting, setSetting } from '../data/deviceSettings';
 import {
   checkInputOf,
   dueCandidates,
+  falseFlagPatch,
   MAX_BATCHES_PER_RUN,
   parseResolutions,
   patchFromResolution,
@@ -61,6 +62,28 @@ export function myOsmPlaces(repo: Repository): PlaceRecord[] {
   return out;
 }
 
+/**
+ * Re-evaluates the closure flags stored by older versions with the current rule (a former use
+ * `was:shop=…` next to an active `amenity=cafe` is not a closure): clears the false ones and
+ * removes their What's new entries. Local only (no network); returns the places cleared.
+ */
+export function clearFalseFlags(places: readonly PlaceRecord[], mutate: <T>(fn: (store: DataStore) => T) => T): string[] {
+  const patches = places.map((p) => [p.id, falseFlagPatch(p)] as const).filter((x): x is readonly [string, NonNullable<ReturnType<typeof falseFlagPatch>>] => x[1] !== null);
+  if (patches.length === 0) return [];
+  const cleared = patches.filter(([, patch]) => patch.status === 'open').map(([id]) => id);
+  mutate((store) => {
+    store.repo.transaction(() => {
+      for (const [id, patch] of patches) store.repo.updatePlaceOsmData(id, patch);
+    });
+    try {
+      closureLogOf(store).removePlaces(cleared);
+    } catch (e) {
+      console.warn('Could not update the closed-place news', e);
+    }
+  });
+  return cleared;
+}
+
 /** Checks the given places (one Overpass batch) and stores the results. */
 export async function checkPlaces(
   places: readonly PlaceRecord[],
@@ -81,7 +104,10 @@ export async function checkPlaces(
         const p = byRef.get(`${r.ref.type}/${r.ref.id}`);
         if (!p) continue;
         store.repo.updatePlaceOsmData(p.id, patchFromResult(r));
-        if (r.assessment.status === 'maybe_closed') found.push({ placeId: p.id, name: p.name, signals: r.assessment.signals });
+        if (r.assessment.status === 'maybe_closed') {
+          const saveId = store.repo.getMySaveForPlace(p.id)?.id;
+          found.push({ placeId: p.id, ...(saveId && { saveId }), name: p.name, signals: r.assessment.signals });
+        }
       }
     });
     // "May no longer exist according to OpenStreetMap" in What's new, dated now.
@@ -99,6 +125,7 @@ export async function runDueChecks(
   now = new Date(),
 ): Promise<number> {
   const places = myOsmPlaces(repo);
+  clearFalseFlags(places, mutate);
   const byId = new Map(places.map((p) => [p.id, p]));
   const due = dueCandidates(places, now, RUN_BATCH * MAX_BATCHES_PER_RUN);
   let checked = 0;

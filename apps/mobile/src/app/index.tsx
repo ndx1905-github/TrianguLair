@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BBox } from '@triangulair/data';
 
 import { ClosureNotice } from '../components/ClosureNotice';
+import { floatingMode } from '../places/floatingLayout';
 import { FilterBar } from '../components/FilterBar';
 import { MapSearch } from '../components/MapSearch';
 import Map from '../components/map/Map';
@@ -104,6 +105,11 @@ function MapScreen() {
   // The buttons sit above the attribution, which wraps with large text.
   const [attribHeight, setAttribHeight] = useState(18);
   const actionsBottom = Math.max(sheetCover, insets.bottom) + 6 + attribHeight + 4;
+  // The floating buttons never cover What's new and the notices under the filter bar
+  // (places/floatingLayout.ts): measured heights of the top stack and of the buttons in full.
+  const [topBottom, setTopBottom] = useState(0);
+  const [actionsFull, setActionsFull] = useState(0);
+  const floating = floatingMode({ windowHeight: height, topBottom, actionsBottom, fullHeight: actionsFull });
   const [camera, setCamera] = useState<CameraTarget | null>(null);
 
   // Initial camera: the last visible area, or one fitting all my places (computed once).
@@ -261,7 +267,7 @@ function MapScreen() {
         onShapePress={setSelectedId}
       />
 
-      <View style={[styles.top, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
+      <View style={[styles.top, { paddingTop: insets.top + 8 }]} pointerEvents="box-none" onLayout={(e) => setTopBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}>
         {searchOpen ? (
           <MapSearch region={region} onClose={() => setSearchOpen(false)} onPickMine={onSearchMine} onPickAround={onSearchAround} />
         ) : (
@@ -336,9 +342,14 @@ function MapScreen() {
             right: insets.right + gutter + (wide && selectedId ? sheetWidth + gutter : 0),
           },
         ]}
-        pointerEvents="box-none"
+        pointerEvents={floating === 'hidden' ? 'none' : 'box-none'}
+        onLayout={(e) => {
+          if (floating === 'full') setActionsFull(e.nativeEvent.layout.height);
+        }}
+        {...(floating === 'hidden' ? { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' as const } : {})}
+        testID="map-actions"
       >
-        <View style={styles.leftColumn} pointerEvents="box-none">
+        <View style={[floating === 'full' ? styles.leftColumn : styles.leftRow, floating === 'hidden' && styles.gone]} pointerEvents="box-none">
           <LocateButton busy={locate.busy} onPress={() => void locate.run()} />
           <Pressable
             onPress={() => router.push('/list')}
@@ -352,10 +363,10 @@ function MapScreen() {
             </Text>
           </Pressable>
         </View>
-        <MapShortcuts />
+        {floating === 'full' && <MapShortcuts />}
         <Pressable
           onPress={openAdd}
-          style={[styles.fab, { backgroundColor: c.accent, shadowColor: c.shadow }]}
+          style={[styles.fab, { backgroundColor: c.accent, shadowColor: c.shadow }, floating === 'hidden' && styles.gone]}
           accessibilityRole="button"
           accessibilityLabel={t('nav.addA11y')}
           testID="open-add"
@@ -417,6 +428,8 @@ const styles = StyleSheet.create({
   },
   listText: { fontSize: 15, fontWeight: '700' },
   leftColumn: { alignItems: 'flex-start', gap: 10 },
+  leftRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  gone: { opacity: 0 },
   fab: {
     width: 58,
     height: 58,

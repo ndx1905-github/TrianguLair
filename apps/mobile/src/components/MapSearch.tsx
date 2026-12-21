@@ -13,6 +13,7 @@ import { categoryLabel, formatDistance } from '../places/card';
 import { shownCandidateName } from '../places/names';
 import { useNameDisplay } from '../places/useNames';
 import { bboxAround, candidateOfPhoton, searchAroundByName, type NearbyState } from '../places/localSearch';
+import { knownState } from '../places/myPlace';
 
 interface Props {
   /** The visible area (results "Around here" are near it). */
@@ -54,11 +55,8 @@ export function MapSearch({ region, onClose, onPickMine, onPickAround }: Props) 
   const [around, setAround] = useState<NearbyState | null>(null);
   const center = region?.center ?? null;
 
-  const known = (placeId: string) => {
-    const mine = repo.getMySaveForPlace(placeId);
-    const friends = repo.savesForPlace(placeId).filter((s) => s.ownerId !== repo.meId && s.deletedAt === null && s.sharing !== 'private').length;
-    return { mine: !!mine && mine.deletedAt === null, friendsCount: friends };
-  };
+  // Mine also when a point of mine is linked to the same OpenStreetMap object (places/myPlace.ts).
+  const known = (placeId: string) => knownState(repo, placeId);
 
   // My places: instant, offline.
   const mine = useMemo(
@@ -146,8 +144,8 @@ export function MapSearch({ region, onClose, onPickMine, onPickAround }: Props) 
           )}
         </View>
         {cand.alreadyMine && group === 'around' && (
-          <Text style={[styles.meta, { color: c.open }]} maxFontSizeMultiplier={2}>
-            ✓
+          <Text style={[styles.meta, { color: c.open }]} maxFontSizeMultiplier={2} testID="search-in-my-places">
+            ✓ {t('card.inMyPlaces')}
           </Text>
         )}
         {dist && (

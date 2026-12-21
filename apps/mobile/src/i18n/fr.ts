@@ -233,7 +233,11 @@ export const fr: Messages = {
   'cuisine.mexican': 'Mexicain',
   'cuisine.lebanese': 'Libanais',
   'cuisine.moroccan': 'Marocain',
-  'cuisine.coffee_shop': 'Coffee shop',
+  'cuisine.coffee_shop': 'Café',
+  'cuisine.cake': 'Gâteaux',
+  'cuisine.tea': 'Thé',
+  'cuisine.pastry': 'Pâtisseries',
+  'cuisine.coffee': 'Café',
   'cuisine.bubble_tea': 'Bubble tea',
 
   'category.restaurant': 'Restaurant',

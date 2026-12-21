@@ -25,6 +25,7 @@ import { usePullToRefresh } from '../sync/usePullToRefresh';
 import { useSync } from '../sync/SyncProvider';
 import { filterEntries, groupByDay, isOwnEntry, placesOf, type WhatsNewEntry, type WhatsNewType } from '../sync/whatsNew';
 import { PhotoStrip } from '../photos/PhotoStrip';
+import { myPlaceIdFor } from '../places/myPlace';
 
 const TYPES: WhatsNewType[] = ['all', 'places', 'comments', 'statuses', 'photos', 'people', 'closures'];
 
@@ -119,10 +120,13 @@ function WhatsNewScreen() {
       router.push({ pathname: '/osm-review', params: { ids: e.placeIds.join(',') } });
       return;
     }
-    if (e.placeId && repo.getPlace(e.placeId)) {
-      focusPlace(e.placeId);
+    // An entry about one of my places opens my place's card: by my save, else by the place or its
+    // OpenStreetMap object (places/myPlace.ts); never the card of the bare OSM object.
+    const target = e.placeId ? (myPlaceIdFor(repo, { saveId: e.saveId, placeId: e.placeId, name: e.name }) ?? (repo.getPlace(e.placeId) ? e.placeId : null)) : null;
+    if (target) {
+      focusPlace(target);
       router.dismissTo('/');
-    } else if (e.placeIds?.length) seeOnMap(e.placeIds);
+    } else if (e.placeIds?.length) seeOnMap(e.placeIds.map((id) => myPlaceIdFor(repo, { placeId: id }) ?? id));
   };
 
   const mapIds = placesOf(shown).filter((id) => !!repo.getPlace(id));

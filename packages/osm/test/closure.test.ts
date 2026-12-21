@@ -70,9 +70,32 @@ describe('osmSignals on recorded OSM cases', () => {
     expect(codes(osmSignals({ kind: 'present', element: off }, snapshotOf(e), NOW))).toEqual(['temporarily_closed:low']);
   });
 
-  it('a lifecycle prefix next to a live tag records a previous use (medium)', () => {
+  it('a lifecycle prefix next to an active main tag is a former use: no closure signal', () => {
     const e: OsmElement = { type: 'node', id: 1, tags: { amenity: 'cafe', name: 'New', 'was:shop': 'books' } };
-    expect(codes(osmSignals({ kind: 'present', element: e }, undefined, NOW))).toEqual(['lifecycle_prefix:medium']);
+    expect(codes(osmSignals({ kind: 'present', element: e }, undefined, NOW))).toEqual([]);
+    // An active café with hours, cuisine and Wi-Fi, once a pastry shop.
+    const cafe: OsmElement = {
+      type: 'node',
+      id: 2,
+      tags: { amenity: 'cafe', name: 'Café Imaginaire', opening_hours: 'Mo-Su 08:00-17:00', cuisine: 'coffee_shop', outdoor_seating: 'yes', internet_access: 'wlan', 'was:shop': 'pastry' },
+    };
+    expect(osmSignals({ kind: 'present', element: cafe }, snapshotOf(cafe), NOW)).toEqual([]);
+    expect(assessClosure(osmSignals({ kind: 'present', element: cafe }, undefined, NOW)).status).toBe('open');
+    // Every lifecycle prefix is ignored next to an active feature, healthcare included.
+    for (const prefix of ['disused', 'abandoned', 'demolished', 'razed', 'closed']) {
+      const t: OsmElement = { type: 'node', id: 3, tags: { healthcare: 'doctor', name: 'Dr Invented', [`${prefix}:shop`]: 'books' } };
+      expect(osmSignals({ kind: 'present', element: t }, undefined, NOW)).toEqual([]);
+    }
+  });
+
+  it('lifecycle prefixes alone (or next to a vacant shop) still signal a closure', () => {
+    const disused: OsmElement = { type: 'node', id: 4, tags: { name: 'Old Books', 'disused:shop': 'books' } };
+    expect(codes(osmSignals({ kind: 'present', element: disused }, undefined, NOW))).toEqual(['lifecycle_prefix:high']);
+    const demolished: OsmElement = { type: 'way', id: 5, tags: { 'demolished:amenity': 'restaurant', 'demolished:building': 'yes' } };
+    expect(codes(osmSignals({ kind: 'present', element: demolished }, undefined, NOW))).toEqual(['lifecycle_prefix:high']);
+    expect(assessClosure(osmSignals({ kind: 'present', element: demolished }, undefined, NOW)).status).toBe('maybe_closed');
+    const vacant: OsmElement = { type: 'node', id: 6, tags: { shop: 'vacant', 'was:shop': 'pastry' } };
+    expect(codes(osmSignals({ kind: 'present', element: vacant }, undefined, NOW))).toEqual(['lifecycle_prefix:high', 'shop_vacant:high']);
   });
 
   it('a renamed accent or case is not a new business', () => {
