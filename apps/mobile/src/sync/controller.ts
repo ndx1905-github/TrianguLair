@@ -77,6 +77,7 @@ import {
   type CommunityInfo,
   type CommunityPreview,
   type CommunityReport,
+  type TranslateShare,
 } from '@triangulair/sync';
 import { MB, cacheCapMb } from '../photos/model';
 
@@ -1178,6 +1179,27 @@ export class SyncController implements StorageMoveHooks {
       engine.setPublicTagNames(on);
       this.d.onChange();
     }).then(() => this.publishNow().catch(() => this.localChange()));
+  }
+
+  /** "Share my Ollama with my friends": the endpoint and token my packs give my friends (vault). */
+  translationShare(): TranslateShare | null {
+    return this.engine && !this.wiped ? this.engine.translationShare() : null;
+  }
+
+  /** Sets (after a new token from my Nextcloud) or removes it, then publishes (best effort). */
+  setTranslationShare(share: TranslateShare | null): Promise<void> {
+    return this.exclusive(async () => {
+      const engine = await this.engineReady();
+      engine.setTranslationShare(share);
+      this.d.onChange();
+    }).then(() => this.publishNow().catch(() => this.localChange()));
+  }
+
+  /** A friend's translation share (their server translates the comments they wrote), or null. */
+  friendTranslate(owner: string): TranslateShare | null {
+    const e = this.engine;
+    if (!e || this.wiped || !e.book.following().some((c) => c.owner === owner)) return null;
+    return safe(() => e.reader.friendTranslate(owner), null);
   }
 
   /** Owners of my contacts who see this list (its name, description and places). */

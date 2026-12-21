@@ -54,22 +54,30 @@ export interface AudienceInput {
   now?: Date;
 }
 
-/** Recipient set of each shared item (private items are absent). */
-export function computeAudiences(items: readonly OwnItem[], input: AudienceInput): Map<string, Audience> {
+/**
+ * My full-friends audience: my own key, every contact who sees everything I share with friends
+ * (not those restricted to some lists) and every open listed invitation.
+ */
+export function friendsAudience(input: Omit<AudienceInput, 'listItems'>): Audience {
   const all = new Set<string>([input.myCert.key]);
-  const restricted: { key: string; saves: Set<string> }[] = [];
-  for (const c of input.contacts) {
-    const s = c.policy.share;
-    if (c.policy.removed || s === false) continue;
-    if (s === true) all.add(c.sharingCert.key);
-    else restricted.push({ key: c.sharingCert.key, saves: new Set(s.lists.flatMap((l) => [...input.listItems(l)])) });
-  }
+  for (const c of input.contacts) if (!c.policy.removed && c.policy.share === true) all.add(c.sharingCert.key);
   for (const { invitation, accepted } of input.invitations) {
     if (accepted !== undefined) continue;
     if (invitationStatus(invitation, input.myCert, input.now) !== 'listed') continue;
     all.add(formatKey('x25519', invitation.keyPair.publicKey));
   }
-  const base = audienceOf(all);
+  return audienceOf(all);
+}
+
+/** Recipient set of each shared item (private items are absent). */
+export function computeAudiences(items: readonly OwnItem[], input: AudienceInput): Map<string, Audience> {
+  const restricted: { key: string; saves: Set<string> }[] = [];
+  for (const c of input.contacts) {
+    const s = c.policy.share;
+    if (c.policy.removed || s === false || s === true) continue;
+    restricted.push({ key: c.sharingCert.key, saves: new Set(s.lists.flatMap((l) => [...input.listItems(l)])) });
+  }
+  const base = friendsAudience(input);
   const cache = new Map<string, Audience>([[base.keys.join(','), base]]);
   const out = new Map<string, Audience>();
   for (const it of items) {

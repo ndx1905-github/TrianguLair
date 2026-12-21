@@ -38,5 +38,12 @@ return [
 		['name' => 'hosted#listFiles', 'url' => '/hosted/{guestId}/list', 'verb' => 'GET'],
 		['name' => 'hosted#publicFile', 'url' => '/hosted/{guestId}/pub/{path}', 'verb' => 'GET', 'requirements' => ['path' => '.+']],
 		['name' => 'hosted#preflight', 'url' => '/hosted/{guestId}/{path}', 'verb' => 'OPTIONS', 'requirements' => ['path' => '.*'], 'defaults' => ['path' => '']],
+		// "Share my Ollama with my friends": the public translate route (token) and the owner's side.
+		['name' => 'translate#translate', 'url' => '/translate', 'verb' => 'POST'],
+		['name' => 'translate#preflight', 'url' => '/translate', 'verb' => 'OPTIONS'],
+		['name' => 'translate#getSettings', 'url' => '/api/v1/translate/settings', 'verb' => 'GET'],
+		['name' => 'translate#putSettings', 'url' => '/api/v1/translate/settings', 'verb' => 'PUT'],
+		['name' => 'translate#rotate', 'url' => '/api/v1/translate/token', 'verb' => 'POST'],
+		['name' => 'translate#revoke', 'url' => '/api/v1/translate/token', 'verb' => 'DELETE'],
 	],
 ];

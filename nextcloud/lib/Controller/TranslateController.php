@@ -1,0 +1,180 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-License-Identifier: MPL-2.0
+ */
+
+namespace OCA\TrianguLair\Controller;
+
+use OCA\TrianguLair\AppInfo\Application;
+use OCA\TrianguLair\Service\TranslateException;
+use OCA\TrianguLair\Service\TranslateService;
+use OCP\AppFramework\Controller;
+use OCP\AppFramework\Http;
+use OCP\AppFramework\Http\Attribute\AnonRateLimit;
+use OCP\AppFramework\Http\Attribute\BruteForceProtection;
+use OCP\AppFramework\Http\Attribute\FrontpageRoute;
+use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
+use OCP\AppFramework\Http\Attribute\PublicPage;
+use OCP\AppFramework\Http\Attribute\UserRateLimit;
+use OCP\AppFramework\Http\DataResponse;
+use OCP\AppFramework\Http\Response;
+use OCP\IRequest;
+use OCP\IURLGenerator;
+use OCP\IUserSession;
+
+/**
+ * "Share my Ollama with my friends to translate my comments" (lib/Service/TranslateService.php).
+ *
+ * - `POST translate` (public, what friends' apps call): `{text, target, source?}` with the owner's
+ *   translation token in `Authorization: Bearer <token>` (or `X-TrianguLair-Token`), answers
+ *   `{text}`. 401 without a valid token (throttled: brute force), 403 when the owner turned sharing
+ *   off (or the administrator disabled it), 413 over the owner's length limit, 429 over the owner's
+ *   daily limit (and per address: anonymous rate limit), 502/503/504 when Ollama fails. Nothing is
+ *   stored or logged. CORS: any origin, no credentials; `OPTIONS translate` answers the preflight.
+ * - owner (logged-in user, CSRF token): `GET|PUT api/v1/translate/settings`,
+ *   `POST api/v1/translate/token` (a new token, shown once: the old one stops working),
+ *   `DELETE api/v1/translate/token`.
+ */
+class TranslateController extends Controller {
+	private const TOKEN_HEADER = 'X-TrianguLair-Token';
+
+	public function __construct(
+		IRequest $request,
+		private IUserSession $userSession,
+		private TranslateService $translate,
+		private IURLGenerator $urlGenerator,
+	) {
+		parent::__construct(Application::APP_ID, $request);
+	}
+
+	private function uid(): ?string {
+		return $this->userSession->getUser()?->getUID();
+	}
+
+	private function endpoint(): string {
+		return $this->urlGenerator->getAbsoluteURL('/index.php/apps/triangulair/translate');
+	}
+
+	private static function cors(Response $r): Response {
+		$r->addHeader('Access-Control-Allow-Origin', '*');
+		$r->addHeader('Cache-Control', 'no-store');
+		$r->addHeader('X-Content-Type-Options', 'nosniff');
+		return $r;
+	}
+
+	private static function fail(string $error, int $status): Response {
+		return self::cors(new DataResponse(['error' => $error], $status));
+	}
+
+	private function bearer(): string {
+		$auth = (string)$this->request->getHeader('Authorization');
+		if (stripos($auth, 'Bearer ') === 0) {
+			return trim(substr($auth, 7));
+		}
+		return trim((string)$this->request->getHeader(self::TOKEN_HEADER));
+	}
+
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonRateLimit(limit: 60, period: 60)]
+	#[BruteForceProtection(action: 'triangulair-translate')]
+	#[FrontpageRoute(verb: 'POST', url: '/translate')]
+	public function translate(string $text = '', string $target = '', string $source = ''): Response {
+		$owner = $this->translate->owner($this->bearer());
+		if ($owner === null) {
+			$r = self::fail('unauthorized', Http::STATUS_UNAUTHORIZED);
+			$r->throttle();
+			return $r;
+		}
+		$s = $this->translate->settings($owner);
+		if (!$s['allowed'] || !$s['enabled']) {
+			return self::fail('sharingOff', Http::STATUS_FORBIDDEN);
+		}
+		if (trim($text) === '' || !TranslateService::validLang($target) || ($source !== '' && !TranslateService::validLang($source))) {
+			return self::fail('badRequest', Http::STATUS_BAD_REQUEST);
+		}
+		if (mb_strlen($text, 'UTF-8') > $s['maxChars']) {
+			return self::fail('tooLong', Http::STATUS_REQUEST_ENTITY_TOO_LARGE);
+		}
+		if (!$this->translate->take($owner, $s['daily'])) {
+			return self::fail('dailyLimit', Http::STATUS_TOO_MANY_REQUESTS);
+		}
+		try {
+			return self::cors(new DataResponse(['text' => $this->translate->translate($owner, $text, $source, $target)]));
+		} catch (TranslateException $e) {
+			return self::fail($e->error, $e->status);
+		}
+	}
+
+	/** CORS preflight: POST with the token header and a JSON body, from any origin, no credentials. */
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonRateLimit(limit: 120, period: 60)]
+	#[FrontpageRoute(verb: 'OPTIONS', url: '/translate')]
+	public function preflight(): Response {
+		$r = new Response();
+		$r->setStatus(Http::STATUS_NO_CONTENT);
+		$r->addHeader('Access-Control-Allow-Origin', '*');
+		$r->addHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+		$r->addHeader('Access-Control-Allow-Headers', 'Authorization, X-TrianguLair-Token, Content-Type, X-Requested-With');
+		$r->addHeader('Access-Control-Max-Age', '3600');
+		return $r;
+	}
+
+	// ---------------------------------------------------------------- the owner's side
+
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'GET', url: '/api/v1/translate/settings')]
+	public function getSettings(): DataResponse {
+		$uid = $this->uid();
+		if ($uid === null) {
+			return new DataResponse(['error' => 'notLoggedIn'], Http::STATUS_UNAUTHORIZED);
+		}
+		$r = new DataResponse(['settings' => $this->translate->settings($uid), 'translateUrl' => $this->endpoint()]);
+		$r->addHeader('Cache-Control', 'no-store');
+		return $r;
+	}
+
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'PUT', url: '/api/v1/translate/settings')]
+	public function putSettings(?bool $enabled = null, ?string $url = null, ?string $model = null, ?int $daily = null, ?int $maxChars = null): DataResponse {
+		$uid = $this->uid();
+		if ($uid === null) {
+			return new DataResponse(['error' => 'notLoggedIn'], Http::STATUS_UNAUTHORIZED);
+		}
+		try {
+			$this->translate->save($uid, $enabled, $url, $model, $daily, $maxChars);
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+		return new DataResponse(['settings' => $this->translate->settings($uid), 'translateUrl' => $this->endpoint()]);
+	}
+
+	#[NoAdminRequired]
+	#[UserRateLimit(limit: 30, period: 3600)]
+	#[FrontpageRoute(verb: 'POST', url: '/api/v1/translate/token')]
+	public function rotate(): DataResponse {
+		$uid = $this->uid();
+		if ($uid === null) {
+			return new DataResponse(['error' => 'notLoggedIn'], Http::STATUS_UNAUTHORIZED);
+		}
+		$r = new DataResponse(['token' => $this->translate->rotate($uid), 'url' => $this->endpoint(), 'settings' => $this->translate->settings($uid)]);
+		$r->addHeader('Cache-Control', 'no-store');
+		return $r;
+	}
+
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'DELETE', url: '/api/v1/translate/token')]
+	public function revoke(): DataResponse {
+		$uid = $this->uid();
+		if ($uid === null) {
+			return new DataResponse(['error' => 'notLoggedIn'], Http::STATUS_UNAUTHORIZED);
+		}
+		$this->translate->revoke($uid);
+		return new DataResponse(['settings' => $this->translate->settings($uid)]);
+	}
+}

@@ -14,6 +14,7 @@
  *   from one side only, so `mergeBooks` merges this part itself. A removed
  *   contact keeps a `removed` entry so that a merge never brings it back.
  */
+import { checkTranslateShare, type TranslateShare } from './translate-share.ts';
 import {
   canonicalize,
   verifySharingCert,
@@ -153,7 +154,20 @@ type AppPart = {
   publish?: PublishPrefs;
   /** Personal links of my link-only lists (personal-links.ts), by link id. */
   plinks?: Record<string, PersonalLinkEntry>;
+  /** "Share my Ollama with my friends" (translate-share.ts): the endpoint and token, or removed. */
+  tshare?: TranslateShareEntry;
 };
+
+/** The translation share in the vault: latest wins (unsigned, so never dated beyond the clock). */
+export type TranslateShareEntry = (TranslateShare & { at: number }) | { at: number; removed: true };
+
+function checkedTshare(e: unknown, maxAt: number): TranslateShareEntry | undefined {
+  const x = e as TranslateShareEntry | undefined;
+  if (!x || typeof x !== 'object' || !Number.isSafeInteger(x.at) || x.at < 0 || x.at > maxAt) return undefined;
+  if ('removed' in x && x.removed === true) return { at: x.at, removed: true };
+  const s = checkTranslateShare(x);
+  return s ? { ...s, at: x.at } : undefined;
+}
 
 /**
  * A personal link of one of my link-only lists (personal-links.ts), kept in the vault so that all my
@@ -295,8 +309,9 @@ export function mergeBooks(a: VaultRecords, b: VaultRecords, ctx: TrustContext =
     const e = laterEntry(checkedPersonalLink(pa2[k], maxAt), checkedPersonalLink(pb2[k], maxAt));
     if (e) plinks[k] = e;
   }
+  const tshare = laterEntry(checkedTshare(appPart(a).tshare, maxAt), checkedTshare(appPart(b).tshare, maxAt));
   return mergeDeviceParts(
-    withApp(merged, { version: 1, contacts, ...(own && { own }), ...(Object.keys(lists).length && { lists }), ...(publish && { publish }), ...(Object.keys(plinks).length && { plinks }) }),
+    withApp(merged, { version: 1, contacts, ...(own && { own }), ...(Object.keys(lists).length && { lists }), ...(publish && { publish }), ...(Object.keys(plinks).length && { plinks }), ...(tshare && { tshare }) }),
     a,
     b,
     ctx,
@@ -486,6 +501,25 @@ export class ContactBook {
     const part = appPart(this.r);
     const cur = checkedPrefs(part.publish);
     this.r = withApp(this.r, { ...part, publish: { tagNames: on, at: Math.max(now, (cur?.at ?? 0) + 1) } });
+  }
+
+  /** "Share my Ollama with my friends": the endpoint and token my devices publish, or null. */
+  translationShare(): TranslateShare | null {
+    const e = checkedTshare(appPart(this.r).tshare, Number.MAX_SAFE_INTEGER);
+    return e && !('removed' in e) ? { url: e.url, token: e.token } : null;
+  }
+
+  /** Sets (a new token after a rotation) or removes the translation share (null). */
+  setTranslationShare(share: TranslateShare | null, now = Date.now()): void {
+    const part = appPart(this.r);
+    const at = Math.max(now, (part.tshare?.at ?? 0) + 1);
+    let entry: TranslateShareEntry = { at, removed: true };
+    if (share) {
+      const s = checkTranslateShare(share);
+      if (!s) throw new TypeError('translation share: invalid address or token');
+      entry = { ...s, at };
+    }
+    this.r = withApp(this.r, { ...part, tshare: entry });
   }
 
   // ---------------------------------------------------------------- personal links

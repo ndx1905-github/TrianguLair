@@ -13,6 +13,7 @@ import { Button, SectionTitle } from '../components/ui';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { translatorApi } from './onDevice';
+import { OwnerServerShare } from './OwnerServerShare';
 import { isModelName, normalizeOllamaUrl, ollamaConfig, ollamaTest, setOllamaConfig } from './ollama';
 
 export function TranslationSettings() {
@@ -123,6 +124,7 @@ export function TranslationSettings() {
       <Text style={muted} maxFontSizeMultiplier={2}>
         {t('translation.settings.privacy')}
       </Text>
+      <OwnerServerShare />
     </View>
   );
 }
