@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.39] - 2026-12-21
+
+Fix: storage refused (HTTP 401) in the web app served by Nextcloud; reconnect with "Use my Nextcloud account"; a paired device is listed as soon as it is approved.
+
 - **Nextcloud: "HTTP 401" with a right app password**: on the Nextcloud origin, WebDAV with an app password is now always sent without cookies, whatever the storage type chosen. A folder of the same Nextcloud set up as plain WebDAV used to send the browser's Nextcloud (or YunoHost SSO) session cookie too; Nextcloud then authenticates by the session, ignores the password and refuses writes without the session's CSRF token, so a device paired inside Nextcloud showed "Reconnect your storage" and refused every new app password.
 - **Nextcloud: "Use my Nextcloud account"**: when credentials are missing or refused in the web app served by the Nextcloud app, the storage form offers first to connect with the Nextcloud account (Login Flow in the same browser, one click "Grant access", an app password for this device). It keeps the folder and read address of the account (from the pairing); when the Nextcloud app's folder setting names another folder, it offers to point the setting at the account's folder. User name and app password stay as an advanced fallback.
 - **Refused login, clearer**: the connection test shows the user name and the exact address used (never the password), and offers "Use my Nextcloud account" on the Nextcloud origin.
