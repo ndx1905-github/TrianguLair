@@ -1,4 +1,5 @@
 import type { Messages } from './core';
+import { sheetEn } from './sheet.en';
 import { firstLaunchEn } from './firstLaunch.en';
 import { enFiltersTags } from './filtersTags.en';
 import { zonesListsEn } from './zonesLists.en';
@@ -113,7 +114,7 @@ export const en: Messages = {
   'osm.fixtureMode': 'Demo mode: OpenStreetMap answers come from built-in sample data.',
 
   'status.none': 'No status',
-  'status.to_try': 'To try',
+  'status.to_try': 'Not tested yet',
   'status.tried': 'Tried',
   'status.favorite': 'Favorite',
   'price.none': '—',
@@ -497,4 +498,6 @@ export const en: Messages = {
   ...enFiltersTags,
   // Linking to OpenStreetMap in bulk, the review, my name for a place, cuisine sub-tags.
   ...osmLinkEn,
+  // The simple and detailed place form, the spreadsheet export and re-import.
+  ...sheetEn,
 };

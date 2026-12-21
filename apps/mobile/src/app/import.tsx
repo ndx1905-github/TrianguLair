@@ -298,6 +298,7 @@ function ImportScreen() {
               {t('import.exportIntro')}
             </Text>
             <Button label={t('import.export')} kind="secondary" onPress={() => void doExport()} testID="export-all" />
+            <Button label={t('sheet.open')} kind="secondary" onPress={() => router.push('/sheet')} testID="open-sheet" />
           </>
         );
       case 'reading':

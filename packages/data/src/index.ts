@@ -87,3 +87,4 @@ export { DataStore, DOC_FORMAT, PROJECTION_VERSION, snapshotOfUpdates } from './
 export { reassignOwner, databaseOwner } from './owner.ts';
 export type { ReassignOwnerResult } from './owner.ts';
 export type { OpenStoreOptions } from './store.ts';
+export { simpleStatusOf, statusWith, isTested, type SimpleStatus } from './saveStatus.ts';

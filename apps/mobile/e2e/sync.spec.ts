@@ -252,7 +252,7 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   await aCard.getByTestId('comment').fill('Best cider in the Marais, ask for Paul.');
   await aCard.getByTestId('comment').press('Tab');
   await settle(a);
-  await aCard.getByTestId('status').getByRole('radio', { name: 'Favorite' }).click();
+  await aCard.getByTestId('favorite-toggle').click();
   await settle(a);
   await sync(anna);
   await sync(ben);

@@ -145,3 +145,16 @@ export function formatDistance(m: number | null | undefined, tr: Translator): st
   const km = m < 10_000 ? Math.round(m / 100) / 10 : Math.round(m / 1000);
   return tr.t('units.km', { n: new Intl.NumberFormat(tr.locale).format(km) });
 }
+
+/**
+ * A hotel's official classification from OpenStreetMap (`stars=*`: "3", "4S", "3.5"), as a whole
+ * number of stars from 1 to 7; null when absent, unreadable, or not a place to stay (`tourism=*`).
+ * Shown as information: it is not my rating.
+ */
+export function officialStars(osmTags: Readonly<Record<string, string>> | null | undefined): number | null {
+  if (!osmTags?.tourism || !osmTags.stars) return null;
+  const m = /^\s*(\d+(?:[.,]\d)?)/.exec(osmTags.stars);
+  if (!m) return null;
+  const n = Math.floor(Number(m[1]!.replace(',', '.')));
+  return n >= 1 && n <= 7 ? n : null;
+}

@@ -26,6 +26,14 @@ const CLOSED_BADGE =
   `<circle cx="33" cy="6" r="5.6" fill="#6B7280" stroke="#FFFFFF" stroke-width="1.4"/>` +
   `<path d="M30.6 3.6L35.4 8.4M35.4 3.6L30.6 8.4" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/>`;
 
+/**
+ * "Not tested yet" (my place): a small white disc with a dashed ring at the top left of the head,
+ * clear of the "maybe closed" cross and of friends' dots (top right).
+ */
+const NOT_TESTED_BADGE =
+  `<g class="tl-not-tested"><circle cx="7" cy="6" r="5.4" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.3"/>` +
+  `<circle cx="7" cy="6" r="2.6" fill="none" stroke="#1F2937" stroke-width="1.2" stroke-dasharray="1.6 1.2"/></g>`;
+
 export interface PinSpec {
   /** Tag colors in order (first = primary). */
   colors: readonly string[];
@@ -37,6 +45,8 @@ export interface PinSpec {
   greyed?: boolean;
   /** Maybe closed: a small grey cross badge at the top right. */
   maybeClosed?: boolean;
+  /** My place, not tested yet: a small dashed badge at the top left. */
+  notTested?: boolean;
   /** Friends shown who saved it: small dots in their colours at the head's top right. */
   dots?: PinDots | null;
 }
@@ -146,6 +156,7 @@ export function pinSvg(spec: PinSpec, size = { width: 40, height: 52 }): string 
     `<path d="${icon}" fill="#FFFFFF"/>` +
     `</g>` +
     (spec.maybeClosed ? CLOSED_BADGE : '') +
+    (spec.notTested ? NOT_TESTED_BADGE : '') +
     (layout.dots ? dotsSvg(layout.dots) : '') +
     `</g></svg>`
   );
