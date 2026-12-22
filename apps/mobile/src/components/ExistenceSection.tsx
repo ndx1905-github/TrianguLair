@@ -1,15 +1,16 @@
 /**
  * The existence of a place on its card (places/existence.ts): "Exists", "Closed or gone", "Not
- * found — to check", "Seen on site on <date>"; "I saw it open" (my save's `seenOpenAt`, shared
- * with my friends like my other place fields; it also answers "Still open" to a closed-place
- * check), and for a place of mine not on OpenStreetMap, "Add to OpenStreetMap": an anonymous note
- * at its position (the exact text shown before it is sent), or the iD editor there. Always with
- * the reminder: only what I know myself, never anything copied from a proprietary map.
+ * found — to check", "Seen on site on <date>"; when it is in doubt, "I saw it open" (my save's
+ * `seenOpenAt`, shared with my friends like my other place fields; it also answers "Still open" to
+ * a closed-place check) and links to check it. A place not linked to OpenStreetMap shows nothing
+ * here unless the review I ran found nothing for it (a personal place is not a public place to
+ * check). "Add to OpenStreetMap" is in the card's "More" (manage mode) and the review screen
+ * (AddToOsm.tsx).
  */
 import { useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { shownName, type PlaceRecord, type SaveRecord } from '@triangulair/data';
-import { isOpenAt, noteText, osmEditUrls, type CreatedNote } from '@triangulair/osm';
+import type { PlaceRecord, SaveRecord } from '@triangulair/data';
+import { isOpenAt } from '@triangulair/osm';
 
 import { readSignals } from '../closure/glue';
 import { osmDate, signalDate } from '../closure/labels';
@@ -17,11 +18,8 @@ import { resolveClosure } from '../closure/run';
 import { useData } from '../data/DataProvider';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
-import { osmClient } from '../osm/client';
 import { reviewState } from '../osmLink/useReview';
-import { categoryLabel } from '../places/card';
 import { existenceOf, isDoubtful, type Existence } from '../places/existence';
-import { categoryOf } from '../places/filters';
 import { googleMapsSearchUrl, osmObjectUrl } from '../places/verifyLinks';
 import { Button } from './ui';
 
@@ -36,27 +34,23 @@ interface Props {
   friendSaves: readonly Pick<SaveRecord, 'seenOpenAt'>[];
 }
 
-type NoteState = { s: 'idle' } | { s: 'sending' } | { s: 'sent'; note: CreatedNote } | { s: 'failed' };
-
 export function ExistenceSection({ place, save, friendSaves }: Props) {
   const c = useUiColors();
   const tr = useI18n();
   const { t } = tr;
   const { mutate } = useData();
-  const [adding, setAdding] = useState(false);
-  const [note, setNote] = useState<NoteState>({ s: 'idle' });
   const [sawNow, setSawNow] = useState(false);
   const friendsSeenAt = Math.max(0, ...friendSaves.map((s) => s.seenOpenAt ?? 0));
   const hours = place.openingHours ?? place.osmTags?.opening_hours;
   const openNow = hours ? isOpenAt(hours, new Date(), { lat: place.lat, lon: place.lon }) : null;
-  const input = { place, signals: readSignals(place), notFound: reviewState().matches[place.id]?.kind === 'none', friendsSeenAt, openNow };
+  const input = { place, signals: readSignals(place), notFound: reviewState().matches[place.id]?.kind === 'none', kept: reviewState().kept.includes(place.id), friendsSeenAt, openNow };
   // "Seen on site" and "I saw it open" only when its existence is in doubt (closed, temporarily
   // closed, to check, not on OpenStreetMap); otherwise it simply "Exists".
   const doubtful = isDoubtful(input);
   const raw = existenceOf(input);
   const e: Existence | null = raw?.kind === 'seen' && !doubtful ? { kind: 'exists' } : raw;
   const mine = !!save;
-  if (!e && !mine) return null;
+  if (!e && !sawNow) return null;
   const text = (x: Existence): string => {
     switch (x.kind) {
       case 'exists':
@@ -73,21 +67,6 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
         return t('existence.seen', { date: signalDate(new Date(x.at).toISOString(), tr.locale) ?? '' });
     }
   };
-  const cat = categoryOf({ category: place.category, info: null });
-  const body = noteText({
-    heading: t('addOsm.noteHeading'),
-    name: shownName(place),
-    category: cat && cat.id !== 'other' ? categoryLabel(cat.id, tr) : null,
-    footer: t('addOsm.noteFooter'),
-  });
-  const urls = osmEditUrls(place);
-  const send = () => {
-    setNote({ s: 'sending' });
-    osmClient()
-      .osmApi.note(place, body)
-      .then((n) => setNote({ s: 'sent', note: n }))
-      .catch(() => setNote({ s: 'failed' }));
-  };
   const link = (label: string, url: string, testID: string) => (
     <Pressable onPress={() => void Linking.openURL(url)} accessibilityRole="link" testID={testID}>
       <Text style={{ color: c.accent, fontSize: 14, textDecorationLine: 'underline' }} maxFontSizeMultiplier={2}>
@@ -103,9 +82,9 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
           {text(e)}
         </Text>
       )}
-      {mine && place.kind !== 'zone' && (doubtful || !place.osmType) && (
+      {mine && doubtful && (
         <View style={styles.wrap}>
-          {doubtful && <Button
+          <Button
             kind="secondary"
             label={t('existence.sawOpen')}
             onPress={() => {
@@ -116,11 +95,10 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
               setSawNow(true);
             }}
             testID="card-saw-open"
-          />}
-          {!place.osmType && <Button kind="secondary" label={t('addOsm.open')} onPress={() => setAdding((v) => !v)} testID="card-add-osm" />}
+          />
         </View>
       )}
-      {doubtful && place.kind !== 'zone' && (
+      {doubtful && (
         // Plain links to check it before answering: nothing is sent beyond opening them.
         <View style={styles.wrap} testID="card-check-links">
           {link(t('existence.checkGoogle'), googleMapsSearchUrl(place), 'card-check-google')}
@@ -132,39 +110,6 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
           {t('existence.sawOpenDone')}
         </Text>
       )}
-      {adding && mine && !place.osmType && (
-        <View style={[styles.panel, { borderColor: c.border, backgroundColor: c.surfaceAlt }]} testID="add-osm">
-          <Text style={{ color: c.text, fontSize: 15, fontWeight: '700' }} maxFontSizeMultiplier={2} accessibilityRole="header">
-            {t('addOsm.title', { name: shownName(place) })}
-          </Text>
-          <Text style={{ color: c.text, fontSize: 13 }} maxFontSizeMultiplier={2} testID="add-osm-licence">
-            {t('addOsm.licence')}
-          </Text>
-          <Text style={{ color: c.text, fontSize: 14, fontWeight: '700' }} maxFontSizeMultiplier={2}>
-            {t('addOsm.note')}
-          </Text>
-          <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2}>
-            {t('addOsm.noteHelp')}
-          </Text>
-          <Text style={[styles.quote, { color: c.text, borderColor: c.border, backgroundColor: c.surface }]} maxFontSizeMultiplier={2} testID="add-osm-note-text">
-            {body}
-          </Text>
-          {note.s === 'sent' ? (
-            <View style={styles.wrap} testID="add-osm-note-sent">
-              <Text style={{ color: c.text, fontSize: 14 }}>{t('addOsm.noteSent')}</Text>
-              {link(t('addOsm.noteView'), note.note.url, 'add-osm-note-view')}
-            </View>
-          ) : note.s === 'failed' ? (
-            <View style={{ gap: 4 }} testID="add-osm-note-failed">
-              <Text style={{ color: c.text, fontSize: 14 }}>{t('addOsm.noteFailed')}</Text>
-              {link(t('addOsm.noteByHand'), urls.note, 'add-osm-note-by-hand')}
-            </View>
-          ) : (
-            <Button label={note.s === 'sending' ? t('addOsm.noteSending') : t('addOsm.noteSend')} onPress={send} disabled={note.s === 'sending'} testID="add-osm-note-send" />
-          )}
-          {link(t('addOsm.editor'), urls.id, 'add-osm-editor')}
-        </View>
-      )}
     </View>
   );
 }
@@ -172,6 +117,4 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
 const styles = StyleSheet.create({
   box: { gap: 6, marginTop: 8 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
-  panel: { gap: 8, padding: 10, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth },
-  quote: { fontSize: 13, padding: 8, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth },
 });

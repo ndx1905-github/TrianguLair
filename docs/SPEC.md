@@ -410,17 +410,17 @@ Technical side: the app itself queries the Overpass API, in small batches of ide
 
 ### Existence of a place
 
-Each place of mine has an existence status, on its card and in the "To check on site" filter:
+Each place of mine may have an existence status, on its card and in the "To check on site" filter. **A place not linked to OpenStreetMap has none by default** (no status line, no "I saw it open", no checks, no "Add to OpenStreetMap" on the card: a home or a friend's flat is not a public place); it gets one only when the OpenStreetMap review I ran found nothing for it. Closure signs count only for a linked place.
 
 - **Exists**: linked to OpenStreetMap, no sign of a closure.
 - **Closed or gone**: from the closed-place check above (lifecycle prefixes `disused:`, `was:`, `abandoned:`, `demolished:`, `razed:`, the object deleted, a vacant shop…), or confirmed closed.
 - **Temporarily closed** (with "reopening planned on <date>" when OSM gives an `opening_date`): from the temporary signals above, also after "Got it"; never "to check on site".
-- **Not found — to check**: the matching found nothing, or I marked it "Not on OpenStreetMap" (one-by-one review, "Link to OpenStreetMap…" picker). That mark is stored on my save (`osmAbsentAt`), synced to my devices: the automatic matching never proposes it again until "Propose again".
-- **Seen on site on <date>**: "I saw it open" on the card (my save's `seenOpenAt`, shared with my friends in the places pack, `seen_open`, minor 4); it wins over a closure sign older than it.
+- **Not found — to check**: not linked, and the review I ran found nothing for it, unless I marked it "Not on OpenStreetMap" (one-by-one review, "Link to OpenStreetMap…" picker) or "Personal place (not a public place)" (the card's "⋯ More", manage mode), or kept it as my point. That mark is stored on my save (`osmAbsentAt`), synced to my devices: the place then has no existence status at all, and the automatic matching and the weekly re-check never propose it again until "It is a public place" / "Propose again".
+- **Seen on site on <date>**: "I saw it open" on the card, offered only while the existence is in doubt (closed or gone, temporarily closed, not found — to check) (my save's `seenOpenAt`, shared with my friends in the places pack, `seen_open`, minor 4); it wins over a closure sign older than it.
 
-"To check on site" lists the places closed or gone (not confirmed) and those not found and never seen open. Once a week, while the app is open and online, a small batch of my places not linked (never those marked "Not on OpenStreetMap") is searched again with the bulk matching engine; those now found are proposed in the review and listed in What's new. Linked places now closed are flagged by the monthly check, also in What's new.
+"To check on site" lists the linked places closed or gone (not confirmed) and the unlinked places the review found nothing for (not marked personal / not on OpenStreetMap) and never seen open. "Check on Google Maps" (doubtful cases only) searches the place's name, and address when known, anchored at its saved position (`/maps/search/<name>/@lat,lon,17z`; a nameless place: its position), never around where I am. Once a week, while the app is open and online, a small batch of my places not linked (never those marked "Not on OpenStreetMap") is searched again with the bulk matching engine; those now found are proposed in the review and listed in What's new. Linked places now closed are flagged by the monthly check, also in What's new.
 
-"Add to OpenStreetMap" (card of a place of mine not linked): an anonymous OSM note at its position, the exact text shown before it is sent (name, kind), or the iD editor opened there; always with the reminder to add only what I know first hand, never anything copied from Google Maps or another proprietary map. The review and the picker also offer "Delete this place" (the usual trash, with its undo).
+"Add to OpenStreetMap" (a place of mine not linked: in the card's "⋯ More" in manage mode, and in the review for a place not found): an anonymous OSM note at its position, the exact text shown before it is sent (name, kind), or the iD editor opened there; always with the reminder to add only what I know first hand, never anything copied from Google Maps or another proprietary map. The review and the picker also offer "Delete this place" (the usual trash, with its undo).
 
 ### Place card: info, photos, opening hours
 

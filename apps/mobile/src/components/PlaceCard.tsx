@@ -23,6 +23,7 @@ import { placeInfoOf } from '../places/model';
 import { useAppState } from '../state/AppState';
 import { ClosureSection } from './ClosureSection';
 import { ExistenceSection } from './ExistenceSection';
+import { PlaceMore } from './PlaceMore';
 import { DirectionsSection } from './DirectionsSection';
 import { ListsSection } from './ListsSection';
 import { LinkOsmSection } from './LinkOsmSection';
@@ -554,6 +555,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
                 )}
               </View>
               {save && <ListsSection placeId={placeId} save={save} onlyIfIn={!full} />}
+              {save && <PlaceMore place={place} />}
               <View style={{ marginTop: 20 }}>
                 {confirmDelete ? (
                   <View style={{ gap: 8 }}>
