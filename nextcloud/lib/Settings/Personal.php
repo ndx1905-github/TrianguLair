@@ -11,6 +11,7 @@ namespace OCA\TrianguLair\Settings;
 use OCA\TrianguLair\AppInfo\Application;
 use OCA\TrianguLair\Service\ContentPolicy;
 use OCA\TrianguLair\Service\FolderService;
+use OCA\TrianguLair\Service\TranslateService;
 use OCA\TrianguLair\Service\WebAssets;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\IConfig;
@@ -21,7 +22,7 @@ use OCP\Util;
 
 /**
  * The personal settings (Nextcloud's own look): the TrianguLair folder, its public link, the
- * user's own Ollama server, where phones are revoked, and which third-party services the app calls.
+ * user's own Ollama server, sharing an Ollama server with friends (translations), where phones are revoked, and which third-party services the app calls.
  */
 class Personal implements ISettings {
 	public function __construct(
@@ -30,6 +31,7 @@ class Personal implements ISettings {
 		private IConfig $config,
 		private IURLGenerator $urlGenerator,
 		private WebAssets $assets,
+		private TranslateService $translate,
 	) {
 	}
 
@@ -46,6 +48,7 @@ class Personal implements ISettings {
 			'securityUrl' => $this->urlGenerator->linkToRoute('settings.PersonalSettings.index', ['section' => 'security']),
 			'thirdParty' => ContentPolicy::THIRD_PARTY,
 			'webUrl' => $this->assets->absoluteBase() . '/',
+			'translateShare' => $this->translate->settings($uid),
 		], '');
 	}
 

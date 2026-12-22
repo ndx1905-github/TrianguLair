@@ -2,7 +2,7 @@
 /**
  * Translations proposed to a friend (tr-suggestions.ts): the record, the pack sealed to that friend
  * only, what the friend reads, what a third friend and an older reader see; and automatic versions
- * (`comment_tr_auto`, places minor 6).
+ * (`comment_tr_auto`, places minor 7).
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -72,7 +72,7 @@ describe('translation proposals', () => {
     expect(anna.engine.reader.trSuggestions(bob.user.owner)).toEqual([]);
   });
 
-  it('automatic versions are marked for friends (places minor 6), not in lists or public files', async () => {
+  it('automatic versions are marked for friends (places minor 7), not in lists or public files', async () => {
     const w = new World();
     const anna = addDevice(w, makeUser(w, 'anna'));
     const bob = addDevice(w, makeUser(w, 'bob'));
@@ -86,7 +86,7 @@ describe('translation proposals', () => {
     expect(save.commentTrAuto).toEqual({ en: '' });
     // The parser refuses it where it is not allowed, and a language without a version.
     const feature = (extra: Record<string, unknown>) =>
-      new TextEncoder().encode(JSON.stringify({ type: 'FeatureCollection', triangulair: { kind: 'places', version: 1, minor: 6 }, features: [
+      new TextEncoder().encode(JSON.stringify({ type: 'FeatureCollection', triangulair: { kind: 'places', version: 1, minor: 7 }, features: [
         { type: 'Feature', id: 'osm:node/9', geometry: { type: 'Point', coordinates: [2, 48] }, properties: { name: 'X', comment: 'Hi', comment_tr: { fr: 'Salut' }, created: '2026-01-01T00:00:00Z', updated: '2026-01-01T00:00:00Z', ...extra } },
       ] }));
     expect(parsePlaces(feature({ comment_tr_auto: ['fr'] }))[0]!.feature.properties.comment_tr_auto).toEqual(['fr']);

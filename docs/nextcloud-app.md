@@ -74,6 +74,7 @@ the area or the words searched, never your places):
 | Nominatim, OpenStreetMap | `nominatim.openstreetmap.org`, `api.openstreetmap.org`, `www.openstreetmap.org` | search, place details, map notes |
 | Wikimedia | `commons.wikimedia.org`, `upload.wikimedia.org`, `www.wikidata.org` | photos of places |
 | Your Ollama server | yours, only if you set one | the comments you ask to translate |
+| Your Ollama server, shared with your friends | called by **this server**, only if you turn it on | the comments of yours that your friends translate (see below) |
 
 Your friends' storages (another Nextcloud, any WebDAV or S3 host) are read from wherever they are.
 
@@ -147,6 +148,47 @@ summary, description) has an English and a French version in `appinfo/info.xml` 
 The web app inside Nextcloud uses the user's Nextcloud language (the `lang` of the Nextcloud page around it) when its
 own language is "Automatic", before the browser's languages; a language the web app does not have falls back to
 those.
+
+## Sharing your Ollama with your friends (translations)
+
+"Share my Ollama with my friends to translate my comments": your friends' apps translate **the comments you wrote**
+with an Ollama server that only your Nextcloud reaches, without exposing Ollama to the internet.
+
+1. Nextcloud › Settings › TrianguLair › "Share my Ollama with my friends to translate my comments": turn it on, type
+   the Ollama address **as seen from the server** (`http://127.0.0.1:11434`, a LAN address, a container name), the
+   model (`qwen2.5:7b`), the number of translations per day for all your friends (200 by default) and the longest text
+   (2,000 characters by default).
+2. Open TrianguLair on this Nextcloud: Settings › Translation › "Share with my friends". It asks the server for a key
+   (a random token, shown only to your app: the server keeps its SHA-256), keeps it with the endpoint in your
+   recovery vault, and your next publication puts both in an encrypted pack only your friends who see everything you
+   share can open (not contacts restricted to some lists, never in lists, link-only lists or the public file).
+3. A friend's app, reading one of **your** comments in another language with no translator on its device, sends it
+   to `POST <webroot>/index.php/apps/triangulair/translate` with the key (`X-TrianguLair-Token`, or
+   `Authorization: Bearer`) and shows "Translated by <you>'s server". It never sends anyone else's comment there.
+
+"Make a new key" in the app makes the old one stop working at once (friends get the new one with your next update);
+"Revoke the key" in the Nextcloud settings or turning sharing off stops it too, and turning "Share with my friends"
+off in the app also removes the key from your next publication.
+
+The route: `{text, target, source?}` → `{text}`. 401 without a valid key (wrong keys are throttled by Nextcloud's
+brute-force protection), 403 when sharing is off, 413 over your length limit, 429 over your daily limit (and 60
+requests per minute per address), 502/503/504 when Ollama fails. The server calls Ollama's `/api/chat` with
+`stream: false`, `think: false` (retried without it for an Ollama that refuses the field), temperature 0 and a 45 s
+timeout, and returns only the translated text. **No text is stored or logged**: only today's count. CORS: any origin,
+no credentials (`OPTIONS` answers the preflight).
+
+Which Ollama addresses users may set (checked when saved and at every call, after resolving the host name):
+
+```sh
+occ config:app:set triangulair translate_proxy --value=private   # default: loopback and private networks
+occ config:app:set triangulair translate_proxy --value=loopback  # this server only
+occ config:app:set triangulair translate_proxy --value=any       # also public addresses
+occ config:app:set triangulair translate_proxy --value=off       # disabled for everyone
+```
+
+Link-local addresses (`169.254.0.0/16`, `fe80::/10`, cloud metadata) are always refused. With `private`, any user
+can make the server send a JSON `POST` to `/api/chat` of a host on its private network: choose `loopback` or `off`
+on a server whose users you do not trust with that.
 
 ## Phones
 
@@ -289,7 +331,9 @@ How the space works:
   personal link's file drop: preflight and `PUT` of a suggestion allowed, a too big or misnamed upload refused, no
   CORS for a `PUT` on another upload link or on the read link; settings
   and their French translation, the installable app's manifest, hosted guests: invitation, single use, the guest's
-  files with their token, conditional writes, quota, media refused, public read with CORS, revocation; removal). CI runs it on Nextcloud 28 and on the latest Nextcloud (job "nextcloud app
+  files with their token, conditional writes, quota, media refused, public read with CORS, revocation; the translation
+  proxy for friends with a stub Ollama: no or wrong key 401, addresses refused, the key stored hashed, CORS preflight,
+  translation, length and daily limits, rotation, sharing off, revocation, no text left on the server; removal). CI runs it on Nextcloud 28 and on the latest Nextcloud (job "nextcloud app
   (docker)", not a required check), after validating the built `info.xml` against the app store's schema
   (`xmllint`) and checking the archive's contents.
 - `packages/storage/test/nextcloud-cors.test.ts`: the friend-side reader against those CORS answers, with a fetch that

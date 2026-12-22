@@ -107,13 +107,15 @@ export {
 export { readSuggestions, dropSuggestion, storeSuggestion, clearInbox, type ReceivedSuggestion } from './inbox.ts';
 export { DEFAULT_LIMITS, resolveLimits, type SyncLimits } from './limits.ts';
 export { ByteBudget, LimitError, Semaphore } from './util.ts';
-export { computeAudiences, audienceOf, fingerprint, type Audience } from './audience.ts';
+export { computeAudiences, friendsAudience, audienceOf, fingerprint, type Audience } from './audience.ts';
+export { checkTranslateShare, TRANSLATE_TOKEN_RE, type TranslateShare } from './translate-share.ts';
 export { planPacks, type ExistingPack, type DesiredItem, type PackPlan, type PackWrite, type PlanOptions } from './planner.ts';
 export {
   featureFor,
   dayOf,
   featureHash,
   parsePlaces,
+  parsePlacesPack,
   placesCollection,
   readOwnItems,
   toForeignSave,

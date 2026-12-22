@@ -6,7 +6,9 @@
  * Built in, in this order of preference:
  * 1. `on-device`: the browser's Translator API, when the language pair is ready on this device
  *    (a model download needs a tap: then the reader gets the "Translate" action instead);
- * 2. `ollama`: my own Ollama server (Settings › Translation), when I set one.
+ * 2. `ollama`: my own Ollama server (Settings › Translation), when I set one;
+ * 3. `owner-server`: for a friend's comment only, that friend's own server when they share it
+ *    with me (Nextcloud app, ownerServer.ts, registered by agent.tsx with `commentAuthorProvider`).
  *
  * Privacy rule (spec "Privacy: what runs where"): a comment is sent to an Ollama server only if
  * that server is the reader's own (this device's setting, scope `'mine'`), or, through a provider
@@ -16,6 +18,7 @@
  * the scope rule before asking a provider, and tries the reader's own providers first (on-device,
  * then my Ollama), then an author's own server for their comments.
  */
+import type { TranslationProvider as CommentAuthorProvider } from './provider';
 import { onDeviceAvailability, translateOnDevice } from './onDevice';
 import { ollamaConfig, ollamaTranslate } from './ollama';
 import { sameLanguage } from './languages';
@@ -31,7 +34,13 @@ export interface TranslationRequest {
   onPartial?: (text: string) => void;
 }
 
-export type ProviderScope = 'mine' | { author: string };
+/**
+ * `'mine'`: the reader's own device or server (any comment the reader can read). `{ author }`: that
+ * person's own server, for their comments only. `'comment-author'`: a provider that serves, for each
+ * comment, only the server of the friend who WROTE it (ownerServer.ts: the share in that friend's
+ * own packs); never my own comments, never a public page's.
+ */
+export type ProviderScope = 'mine' | { author: string } | 'comment-author';
 
 export interface TranslationProvider {
   /** Stable id (`on-device`, `ollama`, …): also the key of its label (`translation.by.<id>`). */
@@ -46,7 +55,8 @@ export interface TranslationProvider {
 /** The scope rule: may this provider see this comment? */
 export function allowedFor(p: Pick<TranslationProvider, 'scope'>, req: Pick<TranslationRequest, 'author'>): boolean {
   if (p.scope === 'mine') return true;
-  return req.author !== null && req.author !== 'public' && p.scope.author === req.author;
+  if (req.author === null || req.author === 'public') return false;
+  return p.scope === 'comment-author' || p.scope.author === req.author;
 }
 
 export const onDeviceProvider: TranslationProvider = {
@@ -70,6 +80,21 @@ export const ollamaProvider: TranslationProvider = {
     return ollamaTranslate(c, req.text, req.source, req.target, { ...(req.signal && { signal: req.signal }), ...(req.onPartial && { onPartial: req.onPartial }) });
   },
 };
+
+/**
+ * A provider of provider.ts's small interface (the friend's-server provider, ownerServer.ts),
+ * plugged in here with scope `'comment-author'`: it is asked only for a friend's comment, with that
+ * friend as `author`, and checks itself that it has that friend's share.
+ */
+export function commentAuthorProvider(p: CommentAuthorProvider): TranslationProvider {
+  const of = (req: TranslationRequest) => ({ text: req.text, source: req.source, target: req.target, author: req.author ?? '' });
+  return {
+    id: p.id,
+    scope: 'comment-author',
+    canTranslate: async (req) => !!req.author && req.author !== 'public' && p.canTranslate(of(req)),
+    translate: async (req) => (await p.translate(of(req), req.signal)).text,
+  };
+}
 
 const extra: { p: TranslationProvider; priority: number }[] = [];
 

@@ -11,10 +11,13 @@ import { saveIdFor, type SaveRecord } from '@triangulair/data';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { useMaybeData } from '../data/DataProvider';
+import { useSync } from '../sync/SyncProvider';
 import { useI18n } from '../i18n';
 import { BackgroundTranslator, pendingTranslations, type BackgroundState } from './background';
 import { ollamaConfig, ollamaTranslate } from './ollama';
 import { backgroundSettings, backgroundTargets } from './settings';
+import { ownerServerProvider } from './ownerServer';
+import { commentAuthorProvider, registerTranslationProvider } from './providers';
 import { proposalsToWithdraw } from './suggestions';
 
 // ------------------------------------------------------------------ settings changes and state
@@ -68,6 +71,16 @@ export function TranslationAgent() {
   dataRef.current = data;
   const worker = useRef<BackgroundTranslator | null>(null);
   const ready = !!data;
+  const sync = useSync();
+  const syncRef = useRef(sync);
+  syncRef.current = sync;
+  const me = data?.repo.meId;
+
+  // A friend's own server (Nextcloud app), for the comments that friend wrote: after my own translators.
+  useEffect(() => {
+    if (!me) return;
+    return registerTranslationProvider(commentAuthorProvider(ownerServerProvider({ me, shareOf: (o) => syncRef.current.controller()?.friendTranslate(o) ?? null })), 30);
+  }, [me]);
 
   // Background translation of my comments.
   useEffect(() => {

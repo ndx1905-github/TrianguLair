@@ -42,7 +42,8 @@ import { cleanCommentTr, foreignMediaId, saveIdFor, type DataStore } from '@tria
 import { NotFound, fetchHighestIndex, indexPath, type StorageAdapter } from '@triangulair/storage';
 import { fingerprint } from './audience.ts';
 import { classifyError, type SyncProblem } from './errors.ts';
-import { MAX_FUTURE_MS, parsePlaces, toForeignSave, type PlaceFeature } from './features.ts';
+import { MAX_FUTURE_MS, parsePlacesPack, toForeignSave, type PlaceFeature } from './features.ts';
+import type { TranslateShare } from './translate-share.ts';
 import { resolveLimits, type SyncLimits } from './limits.ts';
 import { decodePayload } from './payload.ts';
 import { isTombstone, parseLists, type ListDef } from './lists.ts';
@@ -123,6 +124,8 @@ interface PackSeen {
   lists?: ListDef[];
   /** Translations they propose to me (tr-suggestions.ts). */
   trs?: TrSuggestion[];
+  /** A readable places pack's translation share (translate-share.ts). */
+  translate?: TranslateShare;
   /** Not readable with the keys of this fingerprint. */
   notFor?: string;
 }
@@ -142,6 +145,8 @@ interface FriendState {
   lists?: ListDef[];
   /** Translations they propose to me for my comments (tr-suggestions.ts). */
   trs?: TrSuggestion[];
+  /** Their translation share, from a pack I can read (translate-share.ts). */
+  translate?: TranslateShare;
 }
 
 const empty = (): WhatsNew => ({ added: [], changed: [], removed: [] });
@@ -181,6 +186,14 @@ export class FriendReader {
   /** Translations a friend proposes to me for my comments (as of the last successful read). */
   trSuggestions(owner: string): TrSuggestion[] {
     return this.stateOf(owner)?.trs ?? [];
+  }
+
+  /**
+   * A friend's translation share (their server translates the comments THEY wrote), as of the last
+   * successful read; null when they share none with me (or stopped, or I lost access).
+   */
+  friendTranslate(owner: string): TranslateShare | null {
+    return this.stateOf(owner)?.translate ?? null;
   }
 
   /** Erases a friend's content from my cache (removed contact, "I see their places" off, 3-month cleanup). */
@@ -330,12 +343,13 @@ export class FriendReader {
         const items: Record<string, string> = {};
         const m = new Map<string, PlaceFeature>();
         // (photos are checked by parsePlaces: refs only, the images are fetched on demand)
-        for (const x of parsePlaces(body)) {
+        const parsed = parsePlacesPack(body);
+        for (const x of parsed.features) {
           items[x.feature.id] = x.hash;
           m.set(x.feature.id, x.feature);
         }
         features.set(p.hash, m);
-        st.packs[p.hash] = { items };
+        st.packs[p.hash] = { items, ...(parsed.translate && { translate: parsed.translate }) };
       }));
 
       // The readable set: union of the listed packs I can open.
@@ -422,6 +436,10 @@ export class FriendReader {
       }
       if (trs.size) st.trs = [...trs.values()];
       else delete st.trs;
+      // Their translation share: from the readable pack with the lowest hash (deterministic).
+      const tp = listed.filter((p) => st.packs[p.hash]?.translate).sort((a, b) => (a.hash < b.hash ? -1 : 1))[0];
+      if (tp) st.translate = st.packs[tp.hash]!.translate!;
+      else delete st.translate;
       st.hash = hash;
       st.lastSuccess = this.nowMs();
       st.lastError = null;

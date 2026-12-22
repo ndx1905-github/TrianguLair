@@ -20,6 +20,7 @@ import { useI18n } from '../i18n';
 import { translationSettingsChanged, useBackgroundState, useTranslationSettingsVersion } from './agent';
 import { PICKER_LANGS, languageLabel } from './languages';
 import { translatorApi } from './onDevice';
+import { OwnerServerShare } from './OwnerServerShare';
 import { isModelName, normalizeOllamaUrl, ollamaConfig, ollamaTest, safariBlocksLocalHttp, setOllamaConfig } from './ollama';
 import { autoTranslateComments, backgroundSettings, backgroundTargets, setAutoTranslateComments, setBackgroundSettings } from './settings';
 
@@ -159,6 +160,7 @@ export function TranslationSettings() {
       <Text style={muted} maxFontSizeMultiplier={2}>
         {t('translation.settings.privacy')}
       </Text>
+      <OwnerServerShare />
     </View>
   );
 }

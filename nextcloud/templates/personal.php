@@ -21,6 +21,9 @@ $problems = [
 	data-error="<?php p($l->t('Could not save')); ?>"
 	data-invalid-folder="<?php p($l->t('Choose a folder name without “..”, hidden folders or special characters.')); ?>"
 	data-invalid-ollama="<?php p($l->t('Type an address such as https://ollama.example.org.')); ?>"
+	data-invalid-tshare-url="<?php p($l->t('This address is not allowed: use an address this server reaches on its own network, such as http://127.0.0.1:11434.')); ?>"
+	data-invalid-model="<?php p($l->t('Type a model name such as qwen2.5:7b.')); ?>"
+	data-tshare-revoked="<?php p($l->t('No key is active yet.')); ?>"
 	data-link-ok="<?php p($l->t('The public link is ready.')); ?>"
 	data-problem-links-disabled="<?php p($problems['linksDisabled']); ?>"
 	data-problem-password-enforced="<?php p($problems['passwordEnforced']); ?>"
@@ -79,6 +82,49 @@ $problems = [
 		</form>
 	</div>
 
+	<?php $ts = $_['translateShare']; ?>
+	<div class="section" id="triangulair-tshare">
+		<h2><?php p($l->t('Share my Ollama with my friends to translate my comments')); ?></h2>
+		<p class="settings-hint"><?php p($l->t('Your friends\' apps can translate the comments you write with an Ollama server that only this Nextcloud can reach (for example http://127.0.0.1:11434). Ollama stays private: this server calls it for them. The texts are not stored.')); ?></p>
+		<?php if (!$ts['allowed']): ?>
+			<p class="settings-hint"><?php p($l->t('Your administrator has disabled this feature.')); ?></p>
+		<?php else: ?>
+		<form id="triangulair-tshare-form">
+			<p>
+				<input type="checkbox" class="checkbox" id="triangulair-tshare-enabled" name="enabled" <?php if ($ts['enabled']) { print_unescaped('checked'); } ?>>
+				<label for="triangulair-tshare-enabled"><?php p($l->t('Let my friends translate my comments with my Ollama server')); ?></label>
+			</p>
+			<p class="triangulair-row">
+				<label for="triangulair-tshare-url"><?php p($l->t('Ollama address, as seen from this server')); ?></label>
+				<input type="url" id="triangulair-tshare-url" name="url" value="<?php p($ts['url']); ?>" placeholder="http://127.0.0.1:11434" autocomplete="off" spellcheck="false">
+			</p>
+			<p class="triangulair-row">
+				<label for="triangulair-tshare-model"><?php p($l->t('Model')); ?></label>
+				<input type="text" id="triangulair-tshare-model" name="model" value="<?php p($ts['model']); ?>" placeholder="qwen2.5:7b" autocomplete="off" spellcheck="false">
+			</p>
+			<p class="triangulair-row">
+				<label for="triangulair-tshare-daily"><?php p($l->t('Translations per day, for all my friends')); ?></label>
+				<input type="number" id="triangulair-tshare-daily" name="daily" min="1" value="<?php p((string)$ts['daily']); ?>">
+			</p>
+			<p class="triangulair-row">
+				<label for="triangulair-tshare-max"><?php p($l->t('Longest text (characters)')); ?></label>
+				<input type="number" id="triangulair-tshare-max" name="maxChars" min="1" value="<?php p((string)$ts['maxChars']); ?>">
+			</p>
+			<button type="submit" class="button primary"><?php p($l->t('Save')); ?></button>
+			<span class="triangulair-msg" id="triangulair-tshare-msg" role="status"></span>
+		</form>
+		<p class="settings-hint"><?php p($l->t('Then open TrianguLair on this Nextcloud: Settings › Translation › Share with my friends. It gives your friends a key in the encrypted data they already read. A new key there makes the old one stop working.')); ?></p>
+		<p class="settings-hint" id="triangulair-tshare-key">
+			<?php if ($ts['tokenSet']): ?>
+				<?php p($l->t('A key is active (used %s times today).', [(string)$ts['usedToday']])); ?>
+			<?php else: ?>
+				<?php p($l->t('No key is active yet.')); ?>
+			<?php endif; ?>
+		</p>
+		<button type="button" class="button" id="triangulair-tshare-revoke" <?php if (!$ts['tokenSet']) { print_unescaped('disabled'); } ?>><?php p($l->t('Revoke the key')); ?></button>
+		<?php endif; ?>
+	</div>
+
 	<div class="section">
 		<h2><?php p($l->t('Privacy')); ?></h2>
 		<p class="settings-hint"><?php p($l->t('Your places and notes are encrypted on your devices before they reach your Nextcloud. To show the map and find places, your browser calls these services directly (they see your IP address and the area or the words you search, never your places):')); ?></p>
@@ -87,6 +133,7 @@ $problems = [
 			<li><?php p($l->t('Overpass (and its public mirrors), Photon, Nominatim, OpenStreetMap: place data and search')); ?></li>
 			<li><?php p($l->t('Wikimedia Commons and Wikidata: photos of places')); ?></li>
 			<li><?php p($l->t('Your own Ollama server, only if you set one: the comments you ask to translate')); ?></li>
+			<li><?php p($l->t('If you share your Ollama with your friends: this server sends the comments they translate to your Ollama server, and stores nothing')); ?></li>
 		</ul>
 		<p class="settings-hint"><?php p($l->t('Addresses:')); ?> <?php p(implode(', ', array_map(static fn (string $h): string => (string)parse_url($h, PHP_URL_HOST), $_['thirdParty']))); ?></p>
 	</div>

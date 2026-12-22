@@ -64,6 +64,7 @@ import {
 } from '@triangulair/data';
 import { packHash } from '@triangulair/crypto';
 import { PayloadError } from './errors.ts';
+import { checkTranslateShare, type TranslateShare } from './translate-share.ts';
 import { parseJsonBody, utf8 } from './payload.ts';
 import { MAX_PHOTOS_PER_PLACE, checkPhotoRefs, type PhotoRef } from './photos.ts';
 
@@ -83,11 +84,15 @@ export const PLACES_VERSION = 1;
 /** Minor 4: `seen_open` on a place (friends' packs only; declared only when one of its places has it). */
 /** Minor 5: `labels` on a tag (friends' packs only; declared only when one of its tags has them). */
 /**
- * Minor 6: `comment_tr_auto` on a place, the languages of `comment_tr` that the author's device
+ * Minor 6: `triangulair.translate` (translate-share.ts), only in the one places pack with no place
+ * that carries it, sealed to my full-friends audience.
+ */
+/**
+ * Minor 7: `comment_tr_auto` on a place, the languages of `comment_tr` that the author's device
  * translated automatically (friends' packs only; declared only when one of its places has it: an
  * older reader reads the pack leniently and shows those versions as the author's own).
  */
-export const PLACES_MINOR = 6;
+export const PLACES_MINOR = 7;
 /**
  * Reader limits (checked before projecting anything). The writer puts at
  * most `capacity` places in a pack (default 200, never more than this).
@@ -389,9 +394,12 @@ export function featureHash(f: PlaceFeature): string {
   return packHash(utf8(JSON.stringify(f))).slice(7, 29);
 }
 
-export function placesCollection(features: PlaceFeature[]): Uint8Array {
+export function placesCollection(features: PlaceFeature[], translate?: TranslateShare): Uint8Array {
+  if (translate) {
+    return utf8(JSON.stringify({ type: 'FeatureCollection', triangulair: { kind: 'places', version: PLACES_VERSION, minor: 6, translate: { url: translate.url, token: translate.token } }, features }));
+  }
   const minor = features.some((f) => f.properties.comment_tr_auto !== undefined)
-    ? { minor: 6 }
+    ? { minor: 7 }
     : features.some((f) => f.properties.tags?.some((t) => t.labels !== undefined))
     ? { minor: 5 }
     : features.some((f) => f.properties.seen_open !== undefined)
@@ -452,6 +460,14 @@ export interface ParsedFeature {
 
 /** Parses and validates a places payload body (strict; see the module comment). */
 export function parsePlaces(body: Uint8Array): ParsedFeature[] {
+  return parsePlacesPack(body).features;
+}
+
+/**
+ * The same, with the pack's translation share (minor 6; null when absent or malformed: a malformed
+ * share is ignored, never a reason to refuse the places).
+ */
+export function parsePlacesPack(body: Uint8Array): { features: ParsedFeature[]; translate: TranslateShare | null } {
   const doc = parseJsonBody(body);
   if (!isObj(doc) || doc.type !== 'FeatureCollection' || !isObj(doc.triangulair)) fail('not a TrianguLair FeatureCollection');
   const meta = doc.triangulair;
@@ -461,8 +477,10 @@ export function parsePlaces(body: Uint8Array): ParsedFeature[] {
   if (typeof minor !== 'number' || !Number.isSafeInteger(minor) || minor < 1 && meta.minor !== undefined) fail('bad minor');
   const lenient = minor > PLACES_MINOR;
   for (const k of Object.keys(doc)) if (!['type', 'triangulair', 'features'].includes(k) && !lenient) fail(`unknown field ${k}`);
-  for (const k of Object.keys(meta)) if (!['kind', 'version', 'minor'].includes(k) && !lenient) fail(`unknown field triangulair.${k}`);
-  return parseFeatureArray(doc.features, lenient, { friendsPack: true });
+  for (const k of Object.keys(meta)) if (!['kind', 'version', 'minor', 'translate'].includes(k) && !lenient) fail(`unknown field triangulair.${k}`);
+  if (meta.translate !== undefined && minor < 6) fail('triangulair.translate needs minor 6');
+  const translate = meta.translate === undefined ? null : checkTranslateShare(meta.translate);
+  return { features: parseFeatureArray(doc.features, lenient, { friendsPack: true }), translate };
 }
 
 /**

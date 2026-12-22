@@ -15,6 +15,7 @@ import { pwaFr } from './pwa.fr';
 import { baseMapFr } from './baseMap.fr';
 import { viewerFr } from './viewer.fr';
 import { translationFr } from './translation.fr';
+import { ownerServerFr } from './ownerServer.fr';
 import { searchFr } from './search.fr';
 import { linksFr } from './links.fr';
 import { osmLinkFr } from './osmLink.fr';
@@ -46,6 +47,7 @@ export const fr: Messages = {
   ...baseMapFr,
   ...viewerFr,
   ...translationFr,
+  ...ownerServerFr,
   ...searchFr,
   // "Open a link" (any kind of TrianguLair link), kept in its own file.
   ...linksFr,

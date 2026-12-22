@@ -131,7 +131,7 @@ describe('payload', () => {
     expect(() => parsePlaces(utf8(text.replace('"name":"A"', '"name":"A","name":"B"')))).toThrow(/written form/);
     expect(() => parsePlaces(utf8(text.replace('"name":"A"', '"name":"A","evil":1')))).toThrow(/unknown property/);
     // A higher minor: unknown fields are ignored.
-    expect(parsePlaces(utf8(text.replace('"version":1}', '"version":1,"minor":7}').replace('"name":"A"', '"name":"A","future":1'))).length).toBe(1);
+    expect(parsePlaces(utf8(text.replace('"version":1}', '"version":1,"minor":8}').replace('"name":"A"', '"name":"A","future":1'))).length).toBe(1);
     expect(() => parsePlaces(utf8(text.replace('"version":1}', '"version":2}')))).toThrow(expect.objectContaining({ unsupported: true }));
     expect(() => parsePlaces(utf8(text.replace('osm:node/1', '../../etc')))).toThrow(/place id/);
     expect(() => parsePlaces(utf8(text.replace('[2.35,48.85]', '[2.35,"x"]')))).toThrow(PayloadError);
@@ -155,7 +155,7 @@ describe('payload', () => {
     // Without a rating, no minor 2 (photos alone stay minor 1, nothing at all stays minor 0).
     expect(new TextDecoder().decode(placesCollection([featureFor({ ...item, rating: null }, 'friends')]))).not.toContain('minor');
     // An earlier reader (minor 1) sees minor 2 > 1 and ignores what it does not know, as here with minor 4.
-    expect(parsePlaces(utf8(text.replace('"minor":2', '"minor":7').replace('"rating":4', '"rating":4,"future":1')))[0]!.feature.properties.rating).toBe(4);
+    expect(parsePlaces(utf8(text.replace('"minor":2', '"minor":8').replace('"rating":4', '"rating":4,"future":1')))[0]!.feature.properties.rating).toBe(4);
     for (const bad of ['0', '6', '2.5', '"4"']) {
       expect(() => parsePlaces(utf8(text.replace('"rating":4', `"rating":${bad}`)))).toThrow(/bad rating/);
     }
@@ -232,7 +232,7 @@ describe('payload', () => {
     expect(toForeignSave('ed25519:x', parsePlaces(body)[0]!.feature)).toMatchObject({ commentLang: 'fr', commentTr: { en: 'Great pizza' } });
     expect(new TextDecoder().decode(placesCollection([featureFor({ ...item, commentLang: null, commentTr: {} }, 'friends')]))).not.toContain('minor');
     // An earlier reader (minor 2): 3 > 2, so it reads the pack leniently, without them.
-    const older = utf8(text.replace('"comment_lang":"fr"', '"comment_lang":"fr","future":1').replace('"minor":3', '"minor":7'));
+    const older = utf8(text.replace('"comment_lang":"fr"', '"comment_lang":"fr","future":1').replace('"minor":3', '"minor":8'));
     expect(parsePlaces(older)).toHaveLength(1);
     for (const [from, to] of [
       ['"comment_lang":"fr"', '"comment_lang":"FR"'],

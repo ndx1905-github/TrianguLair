@@ -23,6 +23,7 @@ import { Button } from '../components/ui';
 import { useMaybeData } from '../data/DataProvider';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
+import { ownerName } from '../sync/ownerName';
 import { useTranslationSettingsVersion } from './agent';
 import { translationCache } from './cache';
 import { detectLanguageLocally } from './detect';
@@ -43,7 +44,7 @@ export function langProps(tag: string | null | undefined): Record<string, string
 type State =
   | { kind: 'idle' }
   | { kind: 'working'; progress: number | null; partial?: string; auto?: boolean }
-  | { kind: 'done'; text: string; auto: boolean }
+  | { kind: 'done'; text: string; auto: boolean; via?: string }
   | { kind: 'failed' };
 
 export function CommentText({
@@ -114,8 +115,9 @@ export function CommentText({
           const out = (await job.promise).trim();
           if (!live) return;
           if (!out) return setState({ kind: 'idle' });
-          await translationCache().set(text, reader, out);
-          if (live) setState({ kind: 'done', text: out, auto: true });
+          // A friend's server's translation is not cached under my own (its label names the server).
+          if (provider.scope === 'mine') await translationCache().set(text, reader, out);
+          if (live) setState({ kind: 'done', text: out, auto: true, via: provider.id });
         } catch (e) {
           if (live && !(e instanceof CancelledError)) setState({ kind: 'idle' });
         }
@@ -162,7 +164,9 @@ export function CommentText({
             {partial
               ? t('translation.autoWorking')
               : showingTranslation
-                ? state.kind === 'done' && state.auto
+                ? state.kind === 'done' && state.via === 'owner-server' && data
+                  ? t('translation.ownerServer.via', { name: ownerName(data.repo, author, t) })
+                  : state.kind === 'done' && state.auto
                   ? t('translation.auto')
                   : t('translation.onDevice')
                 : versionIsAuto

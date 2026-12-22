@@ -72,10 +72,10 @@ import { imageHash, isPhotoType, mediaFileBytes, mediaPath, newPhotoKey, openPho
 import type { OwnItem } from './features.ts';
 import { packHash } from '@triangulair/crypto';
 import { INDEX_PATH, NotFound, PUBLIC_LISTS_PATH, PreconditionFailed, fetchSnapshot, type StorageAdapter } from '@triangulair/storage';
-import { audienceOf, computeAudiences, fingerprint, recipientBytes, type Audience } from './audience.ts';
+import { audienceOf, computeAudiences, fingerprint, friendsAudience, recipientBytes, type Audience } from './audience.ts';
 import { OWN_ANCHOR_STEP, laterAnchor, mergeBooks, sameRecords, type ContactBook } from './contacts.ts';
 import { DeviceRevokedError, MassDeletionError, NeedsKeyError, PayloadError, classifyError, withStage } from './errors.ts';
-import { MAX_FEATURES_PER_PACK, featureFor, featureHash, parsePlaces, placesCollection, readOwnItems, zOrder, type PlaceFeature } from './features.ts';
+import { MAX_FEATURES_PER_PACK, featureFor, featureHash, parsePlaces, parsePlacesPack, placesCollection, readOwnItems, zOrder, type PlaceFeature } from './features.ts';
 import { resolveLimits, type SyncLimits } from './limits.ts';
 import { planPacks, type DesiredItem, type ExistingPack } from './planner.ts';
 import { decodePayload, encodePayload, jsonBytes, parseJsonBody, utf8 } from './payload.ts';
@@ -100,6 +100,8 @@ type PackInfo =
   | { k: 'lists'; id: string; rot: number; h: string; tomb?: { list: string; until: number } }
   /** One of my community feeds (community/feed.ts): `h` = hash of its body. */
   | { k: 'community'; id: string; h: string }
+  /** The places pack with no place that carries my translation share (translate-share.ts): `h` = hash of its body. */
+  | { k: 'tshare'; id: string; rot: number; h: string }
   | { k: 'other' };
 
 /** OwnSync.spaceUsed(): bytes on my storage by content type. */
@@ -129,7 +131,7 @@ function spaceKind(path: string, byFile: ReadonlyMap<string, string>, cache: Rec
   if (path === PUBLIC_LISTS_PATH) return 'public';
   const hash = byFile.get(path);
   const k = hash !== undefined ? cache[hash]?.k : undefined;
-  if (k === 'places' || k === 'manifest') return 'places';
+  if (k === 'places' || k === 'manifest' || k === 'tshare') return 'places';
   if (k === 'own-doc') return 'document';
   if (k === 'lists' || k === 'community') return 'lists';
   if (k === 'photo') return 'photos';
@@ -616,8 +618,10 @@ export class OwnSync {
         return { info: { k: 'lists', id: opened.id, rot, h: packHash(body), ...(t && isTombstone(t) && { tomb: { list: t.id, until: Date.parse(t.until) } }) }, update: null };
       }
       if (kind === 'places') {
+        const parsed = parsePlacesPack(body);
+        if (parsed.translate && parsed.features.length === 0) return { info: { k: 'tshare', id: opened.id, rot, h: packHash(body) }, update: null };
         const items: Record<string, string> = {};
-        for (const f of parsePlaces(body)) items[f.feature.id] = f.hash;
+        for (const f of parsed.features) items[f.feature.id] = f.hash;
         return { info: { k: 'places', id: opened.id, rot, items }, update: null };
       }
       if (kind === 'own-doc') {
@@ -1253,7 +1257,7 @@ export class OwnSync {
     const keptFiles = new Set(plan.keep.map((p) => p.file));
     for (const p of listed) if (keptFiles.has(p.file)) entries.push(p);
     const add = (bytes: Uint8Array, info: PackInfo) => {
-      const e = packEntry(bytes, info.k === 'places' || info.k === 'lists' || info.k === 'community' ? 'packs' : 'media');
+      const e = packEntry(bytes, info.k === 'places' || info.k === 'lists' || info.k === 'community' || info.k === 'tshare' ? 'packs' : 'media');
       writes.set(e.file, bytes);
       entries.push(e);
       cache[e.hash] = info;
@@ -1311,6 +1315,28 @@ export class OwnSync {
       const bytes = sealPack(this.owner, encodePayload('lists', d.body), recipientBytes(d.audience), { id });
       add(bytes, { k: 'lists', id, rot: this.rot, h: d.h, ...(d.until !== undefined && { tomb: { list: d.lists[0]!, until: d.until } }) });
       newFps[id] = d.audience.fp;
+    }
+
+    // My translation share (translate-share.ts): one places pack with no place, sealed to my
+    // full-friends audience (only when I have friends); kept while its audience and body are unchanged.
+    const tshare = this.book.translationShare();
+    const tAud = tshare ? friendsAudience({ myCert: this.sharing.cert, contacts: this.book.contacts(), invitations: this.book.invitations(), now: this.now() }) : null;
+    const tBody = tshare && tAud && tAud.keys.length > 1 ? placesCollection([], tshare) : null;
+    let tKept = false;
+    for (const p of listed) {
+      const i = infoOf(p);
+      if (i?.k !== 'tshare') continue;
+      if (!tKept && tBody && i.rot === this.rot && fps[i.id] === tAud!.fp && i.h === packHash(tBody)) {
+        tKept = true;
+        entries.push(p);
+        newFps[i.id] = tAud!.fp;
+      } else drop.push(p.file);
+    }
+    if (tBody && !tKept) {
+      const id = newId();
+      const bytes = sealPack(this.owner, encodePayload('places', tBody), recipientBytes(tAud!), { id });
+      add(bytes, { k: 'tshare', id, rot: this.rot, h: packHash(tBody) });
+      newFps[id] = tAud!.fp;
     }
 
     // Community feeds (community/service.ts): kept when their recipient set and body are unchanged.

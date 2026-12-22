@@ -5,7 +5,8 @@
 # config with and without an account, the folder's public link read anonymously over public
 # WebDAV and its CORS for friends (reads of that link only), the personal setting and its French
 # translation, the installable app's manifest, hosted guests (invitation, the guest's storage with
-# its token, quota, media refused, public read with CORS, revocation), WebDAV with an app password
+# its token, quota, media refused, public read with CORS, revocation), the translation proxy for
+# friends (token, CORS, limits, rotation, a stub Ollama, nothing stored), WebDAV with an app password
 # on the Nextcloud origin (with and without the browser's session cookie), and a clean removal. Not a required check (CI job "nextcloud app
 # (docker)"); run it by hand with Docker:
 #
@@ -418,6 +419,74 @@ code=$(curl -sS -o /dev/null -w '%{http_code}' -H "$T" "$H/files/index.json")
 code=$(curl -sS -o /dev/null -w '%{http_code}' "$H/pub/index.json")
 [ "$code" = 404 ] && ok "revoked: nothing public left (404)" || ko "revoked: public read answered $code"
 owner -X PUT -d '{"enabled":false}' "$API/hosting/admin" -o /dev/null
+
+# "Share my Ollama with my friends" (lib/Controller/TranslateController.php): a stub Ollama on the
+# server's loopback (PHP's built-in server; it refuses a request without think:false and
+# stream:false, and writes nothing), the owner's settings, the public route with a token, CORS, the
+# daily limit, rotation, sharing off, revocation, and no text left anywhere on the server.
+docker exec -i "$NAME" sh -c 'cat > /tmp/tl-ollama-stub.php' <<'PHP'
+<?php
+$in = json_decode((string)file_get_contents('php://input'), true);
+header('Content-Type: application/json');
+if ($_SERVER['REQUEST_URI'] !== '/api/chat' || !is_array($in) || ($in['think'] ?? null) !== false || ($in['stream'] ?? null) !== false || ($in['model'] ?? '') !== 'stub:1') {
+  http_response_code(400);
+  echo '{"error":"unexpected request"}';
+  return;
+}
+echo json_encode(['model' => 'stub:1', 'message' => ['role' => 'assistant', 'content' => "<think>hmm</think>\n\"Bonjour le monde\""], 'done' => true]);
+PHP
+docker exec -d -u www-data "$NAME" php -S 127.0.0.1:11434 /tmp/tl-ollama-stub.php
+TR="$BASE/index.php/apps/triangulair/translate"
+secret="SmokeSecretText$RANDOM$RANDOM"
+tpost() { curl -sS -o "$TMP/tr.json" -D "$TMP/c" -w '%{http_code}' -X POST -H "Origin: $FRIEND" -H 'Content-Type: application/json' "$@" "$TR"; }
+code=$(tpost -d '{"text":"hello","target":"fr"}')
+[ "$code" = 401 ] && ok "translate: no token 401" || ko "translate: no token answered $code"
+code=$(tpost -H "Authorization: Bearer $(printf 'x%.0s' $(seq 43))" -d '{"text":"hello","target":"fr"}')
+[ "$code" = 401 ] && ok "translate: invalid token 401" || ko "translate: invalid token answered $code"
+code=$(owner -o "$TMP/ts.json" -w '%{http_code}' -X PUT -d '{"url":"http://8.8.8.8:11434"}' "$API/translate/settings")
+[ "$code" = 400 ] && jq -e '.error == "addressNotAllowed"' "$TMP/ts.json" >/dev/null && ok "translate settings: a public Ollama address refused by default" || ko "translate settings: public address answered $code"
+code=$(owner -o /dev/null -w '%{http_code}' -X PUT -d '{"url":"http://169.254.169.254"}' "$API/translate/settings")
+[ "$code" = 400 ] && ok "translate settings: a link-local address refused" || ko "translate settings: link-local answered $code"
+owner -X PUT -d '{"enabled":true,"url":"http://127.0.0.1:11434/","model":"stub:1","daily":3,"maxChars":50}' "$API/translate/settings" -o "$TMP/ts.json"
+check "translate settings: saved (loopback Ollama, limits)" jq -e '.settings.enabled and .settings.url == "http://127.0.0.1:11434" and .settings.daily == 3 and .settings.maxChars == 50 and (.translateUrl | endswith("/index.php/apps/triangulair/translate"))' "$TMP/ts.json"
+owner -X POST "$API/translate/token" -o "$TMP/tok.json"
+ttok=$(jq -r '.token // empty' "$TMP/tok.json")
+[ ${#ttok} -ge 32 ] && ok "translate: a token is made (shown once)" || ko "translate token: $(cat "$TMP/tok.json")"
+tstored=$(sql "select configvalue from oc_preferences where appid = 'triangulair' and configkey = 'tshare_token_hash'" 2>/dev/null)
+[ "$tstored" = "$(printf %s "$ttok" | sha256sum | cut -d' ' -f1)" ] && ok "translate: only the token's SHA-256 is stored" || ko "translate: stored token ($tstored)"
+cors OPTIONS "$TR" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization, content-type'
+check "translate: CORS preflight (any origin, the token headers, POST, no credentials)" sh -c "grep -Eq '^HTTP/[0-9.]+ 204' $TMP/c && grep -i '^access-control-allow-headers:' $TMP/c | grep -qi authorization && grep -i '^access-control-allow-headers:' $TMP/c | grep -qi x-triangulair-token && grep -i '^access-control-allow-methods:' $TMP/c | grep -q POST"
+check "translate: preflight ACAO * once, no credentials" acao_is_star
+code=$(tpost -H "Authorization: Bearer $ttok" -d "{\"text\":\"$secret is great\",\"source\":\"en\",\"target\":\"fr\"}")
+[ "$code" = 200 ] && jq -e '.text == "Bonjour le monde"' "$TMP/tr.json" >/dev/null && ok "translate: Bearer token, the stub's translation (cleaned)" || ko "translate: answered $code $(cat "$TMP/tr.json")"
+check "translate: answer with ACAO *, no credentials" acao_is_star
+code=$(tpost -H "X-TrianguLair-Token: $ttok" -d "{\"text\":\"$secret again\",\"target\":\"fr\"}")
+[ "$code" = 200 ] && ok "translate: X-TrianguLair-Token works too" || ko "translate: X-TrianguLair-Token answered $code"
+code=$(tpost -H "X-TrianguLair-Token: $ttok" -d "{\"text\":\"$(printf 'y%.0s' $(seq 60))\",\"target\":\"fr\"}")
+[ "$code" = 413 ] && ok "translate: over the owner's length limit 413" || ko "translate: long text answered $code"
+code=$(tpost -H "X-TrianguLair-Token: $ttok" -d '{"text":"hi","target":"not a language"}')
+[ "$code" = 400 ] && ok "translate: a bad language 400" || ko "translate: bad language answered $code"
+code=$(tpost -H "X-TrianguLair-Token: $ttok" -d '{"text":"three","target":"fr"}')
+[ "$code" = 200 ] && ok "translate: third request of the day 200" || ko "translate: third answered $code"
+code=$(tpost -H "X-TrianguLair-Token: $ttok" -d '{"text":"four","target":"fr"}')
+[ "$code" = 429 ] && jq -e '.error == "dailyLimit"' "$TMP/tr.json" >/dev/null && ok "translate: daily limit enforced (429)" || ko "translate: over the daily limit answered $code"
+owner -X PUT -d '{"daily":20}' "$API/translate/settings" -o /dev/null
+owner -X POST "$API/translate/token" -o "$TMP/tok2.json"
+ttok2=$(jq -r '.token // empty' "$TMP/tok2.json")
+code=$(tpost -H "X-TrianguLair-Token: $ttok" -d '{"text":"old","target":"fr"}')
+[ "$code" = 401 ] && ok "translate: rotated, the old token is refused (401)" || ko "translate: old token answered $code"
+code=$(tpost -H "X-TrianguLair-Token: $ttok2" -d '{"text":"new","target":"fr"}')
+[ "$code" = 200 ] && ok "translate: the new token works" || ko "translate: new token answered $code"
+owner -X PUT -d '{"enabled":false}' "$API/translate/settings" -o /dev/null
+code=$(tpost -H "X-TrianguLair-Token: $ttok2" -d '{"text":"off","target":"fr"}')
+[ "$code" = 403 ] && ok "translate: sharing off 403" || ko "translate: sharing off answered $code"
+owner -X DELETE "$API/translate/token" -o /dev/null
+owner -X PUT -d '{"enabled":true}' "$API/translate/settings" -o /dev/null
+code=$(tpost -H "X-TrianguLair-Token: $ttok2" -d '{"text":"revoked","target":"fr"}')
+[ "$code" = 401 ] && ok "translate: revoked token 401" || ko "translate: revoked token answered $code"
+found=$(docker exec "$NAME" sh -c "grep -rlaF '$secret' /var/www/html/data /var/www/html/config /var/log 2>/dev/null; true")
+[ -z "$found" ] && ok "translate: no text kept on the server (data, database, logs)" || ko "translate: text found in $found"
+docker exec "$NAME" sh -c 'pkill -f tl-ollama-stub || true' >/dev/null 2>&1
 
 # Clean removal.
 occ app:disable triangulair >/dev/null

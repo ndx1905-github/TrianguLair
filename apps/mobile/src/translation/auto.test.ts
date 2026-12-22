@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BackgroundTranslator, pendingTranslations, type BackgroundItem, type Timers } from './background';
 import { TranslationCache, type CacheBackend } from './cache';
 import { commentHash } from './hash';
-import { allowedFor, chooseProvider, orderProviders, type TranslationProvider } from './providers';
+import { allowedFor, chooseProvider, commentAuthorProvider, orderProviders, type TranslationProvider } from './providers';
 import { CancelledError, TranslationQueue } from './queue';
 import { pendingProposals, proposalEntry, proposalId, proposalsToWithdraw, type IncomingProposal } from './suggestions';
 import { decodeTrSuggestion } from '@triangulair/sync';
@@ -39,6 +39,17 @@ describe('choosing a provider', () => {
     expect(await chooseProvider({ ...req, author: null }, [theirs])).toBeNull();
     expect(theirs.canTranslate).not.toHaveBeenCalled();
     expect(allowedFor({ scope: 'mine' }, { author: 'anyone' })).toBe(true);
+  });
+
+  it("a friend's own server (comment-author scope): only for that friend's comments, after mine", async () => {
+    const legacy = { id: 'owner-server', canTranslate: vi.fn((c: { author: string }) => c.author === 'friend-a'), translate: vi.fn(async (c: { text: string; author: string }) => ({ text: `srv ${c.text}`, via: { kind: 'owner-server' as const, owner: c.author } })) };
+    const srv = commentAuthorProvider(legacy);
+    expect((await chooseProvider(req, [srv]))?.id).toBe('owner-server');
+    expect(await srv.translate(req)).toBe('srv Super pizza');
+    expect(await chooseProvider({ ...req, author: 'friend-b' }, [srv])).toBeNull();
+    expect(await chooseProvider({ ...req, author: null }, [srv])).toBeNull();
+    expect(await chooseProvider({ ...req, author: 'public' }, [srv])).toBeNull();
+    expect((await chooseProvider(req, [srv, provider('ollama', 'mine')]))?.id).toBe('ollama');
   });
 
   it('nothing for the same language or an empty text; a provider that throws is skipped', async () => {
