@@ -1,7 +1,8 @@
 /**
  * The Nextcloud app's key routes (nextcloud/lib/Controller/KeysController.php), with the browser's
  * Nextcloud session and its CSRF token (`requesttoken`), same origin only. Answers are parsed
- * defensively. Never called for a hosted guest (rules.ts).
+ * defensively. Never called for a hosted guest (rules.ts). The blob's format is sent as `blobFormat`:
+ * Nextcloud reserves the request parameter `format` (the response's renderer).
  */
 import type { FetchLike } from '@triangulair/storage';
 
@@ -89,7 +90,7 @@ export function keysClient(urls: NextcloudUrls, token: () => Promise<string>, o:
       if (r.status === 404) return null;
       return parseServed(ok(r));
     },
-    store: async (w) => parseStatus(ok(await call('', 'PUT', { blob: w.blob, key: w.key, owner: w.owner, format: w.format, rotation: w.rotation }))),
+    store: async (w) => parseStatus(ok(await call('', 'PUT', { blob: w.blob, key: w.key, owner: w.owner, blobFormat: w.format, rotation: w.rotation }))),
     remove: async () => parseStatus(ok(await call('', 'DELETE'))),
     settings: async (s) => parseStatus(ok(await call('/settings', 'PUT', s))),
   };

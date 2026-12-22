@@ -26,10 +26,13 @@ use OCP\IUserSession;
  *
  * - `GET api/v1/keys`: on or off, the defaults (administrator or not), what is stored; no secret.
  * - `GET api/v1/keys/blob`: the wrapped blob and its key, to open the app in this browser.
- * - `PUT api/v1/keys`: `{blob, key, owner, format, rotation}` stores or replaces the copy (409 when
+ * - `PUT api/v1/keys`: `{blob, key, owner, blobFormat, rotation}` stores or replaces the copy (409 when
  *   the user turned it off, or never turned it on and is not an administrator).
  * - `DELETE api/v1/keys`: deletes the copy (the choice stays).
  * - `PUT api/v1/keys/settings`: `{enabled?, noticeSeen?}`; `enabled: false` deletes the copy.
+ *
+ * The blob's format travels as `blobFormat`: Nextcloud reserves the request parameter `format` (it
+ * picks the response's renderer).
  *
  * No public route: a request without a Nextcloud login is refused by Nextcloud (hosted guests have
  * none; their token is not a login). Every route wants the session's CSRF token (or an app
@@ -89,13 +92,13 @@ class KeysController extends Controller {
 	#[NoAdminRequired]
 	#[UserRateLimit(limit: 60, period: 3600)]
 	#[FrontpageRoute(verb: 'PUT', url: '/api/v1/keys')]
-	public function store(string $blob = '', string $key = '', string $owner = '', int $format = 0, int $rotation = 0): DataResponse {
+	public function store(string $blob = '', string $key = '', string $owner = '', int $blobFormat = 0, int $rotation = 0): DataResponse {
 		$uid = $this->uid();
 		if ($uid === null) {
 			return self::notLoggedIn();
 		}
 		try {
-			return self::private(new DataResponse(['keys' => $this->keys->store($uid, $blob, $key, $owner, $format, $rotation)]));
+			return self::private(new DataResponse(['keys' => $this->keys->store($uid, $blob, $key, $owner, $blobFormat, $rotation)]));
 		} catch (KeyException $e) {
 			return self::private(new DataResponse(['error' => $e->error], $e->status));
 		}

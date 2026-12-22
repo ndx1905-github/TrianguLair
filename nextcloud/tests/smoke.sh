@@ -497,21 +497,21 @@ K="$API/keys"
 kblob="$(head -c 600 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=')"
 kkey="$(head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=')"
 kowner="ed25519:$(head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=')"
-kbody() { jq -nc --arg b "$1" --arg k "$2" --arg o "$3" '{blob: $b, key: $k, owner: $o, format: 1, rotation: 2}'; }
+kbody() { jq -nc --arg b "$1" --arg k "$2" --arg o "$3" '{blob: $b, key: $k, owner: $o, blobFormat: 1, rotation: 2}'; }
 owner "$K" -o "$TMP/ks.json"
 check "keys: administrator, on by default, nothing stored yet" jq -e '.keys.admin == true and .keys.enabled == true and .keys.mode == null and .keys.stored == false' "$TMP/ks.json"
 code=$(owner -o "$TMP/kp.json" -w '%{http_code}' -X PUT -d "$(kbody "$kblob" "$kkey" "$kowner")" "$K")
 [ "$code" = 200 ] && jq -e '.keys.stored == true and .keys.rotation == 2 and .keys.format == 1' "$TMP/kp.json" >/dev/null && ok "keys: administrator stores the copy" || ko "keys: store answered $code $(cat "$TMP/kp.json")"
 owner "$K/blob" -o "$TMP/kb.json"
 check "keys: the owner reads it back (blob, key, owner id)" jq -e --arg b "$kblob" --arg k "$kkey" --arg o "$kowner" '.blob.blob == $b and .blob.key == $k and .blob.owner == $o and .blob.rotation == 2' "$TMP/kb.json"
-check "keys: answers are not cached" sh -c "curl -sS -D - -o /dev/null -u '$ADMIN:$PASS' -b '$TMP/jar2' -c '$TMP/jar2' -H 'requesttoken: $token' -H 'X-Requested-With: XMLHttpRequest' '$K/blob' | grep -qi '^cache-control: no-store'"
+check "keys: answers are not cached" sh -c "curl -sS -D - -o /dev/null -u '$ADMIN:$PASS' -b '$TMP/jar2' -c '$TMP/jar2' -H 'requesttoken: $token' -H 'X-Requested-With: XMLHttpRequest' '$K/blob' | grep -i '^cache-control:' | grep -qi 'no-store'"
 kstored=$(sql "select wrap_key from oc_triangulair_keys" 2>/dev/null)
 [ -n "$kstored" ] && ! echo "$kstored" | grep -qF "$kkey" && ok "keys: the key is stored encrypted with the server's secret" || ko "keys: stored key ($kstored)"
 found=$(docker exec "$NAME" sh -c "grep -rlaF '$kblob' /var/www/html/data/$ADMIN 2>/dev/null; true")
 [ -z "$found" ] && ok "keys: nothing in the user's files" || ko "keys: blob found in $found"
 code=$(owner -o /dev/null -w '%{http_code}' -X PUT -d "$(kbody "$kblob" "short" "$kowner")" "$K")
 [ "$code" = 400 ] && ok "keys: a malformed key refused (400)" || ko "keys: malformed key answered $code"
-code=$(owner -o /dev/null -w '%{http_code}' -X PUT -d "$(jq -nc --arg b "$kblob" --arg k "$kkey" --arg o "$kowner" '{blob: $b, key: $k, owner: $o, format: 9, rotation: 0}')" "$K")
+code=$(owner -o /dev/null -w '%{http_code}' -X PUT -d "$(jq -nc --arg b "$kblob" --arg k "$kkey" --arg o "$kowner" '{blob: $b, key: $k, owner: $o, blobFormat: 9, rotation: 0}')" "$K")
 [ "$code" = 400 ] && ok "keys: an unknown format refused (400)" || ko "keys: unknown format answered $code"
 code=$(curl -sS -o /dev/null -w '%{http_code}' -H 'X-Requested-With: XMLHttpRequest' "$K/blob")
 case "$code" in 401|403) ok "keys: anonymous refused ($code)" ;; *) ko "keys: anonymous answered $code" ;; esac

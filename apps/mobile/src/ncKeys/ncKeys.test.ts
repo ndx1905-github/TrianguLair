@@ -181,7 +181,7 @@ describe('API client', () => {
       expect(x.init.credentials).toBe('same-origin');
       expect((x.init.headers as Record<string, string>)['requesttoken']).toBe('tok');
     }
-    expect(Object.keys(JSON.parse(String(calls[2]!.init.body))).sort()).toEqual(['blob', 'format', 'key', 'owner', 'rotation']);
+    expect(Object.keys(JSON.parse(String(calls[2]!.init.body))).sort()).toEqual(['blob', 'blobFormat', 'key', 'owner', 'rotation']);
   });
 });
 
