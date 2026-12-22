@@ -117,7 +117,7 @@ test('friends are managed from "Friends & lists", not from the list', async ({ p
   await expect(page.getByTestId('place-list')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('open-friends')).toHaveCount(0);
   await page.getByTestId('tab-friends').click();
-  await page.getByTestId('open-friends').click();
-  await expect(page.getByTestId('contacts-screen')).toBeVisible();
-  await expect(page.getByTestId('contacts-invite')).toBeVisible();
+  await expect(page.getByTestId('friends-section')).toBeVisible();
+  await page.getByTestId('friends-invite').click();
+  await expect(page).toHaveURL(/\/invite/);
 });

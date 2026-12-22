@@ -315,6 +315,8 @@ function MapScreen({ view }: { view?: MapView }) {
         style={[styles.top, { paddingTop: insets.top + 8 }, listMode && { bottom: 0, backgroundColor: c.background }]}
         pointerEvents={listMode ? 'auto' : 'box-none'}
       >
+        {/* The slot's top: under the search bar (measured by its size: a move alone fires no layout on the web). */}
+        <View onLayout={(e) => setSlotTop(e.nativeEvent.layout.y + e.nativeEvent.layout.height)} pointerEvents="box-none">
         {searchOpen ? (
           <MapSearch region={region} onClose={() => setSearchOpen(false)} onPickMine={onSearchMine} onPickAround={onSearchAround} />
         ) : (
@@ -340,6 +342,7 @@ function MapScreen({ view }: { view?: MapView }) {
           }
         />
         )}
+        </View>
         {/*
           Banner slot: every notice of the map stacks here, under the search bar, newest concerns
           first (friend requests and other prompts go at the top of this slot). Capped to the room
@@ -362,7 +365,6 @@ function MapScreen({ view }: { view?: MapView }) {
         <ScrollView
           style={[{ maxHeight: bannerMax, flexGrow: 0 }, bannerMax === 0 && { display: 'none' }]}
           contentContainerStyle={{ paddingBottom: 2 }}
-          onLayout={(e) => setSlotTop(e.nativeEvent.layout.y)}
           pointerEvents="box-none"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}

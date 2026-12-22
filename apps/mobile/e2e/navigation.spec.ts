@@ -30,7 +30,6 @@ test('the dock moves between the three tabs, with labels, and keeps their addres
   await expect(page).toHaveURL(/\/lists$/);
   await expect(page.getByTestId('tab-friends')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('friends-section')).toBeVisible();
-  await expect(page.getByTestId('open-friends')).toBeVisible();
   await expect(page.getByTestId('community-section')).toBeVisible();
   await expect(page.getByTestId('new-list')).toBeVisible();
 
@@ -79,12 +78,36 @@ for (const vp of [{ width: 390, height: 844, wide: false }, { width: 1280, heigh
   });
 }
 
+test('Friends & lists: each section lists its items, with compact actions; one "I have a link"', async ({ page }) => {
+  await page.goto(autostart('/lists'));
+  await expect(page.getByTestId('friends-section')).toBeVisible({ timeout: 30_000 });
+  // The example friend is listed inline (no separate "My friends" or "Community maps" buttons).
+  await expect(page.getByTestId('friends-section').getByTestId('contact-example')).toBeVisible();
+  for (const gone of ['open-friends', 'friends-community', 'lists-followed', 'lists-follow', 'lists-open-link']) {
+    await expect(page.getByTestId(gone)).toHaveCount(0);
+  }
+  // Empty sections: one sentence, the action in the header.
+  await expect(page.getByTestId('community-section-empty')).toBeVisible();
+  await expect(page.getByTestId('followed-section-empty')).toBeVisible();
+  await expect(page.getByTestId('friends-community-new')).toHaveText('Create');
+  await expect(page.getByTestId('friends-community-open')).toHaveText('Follow by link');
+  await page.getByTestId('friends-community-new').click();
+  await expect(page).toHaveURL(/\/community(\?|$)/);
+  await page.goBack();
+  await page.getByTestId('friends-community-open').click();
+  await expect(page).toHaveURL(/\/community\/open/);
+  await page.goBack();
+  // One action for every link received (invitation, list, community map, device).
+  await page.getByTestId('friends-open-link').click();
+  await expect(page).toHaveURL(/\/open/);
+});
+
 test('"Map / List": the list on the map screen, same filters; /list opens it', async ({ page }) => {
   await openMap(page);
   await expect(page.getByTestId('view-map')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('view-list').click();
   await expect(page.getByTestId('place-list')).toBeVisible();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/(\?[^/]*)?$/);
   // Still the map tab, with the same search bar and Filters.
   await expect(page.getByTestId('tab-map')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('filter-toggle')).toBeVisible();

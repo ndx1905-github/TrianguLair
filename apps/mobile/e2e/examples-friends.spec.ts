@@ -25,17 +25,15 @@ test('a real first launch: no example place unless asked', async ({ page }) => {
   await expect(page.getByTestId('examples-banner')).toHaveCount(0);
   await expect(page.locator('[data-pin-id]')).toHaveCount(0);
 
-  // The list: empty, no banner; "Friends & lists" opens Friends, which explains how to invite.
+  // The list: empty, no banner; "Friends & lists" lists no friend, in one sentence, with "Invite a friend".
   await showList(page);
   await expect(page.getByTestId('place-list')).toContainText('No places yet');
   await expect(page.getByTestId('empty-examples')).toHaveText('Show me with examples');
   await expect(page.getByTestId('examples-banner')).toHaveCount(0);
   await page.getByTestId('tab-friends').click();
-  await page.getByTestId('open-friends').click();
-  await expect(page.getByTestId('contacts-screen')).toBeVisible();
-  await expect(page.getByTestId('contacts-empty')).toContainText('No friends yet. Tap “Add a friend”');
+  await expect(page.getByTestId('friends-section-empty')).toHaveText('No friends yet: invite one to see each other’s places.');
   await expect(page.getByTestId('contact-example')).toHaveCount(0);
-  await page.getByTestId('contacts-invite').click();
+  await page.getByTestId('friends-invite').click();
   await expect(page).toHaveURL(/\/invite/);
 });
 
@@ -52,9 +50,7 @@ test('"Show me with examples": the example friend’s places, local only, delete
   const listBanner = page.getByTestId('examples-banner').filter({ visible: true });
   await expect(listBanner).toHaveCount(1);
   await page.getByTestId('tab-friends').click();
-  await page.getByTestId('open-friends').click();
-  await expect(page.getByTestId('contact-example')).toContainText('Léa (example)');
-  await page.getByTestId('back').filter({ visible: true }).click();
+  await expect(page.getByTestId('friends-section').getByTestId('contact-example')).toContainText('Léa (example)');
   // Back to the map screen, still in list mode.
   await page.getByTestId('tab-map').click();
   await expect(page.getByTestId('place-list').filter({ visible: true })).toBeVisible();
@@ -64,9 +60,8 @@ test('"Show me with examples": the example friend’s places, local only, delete
   await expect(page.getByTestId('row-Le Baron Rouge')).toHaveCount(0);
   await expect(page.getByTestId('place-list')).toContainText('No places yet');
   await page.getByTestId('tab-friends').click();
-  await page.getByTestId('open-friends').click();
   await expect(page.getByTestId('contact-example')).toHaveCount(0);
-  await expect(page.getByTestId('contacts-empty')).toBeVisible();
+  await expect(page.getByTestId('friends-section-empty')).toBeVisible();
 });
 
 test('the beta’s seed: marked as examples, deleted in one tap from the map, the example friend too', async ({ page }) => {
