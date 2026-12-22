@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.43] - 2026-12-23
+
+Fix: a restore (12 words or passkey) could come back without storage access when an earlier vault write was lost.
+
 ## [0.9.0-beta.42] - 2026-12-22
 
 Use TrianguLair from any browser logged into your Nextcloud (keys kept in Nextcloud: on by default for admins, opt-in for others), public computer mode, passkey sign-in, recovery kit prompt for hosted guests.
