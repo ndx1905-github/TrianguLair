@@ -4,11 +4,11 @@
  * The fixture build seeds the former demo data (my saves of sample places and the example friend
  * Léa), like a phone that installed the beta: it must get "Delete the example places". With
  * `?demoSeed=0` it is a real user's first launch instead: nothing seeded, and "Show me with
- * examples" under the empty list adds the examples, local only (unit tests in src/data/data.test.ts).
+ * examples" on the map (while I have no place) adds the examples, local only (unit tests in src/data/data.test.ts).
  */
 import type { Page } from '@playwright/test';
 
-import { autostart, collapseFilters, expect, jump, pinIds, showList, test } from './helpers';
+import { autostart, collapseFilters, expect, findMine, jump, pinIds, test } from './helpers';
 
 /** A real user's first launch, storage "later", up to the map. */
 async function firstLaunch(page: Page): Promise<void> {
@@ -25,9 +25,9 @@ test('a real first launch: no example place unless asked', async ({ page }) => {
   await expect(page.getByTestId('examples-banner')).toHaveCount(0);
   await expect(page.locator('[data-pin-id]')).toHaveCount(0);
 
-  // The list: empty, no banner; "Friends & lists" lists no friend, in one sentence, with "Invite a friend".
-  await showList(page);
-  await expect(page.getByTestId('place-list')).toContainText('No places yet');
+  // No place yet: the map offers to import or to try the examples (no banner); "Friends & lists"
+  // lists no friend, in one sentence, with "Invite a friend".
+  await expect(page.getByTestId('empty-import')).toHaveText('Import from Mapstr, Google…');
   await expect(page.getByTestId('empty-examples')).toHaveText('Show me with examples');
   await expect(page.getByTestId('examples-banner')).toHaveCount(0);
   await page.getByTestId('tab-friends').click();
@@ -39,26 +39,23 @@ test('a real first launch: no example place unless asked', async ({ page }) => {
 
 test('"Show me with examples": the example friend’s places, local only, deleted in one tap', async ({ page }) => {
   await firstLaunch(page);
-  await showList(page);
   await page.getByTestId('empty-examples').click();
   await expect(page.getByTestId('examples-banner').filter({ visible: true })).toContainText('These are example places: they stay on this device and are never shared.');
   await expect(page.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
 
   // They are the example friend's places, not mine: nothing to publish.
-  await expect(page.getByTestId('row-Le Baron Rouge')).toContainText('Friends’ place');
-  // The map stays mounted under the list: only the visible banner counts.
-  const listBanner = page.getByTestId('examples-banner').filter({ visible: true });
-  await expect(listBanner).toHaveCount(1);
+  await expect(await findMine(page, 'Baron Rouge', 'Le Baron Rouge', null)).toContainText('Friends’ place');
+  await page.getByTestId('map-search-close').click();
+  const banner = page.getByTestId('examples-banner').filter({ visible: true });
+  await expect(banner).toHaveCount(1);
   await page.getByTestId('tab-friends').click();
   await expect(page.getByTestId('friends-section').getByTestId('contact-example')).toContainText('Léa (example)');
-  // Back to the map screen, still in list mode.
   await page.getByTestId('tab-map').click();
-  await expect(page.getByTestId('place-list').filter({ visible: true })).toBeVisible();
 
-  await listBanner.getByTestId('examples-delete').click();
+  await banner.getByTestId('examples-delete').click();
   await expect(page.getByTestId('examples-deleted').filter({ visible: true })).toHaveText(/15 example places deleted/);
-  await expect(page.getByTestId('row-Le Baron Rouge')).toHaveCount(0);
-  await expect(page.getByTestId('place-list')).toContainText('No places yet');
+  await expect(page.locator('[data-pin-id]')).toHaveCount(0);
+  await expect(page.getByTestId('empty-examples')).toBeVisible();
   await page.getByTestId('tab-friends').click();
   await expect(page.getByTestId('contact-example')).toHaveCount(0);
   await expect(page.getByTestId('friends-section-empty')).toBeVisible();
@@ -96,8 +93,6 @@ test('Settings › My content › Example places: the same delete, in French too
   await expect(page.getByTestId('settings-examples-deleted')).toHaveText(/lieux d’exemple supprimés/);
   // Let the browser database save it (as the other specs' `settle`) before the page reloads.
   await page.waitForTimeout(1200);
-  await page.goto(autostart('/list?lang=fr'));
-  await expect(page.getByTestId('place-list')).toBeVisible();
-  await expect(page.getByTestId('row-Le Baron Rouge')).toHaveCount(0);
+  await expect(await findMine(page, 'Baron Rouge', 'Le Baron Rouge', '/?lang=fr')).toHaveCount(0);
   await expect(page.getByTestId('examples-banner')).toHaveCount(0);
 });

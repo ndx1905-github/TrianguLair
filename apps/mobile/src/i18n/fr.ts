@@ -289,23 +289,8 @@ export const fr: Messages = {
   'category.service': 'Service',
   'category.other': 'Lieu',
 
-  'list.title': 'Mes lieux',
-  'list.search': 'Chercher dans mes lieux, tags, commentaires',
-  'list.sort.recent': 'Récents',
-  'list.sort.distance': 'Distance',
-  'list.sort.name': 'Nom',
-  'list.empty': 'Aucun lieu pour l’instant. Ajoutez-en un depuis la carte avec +.',
-  'list.noMatch': 'Aucun lieu ne correspond à cette recherche.',
-  'list.friends': { one: '{count} ami', other: '{count} amis' },
   'list.friendsOnly': 'Lieu d’amis',
-  'list.pick': 'Choisissez un lieu pour voir sa fiche.',
-  // The list's "Select" mode (BulkBar.tsx).
-  'bulk.select': 'Sélectionner',
-  'bulk.selectA11y': 'Sélectionner des lieux pour les supprimer ou les modifier ensemble',
-  'bulk.doneA11y': 'Quitter la sélection',
-  'bulk.selected': { one: '{count} sélectionné', other: '{count} sélectionnés' },
-  'bulk.selectAll': 'Tout sélectionner ({count})',
-  'bulk.clear': 'Vider la sélection',
+  // "Edit these N places…" (BulkBar.tsx, app/selection.tsx).
   'bulk.delete': 'Supprimer ({count})',
   'bulk.toList': 'Ajouter à une liste',
   'bulk.tag': 'Ajouter ou retirer une étiquette',
@@ -369,8 +354,6 @@ export const fr: Messages = {
   'demoTag.hotel': 'Hôtel',
 
   'import.title': 'Importer et exporter',
-  'import.open': 'Importer / exporter',
-  'import.openA11y': 'Importer ou exporter mes lieux',
   'import.importSection': 'Importer des lieux',
   'import.intro': 'Récupérez vos lieux de Google Maps (Takeout), Google My Maps, Mapstr, Pin Drop, uMap ou d’un tableur. Rien n’est enregistré avant votre confirmation.',
   'import.formats': 'Google Takeout (Saved Places.json, listes .csv, Labeled places.json) · KML / KMZ · GeoJSON · CSV · export Mapstr (le ZIP, ou son .csv / .geojson) · export Pin Drop (.json) · export TrianguLair (GeoJSON, ou ZIP avec les photos)',

@@ -290,23 +290,8 @@ export const en: Messages = {
   'category.service': 'Service',
   'category.other': 'Place',
 
-  'list.title': 'My places',
-  'list.search': 'Search my places, tags, comments',
-  'list.sort.recent': 'Recent',
-  'list.sort.distance': 'Distance',
-  'list.sort.name': 'Name',
-  'list.empty': 'No places yet. Add one from the map with +.',
-  'list.noMatch': 'No place matches this search.',
-  'list.friends': { one: '{count} friend', other: '{count} friends' },
   'list.friendsOnly': 'Friends’ place',
-  'list.pick': 'Choose a place to see its card.',
-  // The list's "Select" mode (BulkBar.tsx).
-  'bulk.select': 'Select',
-  'bulk.selectA11y': 'Select places to delete or edit them together',
-  'bulk.doneA11y': 'Leave the selection',
-  'bulk.selected': { one: '{count} selected', other: '{count} selected' },
-  'bulk.selectAll': 'Select all ({count})',
-  'bulk.clear': 'Clear the selection',
+  // "Edit these N places…" (BulkBar.tsx, app/selection.tsx).
   'bulk.delete': 'Delete ({count})',
   'bulk.toList': 'Add to a list',
   'bulk.tag': 'Add or remove a tag',
@@ -370,8 +355,6 @@ export const en: Messages = {
   'demoTag.hotel': 'Hotel',
 
   'import.title': 'Import and export',
-  'import.open': 'Import / export',
-  'import.openA11y': 'Import or export my places',
   'import.importSection': 'Import places',
   'import.intro': 'Bring your places from Google Maps (Takeout), Google My Maps, Mapstr, Pin Drop, uMap or any spreadsheet. Nothing is written before you confirm.',
   'import.formats': 'Google Takeout (Saved Places.json, Saved lists .csv, Labeled places.json) · KML / KMZ · GeoJSON · CSV · Mapstr export (the ZIP, or its .csv / .geojson) · Pin Drop export (.json) · TrianguLair export (GeoJSON, or ZIP with photos)',

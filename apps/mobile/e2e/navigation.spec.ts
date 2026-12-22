@@ -1,8 +1,9 @@
 /**
  * The navigation: a floating dock (Map, Friends & lists, Settings) on the tab routes, an uncluttered
- * map (a search field with Filters, "Map / List", a bell only while something is unread, locate, and
- * a "+" offering "Add a place" or "Draw a zone"), and the settings home in seven sections. Old
- * addresses keep working (/list opens the map screen in list mode, /whatsnew What's new).
+ * map, the only view of my places (a search field with Filters, a bell only while something is
+ * unread, locate, a "+" offering "Add a place" or "Draw a zone", and the attribution line at the very
+ * bottom, under the dock), and the settings home in seven sections. Old addresses keep working
+ * (/list opens the map, /whatsnew What's new).
  */
 import type { Locator } from '@playwright/test';
 import { autostart, expect, openMap, openWhatsNew, test } from './helpers';
@@ -77,6 +78,17 @@ for (const vp of [{ width: 390, height: 844, wide: false }, { width: 1280, heigh
     const l = (await locate.boundingBox())!;
     expect(a.x).toBeGreaterThan(vp.width / 2);
     expect(l.x).toBeLessThan(vp.width / 2);
+    // The attribution line: at the very bottom, under the dock, overlapped by nothing, readable and clickable.
+    const attribution = page.getByTestId('map-attribution');
+    const at = (await attribution.boundingBox())!;
+    expect(at.y).toBeGreaterThanOrEqual(box.y + box.height);
+    expect(at.y + at.height).toBeLessThanOrEqual(vp.height);
+    for (const other of [dock, add, locate]) expect(await overlap(attribution, other)).toBe(false);
+    const report = page.getByTestId('map-report-error');
+    expect(await report.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(10);
+    const r = (await report.boundingBox())!;
+    const topmost = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('[data-testid="map-report-error"]') !== null, [r.x + r.width / 2, r.y + r.height / 2]);
+    expect(topmost).toBe(true);
   });
 }
 
@@ -104,30 +116,24 @@ test('Friends & lists: each section lists its items, with compact actions; one "
   await expect(page).toHaveURL(/\/open/);
 });
 
-test('"Map / List": the list on the map screen, same filters; /list opens it', async ({ page }) => {
+test('the map is the only view: no "Map / List"; /list opens the map; the Filters panel acts on the places shown', async ({ page }) => {
   await openMap(page);
-  await expect(page.getByTestId('view-map')).toHaveAttribute('aria-checked', 'true');
-  await page.getByTestId('view-list').click();
-  await expect(page.getByTestId('place-list')).toBeVisible();
-  await expect(page).toHaveURL(/\/(\?[^/]*)?$/);
-  // Still the map tab, with the same search bar and Filters.
-  await expect(page.getByTestId('tab-map')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByTestId('filter-toggle')).toBeVisible();
-  await expect(page.getByTestId('locate-me')).toHaveCount(0);
-  // A filter chosen in the list applies to the map too.
+  for (const gone of ['view-toggle', 'view-list', 'view-map', 'place-list']) await expect(page.getByTestId(gone)).toHaveCount(0);
+  // The Filters panel: a list (or community map) from the places shown, and their bulk edit.
   await page.getByTestId('filter-toggle').click();
-  await page.locator('[data-testid^="filter-category-"]').first().click();
-  await expect(page.getByTestId('filter-toggle')).toContainText('Filters (1)');
-  await page.getByTestId('view-map').click();
-  await expect(page.getByTestId('place-list')).toHaveCount(0);
-  await expect(page.getByTestId('filter-toggle')).toContainText('Filters (1)');
-  await page.getByTestId('filter-clear').click();
+  await expect(page.getByTestId('shown-create-list')).toHaveText(/^Create a list with these \d+ places…$/);
+  await expect(page.getByTestId('shown-edit')).toHaveText(/^Edit these \d+ places…$/);
+  await page.getByTestId('shown-edit').click();
+  await expect(page.getByTestId('selection-screen')).toBeVisible();
+  await expect(page.getByTestId('bulk-bar')).toBeVisible();
+  await page.goBack();
 
-  // The old address opens the map screen in list mode.
+  // The old address opens the map.
   await page.goto(autostart('/list'));
-  await expect(page.getByTestId('place-list')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('view-list')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
+  await expect(page).toHaveURL(/\/(\?[^/]*)?$/);
   await expect(page.getByTestId('dock')).toBeVisible();
+  await expect(page.getByTestId('tab-map')).toHaveAttribute('aria-selected', 'true');
 });
 
 test('What\'s new: a bell only while something is unread; the full history in Settings › My account', async ({ page }) => {

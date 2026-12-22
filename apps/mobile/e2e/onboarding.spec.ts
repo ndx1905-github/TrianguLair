@@ -6,7 +6,7 @@
  */
 import type { Page } from '@playwright/test';
 
-import { expect, showList, test } from './helpers';
+import { expect, test } from './helpers';
 import { startMiniDav, type MiniDav } from './minidav';
 import { NC, mockNextcloud } from './ncmock';
 
@@ -46,8 +46,7 @@ test('first launch: 3 screens to the map, storage offered, nothing else asked', 
   seen.push('map');
   expect(seen).toEqual(['welcome', 'welcome-profile', 'welcome-storage', 'map']);
 
-  // Import, offered when useful: under the empty list, and in Settings › Advanced.
-  await showList(page);
+  // Import, offered when useful: on the map while I have no place, and in Settings › Advanced.
   await expect(page.getByTestId('empty-import')).toHaveText('Import from Mapstr, Google…');
   await page.getByTestId('empty-import').click();
   await expect(page).toHaveURL(/\/import/);

@@ -11,7 +11,7 @@ That is exactly what we want to find out.
 
 Before you start:
 
-- **Keep a copy of anything you care about.** In the app: list view (the list icon) › *Import and export* ›
+- **Keep a copy of anything you care about.** In the app: Settings › Advanced › *Import and export* ›
   *Export*. Beta versions may lose data.
 - You will get the app from the person who invited you: a link to the GitHub release, or the file itself. The files
   are named like `TrianguLair-0.9.0-beta.1.apk` (Android) and `TrianguLair-0.9.0-beta.1-unsigned.ipa` (iPhone).

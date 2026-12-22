@@ -17,7 +17,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { autostart, expect, jump, preparePage, test } from './helpers';
+import { autostart, expect, findMine, jump, preparePage, test } from './helpers';
 
 const DAV = 'http://127.0.0.1:8081';
 const AUTH = 'Basic ' + Buffer.from('alice:s3cret').toString('base64');
@@ -216,9 +216,7 @@ test('link-only list: followed without being a contact, cut by a new link; publi
   await b.goto(autostart('/contacts'));
   await expect(b.getByTestId('contacts-empty')).toBeVisible();
   // Its places are on Ben's map like friends' places.
-  await b.goto(autostart('/list'));
-  await b.getByTestId('list-search').fill('Comptoir des Archives');
-  await expect(b.getByTestId(`row-${SHARED}`)).toBeVisible({ timeout: 30_000 });
+  await expect(await findMine(b, 'Comptoir des Archives', SHARED)).toBeVisible({ timeout: 30_000 });
   await b.goto(autostart('/lists/followed'));
   await expect(b.getByTestId(`followed-${LIST}`)).toContainText('2 places');
 
@@ -239,9 +237,7 @@ test('link-only list: followed without being a contact, cut by a new link; publi
   await b.getByTestId('followed-list-view-mode').getByText('List', { exact: true }).click();
   await expect(b.getByTestId(`followed-list-place-${SHARED}`)).toHaveCount(0);
   await shot(b, 'phone-list-followed-gone.png');
-  await b.goto(autostart('/list'));
-  await b.getByTestId('list-search').fill('Comptoir des Archives');
-  await expect(b.getByTestId(`row-${SHARED}`)).toHaveCount(0);
+  await expect(await findMine(b, 'Comptoir des Archives', SHARED)).toHaveCount(0);
   // Pasting the old link again says so; the new one works.
   await b.goto(autostart('/lists/follow'));
   await b.getByTestId('follow-input').fill(`Anna: ${link}`);

@@ -1,6 +1,6 @@
 /**
  * Import, offered when it is useful instead of during the first launch (UX audit, journey A):
- * under the empty list ("Import from Mapstr, Google…" and the example places); Settings ›
+ * on the map while I have no place ("Import from Mapstr, Google…" and the example places); Settings ›
  * Advanced › Import and export at any time.
  */
 import { View } from 'react-native';

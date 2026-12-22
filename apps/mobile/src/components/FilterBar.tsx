@@ -42,8 +42,11 @@ interface Props {
   onSearch?: () => void;
   /** Map screen: shown between the search field and Filters (the What's new bell, when there is news). */
   searchExtra?: ReactNode;
-  /** Map screen: a line under the search field ("Map / List"). */
-  below?: ReactNode;
+  /**
+   * Map screen: actions on the places the filters show, at the end of the open panel ("Create a
+   * list with these N places…", "Edit these N places…"): the map is the only view of my places.
+   */
+  panelActions?: ReactNode;
 }
 
 const SUB_DIMS: SubDimension[] = ['kinds', 'cuisines', 'museums', 'shops'];
@@ -57,7 +60,7 @@ const SUB_DIMS: SubDimension[] = ['kinds', 'cuisines', 'museums', 'shops'];
  * matching places and "Clear filters". Collapses into one summary line: one
  * pill per active filter with a cross, and "Filters (n)" to expand again.
  */
-export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags, onManageTags, maxHeight, onSearch, searchExtra, below }: Props) {
+export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags, onManageTags, maxHeight, onSearch, searchExtra, panelActions }: Props) {
   const c = useUiColors();
   const tr = useI18n();
   const { t } = tr;
@@ -174,7 +177,6 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags,
           </Pressable>
         </View>
       )}
-      {onSearch && below}
       {/* Map: the count, once filters are on or the panel is open. */}
       {onSearch && (open || n > 0) && (
         <Text style={[styles.count, styles.countLine, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="filter-count">
@@ -398,6 +400,7 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags,
               )}
             </View>
           </View>
+          {panelActions}
         </ScrollView>
       )}
     </View>

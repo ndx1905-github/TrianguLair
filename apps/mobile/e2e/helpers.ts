@@ -213,12 +213,36 @@ export async function manageCard(card: Locator): Promise<void> {
   await expect(card.getByTestId('save-editor')).toBeVisible();
 }
 
-/** The map screen's list view ("Map / List" under the search field), from any tab. */
-export async function showList(page: Page): Promise<void> {
-  const toggle = page.getByTestId('view-list').filter({ visible: true });
-  if (!(await toggle.isVisible())) await page.getByTestId('tab-map').click();
-  await toggle.click();
-  await expect(page.getByTestId('place-list').filter({ visible: true })).toBeVisible();
+/**
+ * The map's search (the map is the only view of my places): opens the map at `path` (the current
+ * page when null; `/` reloads only when not on the map already, after what the app wrote is saved
+ * on the device), types `query`, and returns the result for `name` among my places and my friends'
+ * (`search-mine-<name>`).
+ */
+export async function findMine(page: Page, query: string, name = query, path: string | null = '/'): Promise<Locator> {
+  const onMap = page.url().startsWith('http') && new URL(page.url()).pathname === '/';
+  const searchShown = async () =>
+    (await page.getByTestId('map-search-input').filter({ visible: true }).isVisible()) || (await page.getByTestId('open-search').filter({ visible: true }).isVisible());
+  if (path !== null && !(path === '/' && onMap && (await searchShown()))) {
+    if (page.url().startsWith('http')) await savedOnDevice(page).catch(() => undefined);
+    await page.goto(autostart(path));
+  }
+  const input = page.getByTestId('map-search-input').filter({ visible: true });
+  if (!(await input.isVisible())) await page.getByTestId('open-search').filter({ visible: true }).click({ timeout: 30_000 });
+  await input.fill(query);
+  return page.getByTestId(`search-mine-${name}`);
+}
+
+/** Opens a place's card from the map's search. */
+export async function openCardBySearch(page: Page, name: string, query = name, path: string | null = '/'): Promise<Locator> {
+  const hit = await findMine(page, query, name, path);
+  await expect(hit.first()).toBeVisible({ timeout: 30_000 });
+  // My own place first when a friend's or a community map's copy has the same name.
+  const mine = hit.filter({ hasNotText: /Friends’ place|Lieu d’amis/ });
+  await ((await mine.count()) > 0 ? mine.first() : hit.first()).click();
+  const card = page.getByTestId('place-card').filter({ visible: true });
+  await expect(card).toBeVisible();
+  return card;
 }
 
 /**

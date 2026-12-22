@@ -1,7 +1,8 @@
 /**
- * The bottom bar of the list's "Select" mode (beta feedback: delete or edit many places at once):
- * "Delete (N)", "Add to a list", "Tag", "Status", and "OpenStreetMap" (link the selection to
- * OpenStreetMap: the bulk tool, osm-link.tsx). Each edit runs one `DataStore.bulkEdit`, a single
+ * The actions of "Edit these N places…" (the places the filters show: app/selection.tsx; beta
+ * feedback: delete or edit many places at once): "Delete (N)", "Add to a list", "Tag", "Status",
+ * "OpenStreetMap" (link the selection to OpenStreetMap: the bulk tool, osm-link.tsx) and
+ * "Spreadsheet". A new list or community map from them: "Create a list with these N places…". Each edit runs one `DataStore.bulkEdit`, a single
  * change of my document, so the sync publishes it once. Only my saves are edited: friends' places
  * in the selection are skipped, and every panel says so.
  *
@@ -18,12 +19,11 @@ import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import type { AppTag } from '../places/model';
 import { useAppState } from '../state/AppState';
-import { BulkToMap, useWritableMaps } from '../community/BulkToMap';
 import { TagPicker } from './TagPicker';
 import { handSelectionToSheet } from '../sheet/scope';
 import { Button, Pill, Segmented } from './ui';
 
-type Panel = 'none' | 'delete' | 'list' | 'tag' | 'status' | 'community';
+type Panel = 'none' | 'delete' | 'list' | 'tag' | 'status';
 
 const NONE: readonly string[] = [];
 const STATUSES: (SaveStatus | null)[] = ['to_try', 'tried', 'favorite', null];
@@ -42,7 +42,7 @@ export function BulkBar({
   friends: number;
   tags: AppTag[];
   nameOf: (placeId: string) => string;
-  /** After an action: leave the select mode, with an optional notice for the list. */
+  /** After an action, with an optional notice to show. */
   onDone: (notice: string | null) => void;
   bottomInset: number;
 }) {
@@ -56,7 +56,6 @@ export function BulkBar({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const lists = useMemo(() => repo.lists().filter((l) => l.deletedAt == null), [repo, version]);
   const n = mine.length;
-  const communityMaps = useWritableMaps();
   const disabled = n === 0;
 
   const run = (edit: BulkEdit) => mutate((s) => s.bulkEdit(mine, edit));
@@ -69,6 +68,11 @@ export function BulkBar({
       </Text>
     ) : null;
 
+  // After an action the panel folds (the screen stays, with the notice).
+  const finish = (notice: string | null) => {
+    setPanel('none');
+    onDone(notice);
+  };
   const toggle = (p: Panel) => setPanel((cur) => (cur === p ? 'none' : p));
 
   return (
@@ -88,7 +92,7 @@ export function BulkBar({
                 const r = run({ kind: 'delete' });
                 const first = r.changed[0];
                 if (first) setTrashed({ placeId: first, name: nameOf(first), placeIds: r.changed });
-                onDone(null);
+                finish(null);
               }}
               testID="bulk-delete-yes"
             />
@@ -113,7 +117,7 @@ export function BulkBar({
                   label={l.name}
                   onPress={() => {
                     const r = run({ kind: 'addToList', listId: l.id });
-                    onDone(t('bulk.addedToList', { count: r.changed.length, name: l.name }));
+                    finish(t('bulk.addedToList', { count: r.changed.length, name: l.name }));
                   }}
                   testID={`bulk-list-${l.name}`}
                 />
@@ -142,7 +146,7 @@ export function BulkBar({
                 const tag = tags.find((x) => x.id === id);
                 if (!tag) return;
                 const r = run({ kind: tagMode === 'add' ? 'addTag' : 'removeTag', tagId: tag.id });
-                onDone(t(tagMode === 'add' ? 'bulk.tagAdded' : 'bulk.tagRemoved', { count: r.changed.length, name: tag.name }));
+                finish(t(tagMode === 'add' ? 'bulk.tagAdded' : 'bulk.tagRemoved', { count: r.changed.length, name: tag.name }));
               }}
               chipTestID={(tag) => `bulk-tag-${tag.name}`}
               testID="bulk-tag-picker"
@@ -161,17 +165,11 @@ export function BulkBar({
               <Pill
                 key={s ?? 'none'}
                 label={t(`status.${s ?? 'none'}`)}
-                onPress={() => onDone(changedNotice(run({ kind: 'status', status: s }).changed.length))}
+                onPress={() => finish(changedNotice(run({ kind: 'status', status: s }).changed.length))}
                 testID={`bulk-status-${s ?? 'none'}`}
               />
             ))}
           </View>
-        </View>
-      )}
-      {panel === 'community' && (
-        <View style={styles.panel}>
-          {skippedNote}
-          <BulkToMap placeIds={mine} onDone={onDone} />
         </View>
       )}
       <View style={styles.actions}>
@@ -184,7 +182,7 @@ export function BulkBar({
           label={t('bulk.osmLink')}
           onPress={() => {
             router.push({ pathname: '/osm-link', params: { ids: mine.join(',') } });
-            onDone(null);
+            finish(null);
           }}
           disabled={disabled}
           testID="bulk-osm-link"
@@ -195,14 +193,11 @@ export function BulkBar({
           onPress={() => {
             handSelectionToSheet(mine);
             router.push('/sheet');
-            onDone(null);
+            finish(null);
           }}
           disabled={disabled}
           testID="bulk-sheet"
         />
-        {communityMaps.length > 0 && (
-          <Button kind="secondary" label={t('community.bulk.button')} onPress={() => toggle('community')} disabled={disabled} testID="bulk-community" />
-        )}
       </View>
       {disabled && friends > 0 ? skippedNote : null}
     </View>

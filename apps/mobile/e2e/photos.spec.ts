@@ -15,7 +15,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { autostart, expect, jump, manageCard, preparePage, test } from './helpers';
+import { autostart, expect, jump, manageCard, openCardBySearch, preparePage, test } from './helpers';
 
 const DAV = 'http://127.0.0.1:8081';
 const AUTH = 'Basic ' + Buffer.from('alice:s3cret').toString('base64');
@@ -168,12 +168,9 @@ async function addPlace(page: Page, name: string): Promise<void> {
   await settle(page);
 }
 
-/** The card of `name`, opened from the list. */
+/** The card of `name`, opened from the map's search. */
 async function openCard(page: Page, name: string) {
-  await page.goto(autostart('/list'));
-  await page.getByTestId('list-search').fill(name.split(' ').slice(-2).join(' '));
-  await page.getByTestId(`row-${name}`).click();
-  return page.getByTestId('place-card').filter({ visible: true });
+  return openCardBySearch(page, name, name.split(' ').slice(-2).join(' '));
 }
 
 async function addPhoto(page: Page, file: string): Promise<void> {
@@ -368,10 +365,7 @@ test('import: Pin Drop photos downloaded on request (shrunk, stored like mine); 
   // On the café's card, like a photo I added (the page is reloaded: wait for the database file,
   // written after a short debounce, so the photos written last are in it).
   await anna.page.waitForTimeout(1500);
-  await anna.page.goto(autostart('/list'));
-  await anna.page.getByTestId('list-search').fill('Pendule');
-  await anna.page.getByTestId('row-Café Pendule').click();
-  const card = anna.page.getByTestId('place-card').filter({ visible: true });
+  const card = await openCardBySearch(anna.page, 'Café Pendule', 'Pendule');
   await expect(card.getByTestId('photos-mine').locator('img')).toHaveCount(1, { timeout: 30_000 });
 
   // An image host without CORS (as most are): the browser refuses the request before any answer, a

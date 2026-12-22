@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 
-import { autostart, expect, jump, openMap, preparePage, test } from './helpers';
+import { autostart, expect, findMine, jump, openMap, preparePage, test } from './helpers';
 
 const BASE = '/triangulair';
 const NAME = 'Le Comptoir des Archives';
@@ -105,11 +105,9 @@ test('after one visit, the app opens offline with my places', async ({ page, con
   const offline = await page.evaluate(() => navigator.onLine);
   expect(offline).toBe(false);
 
-  // The map, a deeper route, then the list with my new place: all from the service worker's cache.
+  // The map, a deeper route, then the search with my new place: all from the service worker's cache.
   await openMap(page, `${BASE}/`);
-  await page.goto(autostart(`${BASE}/list`));
-  await expect(page.getByTestId('place-list')).toBeVisible();
-  await expect(page.getByTestId(`row-${NAME}`)).toBeVisible();
+  await expect(await findMine(page, NAME, NAME, null)).toBeVisible();
   // A route the static host has no file for (a reload of /place/<id>) also opens.
   await page.goto(autostart(`${BASE}/lists/followed/none`));
   await expect(page.locator('#root')).not.toBeEmpty();

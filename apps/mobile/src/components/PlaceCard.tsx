@@ -516,7 +516,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
 
           <FriendsSection placeId={placeId} />
           <CommunitySection placeId={placeId} />
-          {save && <MyPlaceInMaps placeId={placeId} onlyIfLinked={!full} />}
+          {save && <MyPlaceInMaps placeId={placeId} />}
 
           {fields && (
             <>

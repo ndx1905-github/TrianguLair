@@ -7,6 +7,12 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+The map is the only view of my places; community maps are made like lists; the map attribution sits at the very bottom, under the dock.
+
+- **No more list view**: the "Map / List" toggle is gone and the map is the only view (`/list` opens the map). The map's search still lists the places that match. **The places the filters show are the selection**: the Filters panel ends with "Create a list with these N places…" (French: « Créer une liste avec ces N lieux… ») and "Edit these N places…" (delete, add to a list, tag, status, OpenStreetMap, spreadsheet; friends' places are skipped). Import, export and the spreadsheet are in Settings › Advanced; with no place yet, the map and Settings › Advanced offer to import or to try the example places. "OpenStreetMap: N places to check" moved to Settings › Advanced › My places.
+- **Community maps made like lists**: the list editor (saved filter or selection) offers the output "List" or "Community map": a new map, or one I contribute to, gets a copy of the places once (name, position or shape, category, OpenStreetMap link, tags; my comment as my review, never an "Only me" one; private places never go). Made from a saved filter, the filter is remembered for that map on this device, for me only: opening the map later offers "Add N new places to the map" with their names first, never automatically ("Forget the filter" stops it). A map I contribute to has "Add places to this map" (by filter or selection). The "Add to a community map…" action is gone from place cards; "Also in the map …", "Update in the map", "Replace my review…" and "Remove from the map" stay for places already in one.
+- **Map attribution at the very bottom**: "OpenFreeMap © OpenMapTiles, data © OpenStreetMap contributors · Report an error" is the last line, centered under the floating dock (above the iPhone home indicator), small but readable and clickable; the dock, "Center on me" and "+" sit above it and never cover it.
+
 ## [0.9.0-beta.45] - 2026-12-22
 
 Floating dock with three tabs (Map, Friends & lists, Settings), Map / List toggle, What's new bell shown only when something is new, Tags in Settings, and a Friends & lists screen that lists friends, community maps and followed lists directly.

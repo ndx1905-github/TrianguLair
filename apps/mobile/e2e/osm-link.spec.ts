@@ -7,7 +7,7 @@
  */
 import type { Locator, Page, Route } from '@playwright/test';
 
-import { autostart, collapseFilters, expect, jump, manageCard, openMap, openPin, savedOnDevice, showList, test } from './helpers';
+import { autostart, collapseFilters, demo, expect, jump, manageCard, openFilters, openMap, openPin, savedOnDevice, test } from './helpers';
 import { encodeTile, type MockFeature } from './mvt';
 
 const CORS = { 'access-control-allow-origin': '*' };
@@ -109,17 +109,24 @@ async function prepare(page: Page): Promise<Net> {
   return net;
 }
 
-async function openList(page: Page): Promise<void> {
-  await page.goto(autostart('/list'));
-  await expect(page.getByTestId('row-Le Baron Rouge')).toBeVisible({ timeout: 30_000 });
+/** The example places by name (src/data/demo.ts). */
+const IDS: Record<string, string> = {
+  'Du Pain et des Idées': demo(1),
+  'Le Comptoir du Relais': demo(2),
+  'Jardin du Luxembourg': demo(4),
+  'Le Baron Rouge': demo(6),
+  'Philharmonie de Paris': demo(15),
+};
+
+/** The bulk tool on these places, as "Edit these N places…" › OpenStreetMap opens it. */
+async function bulkLink(page: Page, names: string[]): Promise<void> {
+  await page.goto(autostart(`/osm-link?ids=${names.map((n) => IDS[n]!).join(',')}`));
+  await expect(page.getByTestId('osm-link-start')).toBeVisible({ timeout: 30_000 });
 }
 
-test('the list’s selection: link the confident matches in one action, undo, link again, add the cuisines', async ({ page }) => {
+test('a selection: link the confident matches in one action, undo, link again, add the cuisines', async ({ page }) => {
   const net = await prepare(page);
-  await openList(page);
-  await page.getByTestId('list-select').click();
-  for (const name of ['Du Pain et des Idées', 'Le Comptoir du Relais', 'Le Baron Rouge', 'Jardin du Luxembourg']) await page.getByTestId(`row-${name}`).click();
-  await page.getByTestId('bulk-osm-link').click();
+  await bulkLink(page, ['Du Pain et des Idées', 'Le Comptoir du Relais', 'Le Baron Rouge', 'Jardin du Luxembourg']);
 
   await expect(page.getByTestId('osm-link-count')).toHaveText('4 selected places are not linked to OpenStreetMap.');
   await page.getByTestId('osm-link-start').click();
@@ -216,10 +223,7 @@ test('servers failing for some places: retry only those, the counts update; open
     if (down && bboxesOf(body).some(holdsBaron)) return r.fulfill({ status: 504, headers: CORS, body: 'Gateway Timeout' });
     return r.fallback();
   });
-  await openList(page);
-  await page.getByTestId('list-select').click();
-  for (const name of ['Du Pain et des Idées', 'Le Comptoir du Relais', 'Le Baron Rouge', 'Jardin du Luxembourg']) await page.getByTestId(`row-${name}`).click();
-  await page.getByTestId('bulk-osm-link').click();
+  await bulkLink(page, ['Du Pain et des Idées', 'Le Comptoir du Relais', 'Le Baron Rouge', 'Jardin du Luxembourg']);
   await page.getByTestId('osm-link-start').click();
 
   // The first try, then the patient one: Le Baron Rouge could not be checked (never "not found").
@@ -287,9 +291,9 @@ test('servers failing for some places: retry only those, the counts update; open
   await expect(list.locator('[data-testid^="osm-review-row-"]')).toHaveCount(2);
   await expect(list.getByTestId('osm-review-row-Du Pain et des Idées')).toBeVisible();
 
-  // The list of my places leads to the places to check too.
-  await page.goto(autostart('/list'));
-  await page.getByTestId('list-osm-review').click();
+  // Settings › Advanced leads to the places to check too.
+  await page.goto(autostart('/settings/advanced'));
+  await page.getByTestId('osm-to-check').click();
   await expect(page.getByTestId('osm-review-show-doubtful')).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByTestId('osm-review-list').getByTestId('osm-review-row-Le Baron Rouge')).toBeVisible();
 });
@@ -317,10 +321,7 @@ test('busy servers: a 429, a server the browser cannot reach (CORS), a 504: "bus
   await page.route('https://photon.komoot.io/**', (r) =>
     r.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify({ type: 'FeatureCollection', features: [] }) }),
   );
-  await openList(page);
-  await page.getByTestId('list-select').click();
-  for (const name of ['Du Pain et des Idées', 'Le Comptoir du Relais']) await page.getByTestId(`row-${name}`).click();
-  await page.getByTestId('bulk-osm-link').click();
+  await bulkLink(page, ['Du Pain et des Idées', 'Le Comptoir du Relais']);
   await page.getByTestId('osm-link-start').click();
   await expect(page.getByTestId('osm-link-network')).toContainText(/busy/);
   await expect(page.getByTestId('osm-link-summary').getByTestId('osm-link-confident')).toHaveText('2 confident matches');
@@ -495,10 +496,7 @@ test('review one by one: my place and the numbered candidates on the map, their 
 
 test('a city name in common is no match; "Not this one", "Keep as my point"; check the links made and unlink a wrong one, also from the card', async ({ page }) => {
   await prepare(page);
-  await openList(page);
-  await page.getByTestId('list-select').click();
-  for (const name of ['Du Pain et des Idées', 'Le Comptoir du Relais', 'Le Baron Rouge', 'Philharmonie de Paris']) await page.getByTestId(`row-${name}`).click();
-  await page.getByTestId('bulk-osm-link').click();
+  await bulkLink(page, ['Du Pain et des Idées', 'Le Comptoir du Relais', 'Le Baron Rouge', 'Philharmonie de Paris']);
   await page.getByTestId('osm-link-start').click();
   await expect(page.getByTestId('osm-link-again')).toBeVisible();
   const summary = page.getByTestId('osm-link-summary');
@@ -636,16 +634,18 @@ test('Fiorito, servers down: the bulk tool finds it in the base map’s tiles, n
       }),
     )
     .toBeGreaterThan(0);
-  await showList(page);
-  await page.getByTestId('list-select').click();
-  for (const name of ['Fiorito', 'Jardin du Luxembourg']) await page.getByTestId(`row-${name}`).click();
+  // The places the filters show are the selection: "Fiorito" only, then "Edit this place…" › OpenStreetMap
+  // (in the app: the map keeps its loaded tiles).
+  await openFilters(page);
+  await page.getByTestId('filter-text').filter({ visible: true }).fill('Fiorito');
+  await page.getByTestId('shown-edit').filter({ visible: true }).click();
+  await expect(page.getByTestId('selection-name-Fiorito')).toBeVisible();
   await page.getByTestId('bulk-osm-link').click();
   await page.getByTestId('osm-link-start').click();
   const summary = page.getByTestId('osm-link-summary');
   await expect(page.getByTestId('osm-link-again')).toBeVisible({ timeout: 60_000 });
   await expect(summary.getByTestId('osm-link-confident')).toHaveText('1 confident match');
   await expect(summary.getByTestId('osm-link-match-Fiorito')).toContainText('Fiorito → Fiorito - Argentine Restaurant');
-  // The other place, with no answer from the servers: not checked, never "not found".
+  // Never "not found".
   await expect(summary.getByTestId('osm-link-none')).toHaveText('0 not found');
-  await expect(summary.getByTestId('osm-link-failed')).toHaveText('1 could not be checked: search again later');
 });

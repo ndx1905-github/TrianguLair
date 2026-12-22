@@ -1,14 +1,14 @@
 /**
  * Which of my places the spreadsheet export takes (docs/SPEC.md "Spreadsheet export and
- * re-import"): all, those the current filter shows, or the list's selection ("Spreadsheet" in the
- * Select bar, handed over here); optionally only those without a comment. Pure, but for the
+ * re-import"): all, those the current filter shows, or the selection ("Spreadsheet" in "Edit
+ * these N places…", handed over here); optionally only those without a comment. Pure, but for the
  * hand-over.
  */
 export type SheetScope = 'all' | 'filter' | 'selection';
 
 let handedOver: string[] | null = null;
 
-/** The list's selection, for the spreadsheet screen that opens next. */
+/** The selection ("Edit these N places…"), for the spreadsheet screen that opens next. */
 export function handSelectionToSheet(placeIds: readonly string[]): void {
   handedOver = [...placeIds];
 }

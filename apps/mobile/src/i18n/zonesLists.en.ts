@@ -101,6 +101,17 @@ export const zonesListsEn: Messages = {
   'listEdit.remove': 'Remove',
   'listEdit.undoException': 'Undo',
   'listEdit.save': 'Save the list',
+  'listEdit.titleAddToMap': 'Add places to “{map}”',
+  'listEdit.output': 'Make',
+  'listEdit.output.list': 'List',
+  'listEdit.output.community': 'Community map',
+  'listEdit.output.newMap': 'New community map',
+  'listEdit.output.copyHint': 'The places are copied into the map once: your name for each, its position or shape, category, OpenStreetMap link and tags, and your comment as your review (never an “Only me” one). Your status, price, sharing, lists and photos stay yours. Places already in the map are not added twice.',
+  'listEdit.output.filterHint': 'The filter is remembered for this map, on this device and for you only: when you open the map later, the new places matching it are offered, never added by themselves.',
+  'listEdit.output.manualHint': 'Only the places chosen here are copied.',
+  'listEdit.output.create': { one: 'Create the map with {count} place', other: 'Create the map with {count} places' },
+  'listEdit.output.copy': { one: 'Copy {count} place into “{map}”', other: 'Copy {count} places into “{map}”' },
+
 
   'why.in.criteria': 'Matches the filter',
   'why.in.addedByHand': 'Added by hand',

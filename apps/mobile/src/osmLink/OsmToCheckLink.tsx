@@ -1,6 +1,7 @@
 /**
- * The list screen's way to the review: "OpenStreetMap: N places to check · Review" while the bulk
- * search left places with several candidates (osm-review.tsx, showing those).
+ * The way to the review, in Settings › Advanced › My places and under "Edit these N places…":
+ * "OpenStreetMap: N places to check · Review" while the bulk search left places with several
+ * candidates (osm-review.tsx, showing those).
  */
 import { useMemo } from 'react';
 import { Pressable, Text } from 'react-native';
@@ -32,7 +33,7 @@ export function OsmToCheckLink() {
       onPress={() => router.push({ pathname: '/osm-review', params: { show: 'doubtful' } })}
       accessibilityRole="link"
       style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', minHeight: 44 }}
-      testID="list-osm-review"
+      testID="osm-to-check"
     >
       <Text style={{ color: c.text, fontSize: 14, flexShrink: 1 }} maxFontSizeMultiplier={2}>
         {t('osmLink.toReview', { count })}

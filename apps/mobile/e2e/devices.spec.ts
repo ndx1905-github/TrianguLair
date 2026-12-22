@@ -20,7 +20,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { autostart, expect, jump, manageCard, openPin, pinColors, preparePage, test } from './helpers';
+import { autostart, expect, findMine, jump, manageCard, openPin, pinColors, preparePage, test } from './helpers';
 
 const DAV = 'http://127.0.0.1:8081';
 const AUTH = 'Basic ' + Buffer.from('alice:s3cret').toString('base64');
@@ -185,11 +185,9 @@ async function addPlace(page: Page, name: string, opts: { private?: boolean } = 
   await settle(page);
 }
 
-/** Whether my list shows a place (search by name). */
+/** Whether my places show a place (the map's search, by name). */
 async function listed(page: Page, name: string): Promise<void> {
-  await page.goto(autostart('/list'));
-  await page.getByTestId('list-search').fill(name);
-  await expect(page.getByTestId(`row-${name}`)).toBeVisible({ timeout: 30_000 });
+  await expect(await findMine(page, name)).toBeVisible({ timeout: 30_000 });
 }
 
 async function shot(page: Page, file: string): Promise<void> {

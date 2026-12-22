@@ -1,6 +1,6 @@
 /**
  * Spreadsheet export and re-import (docs/SPEC.md "Spreadsheet export and re-import"): my places
- * (all, the current filter or the list's selection; optionally only those without a comment) to
+ * (all, the current filter or the places of "Edit these N places…"; optionally only those without a comment) to
  * .xlsx or CSV, edited elsewhere, then picked again: rows matched by id, a per-field preview of what
  * changed, per row, applied in one change and undoable as a batch. The logic is in
  * @triangulair/import (sheet/); this screen only chooses and shows.

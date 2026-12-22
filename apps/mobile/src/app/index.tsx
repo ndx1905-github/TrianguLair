@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,11 +7,11 @@ import type { BBox } from '@triangulair/data';
 import { ClosureNotice } from '../components/ClosureNotice';
 import { bannerSlotMaxHeight } from '../places/floatingLayout';
 import { AddButton, AddMenu } from '../nav/AddMenu';
-import { useDockReserve, useHideDock } from '../nav/Dock';
-import { ViewToggle } from '../nav/ViewToggle';
+import { useDockAttribution, useDockReserve, useHideDock } from '../nav/Dock';
+import { attributionBottom } from '../nav/tabs';
 import { WhatsNewBell } from '../nav/WhatsNewBell';
-import { PlaceListView, usePlaceRows } from '../places/PlaceList';
-import type { ListSort } from '../places/list';
+import { ShownPlacesActions } from '../places/ShownPlacesActions';
+import { EmptyPlacesOffer } from '../firstLaunch/ImportOffer';
 import { FilterBar } from '../components/FilterBar';
 import { MapSearch } from '../components/MapSearch';
 import Map from '../components/map/Map';
@@ -44,7 +44,7 @@ import { fitCamera } from '../places/camera';
 import { clusterPins, expansionZoom } from '../places/clustering';
 import { EMPTY_FILTER, expandTagSelection, isFilterActive, matchPlace, shownOnMap, summarize } from '../places/filters';
 import { useClosureCheck } from '../closure/useClosureCheck';
-import { useAppState, type MapView } from '../state/AppState';
+import { useAppState } from '../state/AppState';
 import { useZonePlaces } from '../zones/useZonePlaces';
 import { zoneShapes } from '../zones/zoneLayer';
 import { SyncBar } from '../sync/SyncBar';
@@ -76,7 +76,7 @@ function startPosition(): LatLon | null {
   }
 }
 
-function MapScreen({ view }: { view?: MapView }) {
+function MapScreen() {
   const c = useUiColors();
   const dark = useIsDark();
   const baseMap = useBaseMap(dark);
@@ -94,16 +94,7 @@ function MapScreen({ view }: { view?: MapView }) {
     setHintAdd(false);
   };
   const { tags, byId } = useTags();
-  const { filter, setFilter, region, setRegion, filterOpen, setFilterOpen, focus, highlight, mapView, setMapView } = useAppState();
-  // /list opens this screen in list mode ("Map / List" under the search field switches after that).
-  useLayoutEffect(() => {
-    if (view) setMapView(view);
-  }, [view, setMapView]);
-  const listMode = mapView === 'list';
-  const [listText, setListText] = useState('');
-  const [listSort, setListSort] = useState<ListSort>('recent');
-  const [listSelecting, setListSelecting] = useState(false);
-  const listRows = usePlaceRows({ text: listText, sort: listSort, enabled: listMode });
+  const { filter, setFilter, region, setRegion, filterOpen, setFilterOpen, focus, highlight } = useAppState();
   usePrunedFilter();
   const closure = useClosureCheck();
 
@@ -122,13 +113,14 @@ function MapScreen({ view }: { view?: MapView }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [sheetCover, setSheetCover] = useState(0);
   // A place sheet over the bottom of a phone screen: the dock steps aside meanwhile.
-  useHideDock(!wide && !listMode && selectedId !== null);
-  // The floating dock (nav/Dock.tsx): the attribution, locate and + sit above it.
-  const dock = useDockReserve();
-  const bottomBase = Math.max(sheetCover, insets.bottom, dock > 0 ? dock - 6 : 0);
-  // The buttons sit above the attribution, which wraps with large text.
+  useHideDock(!wide && selectedId !== null);
+  // The attribution line is at the very bottom (above the home indicator), under the floating dock
+  // (nav/Dock.tsx), or just above a place sheet; locate and + sit above both, never over them.
   const [attribHeight, setAttribHeight] = useState(18);
-  const actionsBottom = bottomBase + 6 + attribHeight + 4;
+  useDockAttribution(attribHeight);
+  const dock = useDockReserve();
+  const attribBottom = sheetCover > 0 ? sheetCover + 6 : attributionBottom(insets.bottom);
+  const actionsBottom = Math.max(attribBottom + attribHeight + 6, dock);
   // The banners under the search bar never push locate and + away (places/floatingLayout.ts): the
   // slot is capped to the room left above them, and scrolls past that.
   const [screenHeight, setScreenHeight] = useState(height);
@@ -152,19 +144,12 @@ function MapScreen({ view }: { view?: MapView }) {
   // Select and show a place asked for by another screen (after adding it, "show on map").
   useEffect(() => {
     if (!focus) return;
-    setMapView('map');
     const p = repo.getPlace(focus.placeId);
     if (!p) return;
     setSelectedId(p.id);
     setCamera({ center: { lat: p.lat, lon: p.lon }, zoom: Math.max(region?.zoom ?? 0, 16), key: focus.key });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus?.key]);
-
-  // What's new "See on the map": back to the map view.
-  useEffect(() => {
-    if (highlight) setMapView('map');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [highlight?.key]);
 
   const bbox = useMemo(() => (region ? padBBox(region.bbox, VIEWPORT_MARGIN) : null), [region]);
   const facts = useViewportFacts(bbox);
@@ -238,14 +223,12 @@ function MapScreen({ view }: { view?: MapView }) {
   const onSearchMine = (placeId: string) => {
     const p = repo.getPlace(placeId);
     setSearchOpen(false);
-    setMapView('map');
     if (!p) return;
     setSelectedId(p.id);
     setCamera({ center: { lat: p.lat, lon: p.lon }, zoom: Math.max(region?.zoom ?? 0, 16), key: Date.now() });
   };
   const onSearchAround = (cand: Candidate) => {
     setSearchOpen(false);
-    setMapView('map');
     setCamera({ center: { lat: cand.lat, lon: cand.lon }, zoom: Math.max(region?.zoom ?? 0, 17), key: Date.now() });
     const names = cand.names ?? tileNames(cand.tags ?? {}, cand.name);
     onBasePoiPress({ name: cand.name, lat: cand.lat, lon: cand.lon, osmCategory: cand.osmCategory, ref: cand.ref, ...(names ? { names } : {}) });
@@ -310,18 +293,14 @@ function MapScreen({ view }: { view?: MapView }) {
         onShapePress={setSelectedId}
       />
 
-      {/* List mode: the list covers the map (kept underneath, with its place and zoom). */}
-      <View
-        style={[styles.top, { paddingTop: insets.top + 8 }, listMode && { bottom: 0, backgroundColor: c.background }]}
-        pointerEvents={listMode ? 'auto' : 'box-none'}
-      >
+      <View style={[styles.top, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
         {/* The slot's top: under the search bar (measured by its size: a move alone fires no layout on the web). */}
         <View onLayout={(e) => setSlotTop(e.nativeEvent.layout.y + e.nativeEvent.layout.height)} pointerEvents="box-none">
         {searchOpen ? (
           <MapSearch region={region} onClose={() => setSearchOpen(false)} onPickMine={onSearchMine} onPickAround={onSearchAround} />
         ) : (
         <FilterBar
-          summary={listMode ? listRows.summary : summary}
+          summary={summary}
           filter={filter}
           onChange={setFilter}
           open={barOpen}
@@ -331,15 +310,7 @@ function MapScreen({ view }: { view?: MapView }) {
           maxHeight={Math.max(200, Math.round(height * (wide ? 0.6 : 0.5)))}
           onSearch={() => setSearchOpen(true)}
           searchExtra={<WhatsNewBell />}
-          below={
-            <ViewToggle
-              value={mapView}
-              onChange={(v) => {
-                setSelectedId(null);
-                setMapView(v);
-              }}
-            />
-          }
+          panelActions={<ShownPlacesActions />}
         />
         )}
         </View>
@@ -348,20 +319,6 @@ function MapScreen({ view }: { view?: MapView }) {
           first (friend requests and other prompts go at the top of this slot). Capped to the room
           above locate and +, it scrolls when there are many: the buttons always stay.
         */}
-        {listMode ? (
-          <View style={{ flex: 1, marginTop: 4 }} testID="list-view">
-            <PlaceListView
-              {...listRows}
-              text={listText}
-              setText={setListText}
-              sort={listSort}
-              setSort={setListSort}
-              bottomInset={Math.max(insets.bottom, dock) + 64}
-              onSelectStart={() => filterOpen && setAutoCollapsed(true)}
-              onSelectingChange={setListSelecting}
-            />
-          </View>
-        ) : (
         <ScrollView
           style={[{ maxHeight: bannerMax, flexGrow: 0 }, bannerMax === 0 && { display: 'none' }]}
           contentContainerStyle={{ paddingBottom: 2 }}
@@ -409,6 +366,12 @@ function MapScreen({ view }: { view?: MapView }) {
         </View>
         <AllHiddenBanner style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }} />
         <ExamplesBanner style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }} />
+        {/* No place of mine yet: import a file, or try the example places (also in Settings › Advanced). */}
+        {myPlaces === 0 && (
+          <View style={[styles.offer, { marginHorizontal: gutter, maxWidth: wide ? 460 : undefined, backgroundColor: c.surface, borderColor: c.border }]}>
+            <EmptyPlacesOffer />
+          </View>
+        )}
         <BaseMapNote style={{ marginHorizontal: gutter, marginTop: 8, alignSelf: 'flex-start' }} />
         <View style={{ marginHorizontal: gutter, marginTop: 8, alignSelf: 'flex-start' }}>
           <TrashUndo />
@@ -421,10 +384,8 @@ function MapScreen({ view }: { view?: MapView }) {
           </View>
         )}
         </ScrollView>
-        )}
       </View>
 
-      {!(listMode && listSelecting) && (
       <View
         style={[
           styles.actions,
@@ -438,10 +399,9 @@ function MapScreen({ view }: { view?: MapView }) {
         pointerEvents="box-none"
         testID="map-actions"
       >
-        {listMode ? <View /> : <LocateButton busy={locate.busy} onPress={() => void locate.run()} />}
+        <LocateButton busy={locate.busy} onPress={() => void locate.run()} />
         <AddButton open={addOpen} onPress={toggleAdd} />
       </View>
-      )}
 
       {addOpen && (
         <AddMenu
@@ -453,7 +413,7 @@ function MapScreen({ view }: { view?: MapView }) {
         />
       )}
 
-      {hintAdd && !selectedId && !addOpen && !listMode && (
+      {hintAdd && !selectedId && !addOpen && (
         <View
           style={[styles.hint, { bottom: actionsBottom + 70, right: insets.right + gutter, backgroundColor: c.text, shadowColor: c.shadow }]}
           testID="hint-add"
@@ -471,7 +431,13 @@ function MapScreen({ view }: { view?: MapView }) {
         </View>
       )}
 
-      {!listMode && <MapAttribution bottom={bottomBase + 6} right={insets.right + gutter / 2} onHeight={setAttribHeight} />}
+      <MapAttribution
+        centered
+        bottom={attribBottom}
+        left={insets.left}
+        right={insets.right + (wide && selectedId ? sheetWidth + gutter : 0)}
+        onHeight={setAttribHeight}
+      />
 
       <PlaceSheet placeId={selectedId} onClose={() => setSelectedId(null)} onCoverHeight={setSheetCover} />
     </View>
@@ -482,15 +448,6 @@ export default function MapRoute() {
   return (
     <DataGate>
       <MapScreen />
-    </DataGate>
-  );
-}
-
-/** /list: this screen in list mode (the former Places tab). */
-export function ListModeRoute() {
-  return (
-    <DataGate>
-      <MapScreen view="list" />
     </DataGate>
   );
 }
@@ -511,6 +468,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 6,
   },
+  offer: { marginTop: 8, padding: 12, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
   hintButton: { alignSelf: 'flex-end', minHeight: 32, justifyContent: 'center' },
   hintTip: {
     position: 'absolute',

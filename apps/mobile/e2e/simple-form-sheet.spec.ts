@@ -2,15 +2,15 @@ import { readFile, writeFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
-import { autostart, demo, expect, jump, manageCard, openFilters, openMap, savedOnDevice, showList, test } from './helpers';
+import { autostart, demo, expect, jump, manageCard, openFilters, openCardBySearch, openMap, savedOnDevice, test } from './helpers';
 
 const MUSEUM = 'Musée d’Orsay';
 const BAKERY = 'Du Pain et des Idées';
 const BAR = 'Le Baron Rouge';
 
+/** A place's card, from the map's search (the map is the only view of my places). */
 async function openRow(page: Page, name: string) {
-  await page.getByTestId(`row-${name}`).click();
-  const card = page.getByTestId('place-card').filter({ visible: true });
+  const card = await openCardBySearch(page, name);
   await expect(card).toHaveCount(1);
   return card;
 }
@@ -21,7 +21,6 @@ test('simple form: the essentials, "More details", "Not tested yet" on the card,
   await jump(page, 48.86, 2.3266, 15);
   await expect(page.locator(`[data-pin-id="${demo(3)}"]`)).toHaveAttribute('data-not-tested', '1');
 
-  await showList(page);
   await openFilters(page);
   await expect(page.getByTestId('filter-status-to_try').filter({ visible: true })).toContainText('Not tested yet');
   const card = await openRow(page, MUSEUM);
@@ -54,7 +53,6 @@ test('simple form: the essentials, "More details", "Not tested yet" on the card,
   await page.goto(autostart('/settings/display'));
   await page.getByTestId('settings-form-detailed').click();
   await expect(page.getByTestId('settings-form-detailed')).toHaveAttribute('aria-checked', 'true');
-  await page.goto(autostart('/list'));
   const again = await openRow(page, MUSEUM);
   await manageCard(again);
   await expect(again.getByTestId('price')).toBeVisible();
@@ -73,9 +71,9 @@ function sheetOf(bytes: Uint8Array) {
 
 test('spreadsheet: export, edit comments in the file, re-import with a preview, apply, undo', async ({ page }, testInfo) => {
   await openMap(page);
-  await showList(page);
-  await page.getByTestId('open-import').click();
-  await page.getByTestId('open-sheet').click();
+  // The spreadsheet is in Settings › Advanced (the list of places is gone).
+  await page.goto(autostart('/settings/advanced'));
+  await page.getByTestId('settings-sheet').click();
   await expect(page.getByTestId('sheet-screen')).toBeVisible();
 
   // "Only those without a comment": the commented examples are not in that file.
@@ -119,10 +117,8 @@ test('spreadsheet: export, edit comments in the file, re-import with a preview, 
   await expect(page.getByTestId('sheet-message')).toHaveText('1 place updated.');
   await savedOnDevice(page);
 
-  await page.goto(autostart('/list'));
   let card = await openRow(page, BAKERY);
   await expect(card.getByTestId('card-my-comment')).toContainText('Escargot pistache, ask for it warm.');
-  await page.goto(autostart('/list'));
   card = await openRow(page, BAR);
   await expect(card.getByTestId('card-my-comment')).toContainText('Oysters on Sunday morning.');
 
@@ -131,7 +127,6 @@ test('spreadsheet: export, edit comments in the file, re-import with a preview, 
   await page.getByTestId('sheet-undo').click();
   await expect(page.getByTestId('sheet-message')).toHaveText('The import was undone.');
   await savedOnDevice(page);
-  await page.goto(autostart('/list'));
   card = await openRow(page, BAKERY);
   await expect(card.getByTestId('card-my-comment')).toContainText('Escargot pistache-chocolat.');
 });

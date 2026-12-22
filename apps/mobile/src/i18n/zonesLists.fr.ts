@@ -101,6 +101,17 @@ export const zonesListsFr: Messages = {
   'listEdit.remove': 'Retirer',
   'listEdit.undoException': 'Annuler',
   'listEdit.save': 'Enregistrer la liste',
+  'listEdit.titleAddToMap': 'Ajouter des lieux à « {map} »',
+  'listEdit.output': 'Créer',
+  'listEdit.output.list': 'Liste',
+  'listEdit.output.community': 'Carte communautaire',
+  'listEdit.output.newMap': 'Nouvelle carte communautaire',
+  'listEdit.output.copyHint': 'Les lieux sont copiés une fois dans la carte : votre nom pour chacun, sa position ou sa forme, sa catégorie, son lien OpenStreetMap et ses tags, et votre commentaire comme avis (jamais un commentaire « Moi seul »). Votre statut, prix, partage, listes et photos restent à vous. Un lieu déjà dans la carte n’est pas ajouté deux fois.',
+  'listEdit.output.filterHint': 'Le filtre est mémorisé pour cette carte, sur cet appareil et pour vous seul : quand vous rouvrez la carte, les nouveaux lieux qui y correspondent vous sont proposés, jamais ajoutés d’eux-mêmes.',
+  'listEdit.output.manualHint': 'Seuls les lieux choisis ici sont copiés.',
+  'listEdit.output.create': { one: 'Créer la carte avec {count} lieu', other: 'Créer la carte avec {count} lieux' },
+  'listEdit.output.copy': { one: 'Copier {count} lieu dans « {map} »', other: 'Copier {count} lieux dans « {map} »' },
+
 
   'why.in.criteria': 'Correspond au filtre',
   'why.in.addedByHand': 'Ajouté à la main',
