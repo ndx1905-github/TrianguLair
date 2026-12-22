@@ -7,6 +7,8 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Device code easy to copy and paste**: "Add a device" shows the 6-word code on one line without numbers, with "Copy the code" (copies exactly the 6 words); the code and 12-word fields turn a pasted numbered or bulleted list ("1.", "1)", "•", one word per line, commas, capitals) into the plain words.
+
 ## [0.9.0-beta.40] - 2026-12-22
 
 Translation: automatic translation for readers, proposals sent to the author, background translation of your comments, faster Ollama (no thinking, streaming), and your Nextcloud's Ollama shared with friends for your comments.

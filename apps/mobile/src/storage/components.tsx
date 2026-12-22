@@ -15,6 +15,7 @@ import { WebGuideLink } from '../pwa/CorsHint';
 import type { MasterKeySource } from './certify';
 import type { DraftProblem } from './config';
 import type { Fix, StepStatus, TestStep } from './connectionTest';
+import { cleanWordText, looksPasted, wordsFromText } from '../devices/words';
 
 /** Screen frame of the storage screens: header, one centered column (640 pt). */
 export function StorageScreen({ title, children, testID }: { title: string; children: ReactNode; testID?: string }) {
@@ -237,14 +238,14 @@ export function MasterKeyPrompt({ onReady, busy, actionLabel, testID }: { onRead
       </View>
     );
   }
-  const words = phrase.trim().split(/\s+/).filter(Boolean).length;
+  const words = wordsFromText(phrase).length;
   return (
     <View style={{ gap: 8 }} testID={testID}>
       <Muted>{t('storage.master.phrase')}</Muted>
       <TextInput
         value={phrase}
         onChangeText={(v) => {
-          setPhrase(v);
+          setPhrase(looksPasted(phrase, v) ? cleanWordText(v) : v);
           setWrong(false);
         }}
         autoCapitalize="none"
@@ -266,7 +267,8 @@ export function MasterKeyPrompt({ onReady, busy, actionLabel, testID }: { onRead
         label={actionLabel}
         disabled={busy || words !== 12}
         onPress={() => {
-          void checkPhrase(phrase).then((ok) => (ok ? onReady({ kind: 'phrase', phrase }) : setWrong(true)));
+          const clean = cleanWordText(phrase);
+          void checkPhrase(clean).then((ok) => (ok ? onReady({ kind: 'phrase', phrase: clean }) : setWrong(true)));
         }}
         testID="master-go"
       />

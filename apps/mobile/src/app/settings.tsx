@@ -37,6 +37,7 @@ import { BrowserStorageSection } from '../pwa/BrowserStorageSection';
 import { VersionSection } from '../pwa/VersionSection';
 import { LinkOriginSection } from '../links/LinkOriginSection';
 import { LINK_ORIGIN_EDITABLE } from '../links/origin';
+import { cleanWordText, looksPasted, wordsFromText } from '../devices/words';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -109,7 +110,7 @@ function SettingsScreen() {
   };
   const confirmPrimary = async () => {
     try {
-      await setPrimary(true, primaryPhrase);
+      await setPrimary(true, cleanWordText(primaryPhrase));
       setPrimaryAsk(false);
       setPrimaryPhrase('');
     } catch {
@@ -268,7 +269,7 @@ function SettingsScreen() {
                 <Muted>{t('settings.primaryNeedsPhrase')}</Muted>
                 <TextInput
                   value={primaryPhrase}
-                  onChangeText={setPrimaryPhrase}
+                  onChangeText={(v) => setPrimaryPhrase(looksPasted(primaryPhrase, v) ? cleanWordText(v) : v)}
                   autoCapitalize="none"
                   autoCorrect={false}
                   spellCheck={false}
@@ -283,7 +284,7 @@ function SettingsScreen() {
                     {t('settings.primaryMismatch')}
                   </Text>
                 )}
-                <Button label={t('settings.primaryConfirm')} onPress={() => void confirmPrimary()} disabled={primaryPhrase.trim().split(/\s+/).length !== 12} />
+                <Button label={t('settings.primaryConfirm')} onPress={() => void confirmPrimary()} disabled={wordsFromText(primaryPhrase).length !== 12} />
               </View>
             )}
             <Muted testID="settings-secrets">{t(`settings.secrets.${identity.secretStore}`)}</Muted>

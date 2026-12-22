@@ -10,8 +10,9 @@ import { takePendingLink } from '../../contacts/pending';
 import { LinkActions, QrCode } from '../../contacts/ui';
 import { Scanner } from '../../contacts/Scanner';
 import { defaultDeviceName } from '../../devices/local';
-import { LinkReceiver, QrReceiver, RestoreFailed, normalizePhrase, restoreWithPhrase, type Joined, type NewDeviceDeps } from '../../devices/sessions';
+import { LinkReceiver, QrReceiver, RestoreFailed, restoreWithPhrase, type Joined, type NewDeviceDeps } from '../../devices/sessions';
 import { ErrorText, Fingerprint, WordsField, useMachine, usePoll } from '../../devices/ui';
+import { cleanWordText, wordsFromText } from '../../devices/words';
 import { Frame } from '../../firstLaunch/Frame';
 import { ToggleRow } from '../../firstLaunch/ToggleRow';
 import { useUiColors } from '../../hooks/useUiColors';
@@ -142,7 +143,7 @@ function LinkWay({ name, onJoined }: { name: string; onJoined: (j: Joined) => vo
     }
     const r = receiver && receiver.state.phase === 'enter' ? receiver : new LinkReceiver(deps, name.trim());
     setReceiver(r);
-    await r.open(link, code);
+    await r.open(link, cleanWordText(code));
   };
   const poll = useCallback(() => receiver?.poll(), [receiver]);
   usePoll(s?.phase === 'waiting', poll);
@@ -157,11 +158,11 @@ function LinkWay({ name, onJoined }: { name: string; onJoined: (j: Joined) => vo
       <View style={{ gap: 12 }} testID="device-link-form">
         <Frame.Note>{t('device.link.lead')}</Frame.Note>
         <WordsField label={t('device.link.field')} value={link} onChange={setLink} testID="device-link-input" lines={3} error={enterError === 'bad-link'} />
-        <WordsField label={t('device.link.code')} value={code} onChange={setCode} testID="device-code" lines={2} error={enterError === 'wrong-code'} />
+        <WordsField label={t('device.link.code')} value={code} onChange={setCode} testID="device-code" lines={2} words error={enterError === 'wrong-code'} />
         <Frame.Note>{t('device.link.codeHelp')}</Frame.Note>
         {enterError && <ErrorText testID="device-link-error">{t(`device.error.${enterError}`)}</ErrorText>}
         {notice && <OpenNoticeView notice={notice} testID="device-link-notice" />}
-        <Button label={t('device.link.open')} onPress={() => void open()} disabled={!link.trim() || (!other && code.trim().split(/[\s-]+/).length !== 6)} testID="device-link-open" />
+        <Button label={t('device.link.open')} onPress={() => void open()} disabled={!link.trim() || (!other && wordsFromText(code).length !== 6)} testID="device-link-open" />
       </View>
     );
   }
@@ -185,9 +186,9 @@ function LinkWay({ name, onJoined }: { name: string; onJoined: (j: Joined) => vo
         <Frame.Note>{t('device.link.waiting')}</Frame.Note>
       </View>
       <Frame.Note>{t('device.link.orPhrase')}</Frame.Note>
-      <WordsField label={t('device.link.phrase')} value={phrase} onChange={setPhrase} testID="device-link-phrase" error={!!s.error} />
+      <WordsField label={t('device.link.phrase')} value={phrase} onChange={setPhrase} testID="device-link-phrase" words error={!!s.error} />
       {s.error && <ErrorText>{t(`device.error.${s.error}`)}</ErrorText>}
-      <Button kind="secondary" label={t('device.link.usePhrase')} onPress={() => void receiver?.certifyWithPhrase(phrase)} disabled={phrase.trim().split(/\s+/).length !== 12} testID="device-link-use-phrase" />
+      <Button kind="secondary" label={t('device.link.usePhrase')} onPress={() => void receiver?.certifyWithPhrase(phrase)} disabled={wordsFromText(phrase).length !== 12} testID="device-link-use-phrase" />
     </View>
   );
 }
@@ -245,7 +246,7 @@ function PhraseWay({ onJoined }: { onJoined: (j: Joined) => void }) {
   const take = (text: string, from: 'typed' | 'clipboard') => {
     setError(null);
     const k = parseKitText(text);
-    const isKit = !!k.address || (!!k.phrase && normalizePhrase(text) !== k.phrase);
+    const isKit = !!k.address || (!!k.phrase && text !== k.phrase);
     if (from === 'typed' && !isKit) {
       setPhrase(text);
       setFound(null);

@@ -106,6 +106,8 @@ export const devicesFr: Messages = {
   'add.link.start': 'Créer le lien',
   'add.link.message': 'Ajouter mon appareil à TrianguLair : {link}',
   'add.link.code': 'Code à taper sur le nouvel appareil',
+  'add.link.copyCode': 'Copier le code',
+  'add.link.codeCopied': 'Code copié',
   'add.link.expires': { one: 'Expire dans {count} minute', other: 'Expire dans {count} minutes' },
   'add.link.waiting': 'En attente du nouvel appareil…',
   'add.done': '« {name} » a été ajouté. Il synchronise maintenant vos lieux.',

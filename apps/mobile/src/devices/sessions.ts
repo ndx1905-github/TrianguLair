@@ -45,6 +45,7 @@ import { ContactBook, keyPath, VAULT_PATH } from '@triangulair/sync';
 import { adoptLinkOriginFrom } from '../links/origin';
 import type { MasterKeySource } from '../storage/certify';
 import { parseConfig, type StorageConfig } from '../storage/config';
+import { cleanWordText } from './words';
 import {
   TRANSFER_WINDOW_MS,
   decodeInvite,
@@ -717,8 +718,9 @@ export class QrReceiver extends Machine<QrReceiverState> {
   }
 }
 
+/** The 12 words, also from a pasted numbered or bulleted list (words.ts). */
 export function normalizePhrase(p: string): string {
-  return p.trim().toLowerCase().split(/\s+/).join(' ');
+  return cleanWordText(p);
 }
 
 export type RestoreError = 'phrase' | 'address' | 'not-found' | 'stale' | 'failed';

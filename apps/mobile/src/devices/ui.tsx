@@ -2,7 +2,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { Button } from '../components/ui';
 import { useUiColors } from '../hooks/useUiColors';
+import { useI18n } from '../i18n';
+import { copySecret } from '../identity/clipboard';
+import { cleanWordText, looksPasted } from './words';
 
 interface Observable<S> {
   readonly state: S;
@@ -51,21 +55,36 @@ export function Fingerprint({ value, testID }: { value: string; testID?: string 
   );
 }
 
-/** The 6-word code, one word per cell (easy to read aloud and to type). */
+/**
+ * The 6-word code, one word per chip on one line (easy to read aloud and to type), with no number
+ * to get in the way when it is selected or copied; "Copy the code" copies exactly "w1 w2 … w6".
+ */
 export function WordsCode({ code, testID }: { code: string; testID?: string }) {
   const c = useUiColors();
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
   const words = code.split(' ');
   return (
-    <View style={[styles.words, { borderColor: c.border, backgroundColor: c.surfaceAlt }]} testID={testID} accessibilityLabel={code}>
-      {words.map((w, i) => (
-        <Text key={i} style={[styles.word, { color: c.text }]} maxFontSizeMultiplier={1.6}>
-          {`${i + 1}. ${w}`}
+    <View style={{ gap: 8 }}>
+      <View style={[styles.words, { borderColor: c.border, backgroundColor: c.surfaceAlt }]} testID={testID} accessibilityLabel={code}>
+        {words.map((w, i) => (
+          <Text key={i} style={[styles.word, { color: c.text, borderColor: c.border, backgroundColor: c.surface }]} maxFontSizeMultiplier={1.6} selectable={false}>
+            {w}
+          </Text>
+        ))}
+        {/* Hidden copy for selection and tests (the words joined). */}
+        <Text selectable style={styles.hidden} testID={testID ? `${testID}-text` : undefined}>
+          {code}
         </Text>
-      ))}
-      {/* Hidden copy for selection and tests (the words joined). */}
-      <Text selectable style={styles.hidden} testID={testID ? `${testID}-text` : undefined}>
-        {code}
-      </Text>
+      </View>
+      <View style={{ alignSelf: 'center' }}>
+        <Button
+          kind="secondary"
+          label={copied ? t('add.link.codeCopied') : t('add.link.copyCode')}
+          onPress={() => void copySecret(code).then(setCopied)}
+          testID={testID ? `${testID}-copy` : undefined}
+        />
+      </View>
     </View>
   );
 }
@@ -79,8 +98,11 @@ export function ErrorText({ children, testID }: { children: ReactNode; testID?: 
   );
 }
 
-/** A plain text field for words (no autocorrect, no capitalization). */
-export function WordsField({ label, value, onChange, testID, lines = 3, error }: { label: string; value: string; onChange: (v: string) => void; testID: string; lines?: number; error?: boolean }) {
+/**
+ * A plain text field for words (no autocorrect, no capitalization). With `words`, a pasted list
+ * ("1. word", bullets, one per line…) becomes the plain words separated by spaces.
+ */
+export function WordsField({ label, value, onChange, testID, lines = 3, error, words }: { label: string; value: string; onChange: (v: string) => void; testID: string; lines?: number; error?: boolean; words?: boolean }) {
   const c = useUiColors();
   return (
     <View style={{ gap: 4 }}>
@@ -89,7 +111,7 @@ export function WordsField({ label, value, onChange, testID, lines = 3, error }:
       </Text>
       <TextInput
         value={value}
-        onChangeText={onChange}
+        onChangeText={(v) => onChange(words && looksPasted(value, v) ? cleanWordText(v) : v)}
         autoCapitalize="none"
         autoCorrect={false}
         spellCheck={false}
@@ -110,7 +132,7 @@ const styles = StyleSheet.create({
   box: { borderWidth: 2, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 16, alignSelf: 'center' },
   big: { fontFamily: mono, fontSize: 26, fontWeight: '700', letterSpacing: 2, textAlign: 'center' },
   words: { borderWidth: 1, borderRadius: 14, padding: 12, flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'center' },
-  word: { fontFamily: mono, fontSize: 18, fontWeight: '600', minWidth: 120 },
+  word: { fontFamily: mono, fontSize: 20, fontWeight: '600', borderWidth: 1, borderRadius: 10, paddingVertical: 6, paddingHorizontal: 10, overflow: 'hidden' },
   hidden: { position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden' },
   input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, fontSize: 16, textAlignVertical: 'top' },
 });
