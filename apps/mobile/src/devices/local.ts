@@ -13,12 +13,22 @@ export const MOVED_FROM_KEY = 'identity-moved-from';
 export const STALE_SYNC_KEY = 'stale-sync';
 export const CLOCK_MARK_KEY = 'clock-mark';
 
-/** A first guess for this device's name (the user can rename it in Settings › Devices). */
-export function defaultDeviceName(): string {
+/**
+ * A first guess for this device's name (the user can rename it in Settings › Devices): the phone,
+ * or the browser and the system ("Safari (Mac)", "Firefox (Windows)"), in no language, so that the
+ * approver recognises it ("Add “Safari (Mac)”?") whatever the languages of both devices.
+ */
+export function defaultDeviceName(ua: string | undefined = typeof navigator !== 'undefined' ? navigator.userAgent : undefined): string {
   if (Platform.OS === 'ios') return (Platform as { isPad?: boolean }).isPad ? 'iPad' : 'iPhone';
   if (Platform.OS === 'android') return 'Android';
-  if (typeof navigator !== 'undefined' && /Mobi/i.test(navigator.userAgent ?? '')) return 'Phone (web)';
-  return 'Web browser';
+  return browserName(ua ?? '');
+}
+
+/** "<browser> (<system>)" from a user agent; "Web" parts when unknown. */
+export function browserName(ua: string): string {
+  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /OPR\//.test(ua) ? 'Opera' : /Chrome\/|CriOS\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Web';
+  const system = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : '';
+  return system ? `${browser} (${system})` : browser === 'Web' ? 'Web browser' : browser;
 }
 
 export function deviceName(): string {

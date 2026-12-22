@@ -1,22 +1,27 @@
 /**
  * Settings › Devices › Add a device (spec "Adding a device", T-206), on a device that already has
- * my identity. QR code by default (both devices side by side), link + 6-word code from afar. The
- * new device's key is certified by the master key: one tap on the primary device, else the 12 words,
- * after the user typed the last 4 digits of the number the new device shows (devices review F-03).
- * Nothing is given before that; a refusal offers a key change.
+ * my identity. One scan by default (channel.ts "One scan"): this screen shows its code for the new
+ * device to scan (`DropSender`, when my storage can make a drop), or scans the new device's code
+ * (a computer without a camera: `QrSender`). The rest goes through my storage. The approver answers
+ * "Do the digits match? 1234 5678" with Yes or No (the new device shows the same digits); the new
+ * device's key is then certified by the master key (one tap on the primary device, else the 12
+ * words). Nothing is given before that; a refusal offers a key change. Link + 6-word code and, on
+ * Nextcloud, "a phone without the app" stay under "Other ways".
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 
 import { DataGate } from '../../components/DataGate';
-import { Banner, Button, Segmented } from '../../components/ui';
+import { Banner, Button } from '../../components/ui';
 import { takePendingLink } from '../../contacts/pending';
 import { Scanner } from '../../contacts/Scanner';
 import { Card, LinkActions, QrCode, Strong } from '../../contacts/ui';
 import { waitForDeviceRequest } from '../../devices/requestInbox';
-import { LinkSender, QrSender, maskedFingerprint, type OldDeviceDeps, type PendingDevice } from '../../devices/sessions';
+import { confirmDigits } from '../../devices/channel';
+import { DropSender, LinkSender, QrSender, type OldDeviceDeps, type PendingDevice } from '../../devices/sessions';
 import { ErrorText, Fingerprint, WordsCode, WordsField, useMachine, usePoll } from '../../devices/ui';
+import { makeDrop, removeDrop } from '../../lists/drops';
 import { useUiColors } from '../../hooks/useUiColors';
 import { useI18n } from '../../i18n';
 import { useIdentity } from '../../identity/IdentityProvider';
@@ -28,7 +33,7 @@ import { NEXTCLOUD_BUILD } from '../../nextcloud/env';
 import { pairUrl } from '../../nextcloud/pairing';
 import { ComputerButton } from '../../nextcloud/NextcloudStorage';
 import { useNextcloud } from '../../nextcloud/state';
-import { CopyBlock, Field, MasterKeyPrompt, Muted, StorageScreen } from '../../storage/components';
+import { CopyBlock, MasterKeyPrompt, Muted, Section, StorageScreen } from '../../storage/components';
 import { useStorage } from '../../storage/StorageProvider';
 import { StorageNeeded } from '../../storage/useStorageForSharing';
 import type { MasterKeySource } from '../../storage/certify';
@@ -50,27 +55,30 @@ function useDeps(): OldDeviceDeps | null {
       certify: (pub, master) => identity.certifyDevice(pub, master),
       register: (cert, name) => sync.addDevice(cert, name),
       trackSlot: (slot, at) => sync.trackSlot(slot, at),
+      // One scan: a drop for this transfer only, gone with it (and expiring by itself).
+      makeDrop: (slot) => makeDrop(cfg, slot, { ttlDays: 2 }),
+      removeDrop: (drop) => removeDrop(cfg, drop),
     };
     // A new transfer only when the storage changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cfg, location]);
 }
 
-function Confirm({ device, error, busy, onApprove, onRefuse }: { device: PendingDevice; error?: string; busy: boolean; onApprove: (m: MasterKeySource, digits: string) => void; onRefuse: () => void }) {
+/**
+ * "Add “Mac”? Do the digits match? 1234 5678" — Yes (then the master key: one tap on the primary
+ * device, else the 12 words) or No. The new device shows the same digits (`confirmDigits`).
+ */
+function Confirm({ device, error, busy, onApprove, onRefuse }: { device: PendingDevice; error?: string; busy: boolean; onApprove: (m: MasterKeySource) => void; onRefuse: () => void }) {
   const { t } = useI18n();
-  const [digits, setDigits] = useState('');
-  const ok = /^\d{4}$/.test(digits.replace(/\s/g, ''));
   return (
     <Card testID="add-confirm">
       <Strong testID="add-confirm-name">{device.name ? t('add.confirm.title', { name: device.name }) : t('add.confirm.unnamed')}</Strong>
-      <Muted>{t('add.confirm.fingerprint')}</Muted>
-      <Fingerprint value={maskedFingerprint(device.fingerprint)} testID="add-fingerprint" />
-      <Field label={t('add.confirm.digits')} value={digits} onChange={setDigits} keyboard="number" testID="add-digits" />
-      {error === 'digits' && <ErrorText testID="add-digits-error">{t('add.error.digits')}</ErrorText>}
-      <Muted>{t('add.master')}</Muted>
-      {busy ? <ActivityIndicator /> : ok ? <MasterKeyPrompt onReady={(m) => onApprove(m, digits)} actionLabel={t('add.confirm.go')} testID="add-master" /> : null}
-      {error && error !== 'digits' && <ErrorText>{t(`device.error.${error === 'master-key-needed' ? 'phrase-mismatch' : error}`)}</ErrorText>}
-      <Button kind="secondary" label={t('add.confirm.refuse')} onPress={onRefuse} disabled={busy} testID="add-refuse" />
+      <Muted>{t('add.confirm.match')}</Muted>
+      <Fingerprint value={confirmDigits(device.fingerprint)} testID="add-fingerprint" />
+      <Muted>{t('add.confirm.matchHelp')}</Muted>
+      {busy ? <ActivityIndicator /> : <MasterKeyPrompt onReady={(m) => onApprove(m)} actionLabel={t('add.confirm.yes')} testID="add-master" />}
+      {error && <ErrorText>{t(`device.error.${error === 'master-key-needed' ? 'phrase-mismatch' : error}`)}</ErrorText>}
+      <Button kind="secondary" label={t('add.confirm.no')} onPress={onRefuse} disabled={busy} testID="add-refuse" />
     </Card>
   );
 }
@@ -192,7 +200,7 @@ function LinkWay({ deps }: { deps: OldDeviceDeps }) {
           <Button label={t('add.link.replyOpen')} onPress={() => void submitReply()} disabled={!reply.trim()} testID="add-link-reply-open" />
         </>
       ) : (
-        <Confirm device={s.device} {...(s.phase === 'request' && s.error && { error: s.error })} busy={s.phase === 'approving'} onApprove={(m, d) => void sender.approve(m, d)} onRefuse={() => void sender.refuse()} />
+        <Confirm device={s.device} {...(s.phase === 'request' && s.error && { error: s.error })} busy={s.phase === 'approving'} onApprove={(m) => void sender.approve(m)} onRefuse={() => void sender.refuse()} />
       )}
       <Button kind="secondary" label={t('add.cancel')} onPress={() => void sender.cancel()} testID="add-cancel" />
     </View>
@@ -242,7 +250,7 @@ function PhoneWay({ deps, web }: { deps: OldDeviceDeps; web: string }) {
     );
   }
   if (s.phase === 'request' || s.phase === 'approving') {
-    return <Confirm device={s.device} {...(s.phase === 'request' && s.error && { error: s.error })} busy={s.phase === 'approving'} onApprove={(m, d) => void sender.approve(m, d)} onRefuse={() => void sender.refuse()} />;
+    return <Confirm device={s.device} {...(s.phase === 'request' && s.error && { error: s.error })} busy={s.phase === 'approving'} onApprove={(m) => void sender.approve(m)} onRefuse={() => void sender.refuse()} />;
   }
   const minutes = Math.max(1, Math.ceil((s.expiresAt - now) / 60_000));
   const url = pairUrl(web, s.link, s.code);
@@ -319,7 +327,19 @@ function QrWay({ deps }: { deps: OldDeviceDeps }) {
   }
   if (s.phase === 'refused') return <Refused device={s.device} />;
   if (s.phase === 'confirm' || s.phase === 'approving') {
-    return <Confirm device={s.device} {...(s.phase === 'confirm' && s.error && { error: s.error })} busy={s.phase === 'approving'} onApprove={(m, d) => void sender.approve(m, d)} onRefuse={() => sender.refuse()} />;
+    return <Confirm device={s.device} {...(s.phase === 'confirm' && s.error && { error: s.error })} busy={s.phase === 'approving'} onApprove={(m) => void sender.approve(m)} onRefuse={() => sender.refuse()} />;
+  }
+  if (s.finds) {
+    // The new device fetches its keys by itself (it knows my storage): nothing to scan back.
+    return (
+      <View style={{ gap: 12 }} testID="add-qr-showing">
+        <View style={styles.row}>
+          <ActivityIndicator />
+          <Muted testID="add-sent">{t('add.sent', { name: s.name })}</Muted>
+        </View>
+        <Button kind="secondary" label={t('add.cancel')} onPress={() => void sender.cancel()} testID="add-cancel" />
+      </View>
+    );
   }
   return (
     <View style={{ gap: 12 }} testID="add-qr-showing">
@@ -331,33 +351,108 @@ function QrWay({ deps }: { deps: OldDeviceDeps }) {
   );
 }
 
+/**
+ * One scan, this device shows its code (`DropSender`): the new device scans it and its request
+ * comes back through my storage. Without a drop (my storage cannot make one), the other way at once.
+ */
+function OneScanWay({ deps, onOtherWay }: { deps: OldDeviceDeps; onOtherWay: () => void }) {
+  const { t } = useI18n();
+  const c = useUiColors();
+  const [sender, setSender] = useState(() => new DropSender(deps));
+  const s = useMachine(sender)!;
+  const [now, setNow] = useState(Date.now());
+  const poll = useCallback(async () => {
+    await sender.poll();
+    setNow(Date.now());
+  }, [sender]);
+  usePoll(s.phase === 'showing' || s.phase === 'confirm' || s.phase === 'sent', poll);
+  useEffect(() => {
+    if (sender.state.phase === 'idle') void sender.start();
+    return () => {
+      if (sender.state.phase !== 'idle') void sender.cancel();
+    };
+  }, [sender]);
+  const noDrop = s.phase === 'no-drop';
+  useEffect(() => {
+    if (noDrop) onOtherWay();
+  }, [noDrop, onOtherWay]);
+
+  if (s.phase === 'idle' || s.phase === 'creating' || s.phase === 'no-drop') return <ActivityIndicator color={c.accent} />;
+  if (s.phase === 'refused') return <Refused device={s.device} />;
+  if (s.phase === 'conflict') {
+    return (
+      <View style={{ gap: 12 }}>
+        <Banner tone="warning" testID="add-conflict">{t('add.conflict')}</Banner>
+        <Button label={t('add.again')} onPress={() => setSender(new DropSender(deps))} testID="add-again" />
+      </View>
+    );
+  }
+  if (s.phase === 'sent') {
+    return (
+      <View style={styles.row}>
+        <ActivityIndicator color={c.accent} />
+        <Muted testID="add-sent">{t('add.sent', { name: s.name })}</Muted>
+      </View>
+    );
+  }
+  if (s.phase === 'done' || s.phase === 'expired' || s.phase === 'cancelled' || s.phase === 'failed') {
+    return (
+      <>
+        <Ended phase={s.phase} {...(s.phase === 'done' && { name: s.name })} />
+        {s.phase !== 'done' && <Button kind="secondary" label={t('add.again')} onPress={() => setSender(new DropSender(deps))} testID="add-again" />}
+      </>
+    );
+  }
+  if (s.phase === 'confirm' || s.phase === 'approving') {
+    return <Confirm device={s.device} {...(s.phase === 'confirm' && s.error && { error: s.error })} busy={s.phase === 'approving'} onApprove={(m) => void sender.approve(m)} onRefuse={() => void sender.refuse()} />;
+  }
+  const minutes = Math.max(1, Math.ceil((s.expiresAt - now) / 60_000));
+  return (
+    <View style={{ gap: 12 }} testID="add-onescan">
+      <Muted>{t('add.onescan.lead')}</Muted>
+      <QrCode value={s.code} label={t('add.onescan.qrLabel')} testID="add-onescan-qr" />
+      {/* For tests and for a copy-paste between two windows of one computer. */}
+      <CopyBlock text={s.code} testID="add-onescan-code" />
+      <Muted testID="add-expires">{t('add.link.expires', { count: minutes })}</Muted>
+      <View style={styles.row}>
+        <ActivityIndicator color={c.accent} />
+        <Muted>{t('add.onescan.waiting')}</Muted>
+      </View>
+      <Button kind="secondary" label={t('add.onescan.noCamera')} onPress={onOtherWay} testID="add-onescan-other" />
+    </View>
+  );
+}
+
+type Way = 'onescan' | 'qr' | 'link' | 'phone';
+
 function AddScreen() {
   const { t } = useI18n();
   const deps = useDeps();
   const params = useLocalSearchParams<{ way?: string }>();
   const nc = useNextcloud();
-  // The Nextcloud app, logged in: "My phone" first (src/nextcloud/pairing.ts).
+  // The Nextcloud app, logged in: "a phone without the app" (src/nextcloud/pairing.ts) among the other ways.
   const phoneWeb = NEXTCLOUD_BUILD && nc.urls && nc.config?.user ? nc.urls.web : null;
-  const [way, setWay] = useState<'phone' | 'qr' | 'link'>(params.way === 'link' ? 'link' : params.way === 'qr' || !NEXTCLOUD_BUILD ? 'qr' : 'phone');
-  const shown = way === 'phone' && !phoneWeb ? 'qr' : way;
+  const initial: Way = params.way === 'link' ? 'link' : params.way === 'qr' ? 'qr' : params.way === 'phone' ? 'phone' : 'onescan';
+  const [way, setWay] = useState<Way>(initial);
+  const shown: Way = way === 'phone' && !phoneWeb ? 'onescan' : way;
+  const toScanner = useCallback(() => setWay('qr'), []);
   return (
     <StorageScreen title={t('add.deviceTitle')} testID="add-screen">
-      <Muted>{t('add.lead')}</Muted>
       {!deps ? (
         <StorageNeeded reason="devices" returnTo="/devices/add" />
       ) : (
         <>
-          <Segmented
-            options={[
-              ...(phoneWeb ? [{ value: 'phone' as const, label: t('nextcloud.phone.way') }] : []),
-              { value: 'qr' as const, label: t('add.way.qr') },
-              { value: 'link' as const, label: t('add.way.link') },
-            ]}
-            value={shown}
-            onChange={setWay}
-            testID="add-way"
-          />
-          {shown === 'phone' && phoneWeb ? <PhoneWay key="phone" deps={deps} web={phoneWeb} /> : shown === 'qr' ? <QrWay key="qr" deps={deps} /> : <LinkWay key="link" deps={deps} />}
+          {shown === 'onescan' && <OneScanWay key="onescan" deps={deps} onOtherWay={toScanner} />}
+          {shown === 'qr' && <QrWay key="qr" deps={deps} />}
+          {shown === 'link' && <LinkWay key="link" deps={deps} />}
+          {shown === 'phone' && phoneWeb && <PhoneWay key="phone" deps={deps} web={phoneWeb} />}
+          <Section title={t('add.otherWays')}>
+            {shown !== 'onescan' && <Button kind="secondary" label={t('add.way.onescan')} onPress={() => setWay('onescan')} testID="add-way-onescan" />}
+            {shown !== 'qr' && <Button kind="secondary" label={t('add.way.scan')} onPress={() => setWay('qr')} testID="add-way-qr" />}
+            {shown !== 'link' && <Button kind="secondary" label={t('add.way.linkCode')} onPress={() => setWay('link')} testID="add-way-link" />}
+            {phoneWeb && shown !== 'phone' && <Button kind="secondary" label={t('nextcloud.phone.way')} onPress={() => setWay('phone')} testID="add-way-phone" />}
+            <Muted>{t('add.lead')}</Muted>
+          </Section>
         </>
       )}
     </StorageScreen>
