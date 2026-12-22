@@ -108,6 +108,8 @@ const SLOTS_KEY = 'app:transfer-slots';
 const WRITTEN_KEY = 'app:vault-written';
 const RECOVERY_KEY = 'app:recovery-copy';
 const SELF_KEY = 'app:device-listed';
+/** Something signed into my vault copy that no successful publication has carried yet. */
+const UNPUBLISHED_KEY = 'app:vault-unpublished';
 /** The sync package's own key for my vault records (SyncEngine BOOK_KEY), reset by an identity change. */
 const BOOK_KEY = 'vault:records';
 
@@ -383,6 +385,8 @@ export class SyncController implements StorageMoveHooks {
       const firstRead = this.unread([...engine.book.following().map((c) => c.owner), ...engine.book.followedLists().map((l) => l.id)]);
       const before = this.journalBase(engine);
       const report = await engine.sync({ publish: opts.publish });
+      // What beforePublish signed is in the vault at my storage now.
+      if (opts.publish && report.own && !report.wiped && !report.problems.some((p) => p.about === 'own')) this.d.state.delete(UNPUBLISHED_KEY);
       this.recordJournal(before, report);
       this.afterPass(engine, report, firstRead);
       await this.afterOwn(engine, report);
@@ -399,22 +403,35 @@ export class SyncController implements StorageMoveHooks {
    */
   private async beforePublish(engine: SyncEngine): Promise<void> {
     const own = engine.own!;
+    let signed = false;
     const me = this.d.device?.();
     if (me) {
-      // This device's own display entry (signed by it; devices.ts): written once, and when its primary mark changes.
-      const cur = engine.devices().find((d) => d.cert.device === own.device.keys.id);
-      const written = this.d.state.get<boolean>(SELF_KEY) === true;
-      if (!cur || !written) {
+      // This device's own display entry (signed by it; devices.ts): written once, again when it is
+      // missing from the vault, and when its primary mark changes.
+      const self = () => engine.devices().find((d) => d.cert.device === own.device.keys.id);
+      const cur = self();
+      const listed = this.d.state.get<boolean>(SELF_KEY) === true;
+      if (!cur || !cur.connected || !listed) {
         engine.putDevice(own.device.cert, { name: cur?.name || me.name, added: me.added, primary: me.primary });
-        this.d.state.set(SELF_KEY, true);
+        // Marked only once signed (an entry that could not be signed is written at the next pass).
+        if (self()?.connected) {
+          this.d.state.set(SELF_KEY, true);
+          signed = true;
+        }
       } else if (!!cur.primary !== me.primary) engine.updateDevice(cur.cert.device, { primary: me.primary });
     }
     const written = this.d.state.get<Record<string, string>>(WRITTEN_KEY) ?? {};
     const put = (key: string, value: unknown) => {
       const c = canonicalize(value as never);
-      if (written[key] === c) return; // unchanged here since I wrote it: a newer value in the vault wins
+      // Unchanged here since I wrote it: a newer value in the vault wins. Missing from the vault
+      // (a write that never reached it): written again.
+      if (written[key] === c && engine.value(key)) return;
       engine.setValue(key, value);
+      const now = engine.value(key);
+      // Marked only once the signed value is the vault's (otherwise tried again at the next pass).
+      if (!now || canonicalize(now.value as never) !== c) return;
       written[key] = c;
+      signed = true;
     };
     const cfg = this.d.access.config();
     // Settings that write with the browser's Nextcloud session hold no credentials for other devices.
@@ -424,6 +441,11 @@ export class SyncController implements StorageMoveHooks {
     const names = this.contactNames(engine);
     if (Object.keys(names).length) put(VALUE_CONTACT_NAMES, names);
     this.d.state.set(WRITTEN_KEY, written);
+    // Until a publication succeeds, the vault goes out at every pass: the engine's "vault changed"
+    // mark lives in memory only, so a failed pass followed by a restart would otherwise never send
+    // what was signed into the local copy.
+    if (signed) this.d.state.set(UNPUBLISHED_KEY, true);
+    if (this.d.state.get<boolean>(UNPUBLISHED_KEY)) own.touchVault();
     try {
       const rc = this.d.recoveryCopy ? await this.d.recoveryCopy(own.sharing) : undefined;
       this.copyMissing = rc === null;
@@ -806,7 +828,7 @@ export class SyncController implements StorageMoveHooks {
     }
     const records = JSON.parse(JSON.stringify({ ...emptyVault(owner), contacts: old.contacts, retired_owners: old.retired_owners, app })) as VaultRecords;
     for (const k of this.d.state.keys('own:')) this.d.state.delete(k);
-    for (const k of [RECOVERY_KEY, WRITTEN_KEY, SELF_KEY]) this.d.state.delete(k);
+    for (const k of [RECOVERY_KEY, WRITTEN_KEY, SELF_KEY, UNPUBLISHED_KEY]) this.d.state.delete(k);
     this.d.state.set(BOOK_KEY, new ContactBook(records).records);
   }
 
