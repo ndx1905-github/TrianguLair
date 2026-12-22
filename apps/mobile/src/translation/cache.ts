@@ -6,6 +6,7 @@
  */
 import { getSetting, removeSetting, setSetting } from '../data/deviceSettings';
 import { commentHash } from './hash';
+import { isMemoryOnly } from '../session/memoryOnly';
 
 export const MAX_ENTRIES = 500;
 
@@ -80,6 +81,8 @@ export class TranslationCache {
 
 /** IndexedDB (web). Null when the browser has none (or blocks it). */
 export function indexedDbBackend(name = 'triangulair-translations'): CacheBackend | null {
+  // A memory-only session (public or shared computer): translations stay in memory.
+  if (isMemoryOnly()) return null;
   const idb = (globalThis as { indexedDB?: IDBFactory }).indexedDB;
   if (!idb) return null;
   let dbp: Promise<IDBDatabase> | null = null;

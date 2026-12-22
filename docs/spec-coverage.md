@@ -448,6 +448,9 @@ the web test build) from meeting a v1 promise.
 | Privacy | Warning when a place looks like a home before a public list | done | `looksLikeHome`, `PublicWarning.tsx`, `HomeConfirm`; shot `phone-list-public-warning.png` | — |
 | Privacy | Weak point explained in the app (copies cannot be taken back) | missing | See Editing and deleting | Add the sentence |
 | Security | Private key and storage credentials in Keychain / Keystore | done | `secretStore.native.ts` | — |
+| Security | Keys kept in Nextcloud (opt-in; administrators on by default; never guests), off deletes the copy | done | `nextcloud/lib/Service/KeyService.php`, `Controller/KeysController.php`; app `src/ncKeys/*`; `ncKeys.test.ts` (blob, rules matrix, restore); Nextcloud `smoke.sh` | — |
+| Security | Public or shared computer: memory-only session, auto-lock after 10 min and at tab close, "Log out" | done | `src/session/*`, `ncKeys/NcKeysGate.tsx`; `session.test.ts`; e2e `public-computer.spec.ts` | Map tiles in the browser's HTTP cache |
+| Security | Hosted guest: recovery kit asked at setup, reminder until saved | done | `app/welcome/guest-kit.tsx`, `hosted/GuestKitBanner.tsx`; `guestKit.test.ts` | — |
 | Security | All friends' content verified before display | done | `sync/reader.ts`; sync `adversarial.test.ts`, `review.test.ts` | — |
 | Security | Safety code (12 × 5 digits or QR), verified badge | done | `crypto/safety.ts`, `app/contacts/*`; `safety.test.ts`; shot `phone-contact-verified.png` | — |
 | Security | libsodium, no homemade algorithm; external audit before release | partial | libsodium everywhere; audit T-214 "to do" | T-214 |

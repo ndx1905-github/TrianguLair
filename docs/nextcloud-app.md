@@ -16,6 +16,9 @@ Nextcloud and wires it to it:
   server rule to add (see [CORS for friends](#cors-for-friends)).
 - **In your language**: the settings page and messages follow your Nextcloud language (English and French for now),
   and the web app inside Nextcloud uses it too when its own language is "Automatic".
+- **Open from any browser logged in to Nextcloud** (optional, see [Keys kept in Nextcloud](#keys-kept-in-nextcloud)):
+  on by default for administrators, opt-in for other users, never for hosted guests; a memory-only session for public
+  or shared computers.
 - **A public address** for phones and friends: `https://cloud.example.org/index.php/apps/triangulair/web/` (with
   your Nextcloud's address). The links TrianguLair hands out (invitations, lists) use it.
 
@@ -49,7 +52,8 @@ cd apps/mobile && npm ci --workspaces=false && npm run build:nextcloud   # → b
 
 ### Remove
 
-`occ app:remove triangulair` deletes the app and its settings (every user's folder choice and Ollama address;
+`occ app:remove triangulair` deletes the app and its settings (every user's folder choice and Ollama address, and
+every key copy of "Keys kept in Nextcloud";
 Nextcloud runs the app's uninstall step when it is disabled, too, so disabling it also resets them). Your
 users' TrianguLair folders are their own files (encrypted) and are kept, with their public links: each user decides
 what to delete. Phones' app passwords stay in Settings › Security › Devices & sessions until revoked. Hosted guests
@@ -60,7 +64,8 @@ or removed** (Administration › Sharing): then disabling or removing the app de
 ## What goes where (privacy)
 
 Your places, notes, photos and lists are encrypted on your devices before they reach your Nextcloud: the server only
-keeps encrypted files. Your friends' apps read them anonymously through the folder's read-only public link and can
+keeps encrypted files. (Exception: with [Keys kept in Nextcloud](#keys-kept-in-nextcloud) on, the server also keeps a copy
+of that user's keys and could open their files.) Your friends' apps read them anonymously through the folder's read-only public link and can
 only open what you chose to show each of them.
 
 To show the map and find places, **the browser calls these services directly** (they see the device's IP address and
@@ -303,6 +308,62 @@ How the space works:
   invitation.
 - End-to-end encryption is unchanged: the owner and the server see file names (opaque) and sizes, never content.
 
+## Keys kept in Nextcloud
+
+TrianguLair can open from **any browser logged in to your Nextcloud**, without adding the device, without the 12
+words and without installing the web app. For that, the app keeps a copy of your keys for your account on the server.
+The trade-off is said once, in plain words, before or as it is on:
+
+| Who | Default | What the app says |
+|---|---|---|
+| A Nextcloud **administrator** of this server | **on** | "Your keys are kept on your server. Someone who hacks this server or gets one of its backups could recover your decryption keys and access your places." With **Keep it on** / **Turn off**. |
+| Another Nextcloud **user** | **off** | "The administrator of this server could recover your decryption keys and access your places." With **Turn on** / **No, thanks**. |
+| A **hosted guest** (no Nextcloud account) | never | Their keys stay on their device. Right after accepting the invitation the app asks for the **recovery kit** ("Later" only after confirming), and a reminder stays on the map until it is saved: losing the device would lose everything. |
+
+The switch is in **TrianguLair › Settings › Keys kept in Nextcloud**. Turning it off **deletes the server copy** at
+once. A user who never chose follows the default above (administrators are detected with Nextcloud's own admin group,
+`IGroupManager::isAdmin`).
+
+**Opening in another browser.** A browser that has no TrianguLair identity, on your Nextcloud (the page inside
+Nextcloud or the public route), logged in, with a copy kept for you, first asks **"Is this a public or shared
+computer?"**:
+
+- **No, it is my computer**: the app opens on your places, also kept in this browser like any device (faster,
+  offline). Installing the web app stays optional.
+- **Yes, public or shared**: a **memory-only session**. Nothing of yours is written to the browser (no IndexedDB
+  database, no localStorage value, no service worker, no stored credentials: the storage is your folder with the
+  Nextcloud session); your changes go straight to your storage. A band says so and offers **Log out**. The session
+  ends with **Log out**, after **10 minutes** without activity, or when the tab closes (or the app is left): the page
+  is left, which drops everything from memory, and you are logged out of Nextcloud too. The app warns that a
+  compromised public computer could still see your data while TrianguLair is open.
+
+Either way the browser becomes a new device of yours, with its own device keys and certificate (it shows in
+Settings › Devices as "<browser> (Nextcloud)" or "Public computer (<date>)"; remove old ones there).
+
+**How it works.**
+
+- What is kept: your identity secret as the primary device keeps it (master seed and phrase-derived vault key, the
+  equivalent of the 12 words), your owner id, your storage's certified read address and your sharing key's rotation,
+  in a versioned payload. The browser **wraps** it with a random 256-bit key K (XChaCha20-Poly1305; the associated
+  data binds the format, the Nextcloud account and the owner id), and sends the wrapped blob and K. The server keeps
+  the blob in its own table (`oc_triangulair_keys`, one row per user, never in your files and never under a public
+  link) and K **encrypted with the server's secret** (`ICrypto`, `secret` in `config.php`): a copy of the database
+  alone does not open it; the server itself (or a full backup with `config.php`) does. That is the accepted
+  trade-off.
+- Routes (logged-in user only, their own copy only, session with its CSRF token or an app password; never public,
+  never a hosted guest's token): `GET api/v1/keys` (state, no secret), `GET api/v1/keys/blob` (rate limited,
+  brute-force protected), `PUT api/v1/keys`, `DELETE api/v1/keys`, `PUT api/v1/keys/settings` (`enabled`,
+  `noticeSeen`). Answers are `Cache-Control: no-store`. Nothing is logged.
+- When it is deposited: on a device that holds your master key (the primary device, or the 12 words typed once in
+  Settings), the first time the app runs with it on; again after a key change on that device (a new sharing key, or
+  an identity change after declaring the primary device lost); never over another identity's copy without asking.
+  An older copy still opens your identity (the 12 words do not change with a key rotation): the browser reads your
+  current sharing key from your storage, as a restore with the 12 words does.
+- A deleted account, disabling or removing the app delete the copies.
+- Passkeys (Sign in with my passkey, on a new browser): the same question "Is this a public or shared computer?"
+  comes first (yes: the tab becomes a memory-only session and the screen reloads); on this Nextcloud, logged in, the
+  read address is the folder's public link and the storage is that folder with the session (nothing to type).
+
 ## How it works
 
 - **One archive for every Nextcloud.** The web app is exported once with a placeholder base path. The Nextcloud app
@@ -320,6 +381,9 @@ How the space works:
 - **On a phone** the web app writes with the phone's app password (Basic auth, without cookies).
 - The first device (the browser where you started) keeps the master key; connecting the folder certifies its read
   address with it. A device without the master key connects the folder in Settings › Storage with the 12 words.
+- **Keys kept in Nextcloud** (see above): the web app checks, before opening anything, whether this browser has an
+  identity; if not and a key copy is kept for the logged-in user, it asks whether the computer is public, opens the
+  copy and restores this browser as a new device.
 
 ## Checks
 
@@ -333,7 +397,11 @@ How the space works:
   and their French translation, the installable app's manifest, hosted guests: invitation, single use, the guest's
   files with their token, conditional writes, quota, media refused, public read with CORS, revocation; the translation
   proxy for friends with a stub Ollama: no or wrong key 401, addresses refused, the key stored hashed, CORS preflight,
-  translation, length and daily limits, rotation, sharing off, revocation, no text left on the server; removal). CI runs it on Nextcloud 28 and on the latest Nextcloud (job "nextcloud app
+  translation, length and daily limits, rotation, sharing off, revocation, no text left on the server; keys kept in
+  Nextcloud: an administrator's default, the copy stored and read back by its owner only, its key stored encrypted,
+  nothing in the user's files, malformed input refused, refused anonymously, with a guest's token or without the CSRF
+  token, a user off by default and refused before opting in, off deleting the copy, a deleted account leaving none;
+  removal leaving no copy). CI runs it on Nextcloud 28 and on the latest Nextcloud (job "nextcloud app
   (docker)", not a required check), after validating the built `info.xml` against the app store's schema
   (`xmllint`) and checking the archive's contents.
 - `packages/storage/test/nextcloud-cors.test.ts`: the friend-side reader against those CORS answers, with a fetch that

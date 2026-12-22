@@ -13,10 +13,14 @@
  * - Without IndexedDB (private window, blocked site data), they live in
  *   memory only and the identity is lost when the page closes.
  *
+ * - In a memory-only session (public or shared computer, src/session/memoryOnly.ts), IndexedDB is
+ *   not even opened: one map in memory for the whole page, dropped when the page goes.
+ *
  * The app labels all three as test-only. A passcode-derived key was not
  * chosen: it would add a prompt to every page load of a build that must not
  * hold real secrets anyway.
  */
+import { isMemoryOnly } from '../session/memoryOnly';
 import type { SecretKey, SecretStore } from './secretStore.types';
 
 const DB_NAME = 'triangulair-secrets';
@@ -80,7 +84,11 @@ interface Sealed {
   ct: ArrayBuffer;
 }
 
+/** The memory-only session's one store (every caller of the page shares it). */
+let sessionStore: SecretStore | null = null;
+
 export async function openSecretStore(): Promise<SecretStore> {
+  if (isMemoryOnly()) return (sessionStore ??= memoryStore());
   const db = await openIdb();
   if (!db) return memoryStore();
   const subtle = (globalThis as { crypto?: Crypto }).crypto?.subtle;

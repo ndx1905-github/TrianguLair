@@ -1,5 +1,5 @@
 import '../polyfills';
-import { Platform } from 'react-native';
+import { Platform, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -14,6 +14,9 @@ import { IdentityProvider } from '../identity/IdentityProvider';
 import { LockProvider } from '../identity/LockGate';
 import { HostedAutoStorage } from '../hosted/HostedStorage';
 import { NextcloudAutoStorage } from '../nextcloud/NextcloudStorage';
+import { NcKeysAgent } from '../ncKeys/NcKeys';
+import { NcKeysGate } from '../ncKeys/NcKeysGate';
+import { PublicSession } from '../session/PublicSession';
 import { NEXTCLOUD_BUILD } from '../nextcloud/env';
 import { catchInstallPrompt } from '../nextcloud/install';
 import { StatusBarBand } from '../pwa/StatusBarBand';
@@ -70,6 +73,8 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <I18nProvider>
         <ThemeProvider>
+          {/* "Keys kept in Nextcloud": a browser without my identity opens with the copy kept there. */}
+          <NcKeysGate>
           <IdentityProvider>
             <StorageProvider>
             <DataProvider>
@@ -77,13 +82,18 @@ export default function RootLayout() {
               <AppStateProvider>
                 <ContactsProvider>
                   <LockProvider>
-                    <ThemedStack />
+                    {/* A public computer's session band sits above the screens (session/PublicSession.tsx). */}
+                    <View style={{ flex: 1 }}>
+                      <PublicSession />
+                      <ThemedStack />
+                    </View>
                     <PendingInvitation />
                     <ClipboardLinkPrompt />
                     <PwaUpdatePrompt />
                     <SaveFailedPrompt />
                     <TranslationAgent />
                     {NEXTCLOUD_BUILD && <NextcloudAutoStorage />}
+                    {NEXTCLOUD_BUILD && <NcKeysAgent />}
                     <HostedAutoStorage />
                   </LockProvider>
                 </ContactsProvider>
@@ -92,6 +102,7 @@ export default function RootLayout() {
             </DataProvider>
             </StorageProvider>
           </IdentityProvider>
+          </NcKeysGate>
         </ThemeProvider>
       </I18nProvider>
     </SafeAreaProvider>

@@ -20,6 +20,7 @@ import { searchFr } from './search.fr';
 import { linksFr } from './links.fr';
 import { osmLinkFr } from './osmLink.fr';
 import { nextcloudFr } from './nextcloud.fr';
+import { ncKeysFr } from './ncKeys.fr';
 import { communityFr } from './community.fr';
 import { passkeyFr } from './passkey.fr';
 
@@ -54,6 +55,7 @@ export const fr: Messages = {
   ...linksFr,
   // The web app inside the Nextcloud app, kept in its own file.
   ...nextcloudFr,
+  ...ncKeysFr,
   // Community maps, kept in their own file.
   ...communityFr,
   ...passkeyFr,

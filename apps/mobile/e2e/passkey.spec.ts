@@ -131,6 +131,8 @@ test('passkey: created on a device with my keys, renamed, removed; another one b
   await wipe(page);
   await page.goto(at('/welcome'));
   await page.getByTestId('welcome-passkey').click();
+  // Not a public computer: the usual sign-in (a public one is a memory-only session, e2e/public-computer.spec.ts).
+  await page.getByTestId('passkey-private').click();
   await page.getByTestId('passkey-signin-address').fill(`${FRIENDS}/pub/${dir}-elsewhere/`);
   await page.getByTestId('passkey-signin-go').click();
   await expect(page.getByTestId('passkey-signin-error')).toContainText('No copy of your keys for this passkey', { timeout: 30_000 });
@@ -143,4 +145,15 @@ test('passkey: created on a device with my keys, renamed, removed; another one b
   await page.goto(at('/settings'));
   await expect(page.getByTestId('settings-owner')).toHaveText(owner, { timeout: 30_000 });
   expect(errors).toEqual([]);
+});
+
+test('passkey on a public computer: the question first; "Yes" reloads into a memory-only session', async ({ page }) => {
+  await page.goto(at('/welcome'));
+  await page.getByTestId('welcome-passkey').click();
+  await expect(page.getByTestId('passkey-ask-public')).toContainText('Is this a public or shared computer?');
+  await page.getByTestId('passkey-public').click();
+  // After the reload: the sign-in itself, nothing more asked, this tab memory-only.
+  await expect(page.getByTestId('passkey-signin')).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem('triangulair:public-session'))).toBe('1');
+  await expect(page.getByTestId('public-session')).toBeVisible(); // the band, with Log out, from the start
 });
