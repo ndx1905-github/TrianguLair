@@ -59,7 +59,7 @@ test('the map: search field with Filters, locate and +, no theme or list buttons
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByTestId('filter-count')).toHaveText(/^\d+ places$/);
-  await page.getByTestId('filter-row-category').locator('[role="button"]').first().click();
+  await page.locator('[data-testid^="filter-category-"]').first().click();
   await expect(toggle).toContainText('Filters (1)');
   await expect(page.getByTestId('filter-count')).toHaveText(/^\d+ of \d+ places$/);
   await page.getByTestId('filter-clear').click();

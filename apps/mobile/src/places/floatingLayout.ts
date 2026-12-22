@@ -10,7 +10,7 @@
 export const ROW_HEIGHT = 58;
 /** Space kept between the banners and the bottom row. */
 export const FLOATING_GAP = 8;
-/** The slot always keeps room for about one banner line, even when a place sheet is open. */
+/** Below one banner line of room (a tall place sheet open on a small phone), the slot folds away until there is room again. */
 export const MIN_BANNER_SLOT = 48;
 
 /**
@@ -20,5 +20,6 @@ export const MIN_BANNER_SLOT = 48;
  */
 export function bannerSlotMaxHeight(o: { screenHeight: number; slotTop: number; actionsBottom: number }): number {
   const room = o.screenHeight - o.actionsBottom - ROW_HEIGHT - FLOATING_GAP - o.slotTop;
-  return Math.max(MIN_BANNER_SLOT, Math.floor(room));
+  if (o.screenHeight <= 0) return MIN_BANNER_SLOT; // not measured yet
+  return room >= MIN_BANNER_SLOT ? Math.floor(room) : 0;
 }

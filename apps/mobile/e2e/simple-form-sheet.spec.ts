@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
-import { autostart, demo, expect, jump, manageCard, openMap, savedOnDevice, test } from './helpers';
+import { autostart, demo, expect, jump, manageCard, openFilters, openMap, savedOnDevice, test } from './helpers';
 
 const MUSEUM = 'Musée d’Orsay';
 const BAKERY = 'Du Pain et des Idées';
@@ -22,6 +22,7 @@ test('simple form: the essentials, "More details", "Not tested yet" on the card,
   await expect(page.locator(`[data-pin-id="${demo(3)}"]`)).toHaveAttribute('data-not-tested', '1');
 
   await page.getByTestId('tab-places').click();
+  await openFilters(page);
   await expect(page.getByTestId('filter-status-to_try').filter({ visible: true })).toContainText('Not tested yet');
   const card = await openRow(page, MUSEUM);
   await expect(card.getByTestId('card-not-tested')).toHaveText('Not tested yet');

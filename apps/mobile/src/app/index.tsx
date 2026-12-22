@@ -301,7 +301,7 @@ function MapScreen() {
           above locate and +, it scrolls when there are many: the buttons always stay.
         */}
         <ScrollView
-          style={{ maxHeight: bannerMax, flexGrow: 0 }}
+          style={[{ maxHeight: bannerMax, flexGrow: 0 }, bannerMax === 0 && { display: 'none' }]}
           contentContainerStyle={{ paddingBottom: 2 }}
           onLayout={(e) => setSlotTop(e.nativeEvent.layout.y)}
           pointerEvents="box-none"

@@ -8,8 +8,9 @@ describe('the banner slot never pushes the map buttons away', () => {
     expect(bannerSlotMaxHeight({ screenHeight: 754, slotTop: 110, actionsBottom: 28 })).toBe(754 - 28 - 58 - 8 - 110);
   });
 
-  it('keeps one line when a place sheet leaves almost nothing (it scrolls)', () => {
-    expect(bannerSlotMaxHeight({ screenHeight: 667, slotTop: 110, actionsBottom: 520 })).toBe(MIN_BANNER_SLOT);
+  it('folds away when a place sheet leaves less than one line (the buttons stay)', () => {
+    expect(bannerSlotMaxHeight({ screenHeight: 667, slotTop: 110, actionsBottom: 520 })).toBe(0);
+    expect(bannerSlotMaxHeight({ screenHeight: 667, slotTop: 110, actionsBottom: 440 })).toBe(667 - 440 - 58 - 8 - 110);
   });
 
   it('is never negative before the first measure', () => {

@@ -53,9 +53,21 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 667 }]) {
     };
     await check();
     // A place sheet open: the buttons rise above it, the notices scroll in less room.
-    await page.locator('[data-pin-id]').first().click({ force: true });
+    // A pin clear of the notices and of the buttons (a forced click there would press a notice).
+    const top = (await banners.boundingBox())!;
+    const add = (await page.getByTestId('open-add').boundingBox())!;
+    const pins = await page.locator('[data-pin-id]').all();
+    let pin = pins[0]!;
+    for (const p of pins) {
+      const b = await p.boundingBox();
+      if (b && b.y > top.y + top.height + 4 && b.y + b.height < add.y - 4) {
+        pin = p;
+        break;
+      }
+    }
+    await pin.click({ force: true });
     await expect(page.getByTestId('place-card').filter({ visible: true })).toBeVisible();
-    await page.waitForTimeout(500); // the sheet's slide-in
-    await check();
+    // Once the sheet has slid in, the notices fold away if there is no room left for them.
+    await expect(check).toPass({ timeout: 10_000 });
   });
 }
