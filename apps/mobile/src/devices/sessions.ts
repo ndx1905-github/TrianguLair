@@ -36,6 +36,7 @@ import {
   verifyIndex,
   type DeviceCert,
   type DeviceKeys,
+  type Identity,
   type SharingKey,
   type TransferParams,
 } from '@triangulair/crypto';
@@ -758,6 +759,14 @@ export async function restoreWithPhrase(phrase: string, location: string, d: New
   } catch {
     throw new RestoreFailed('phrase');
   }
+  return restoreWithIdentity(id, location, d, opts);
+}
+
+/**
+ * The same restore from the master identity itself (the 12 words above, or a passkey:
+ * identity/passkey.ts). Takes ownership of `id`: its secret parts are wiped when it returns.
+ */
+export async function restoreWithIdentity(id: Identity, location: string, d: NewDeviceDeps, opts: { primary?: boolean; deviceKeys?: DeviceKeys } = {}): Promise<Joined> {
   try {
     let at = location.trim();
     let reader: StorageAdapter;
