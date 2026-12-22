@@ -121,6 +121,14 @@ const TRANSLATION = 'tr:';
  * version is written again; an older app keeps the key as an unknown one (backward compatible).
  */
 const TR_OUTDATED = 'tro:';
+/**
+ * A version of the comment made automatically by one of my devices (`tra:<lang>`, a string: the
+ * hash of the comment it was translated from, `commentHash` in the app). Shown with "translated
+ * automatically"; the device that translates in the background makes it again when the comment's
+ * hash no longer matches. Cleared when the version is written without it (an edit by hand); an
+ * older app keeps the key as an unknown one (backward compatible).
+ */
+const TR_AUTO = 'tra:';
 const MEDIA = 'm:';
 const SHARING = 's:';
 const DELETED = 'd:';
@@ -129,7 +137,7 @@ const ABSORBED = 'a:';
 const UPLOAD = 'u:';
 /** On a deleted sub-tag: what its deletion moved to its parent (`TagInheritance`). */
 const INHERITED = 'inherited';
-const SAVE_PREFIXES = [TAG, TRANSLATION, TR_OUTDATED, MEDIA, SHARING, DELETED, ABSORBED, UPLOAD];
+const SAVE_PREFIXES = [TAG, TRANSLATION, TR_OUTDATED, TR_AUTO, MEDIA, SHARING, DELETED, ABSORBED, UPLOAD];
 const isKnownSaveKey = (k: string) => SAVE_KEYS.has(k) || SAVE_PREFIXES.some((p) => k.startsWith(p));
 
 let baseUpdate: Uint8Array | null = null;
@@ -661,6 +669,12 @@ export interface SavePatch {
    * Writing a version (`commentTr`) clears its mark unless this sets it in the same patch.
    */
   commentTrOutdated?: Readonly<Record<string, boolean>>;
+  /**
+   * Marks versions as made automatically (the hash of the comment they were made from) or not
+   * (null), per language. Writing a version (`commentTr`) clears its mark unless this sets it in
+   * the same patch.
+   */
+  commentTrAuto?: Readonly<Record<string, string | null>>;
   /** When I marked it "not on OpenStreetMap" (ms; null: no longer, the key is removed). */
   osmAbsentAt?: number | null;
   /** When I saw it open on site (ms; null: none, the key is removed). */
@@ -893,6 +907,19 @@ export function readCommentTrOutdated(m: YMap): string[] {
   }
   return [...out].sort();
 }
+/** Hash of a short source text (an automatic version's origin): 8 to 64 URL-safe characters. */
+const SRC_HASH_RE = /^[A-Za-z0-9_-]{8,64}$/;
+/** My versions of the comment made automatically: language → hash of the comment they were made from (only versions that exist). */
+export function readCommentTrAuto(m: YMap): Record<string, string> {
+  const tr = readCommentTr(m);
+  const out: Record<string, string> = {};
+  for (const [k, v] of m.entries()) {
+    if (!k.startsWith(TR_AUTO) || typeof v !== 'string' || !SRC_HASH_RE.test(v)) continue;
+    const tag = normalizeLangTag(k.slice(TR_AUTO.length));
+    if (tag && tag in tr) out[tag] = v;
+  }
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : 1)));
+}
 /**
  * Validates a change of translations against the entry's current ones (a
  * refused edit writes nothing): normalized tags, texts within the limit, and
@@ -1051,6 +1078,14 @@ export class DocTx {
       if (!tag) throw new TypeError(`invalid language tag: ${k}`);
       trOutdated.set(tag, v === true);
     }
+    const trAuto = new Map<string, string | null>();
+    for (const [tag] of tr ?? []) trAuto.set(tag, null);
+    for (const [k, v] of Object.entries(patch.commentTrAuto ?? {})) {
+      const tag = normalizeLangTag(k);
+      if (!tag) throw new TypeError(`invalid language tag: ${k}`);
+      if (v !== null && (typeof v !== 'string' || !SRC_HASH_RE.test(v))) throw new TypeError(`invalid source hash for ${tag}`);
+      trAuto.set(tag, v);
+    }
     const osmAbsentAt = patch.osmAbsentAt === undefined ? undefined : checkTime(patch.osmAbsentAt, 'osmAbsentAt');
     const seenOpenAt = patch.seenOpenAt === undefined ? undefined : checkTime(patch.seenOpenAt, 'seenOpenAt');
     const sharing = patch.sharing === undefined ? undefined : check(patch.sharing, SHARINGS, 'sharing');
@@ -1101,6 +1136,12 @@ export class DocTx {
       const k = TR_OUTDATED + tag;
       if (on && s.has(TRANSLATION + tag)) {
         if (s.get(k) !== true) s.set(k, true);
+      } else if (s.has(k)) s.delete(k);
+    }
+    for (const [tag, h] of trAuto) {
+      const k = TR_AUTO + tag;
+      if (h !== null && s.has(TRANSLATION + tag)) {
+        if (s.get(k) !== h) s.set(k, h);
       } else if (s.has(k)) s.delete(k);
     }
     if (sharing !== undefined) mvSet(new Slots(s, SHARING), this.me, sharing);

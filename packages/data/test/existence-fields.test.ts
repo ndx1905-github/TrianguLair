@@ -56,7 +56,7 @@ describe('not on OpenStreetMap, seen open on site', () => {
       const file = join(dir, 'v8.db');
       const s = open(file, 7);
       s.putSave({ place: { id: 'local:aaaa0004', name: 'Kiosque', geometry: pt(48.85, 2.35) }, osmAbsentAt: 7_000 });
-      s.repo.db.exec(`ALTER TABLE saves DROP COLUMN osm_absent_at; ALTER TABLE saves DROP COLUMN seen_open_at; ALTER TABLE tags DROP COLUMN labels; ALTER TABLE saves DROP COLUMN comment_tr_outdated; PRAGMA user_version = 8`);
+      s.repo.db.exec(`ALTER TABLE saves DROP COLUMN osm_absent_at; ALTER TABLE saves DROP COLUMN seen_open_at; ALTER TABLE tags DROP COLUMN labels; ALTER TABLE saves DROP COLUMN comment_tr_outdated; ALTER TABLE saves DROP COLUMN comment_tr_auto; PRAGMA user_version = 8`);
       s.repo.db.run(`UPDATE meta SET value = '8' WHERE key = 'projection_version'`);
       s.close();
       const r = open(file, 7);

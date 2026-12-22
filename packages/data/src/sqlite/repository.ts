@@ -141,6 +141,8 @@ export interface ForeignSaveInput {
   commentLang?: string | null;
   /** The friend's versions of the comment in other languages (cleaned with `cleanCommentTr`). */
   commentTr?: Readonly<Record<string, string>> | null;
+  /** Languages of `commentTr` the author's device made automatically (places minor 6). */
+  commentTrAuto?: readonly string[] | null;
   /** When the friend saw it open on site (ms; null: never). */
   seenOpenAt?: number | null;
   /**
@@ -265,6 +267,7 @@ type SaveRow = {
   comment_lang: string | null;
   comment_tr: string | null;
   comment_tr_outdated?: string | null;
+  comment_tr_auto?: string | null;
   osm_absent_at: number | null;
   seen_open_at: number | null;
   sharing: string;
@@ -291,6 +294,33 @@ function trFromColumn(s: string | null): Record<string, string> {
   if (!s) return {};
   try {
     return cleanCommentTr(JSON.parse(s));
+  } catch {
+    return {};
+  }
+}
+
+/** `saves.comment_tr_auto`: JSON object language → source hash (only languages with a version), NULL when none. */
+function trAutoColumn(auto: Readonly<Record<string, string>> | null | undefined, tr: Readonly<Record<string, string>> | null | undefined): string | null {
+  const have = cleanCommentTr(tr);
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(auto ?? {})) {
+    const tag = normalizeLangTag(k);
+    if (tag && tag in have && typeof v === 'string' && v.length <= 64) out[tag] = v;
+  }
+  const keys = Object.keys(out).sort();
+  return keys.length ? JSON.stringify(Object.fromEntries(keys.map((k) => [k, out[k]]))) : null;
+}
+function trAutoFromColumn(s: string | null | undefined): Record<string, string> {
+  if (!s) return {};
+  try {
+    const v: unknown = JSON.parse(s);
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, h] of Object.entries(v as Record<string, unknown>)) {
+      const tag = normalizeLangTag(k);
+      if (tag && typeof h === 'string') out[tag] = h;
+    }
+    return out;
   } catch {
     return {};
   }
@@ -376,6 +406,7 @@ function rowToSave(r: SaveRow): SaveRecord {
     commentLang: r.comment_lang,
     commentTr: trFromColumn(r.comment_tr),
     commentTrOutdated: trOutdatedFromColumn(r.comment_tr_outdated),
+    commentTrAuto: trAutoFromColumn(r.comment_tr_auto),
     osmAbsentAt: r.osm_absent_at ?? null,
     seenOpenAt: r.seen_open_at ?? null,
     sharing: r.sharing as Sharing,
@@ -387,7 +418,7 @@ function rowToSave(r: SaveRow): SaveRecord {
   };
 }
 
-const SAVE_COLUMNS = `s.id, s.owner_id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.rating, s.custom_name, s.comment_lang, s.comment_tr, s.comment_tr_outdated,
+const SAVE_COLUMNS = `s.id, s.owner_id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.rating, s.custom_name, s.comment_lang, s.comment_tr, s.comment_tr_outdated, s.comment_tr_auto,
   s.osm_absent_at, s.seen_open_at, s.sharing, s.main_tag_id, s.created_at, s.updated_at, s.deleted_at,
   (SELECT group_concat(tag_id) FROM (SELECT st.tag_id FROM save_tags st JOIN tags t ON t.id = st.tag_id
      WHERE st.save_id = s.id AND t.active = 1 ORDER BY st.position, t.name, t.id)) AS tag_ids`;
@@ -675,17 +706,17 @@ export class Repository {
     this.upsertPlaceSnapshot(place);
     const prevPlace = this.db.get<{ place_id: string }>(`SELECT place_id FROM saves WHERE id = ?`, [save.id]);
     this.db.run(
-      `INSERT INTO saves (id, owner_id, place_id, comment, comment_visibility, status, price_level, rating, custom_name, comment_lang, comment_tr, comment_tr_outdated,
+      `INSERT INTO saves (id, owner_id, place_id, comment, comment_visibility, status, price_level, rating, custom_name, comment_lang, comment_tr, comment_tr_outdated, comment_tr_auto,
          osm_absent_at, seen_open_at, sharing, main_tag_id, their_tags, created_at, updated_at, deleted_at, place_snapshot)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET place_id = excluded.place_id, comment = excluded.comment,
          comment_visibility = excluded.comment_visibility, status = excluded.status, price_level = excluded.price_level,
-         rating = excluded.rating, custom_name = excluded.custom_name, comment_lang = excluded.comment_lang, comment_tr = excluded.comment_tr, comment_tr_outdated = excluded.comment_tr_outdated,
+         rating = excluded.rating, custom_name = excluded.custom_name, comment_lang = excluded.comment_lang, comment_tr = excluded.comment_tr, comment_tr_outdated = excluded.comment_tr_outdated, comment_tr_auto = excluded.comment_tr_auto,
          osm_absent_at = excluded.osm_absent_at, seen_open_at = excluded.seen_open_at, sharing = excluded.sharing, main_tag_id = excluded.main_tag_id, created_at = excluded.created_at,
          updated_at = excluded.updated_at, deleted_at = excluded.deleted_at, place_snapshot = excluded.place_snapshot`,
       [
         save.id, save.ownerId, save.placeId, save.comment, save.commentVisibility, save.status, save.priceLevel,
-        save.rating ?? null, cleanCustomName(save.customName), normalizeLangTag(save.commentLang), trColumn(save.commentTr), trOutdatedColumn(save.commentTrOutdated),
+        save.rating ?? null, cleanCustomName(save.customName), normalizeLangTag(save.commentLang), trColumn(save.commentTr), trOutdatedColumn(save.commentTrOutdated), trAutoColumn(save.commentTrAuto, save.commentTr),
         save.osmAbsentAt ?? null, save.seenOpenAt ?? null, save.sharing, save.mainTagId, save.createdAt, save.updatedAt, save.deletedAt, snapshotJson(place),
       ],
     );
@@ -814,18 +845,18 @@ export class Repository {
       if (!this.getPerson(input.ownerId)) this.upsertPerson({ id: input.ownerId });
       this.upsertPlaceSnapshot(input.place, { foreignOwner: input.ownerId });
       this.db.run(
-        `INSERT INTO saves (id, owner_id, place_id, comment, comment_visibility, status, price_level, rating, comment_lang, comment_tr,
+        `INSERT INTO saves (id, owner_id, place_id, comment, comment_visibility, status, price_level, rating, comment_lang, comment_tr, comment_tr_auto,
            seen_open_at, sharing, main_tag_id, their_tags, created_at, updated_at, deleted_at, place_snapshot)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'friends', NULL, ?, ?, ?, NULL, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'friends', NULL, ?, ?, ?, NULL, ?)
          ON CONFLICT (id) DO UPDATE SET place_id = excluded.place_id, comment = excluded.comment,
            comment_visibility = excluded.comment_visibility, status = excluded.status,
            price_level = excluded.price_level, rating = excluded.rating, comment_lang = excluded.comment_lang,
-           comment_tr = excluded.comment_tr, seen_open_at = excluded.seen_open_at, their_tags = excluded.their_tags, created_at = excluded.created_at,
+           comment_tr = excluded.comment_tr, comment_tr_auto = excluded.comment_tr_auto, seen_open_at = excluded.seen_open_at, their_tags = excluded.their_tags, created_at = excluded.created_at,
            updated_at = excluded.updated_at, deleted_at = NULL, place_snapshot = excluded.place_snapshot`,
         [
           input.id, input.ownerId, input.place.id, input.comment ?? '', input.commentVisibility ?? 'friends',
           input.status ?? null, input.priceLevel ?? null, validRating(input.rating), normalizeLangTag(input.commentLang),
-          trColumn(input.commentTr), validTime(input.seenOpenAt), JSON.stringify(parseTheirTags(input.theirTags ?? []).map((t) => (t.color || t.icon || t.parent ? t : t.name))), input.createdAt,
+          trColumn(input.commentTr), trAutoColumn(Object.fromEntries((input.commentTrAuto ?? []).map((l) => [l, ''])), input.commentTr), validTime(input.seenOpenAt), JSON.stringify(parseTheirTags(input.theirTags ?? []).map((t) => (t.color || t.icon || t.parent ? t : t.name))), input.createdAt,
           input.updatedAt, snapshotJson(input.place),
         ],
       );

@@ -78,6 +78,39 @@ describe('comment language and versions on my save', () => {
     expect(s.repo.dumpOwnData()).toBe(dump);
   });
 
+  it('marks versions made automatically with their source hash; an edit by hand clears the mark', () => {
+    const s = openStore();
+    s.putSave({ place: osmPoint(1, 'Napoli', 48.85, 2.35), comment: 'Super pizza', commentLang: 'fr' });
+    s.updateSave(P1, { commentTr: { en: 'Great pizza' }, commentTrAuto: { en: 'hash0001AAAA', de: 'hash0001AAAA' } });
+    expect(saveEntry(s.doc, P1)!.get('tra:en')).toBe('hash0001AAAA');
+    expect(saveEntry(s.doc, P1)!.has('tra:de')).toBe(false);
+    expect(s.repo.getSave(s.saveId(P1))!.commentTrAuto).toEqual({ en: 'hash0001AAAA' });
+    expect(readSave(s.doc, P1, ME)!.save.commentTrAuto).toEqual({ en: 'hash0001AAAA' });
+    const dump = s.repo.dumpOwnData();
+    s.reproject();
+    expect(s.repo.dumpOwnData()).toBe(dump);
+    expect(() => s.updateSave(P1, { commentTrAuto: { en: 'bad hash!' } })).toThrow(TypeError);
+    s.updateSave(P1, { commentTr: { en: 'Great pizza!' } });
+    expect(s.repo.getSave(s.saveId(P1))!.commentTrAuto).toEqual({});
+    expect(saveEntry(s.doc, P1)!.has('tra:en')).toBe(false);
+    // A friend's: the languages only.
+    s.repo.upsertForeignSave({ id: `${FRIEND}:1`, ownerId: FRIEND, place: normalizeSnapshot(osmPoint(2, 'X', 48.8, 2.3)), comment: 'Hallo', commentTr: { fr: 'Salut' }, commentTrAuto: ['fr', 'en'], createdAt: 1, updatedAt: 1 });
+    expect(s.repo.getSave(`${FRIEND}:1`)!.commentTrAuto).toEqual({ fr: '' });
+  });
+
+  it('keeps the translations I propose to friends in my document (an unknown root for older apps)', () => {
+    const s = openStore();
+    expect(s.trSuggestions()).toEqual({});
+    s.editTrSuggestions({ 'friend\nosm:node/1\nen': '{"t":"x"}' });
+    expect(s.trSuggestions()).toEqual({ 'friend\nosm:node/1\nen': '{"t":"x"}' });
+    expect(() => s.editTrSuggestions({ 'no-separators': 'x' })).toThrow();
+    const copy = new Y.Doc();
+    Y.applyUpdate(copy, s.exportDoc());
+    expect(copy.getMap('trSuggestions').get('friend\nosm:node/1\nen')).toBe('{"t":"x"}');
+    s.editTrSuggestions({ 'friend\nosm:node/1\nen': null });
+    expect(s.trSuggestions()).toEqual({});
+  });
+
   it('marks versions possibly outdated; writing a version clears its mark; only existing versions', () => {
     const s = openStore();
     s.putSave({ place: osmPoint(1, 'Napoli', 48.85, 2.35), comment: 'Super pizza', commentLang: 'fr', commentTr: { en: 'Great pizza', de: 'Tolle Pizza' } });
@@ -192,7 +225,7 @@ describe('migration to schema 5 (comment language)', () => {
     const file = join(dir, 'v4.db');
     const s = DataStore.open({ driver: new NodeSqliteDriver(file), meId: ME, actor: hexActor(7) });
     s.putSave({ place: osmPoint(1, 'Napoli', 48.85, 2.35), comment: 'Super', commentLang: 'fr', commentTr: { en: 'Great' } });
-    s.repo.db.exec(`ALTER TABLE saves DROP COLUMN comment_lang; ALTER TABLE saves DROP COLUMN comment_tr; ALTER TABLE saves DROP COLUMN custom_name; ALTER TABLE media DROP COLUMN lat; ALTER TABLE media DROP COLUMN lon; ALTER TABLE media DROP COLUMN taken_at; ALTER TABLE media DROP COLUMN private; ALTER TABLE saves DROP COLUMN osm_absent_at; ALTER TABLE saves DROP COLUMN seen_open_at; ALTER TABLE tags DROP COLUMN labels; ALTER TABLE saves DROP COLUMN comment_tr_outdated; PRAGMA user_version = 4`);
+    s.repo.db.exec(`ALTER TABLE saves DROP COLUMN comment_lang; ALTER TABLE saves DROP COLUMN comment_tr; ALTER TABLE saves DROP COLUMN custom_name; ALTER TABLE media DROP COLUMN lat; ALTER TABLE media DROP COLUMN lon; ALTER TABLE media DROP COLUMN taken_at; ALTER TABLE media DROP COLUMN private; ALTER TABLE saves DROP COLUMN osm_absent_at; ALTER TABLE saves DROP COLUMN seen_open_at; ALTER TABLE tags DROP COLUMN labels; ALTER TABLE saves DROP COLUMN comment_tr_outdated; ALTER TABLE saves DROP COLUMN comment_tr_auto; PRAGMA user_version = 4`);
     s.repo.db.run(`UPDATE meta SET value = '4' WHERE key = 'projection_version'`);
     s.close();
     const r = DataStore.open({ driver: new NodeSqliteDriver(file), meId: ME, actor: hexActor(7) });

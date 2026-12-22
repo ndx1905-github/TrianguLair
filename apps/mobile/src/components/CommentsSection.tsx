@@ -105,6 +105,9 @@ export function CommentsSection({
                     text={text}
                     lang={s.commentLang}
                     versions={s.commentTr}
+                    autoVersions={s.commentTrAuto ?? null}
+                    author={s.ownerId}
+                    placeId={placeId}
                     style={[styles.text, { color: c.text }]}
                     {...(lines !== undefined && { numberOfLines: lines })}
                     testID="card-friend-comment-body"

@@ -82,7 +82,12 @@ export const PLACES_VERSION = 1;
  */
 /** Minor 4: `seen_open` on a place (friends' packs only; declared only when one of its places has it). */
 /** Minor 5: `labels` on a tag (friends' packs only; declared only when one of its tags has them). */
-export const PLACES_MINOR = 5;
+/**
+ * Minor 6: `comment_tr_auto` on a place, the languages of `comment_tr` that the author's device
+ * translated automatically (friends' packs only; declared only when one of its places has it: an
+ * older reader reads the pack leniently and shows those versions as the author's own).
+ */
+export const PLACES_MINOR = 6;
 /**
  * Reader limits (checked before projecting anything). The writer puts at
  * most `capacity` places in a pack (default 200, never more than this).
@@ -121,6 +126,8 @@ export interface PlaceFeature {
     comment_lang?: string;
     /** The author's versions of the comment in other languages (places minor 3, lists minor 1). */
     comment_tr?: Record<string, string>;
+    /** Languages of `comment_tr` translated automatically by the author's device (minor 6; friends' packs only). */
+    comment_tr_auto?: string[];
     status?: SaveStatus;
     price_level?: PriceLevel;
     /** The owner's rating, 1 to 5 stars (minor 2; friends' packs only). */
@@ -151,6 +158,8 @@ export interface OwnItem {
   commentLang: string | null;
   /** My versions of the comment in other languages. */
   commentTr: Record<string, string>;
+  /** Languages of `commentTr` made automatically. */
+  commentTrAuto?: string[];
   createdAt: number;
   updatedAt: number;
   name: string;
@@ -212,11 +221,11 @@ export function readOwnItems(repo: Repository): OwnItem[] {
   return repo.db
     .all<{
       id: string; place_id: string; comment: string; comment_visibility: CommentVisibility; status: SaveStatus | null;
-      price_level: PriceLevel | null; rating: Rating | null; seen_open_at: number | null; comment_lang: string | null; comment_tr: string | null; custom_name: string | null; sharing: 'private' | 'friends'; created_at: number; updated_at: number;
+      price_level: PriceLevel | null; rating: Rating | null; seen_open_at: number | null; comment_lang: string | null; comment_tr: string | null; comment_tr_auto: string | null; custom_name: string | null; sharing: 'private' | 'friends'; created_at: number; updated_at: number;
       snap: string | null; osm_fields: string; name: string; category: string | null; kind: 'place' | 'zone';
       edge: 'sharp' | 'blurred'; geom: string; pstatus: string; address: string | null;
     }>(
-      `SELECT s.id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.rating, s.seen_open_at, s.comment_lang, s.comment_tr, s.custom_name, s.sharing, s.created_at,
+      `SELECT s.id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.rating, s.seen_open_at, s.comment_lang, s.comment_tr, s.comment_tr_auto, s.custom_name, s.sharing, s.created_at,
          s.updated_at, s.place_snapshot AS snap, p.osm_fields, p.name, p.category, p.kind, p.edge, p.geom, p.status AS pstatus, p.address
        FROM saves s JOIN places p ON p.id = s.place_id
        WHERE s.owner_id = ? AND s.deleted_at IS NULL ORDER BY s.place_id`,
@@ -246,6 +255,7 @@ export function readOwnItems(repo: Repository): OwnItem[] {
         seenOpenAt: r.seen_open_at ?? null,
         commentLang: normalizeLangTag(r.comment_lang),
         commentTr: r.comment_tr ? cleanCommentTr(JSON.parse(r.comment_tr)) : {},
+        commentTrAuto: autoLangs(r.comment_tr_auto),
         createdAt: r.created_at,
         updatedAt: r.updated_at,
         // My name for the place, when I gave one, is the name my friends and lists see (a plain
@@ -315,6 +325,9 @@ export function featureFor(item: OwnItem, audience: 'friends' | 'public', opts: 
     if (item.commentLang) props.comment_lang = item.commentLang;
     const tr = cleanTr(item.commentTr);
     if (Object.keys(tr).length) props.comment_tr = tr;
+    // Which of them my device made automatically: friends' packs only (minor 6).
+    const auto = (item.commentTrAuto ?? []).filter((l) => l in tr).sort();
+    if (audience === 'friends' && auto.length) props.comment_tr_auto = auto;
   }
   if (item.status) props.status = item.status;
   if (item.priceLevel) props.price_level = item.priceLevel;
@@ -358,6 +371,16 @@ function cleanTr(tr: Readonly<Record<string, string>> | null | undefined): Recor
   return out;
 }
 
+function autoLangs(col: string | null): string[] {
+  if (!col) return [];
+  try {
+    const v: unknown = JSON.parse(col);
+    return v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).map((k) => normalizeLangTag(k)).filter((k): k is string => !!k) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Whether a feature carries a comment language or versions (places minor 3, lists minor 1). */
 export const hasCommentLang = (f: PlaceFeature): boolean => f.properties.comment_lang !== undefined || f.properties.comment_tr !== undefined;
 
@@ -367,7 +390,9 @@ export function featureHash(f: PlaceFeature): string {
 }
 
 export function placesCollection(features: PlaceFeature[]): Uint8Array {
-  const minor = features.some((f) => f.properties.tags?.some((t) => t.labels !== undefined))
+  const minor = features.some((f) => f.properties.comment_tr_auto !== undefined)
+    ? { minor: 6 }
+    : features.some((f) => f.properties.tags?.some((t) => t.labels !== undefined))
     ? { minor: 5 }
     : features.some((f) => f.properties.seen_open !== undefined)
     ? { minor: 4 }
@@ -384,7 +409,7 @@ export function placesCollection(features: PlaceFeature[]): Uint8Array {
 // ------------------------------------------------------------------ reader side
 
 const STATUSES = new Set(['to_try', 'tried', 'favorite']);
-const PROPS = new Set(['name', 'category', 'kind', 'edge', 'comment', 'comment_visibility', 'comment_lang', 'comment_tr', 'status', 'price_level', 'rating', 'seen_open', 'tags', 'photos', 'created', 'updated']);
+const PROPS = new Set(['name', 'category', 'kind', 'edge', 'comment', 'comment_visibility', 'comment_lang', 'comment_tr', 'comment_tr_auto', 'status', 'price_level', 'rating', 'seen_open', 'tags', 'photos', 'created', 'updated']);
 const TAG_KEYS = new Set(['name', 'color', 'icon', 'parent', 'labels']);
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/;
 
@@ -477,6 +502,13 @@ export function parseFeatureArray(features: unknown, lenient: boolean, opts: { f
         if (!str(v, MAX_TRANSLATION_CHARS, 'comment_tr', true).trim()) fail('empty comment_tr');
       }
     }
+    if (p.comment_tr_auto !== undefined) {
+      // Only friends' places packs carry it, and only languages that have a version.
+      if (!opts.friendsPack) fail('comment_tr_auto is not allowed here');
+      const a = p.comment_tr_auto;
+      const tr = isObj(p.comment_tr) ? p.comment_tr : {};
+      if (!Array.isArray(a) || a.length === 0 || a.length > MAX_COMMENT_TRANSLATIONS || a.some((l) => typeof l !== 'string' || !(l in tr)) || new Set(a).size !== a.length) fail('bad comment_tr_auto');
+    }
     if (p.status !== undefined && !STATUSES.has(p.status as string)) fail('bad status');
     if (p.price_level !== undefined && ![1, 2, 3, 4].includes(p.price_level as number)) fail('bad price_level');
     if (p.rating !== undefined) {
@@ -559,6 +591,7 @@ export function toForeignSave(owner: string, f: PlaceFeature, now: number = Date
     seenOpenAt: p.seen_open !== undefined ? clamp(p.seen_open) : null,
     commentLang: p.comment_lang ?? null,
     commentTr: p.comment_tr ?? null,
+    ...(p.comment_tr_auto && { commentTrAuto: [...p.comment_tr_auto] }),
     theirTags,
     createdAt: clamp(p.created),
     updatedAt: clamp(p.updated),

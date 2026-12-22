@@ -1,24 +1,38 @@
 /**
  * A comment as a reader sees it (a friend's on the card, a public one on the public page):
  *
- * - the author's own version in the reader's language when there is one ("Version by the author"),
- *   else the original;
+ * - the author's own version in the reader's language when there is one ("Version by the author",
+ *   or "Translated automatically by the author's device"), else the original;
  * - marked with its language (`lang` on the web, `accessibilityLanguage` on phones), so the
  *   reader's browser or system can translate it and screen readers pronounce it right;
- * - when it is in another language than the reader's and the browser translates on the device
- *   (Translator API), a small "Translate" action: the translation is made on this device and shown
- *   with "Translated on this device" and "Show original". Nothing is translated before the tap,
- *   and never by a network service.
+ * - when it is in another language than the reader's, with no version of the author in it:
+ *   translated automatically on the reader's side when "Translate comments automatically" is on
+ *   (Settings › Translation) and a translator may and can do it (providers.ts: the browser's
+ *   on-device translator, else the reader's own Ollama server), one comment at a time and only
+ *   while it is on screen (queue.ts), kept in a cache on this device (cache.ts), never published:
+ *   "Translated automatically · Show original". Otherwise a "Translate" action when the browser
+ *   can translate on the device after a tap (its model download needs one).
+ * - on a friend's comment shown translated, "Propose this translation to the author": the reader
+ *   can correct it and send it to that friend only (suggestions.ts).
  */
-import { commentFor, type CommentTranslations } from '@triangulair/data';
+import { MAX_TRANSLATION_CHARS, commentFor, type CommentTranslations } from '@triangulair/data';
 import { useEffect, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextStyle } from 'react-native';
 
+import { Button } from '../components/ui';
+import { useMaybeData } from '../data/DataProvider';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
+import { useTranslationSettingsVersion } from './agent';
+import { translationCache } from './cache';
 import { detectLanguageLocally } from './detect';
+import { commentHash } from './hash';
 import { languageName, readerLanguage, sameLanguage } from './languages';
 import { onDeviceAvailability, translateOnDevice, type OnDeviceAvailability } from './onDevice';
+import { chooseProvider } from './providers';
+import { CancelledError, readerQueue } from './queue';
+import { autoTranslateComments } from './settings';
+import { myProposal, proposalEntry } from './suggestions';
 
 /** Props that mark a text's language: `lang` (web, react-native-web forwards it) and the native one. */
 export function langProps(tag: string | null | undefined): Record<string, string> {
@@ -28,14 +42,17 @@ export function langProps(tag: string | null | undefined): Record<string, string
 
 type State =
   | { kind: 'idle' }
-  | { kind: 'working'; progress: number | null }
-  | { kind: 'done'; text: string }
+  | { kind: 'working'; progress: number | null; partial?: string; auto?: boolean }
+  | { kind: 'done'; text: string; auto: boolean }
   | { kind: 'failed' };
 
 export function CommentText({
   text,
   lang,
   versions,
+  autoVersions,
+  author = 'public',
+  placeId,
   style,
   quoted = false,
   numberOfLines,
@@ -45,6 +62,12 @@ export function CommentText({
   /** The comment's language as its author stored it (null: unknown, guessed here on the device). */
   lang: string | null | undefined;
   versions?: CommentTranslations | null;
+  /** Languages of `versions` the author's device translated automatically. */
+  autoVersions?: Readonly<Record<string, string>> | null;
+  /** Whose comment: a friend's owner id, or 'public' (a public page). Decides who may translate it. */
+  author?: string;
+  /** The friend's place (for "Propose this translation to the author"). */
+  placeId?: string;
   style?: StyleProp<TextStyle>;
   /** Shown between quotation marks (the friends section). */
   quoted?: boolean;
@@ -54,6 +77,8 @@ export function CommentText({
 }) {
   const c = useUiColors();
   const { t, locale, chosen } = useI18n();
+  const data = useMaybeData();
+  const settings = useTranslationSettingsVersion();
   const reader = readerLanguage(locale, chosen);
   const shown = commentFor(text, lang ?? null, versions, reader);
   const source = shown.translated ? shown.lang : (lang ?? detectLanguageLocally(text));
@@ -62,22 +87,53 @@ export function CommentText({
   const [original, setOriginal] = useState(false);
 
   useEffect(() => {
-    setState({ kind: 'idle' });
     setAvail(null);
-    if (Platform.OS !== 'web' || shown.translated || !source || sameLanguage(source, reader)) return;
+    const cached = !shown.translated && source && !sameLanguage(source, reader) ? translationCache().peek(text, reader) : null;
+    setState(cached ? { kind: 'done', text: cached, auto: true } : { kind: 'idle' });
+    if (shown.translated || !source || sameLanguage(source, reader) || cached) return;
     let live = true;
-    void onDeviceAvailability(source, reader).then((a) => live && setAvail(a));
+    let cancel: (() => void) | null = null;
+    if (Platform.OS === 'web') void onDeviceAvailability(source, reader).then((a) => live && setAvail(a));
+    if (autoTranslateComments()) {
+      void (async () => {
+        const hit = await translationCache().get(text, reader);
+        if (!live) return;
+        if (hit) {
+          setState({ kind: 'done', text: hit, auto: true });
+          return;
+        }
+        const req = { text, source, target: reader, author };
+        const provider = await chooseProvider(req);
+        if (!live || !provider) return;
+        setState({ kind: 'working', progress: null, auto: true });
+        const job = readerQueue.add(`${commentHash(text)}|${reader}`, (signal) =>
+          provider.translate({ ...req, signal, onPartial: (p) => live && setState({ kind: 'working', progress: null, partial: p, auto: true }) }),
+        );
+        cancel = job.cancel;
+        try {
+          const out = (await job.promise).trim();
+          if (!live) return;
+          if (!out) return setState({ kind: 'idle' });
+          await translationCache().set(text, reader, out);
+          if (live) setState({ kind: 'done', text: out, auto: true });
+        } catch (e) {
+          if (live && !(e instanceof CancelledError)) setState({ kind: 'idle' });
+        }
+      })();
+    }
     return () => {
       live = false;
+      cancel?.();
     };
-  }, [text, source, reader, shown.translated]);
+  }, [text, source, reader, shown.translated, author, settings]);
 
   const translate = async () => {
     if (!source) return;
     setState({ kind: 'working', progress: avail === 'available' ? null : 0 });
     try {
       const out = await translateOnDevice(text, source, reader, { onProgress: (p) => setState({ kind: 'working', progress: p }) });
-      setState(out.trim() ? { kind: 'done', text: out } : { kind: 'failed' });
+      if (out.trim()) void translationCache().set(text, reader, out.trim());
+      setState(out.trim() ? { kind: 'done', text: out, auto: false } : { kind: 'failed' });
       setOriginal(false);
     } catch {
       setState({ kind: 'failed' });
@@ -85,11 +141,15 @@ export function CommentText({
   };
 
   const q = (s: string) => (quoted ? `“${s}”` : s);
-  const showingTranslation = state.kind === 'done' && !original;
+  const partial = state.kind === 'working' && state.partial ? state.partial : null;
+  const showingTranslation = (state.kind === 'done' || !!partial) && !original;
+  const translation = state.kind === 'done' ? state.text : (partial ?? '');
   const showingVersion = shown.translated && !original;
-  const body = showingTranslation ? state.text : showingVersion ? shown.text : text;
+  const body = showingTranslation ? translation : showingVersion ? shown.text : text;
   const bodyLang = showingTranslation ? reader : showingVersion ? shown.lang : (lang ?? null);
   const canTranslate = !shown.translated && !!source && avail !== null && avail !== 'unavailable';
+  const versionIsAuto = shown.translated && !!shown.lang && autoVersions?.[shown.lang] !== undefined;
+  const friend = author !== 'public' && data && placeId ? author : null;
 
   return (
     <View style={styles.root} testID={testID}>
@@ -99,9 +159,17 @@ export function CommentText({
       {showingVersion || showingTranslation ? (
         <View style={styles.row}>
           <Text style={[styles.note, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="comment-translated-note">
-            {showingTranslation ? t('translation.onDevice') : t('translation.authorVersion', { language: languageName(bodyLang ?? reader, locale) })}
+            {partial
+              ? t('translation.autoWorking')
+              : showingTranslation
+                ? state.kind === 'done' && state.auto
+                  ? t('translation.auto')
+                  : t('translation.onDevice')
+                : versionIsAuto
+                  ? t('translation.authorAuto', { language: languageName(bodyLang ?? reader, locale) })
+                  : t('translation.authorVersion', { language: languageName(bodyLang ?? reader, locale) })}
           </Text>
-          <Link label={t('translation.showOriginal')} onPress={() => setOriginal(true)} testID="comment-show-original" />
+          {partial ? null : <Link label={t('translation.showOriginal')} onPress={() => setOriginal(true)} testID="comment-show-original" />}
         </View>
       ) : (shown.translated || state.kind === 'done') && original ? (
         <View style={styles.row}>
@@ -111,6 +179,10 @@ export function CommentText({
             testID="comment-show-translation"
           />
         </View>
+      ) : state.kind === 'working' && state.auto ? (
+        <Text style={[styles.note, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="comment-translating">
+          {t('translation.autoWorking')}
+        </Text>
       ) : canTranslate ? (
         <View style={styles.row}>
           {state.kind === 'working' ? (
@@ -138,6 +210,73 @@ export function CommentText({
           ) : null}
         </View>
       ) : null}
+      {friend && state.kind === 'done' && showingTranslation ? (
+        <ProposeToAuthor friend={friend} placeId={placeId!} lang={reader} original={text} translation={state.text} />
+      ) : null}
+    </View>
+  );
+}
+
+/** "Propose this translation to the author": correct it, then send it to that friend only. */
+function ProposeToAuthor({ friend, placeId, lang, original, translation }: { friend: string; placeId: string; lang: string; original: string; translation: string }) {
+  const c = useUiColors();
+  const { t } = useI18n();
+  const data = useMaybeData();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(translation);
+  if (!data) return null;
+  let mine = null;
+  try {
+    mine = myProposal(data.store.trSuggestions(), friend, placeId, lang);
+  } catch {
+    return null;
+  }
+  if (mine && mine.src === commentHash(original)) {
+    return (
+      <Text style={[styles.note, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="comment-proposed">
+        {t('translation.proposed')}
+      </Text>
+    );
+  }
+  if (!editing) {
+    return (
+      <View style={styles.row}>
+        <Link
+          label={t('translation.propose')}
+          onPress={() => {
+            setDraft(translation);
+            setEditing(true);
+          }}
+          testID="comment-propose"
+        />
+      </View>
+    );
+  }
+  const send = () => {
+    const text = draft.trim();
+    if (!text) return;
+    const [k, v] = proposalEntry(friend, placeId, lang, original, text);
+    data.mutate((s) => s.editTrSuggestions({ [k]: v }));
+    setEditing(false);
+  };
+  return (
+    <View style={{ gap: 6 }} testID="comment-propose-editor">
+      <Text style={[styles.note, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
+        {t('translation.proposeHint')}
+      </Text>
+      <TextInput
+        value={draft}
+        onChangeText={(s) => setDraft(s.slice(0, MAX_TRANSLATION_CHARS))}
+        multiline
+        style={[styles.input, { color: c.text, borderColor: c.border, backgroundColor: c.surfaceAlt }]}
+        accessibilityLabel={t('translation.propose')}
+        {...langProps(lang)}
+        testID="comment-propose-input"
+      />
+      <View style={styles.row}>
+        <Button label={t('translation.proposeSend')} onPress={send} disabled={!draft.trim()} testID="comment-propose-send" />
+        <Button kind="secondary" label={t('common.cancel')} onPress={() => setEditing(false)} testID="comment-propose-cancel" />
+      </View>
     </View>
   );
 }
@@ -158,4 +297,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, rowGap: 2 },
   note: { fontSize: 12 },
   link: { fontSize: 13, fontWeight: '600', minHeight: 24, paddingVertical: 2 },
+  input: { minHeight: 64, borderWidth: 1, borderRadius: 12, padding: 10, fontSize: 15, textAlignVertical: 'top' },
 });

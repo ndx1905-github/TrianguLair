@@ -26,6 +26,7 @@ import { useSync } from '../sync/SyncProvider';
 import { filterEntries, groupByDay, isOwnEntry, placesOf, type WhatsNewEntry, type WhatsNewType } from '../sync/whatsNew';
 import { PhotoStrip } from '../photos/PhotoStrip';
 import { myPlaceIdFor } from '../places/myPlace';
+import { ProposedTranslations } from '../translation/ProposedTranslations';
 
 const TYPES: WhatsNewType[] = ['all', 'places', 'comments', 'statuses', 'photos', 'people', 'closures'];
 
@@ -149,6 +150,7 @@ function WhatsNewScreen() {
             <Pill key={x} label={t(`wn.type.${x}`)} selected={type === x} onPress={() => setType(x)} testID={`whatsnew-type-${x}`} />
           ))}
         </ScrollView>
+        <ProposedTranslations showPlace />
         {owners.length > 1 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
             <Pill label={t('wn.friend.all')} selected={owner === null} onPress={() => setOwner(null)} testID="whatsnew-friend-all" />

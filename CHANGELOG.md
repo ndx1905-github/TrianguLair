@@ -7,6 +7,12 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Comments translated automatically for the reader**: a friend's or public comment in another language than mine, with no version of the author in it, is translated on my side by the browser's on-device translator, else my own Ollama server: "Translated automatically · Show original". One comment at a time, only while it is on screen, kept in a cache on this device (never published). Settings › Translation › "Translate comments automatically" (on by default). A comment is only ever sent to my own server (or, later, to its author's own server for that author's comments).
+- **Propose a translation to the author**: on a friend's translated comment, "Propose this translation to the author" (corrected first if needed) sends it to that friend only (a small record in my storage, sealed to them; older apps ignore it). The author sees "Proposed translations (N)" in What's new and on the place card: accept, edit then accept, or refuse. Proposals for a comment that changed since are dropped.
+- **My comments translated in the background**: Settings › Translation › "Translate my comments automatically" (per device, with my Ollama server; target languages, by default the other app language): while the app is open, my comments without a version get one, one at a time ("N comments left"), marked "Translated automatically" and editable; translated again when the comment changes. My own versions are never replaced.
+- **Ollama, faster and clearer**: answers stream in as they come; thinking is turned off (`think: false`, "low" for gpt-oss, retried without it on older servers), `<think>` blocks removed, the model kept loaded for 10 minutes; a request stops after 30 s without data (90 s in all); the time taken is shown, with a hint to try a lighter model after 15 s; "Test" says when the model is a "thinking" one.
+- **Safari and a local Ollama**: Safari blocks `http://localhost` from an https page; the app now says so, with the help (Chrome or Firefox, or a local https proxy with Caddy, docs/self-host-web.md).
+
 ## [0.9.0-beta.39] - 2026-12-21
 
 Fix: storage refused (HTTP 401) in the web app served by Nextcloud; reconnect with "Use my Nextcloud account"; a paired device is listed as soon as it is approved.

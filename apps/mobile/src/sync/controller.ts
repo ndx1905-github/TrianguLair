@@ -53,6 +53,7 @@ import {
   type Timers,
   type FollowedListInfo,
   type ListDef,
+  type TrSuggestion,
   type ListPreview,
   type ListReport,
   heldPublicPlaces,
@@ -1457,6 +1458,13 @@ export class SyncController implements StorageMoveHooks {
       .following()
       .map((c) => ({ owner: c.owner, lists: safe(() => e.reader.friendLists(c.owner), []) }))
       .filter((x) => x.lists.length > 0);
+  }
+
+  /** Translations my friends propose for my comments, per friend (as of their last read). */
+  trSuggestions(): { from: string; s: TrSuggestion }[] {
+    const e = this.engine;
+    if (!e || this.wiped) return [];
+    return e.book.following().flatMap((c) => safe(() => e.reader.trSuggestions(c.owner), [] as TrSuggestion[]).map((s) => ({ from: c.owner, s })));
   }
 
   // ------------------------------------------------------------------ port for the contacts screens

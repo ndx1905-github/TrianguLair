@@ -1,15 +1,20 @@
 /**
- * Suggesting a translation of my comment with my own Ollama server (Settings › Translation), for
- * example a Mac mini at home: `http://mac-mini.local:11434`. The address and the model name are
- * kept on this device only (never synced, never published). The text goes to that address and
- * nowhere else; nothing is sent unless I tap "Suggest a translation" (or "Test" in the settings).
+ * Translating with my own Ollama server (Settings › Translation), for example a Mac mini at home:
+ * `http://mac-mini.local:11434`. The address and the model name are kept on this device only
+ * (never synced, never published). The text goes to that address and nowhere else: when I ask for
+ * a suggestion, when a friend's comment is translated for me (my own server, my reading), and for
+ * the background translation of my own comments when I turned it on (translation/background.ts).
  *
  * The web app runs in the browser, so the browser calls the server directly: Ollama must allow the
  * app's origin (`OLLAMA_ORIGINS=https://app.example.org`, see docs), and an app served over https
- * can only call an https address (mixed content), for example through a reverse proxy.
+ * can only call an https address (mixed content), except `localhost` in Chrome and Firefox; Safari
+ * blocks even that (`safariBlocksLocalHttp`: docs/self-host-web.md explains the local https proxy).
  *
- * API: `POST /api/generate` with `stream: false` (one JSON answer), a strict translation prompt and
- * temperature 0; `GET /api/tags` for the test (is the model there?).
+ * API: `POST /api/generate` streamed (`stream: true`, one JSON object per line), with
+ * `think: false` (`"low"` for gpt-oss, which cannot turn it off; retried once without `think` when
+ * an older server refuses it), `keep_alive: "10m"` (the model stays loaded between comments) and
+ * temperature 0. A stream that stops sending for 30 s is aborted, and so is one past 90 s in all.
+ * `<think>…</think>` blocks are removed. `GET /api/tags` and `POST /api/show` for the test.
  */
 import { getSetting, removeSetting, setSetting } from '../data/deviceSettings';
 
@@ -21,6 +26,11 @@ export interface OllamaConfig {
 
 const KEY = 'translation.ollama';
 export const OLLAMA_TIMEOUT_MS = 90_000;
+/** No chunk for this long: the stream is aborted. */
+export const OLLAMA_IDLE_MS = 30_000;
+/** After this long, the UI suggests a lighter model. */
+export const OLLAMA_SLOW_MS = 15_000;
+export const OLLAMA_KEEP_ALIVE = '10m';
 export const OLLAMA_TEST_TIMEOUT_MS = 8_000;
 
 /**
@@ -84,7 +94,7 @@ export function translationPrompt(source: string, target: string): string {
   ].join(' ');
 }
 
-export type OllamaProblem = 'address' | 'unreachable' | 'timeout' | 'http' | 'model' | 'empty';
+export type OllamaProblem = 'address' | 'unreachable' | 'timeout' | 'http' | 'model' | 'empty' | 'safari';
 
 export class OllamaError extends Error {
   constructor(readonly problem: OllamaProblem, readonly status?: number) {
@@ -95,85 +105,263 @@ export class OllamaError extends Error {
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
-async function call(url: string, init: RequestInit, timeoutMs: number, signal: AbortSignal | undefined, fetchFn: Fetch): Promise<Response> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  const onAbort = () => ctrl.abort();
-  signal?.addEventListener('abort', onAbort);
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+/**
+ * Safari (macOS and iOS, and every iOS browser, which all use its engine) refuses to call
+ * `http://localhost` or `http://127.0.0.1` from an https page, unlike Chrome and Firefox, which treat
+ * them as secure. No feature test can tell this before the call fails, so it is the one place that
+ * reads the user agent: true for an http local address, from an https page, in Safari's engine.
+ */
+export function safariBlocksLocalHttp(url: string, env: { pageProtocol?: string; userAgent?: string } = browserEnv()): boolean {
+  if (env.pageProtocol !== 'https:') return false;
+  let u: URL;
   try {
-    // No cookies or credentials of any kind: the server needs none.
-    return await fetchFn(url, { ...init, signal: ctrl.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
-  } catch (e) {
-    if (signal?.aborted) throw e;
-    throw new OllamaError(ctrl.signal.aborted ? 'timeout' : 'unreachable');
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', onAbort);
+    u = new URL(url);
+  } catch {
+    return false;
   }
+  if (u.protocol !== 'http:' || !LOCAL_HOSTS.has(u.hostname)) return false;
+  const ua = env.userAgent ?? '';
+  const ios = /\b(iPhone|iPad|iPod)\b/.test(ua);
+  const safari = /Safari\//.test(ua) && /AppleWebKit\//.test(ua) && !/(Chrome|Chromium|CriOS|Edg|EdgiOS|OPR|Firefox|FxiOS|Android)\//.test(ua);
+  return ios || safari;
+}
+
+function browserEnv(): { pageProtocol?: string; userAgent?: string } {
+  const loc = typeof window !== 'undefined' ? window.location : undefined;
+  return {
+    ...(typeof loc?.protocol === 'string' && { pageProtocol: loc.protocol }),
+    ...(typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string' && { userAgent: navigator.userAgent }),
+  };
+}
+
+/** The `think` value for a model: off, except gpt-oss, which only knows low, medium and high. */
+export const thinkFor = (model: string): false | 'low' => (/gpt-oss/i.test(model) ? 'low' : false);
+
+/** Removes `<think>…</think>` blocks, and an unfinished one at the end (while it streams). */
+export function stripThinking(s: string): string {
+  return s.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<think>[\s\S]*$/i, '');
 }
 
 /** Cleans a model's answer: no "thinking" block, no wrapping quotes, trimmed. */
 export function cleanAnswer(s: string): string {
-  let out = s.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  let out = stripThinking(s).trim();
   const m = /^(["“«])([\s\S]*)(["”»])$/.exec(out);
   if (m && !m[2]!.includes(m[1]!)) out = m[2]!.trim();
   return out;
 }
 
-/** Asks my Ollama server for a translation (a suggestion: the user reviews it before saving). */
-export async function ollamaTranslate(
-  config: OllamaConfig,
-  text: string,
-  source: string,
-  target: string,
-  opts: { signal?: AbortSignal; timeoutMs?: number; fetch?: Fetch } = {},
-): Promise<string> {
-  const base = normalizeOllamaUrl(config.url);
-  if (!base || !isModelName(config.model)) throw new OllamaError('address');
-  const res = await call(
-    `${base}/api/generate`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: config.model.trim(),
-        system: translationPrompt(source, target),
-        prompt: text,
-        stream: false,
-        options: { temperature: 0 },
-      }),
-    },
-    opts.timeoutMs ?? OLLAMA_TIMEOUT_MS,
-    opts.signal,
-    opts.fetch ?? ((u, i) => fetch(u, i)),
-  );
-  if (res.status === 404) throw new OllamaError('model', 404);
-  if (!res.ok) throw new OllamaError('http', res.status);
-  let body: unknown;
-  try {
-    body = await res.json();
-  } catch {
-    throw new OllamaError('http', res.status);
+/**
+ * Splits a stream of newline-delimited JSON (Ollama's streaming answer) into objects: chunks may
+ * end in the middle of a line (kept for the next chunk) or of a multi-byte character (the caller
+ * decodes with `TextDecoder` in stream mode). Lines that are not JSON objects are skipped.
+ */
+export class NdjsonSplitter {
+  private rest = '';
+  push(chunk: string): Record<string, unknown>[] {
+    this.rest += chunk;
+    const lines = this.rest.split('\n');
+    this.rest = lines.pop() ?? '';
+    return lines.flatMap(parseLine);
   }
-  const answer = body && typeof body === 'object' && typeof (body as { response?: unknown }).response === 'string' ? (body as { response: string }).response : '';
-  const out = cleanAnswer(answer);
-  if (!out) throw new OllamaError('empty');
-  return out.slice(0, 20_000);
+  end(): Record<string, unknown>[] {
+    const last = this.rest;
+    this.rest = '';
+    return parseLine(last);
+  }
+}
+function parseLine(line: string): Record<string, unknown>[] {
+  const s = line.trim();
+  if (!s) return [];
+  try {
+    const v: unknown = JSON.parse(s);
+    return v && typeof v === 'object' && !Array.isArray(v) ? [v as Record<string, unknown>] : [];
+  } catch {
+    return [];
+  }
 }
 
-/** "Test": is the server reachable from here, and does it have the model? */
-export async function ollamaTest(config: OllamaConfig, opts: { fetch?: Fetch; timeoutMs?: number } = {}): Promise<{ ok: true } | { ok: false; problem: OllamaProblem }> {
+export interface TranslateOptions {
+  signal?: AbortSignal;
+  /** Overall limit (default 90 s). */
+  timeoutMs?: number;
+  /** Limit without any chunk (default 30 s). */
+  idleMs?: number;
+  fetch?: Fetch;
+  /** The translation so far, cleaned, as it streams in. */
+  onPartial?: (text: string) => void;
+  /** For tests: the page and browser (Safari's local-address rule). */
+  env?: { pageProtocol?: string; userAgent?: string };
+}
+
+/** Asks my Ollama server for a translation (streamed; see the module comment). */
+export async function ollamaTranslate(config: OllamaConfig, text: string, source: string, target: string, opts: TranslateOptions = {}): Promise<string> {
+  const base = normalizeOllamaUrl(config.url);
+  if (!base || !isModelName(config.model)) throw new OllamaError('address');
+  const model = config.model.trim();
+  const fetchFn = opts.fetch ?? ((u, i) => fetch(u, i));
+  const body = (withThink: boolean) =>
+    JSON.stringify({
+      model,
+      system: translationPrompt(source, target),
+      prompt: text,
+      stream: true,
+      ...(withThink && { think: thinkFor(model) }),
+      keep_alive: OLLAMA_KEEP_ALIVE,
+      options: { temperature: 0 },
+    });
+  const attempt = (withThink: boolean) => streamOnce(`${base}/api/generate`, body(withThink), opts, fetchFn);
+  let out: string;
+  try {
+    out = await attempt(true);
+  } catch (e) {
+    // An older server, or a model without thinking, may refuse `think`: once more without it.
+    if (e instanceof RejectedThink) out = await attempt(false);
+    else if (e instanceof OllamaError && e.problem === 'unreachable' && safariBlocksLocalHttp(base, opts.env ?? browserEnv())) throw new OllamaError('safari');
+    else throw e;
+  }
+  const clean = cleanAnswer(out);
+  if (!clean) throw new OllamaError('empty');
+  return clean.slice(0, 20_000);
+}
+
+class RejectedThink extends Error {}
+
+async function streamOnce(url: string, body: string, opts: TranslateOptions, fetchFn: Fetch): Promise<string> {
+  const ctrl = new AbortController();
+  let why: 'timeout' | null = null;
+  const abort = () => {
+    why = 'timeout';
+    ctrl.abort();
+  };
+  const total = setTimeout(abort, opts.timeoutMs ?? OLLAMA_TIMEOUT_MS);
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  const touch = () => {
+    if (idle) clearTimeout(idle);
+    idle = setTimeout(abort, opts.idleMs ?? OLLAMA_IDLE_MS);
+  };
+  const onAbort = () => ctrl.abort();
+  opts.signal?.addEventListener('abort', onAbort);
+  const fail = (e: unknown): never => {
+    if (opts.signal?.aborted) throw e;
+    if (e instanceof OllamaError || e instanceof RejectedThink) throw e;
+    throw new OllamaError(why ?? (ctrl.signal.aborted ? 'timeout' : 'unreachable'));
+  };
+  try {
+    touch();
+    let res: Response;
+    try {
+      // No cookies or credentials of any kind: the server needs none.
+      res = await fetchFn(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+        signal: ctrl.signal,
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        cache: 'no-store',
+      });
+    } catch (e) {
+      return fail(e);
+    }
+    if (!res.ok) {
+      let msg = '';
+      try {
+        msg = await res.text();
+      } catch {
+        // no body
+      }
+      if (body.includes('"think"') && (res.status === 400 || /think/i.test(msg))) throw new RejectedThink();
+      if (res.status === 404) throw new OllamaError('model', 404);
+      throw new OllamaError('http', res.status);
+    }
+    let acc = '';
+    const split = new NdjsonSplitter();
+    const take = (objs: Record<string, unknown>[]) => {
+      for (const o of objs) {
+        if (typeof o.error === 'string') {
+          if (body.includes('"think"') && /think/i.test(o.error)) throw new RejectedThink();
+          throw new OllamaError('http', res.status);
+        }
+        if (typeof o.response === 'string' && o.response) {
+          acc += o.response;
+          opts.onPartial?.(cleanAnswer(acc));
+        }
+      }
+    };
+    try {
+      const reader = res.body && typeof res.body.getReader === 'function' ? res.body.getReader() : null;
+      if (reader) {
+        const dec = new TextDecoder();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          touch();
+          take(split.push(dec.decode(value, { stream: true })));
+        }
+        take(split.push(dec.decode()));
+      } else {
+        // No readable stream (React Native's fetch): the whole answer at once.
+        take(split.push(await res.text()));
+      }
+      take(split.end());
+    } catch (e) {
+      return fail(e);
+    }
+    return acc;
+  } finally {
+    clearTimeout(total);
+    if (idle) clearTimeout(idle);
+    opts.signal?.removeEventListener('abort', onAbort);
+  }
+}
+
+async function call(url: string, init: RequestInit, timeoutMs: number, fetchFn: Fetch): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetchFn(url, { ...init, signal: ctrl.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+  } catch {
+    throw new OllamaError(ctrl.signal.aborted ? 'timeout' : 'unreachable');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export type OllamaTestResult = { ok: true; thinking: boolean } | { ok: false; problem: OllamaProblem };
+
+/**
+ * "Test": is the server reachable from here, does it have the model, and is it a "thinking" model
+ * (`/api/show` capabilities: slower, the UI says so)?
+ */
+export async function ollamaTest(config: OllamaConfig, opts: { fetch?: Fetch; timeoutMs?: number; env?: { pageProtocol?: string; userAgent?: string } } = {}): Promise<OllamaTestResult> {
   const base = normalizeOllamaUrl(config.url);
   if (!base || !isModelName(config.model)) return { ok: false, problem: 'address' };
+  const fetchFn = opts.fetch ?? ((u, i) => fetch(u, i));
+  const timeout = opts.timeoutMs ?? OLLAMA_TEST_TIMEOUT_MS;
   try {
-    const res = await call(`${base}/api/tags`, { method: 'GET' }, opts.timeoutMs ?? OLLAMA_TEST_TIMEOUT_MS, undefined, opts.fetch ?? ((u, i) => fetch(u, i)));
+    const res = await call(`${base}/api/tags`, { method: 'GET' }, timeout, fetchFn);
     if (!res.ok) return { ok: false, problem: 'http' };
     const body = (await res.json()) as { models?: { name?: unknown; model?: unknown }[] };
     const want = config.model.trim();
     const names = (body.models ?? []).flatMap((m) => [m.name, m.model]).filter((x): x is string => typeof x === 'string');
     const has = names.some((n) => n === want || n === `${want}:latest` || n.replace(/:latest$/, '') === want);
-    return has ? { ok: true } : { ok: false, problem: 'model' };
+    if (!has) return { ok: false, problem: 'model' };
+    let thinking = false;
+    try {
+      const show = await call(`${base}/api/show`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: want }) }, timeout, fetchFn);
+      if (show.ok) {
+        const caps = ((await show.json()) as { capabilities?: unknown }).capabilities;
+        thinking = Array.isArray(caps) && caps.includes('thinking');
+      }
+    } catch {
+      // An older server without capabilities: not known to think.
+    }
+    return { ok: true, thinking };
   } catch (e) {
-    return { ok: false, problem: e instanceof OllamaError ? e.problem : 'http' };
+    const problem = e instanceof OllamaError ? e.problem : 'http';
+    if (problem === 'unreachable' && safariBlocksLocalHttp(base, opts.env ?? browserEnv())) return { ok: false, problem: 'safari' };
+    return { ok: false, problem };
   }
 }

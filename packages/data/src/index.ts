@@ -58,6 +58,7 @@ export {
   readCommentLang,
   readCommentTr,
   readCommentTrOutdated,
+  readCommentTrAuto,
   updateText,
 } from './crdt/doc.ts';
 export type { DataDoc, EditContext, SaveInput, SavePatch, TagInput, TagDeletion, TagInheritance, ListInput, ListPatch, MediaInput, DocMedia, MediaUpload, TrashItemRef } from './crdt/doc.ts';
@@ -83,6 +84,7 @@ export {
   type CommunityEntry,
   type CommunityValue,
 } from './crdt/community.ts';
+export { MAX_TR_SUGGESTIONS, TR_SUGGESTIONS_ROOT, readTrSuggestions, writeTrSuggestions } from './crdt/trSuggestions.ts';
 export { applyBulkEdit, type BulkEdit, type BulkResult } from './bulk.ts';
 export { DataStore, DOC_FORMAT, PROJECTION_VERSION, snapshotOfUpdates } from './store.ts';
 export { reassignOwner, databaseOwner } from './owner.ts';

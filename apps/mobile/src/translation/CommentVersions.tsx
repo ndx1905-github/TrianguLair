@@ -3,8 +3,10 @@
  * correct it) and my versions of it in other languages, for readers who do not read mine (tourists
  * passing by, friends abroad). Each version is mine: I write it, or ask for a suggestion
  * ("Suggest a translation": the browser's on-device Translator first, else my own Ollama server
- * when Settings › Translation has one; the button is hidden otherwise) and review it. Nothing is
- * saved before I tap "Save this version", and nothing is ever translated in the background.
+ * when Settings › Translation has one, streamed as it comes, with the time it takes; the button is
+ * hidden otherwise) and review it. Nothing is saved before I tap "Save this version", except by
+ * the background translation I can turn on in Settings › Translation: its versions are marked
+ * "Translated automatically" until I edit them.
  *
  * Versions follow the comment's visibility: private stays on my devices, friends go to my
  * friends' packs, public ones also to public and link-only lists.
@@ -20,18 +22,20 @@ import { langProps } from './CommentText';
 import { detectLanguageLocally } from './detect';
 import { PICKER_LANGS, defaultVersionLang, languageLabel, languageName, sameLanguage } from './languages';
 import { onDeviceAvailability, translateOnDevice } from './onDevice';
-import { OllamaError, ollamaConfig, ollamaTranslate } from './ollama';
+import { OLLAMA_SLOW_MS, OllamaError, ollamaConfig, ollamaTranslate } from './ollama';
 
 interface Props {
   comment: string;
   commentLang: string | null;
   versions: CommentTranslations;
+  /** Versions made automatically (language → source hash). */
+  autoVersions?: Readonly<Record<string, string>>;
   onLangChange: (lang: string | null) => void;
   /** Saves one version (null: removes it). */
   onSaveVersion: (lang: string, text: string | null) => void;
 }
 
-export function CommentVersions({ comment, commentLang, versions, onLangChange, onSaveVersion }: Props) {
+export function CommentVersions({ comment, commentLang, versions, autoVersions, onLangChange, onSaveVersion }: Props) {
   const c = useUiColors();
   const { t, locale } = useI18n();
   const [picking, setPicking] = useState(false);
@@ -71,6 +75,7 @@ export function CommentVersions({ comment, commentLang, versions, onLangChange, 
           stored={versions[l] ?? ''}
           comment={comment}
           commentLang={commentLang}
+          auto={autoVersions?.[l] !== undefined}
           onSave={(text) => onSaveVersion(l, text)}
         />
       ))}
@@ -118,6 +123,7 @@ function VersionField({
   comment,
   commentLang,
   isNew = false,
+  auto = false,
   onSave,
 }: {
   lang: string;
@@ -125,6 +131,8 @@ function VersionField({
   comment: string;
   commentLang: string | null;
   isNew?: boolean;
+  /** Made automatically (background translation): shown with a badge until I edit it. */
+  auto?: boolean;
   onSave: (text: string | null) => void;
 }) {
   const c = useUiColors();
@@ -135,6 +143,13 @@ function VersionField({
   const [onDevice, setOnDevice] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (startedAt === null) return;
+    const i = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(i);
+  }, [startedAt]);
   const ollama = ollamaConfig();
   useEffect(() => {
     setOnDevice(false);
@@ -159,13 +174,17 @@ function VersionField({
         });
       } else {
         setBusy(t('translation.askingOllama'));
-        out = await ollamaTranslate(ollama!, comment, source, lang);
+        const t0 = Date.now();
+        setStartedAt(t0);
+        setNow(t0);
+        out = await ollamaTranslate(ollama!, comment, source, lang, { onPartial: (p) => setDraft(p.slice(0, MAX_TRANSLATION_CHARS)) });
       }
       setDraft(out.slice(0, MAX_TRANSLATION_CHARS));
     } catch (e) {
       setProblem(e instanceof OllamaError ? t(`translation.ollama.${e.problem}`) : t('translation.failed'));
     } finally {
       setBusy(null);
+      setStartedAt(null);
     }
   };
 
@@ -187,9 +206,19 @@ function VersionField({
         {...langProps(lang)}
         testID={`comment-version-input-${lang}`}
       />
+      {auto && !dirty ? (
+        <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID={`comment-version-auto-${lang}`}>
+          {t('translation.autoBadge')}
+        </Text>
+      ) : null}
       {busy ? (
         <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="comment-version-busy">
-          {busy}
+          {startedAt !== null ? t('translation.elapsed', { what: busy, seconds: Math.max(0, Math.round((now - startedAt) / 1000)) }) : busy}
+        </Text>
+      ) : null}
+      {busy && startedAt !== null && now - startedAt >= OLLAMA_SLOW_MS ? (
+        <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="comment-version-slow">
+          {t('translation.slowHint')}
         </Text>
       ) : null}
       {problem ? (

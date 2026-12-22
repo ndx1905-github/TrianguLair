@@ -80,6 +80,7 @@ import { resolveLimits, type SyncLimits } from './limits.ts';
 import { planPacks, type DesiredItem, type ExistingPack } from './planner.ts';
 import { decodePayload, encodePayload, jsonBytes, parseJsonBody, utf8 } from './payload.ts';
 import { desiredListPacks, type DesiredListPack } from './list-packs.ts';
+import { desiredSuggestionPacks } from './tr-suggestions.ts';
 import type { DesiredCommunityPack } from './community/service.ts';
 import { isTombstone, listsReady, parseLists } from './lists.ts';
 import { PUBLIC_LISTS_NAME, buildPublicLists } from './public-lists.ts';
@@ -1273,6 +1274,10 @@ export class OwnSync {
     // Lists packs (lists.ts): kept when their recipient set and body are unchanged.
     const want = new Map<string, DesiredListPack>();
     for (const d of desiredListPacks({ repo, items, myCert: this.sharing.cert, contacts: this.book.contacts(), audiences, now, tagNames: this.book.publicTagNames(), personalLinks: this.book.personalLinks(), ...(this.o.author && { author: this.o.author }) })) {
+      want.set(`${d.audience.fp}|${d.h}`, d);
+    }
+    // Translations I propose to friends (tr-suggestions.ts): a lists pack per friend, sealed to them.
+    for (const d of desiredSuggestionPacks({ myCert: this.sharing.cert, contacts: this.book.contacts(), entries: this.store.trSuggestions(), now })) {
       want.set(`${d.audience.fp}|${d.h}`, d);
     }
     const liveLists = new Set(repo.lists().map((l) => l.id));
