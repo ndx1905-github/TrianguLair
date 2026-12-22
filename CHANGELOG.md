@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.40] - 2026-12-22
+
+Translation: automatic translation for readers, proposals sent to the author, background translation of your comments, faster Ollama (no thinking, streaming), and your Nextcloud's Ollama shared with friends for your comments.
+
 - **Comments translated automatically for the reader**: a friend's or public comment in another language than mine, with no version of the author in it, is translated on my side by the browser's on-device translator, else my own Ollama server: "Translated automatically · Show original". One comment at a time, only while it is on screen, kept in a cache on this device (never published). Settings › Translation › "Translate comments automatically" (on by default). A comment is only ever sent to my own translators, or, for a friend's comment, to that friend's own server when they share it with me (Nextcloud app: "Translated by Léa's server"), after mine.
 - **Propose a translation to the author**: on a friend's translated comment, "Propose this translation to the author" (corrected first if needed) sends it to that friend only (a small record in my storage, sealed to them; older apps ignore it). The author sees "Proposed translations (N)" in What's new and on the place card: accept, edit then accept, or refuse. Proposals for a comment that changed since are dropped.
 - **My comments translated in the background**: Settings › Translation › "Translate my comments automatically" (per device, with my Ollama server; target languages, by default the other app language): while the app is open, my comments without a version get one, one at a time ("N comments left"), marked "Translated automatically" and editable; translated again when the comment changes. My own versions are never replaced.
