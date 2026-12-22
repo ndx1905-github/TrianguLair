@@ -370,7 +370,6 @@ export function SettingsSectionPage({ id }: { id: SettingsSectionId }) {
           <KitSection />
           <PasskeySettings />
           <DevicesSection />
-          <LockSection />
         </>
       );
     case 'storage':
@@ -399,6 +398,8 @@ export function SettingsSectionPage({ id }: { id: SettingsSectionId }) {
       return (
         <>
           <DataToolsSection />
+          {/* The app lock: off by default, no longer offered at the first launch (UX decision). */}
+          <LockSection />
           <OsmLinkSettings />
           <MyContentSection />
           <DeviceKeysSection />

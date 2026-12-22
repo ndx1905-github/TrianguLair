@@ -175,6 +175,7 @@ jobs:
       - name: End-to-end tests (T-119)
         env:
           E2E_PWA: '1'
+          E2E_NC: '1'
         run: npm run e2e
       # iPhone photos as Safari's engine reads them (large photos, HEIC, an empty MIME type).
       - name: Photo formats on WebKit

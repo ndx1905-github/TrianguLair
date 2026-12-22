@@ -8,15 +8,23 @@ import { useUiColors } from '../../hooks/useUiColors';
 import { useI18n } from '../../i18n';
 import { useIdentity } from '../../identity/IdentityProvider';
 import { passkeyEntryVisible } from '../../identity/PasskeySignIn';
+import { NextcloudWelcome } from '../../firstLaunch/NextcloudWelcome';
+import { NEXTCLOUD_BUILD } from '../../nextcloud/env';
+import { useNextcloud } from '../../nextcloud/state';
 
-/** First launch, step 1 (spec "Three entry points"): the promise, then three ways in. */
+/**
+ * First launch, step 1 (spec "Three entry points"): the promise, then three ways in. Inside the
+ * Nextcloud app, with someone logged in: one welcome screen of its own instead (NextcloudWelcome).
+ */
 export default function Welcome() {
   const { state } = useIdentity();
+  const nc = useNextcloud();
   const { t } = useI18n();
   const router = useRouter();
   const c = useUiColors();
   if (state.kind === 'ready') return <Redirect href={state.onboarding === 'done' ? '/' : `/welcome/${state.onboarding}`} />;
-  if (state.kind !== 'none') {
+  const ncLoading = NEXTCLOUD_BUILD && nc.urls !== null && nc.status === 'loading';
+  if (state.kind !== 'none' || ncLoading) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: c.background }}>
         <ActivityIndicator color={c.accent} />
@@ -41,6 +49,8 @@ export default function Welcome() {
       </Frame>
     );
   }
+  const ncUser = NEXTCLOUD_BUILD ? nc.config?.user : null;
+  if (ncUser) return <NextcloudWelcome displayName={ncUser.displayName} />;
   return (
     <Frame
       title={t('welcome.promise')}

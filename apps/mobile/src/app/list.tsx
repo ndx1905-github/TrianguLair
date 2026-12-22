@@ -10,6 +10,7 @@ import { SvgXml } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { PlaceHit } from '@triangulair/data';
 
+import { EmptyPlacesOffer } from '../firstLaunch/ImportOffer';
 import { BulkBar } from '../components/BulkBar';
 import { DataGate } from '../components/DataGate';
 import { AllHiddenBanner } from '../components/AllHiddenBanner';
@@ -235,9 +236,12 @@ function ListScreen() {
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: gutter, paddingTop: 10, paddingBottom: insets.bottom + 24, gap: 8 }}
         ListEmptyComponent={
-          <Text style={[styles.empty, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
-            {text ? t('list.noMatch') : t('list.empty')}
-          </Text>
+          <>
+            <Text style={[styles.empty, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
+              {text ? t('list.noMatch') : t('list.empty')}
+            </Text>
+            {!text && hits.length === 0 && <EmptyPlacesOffer />}
+          </>
         }
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={c.accent} />}

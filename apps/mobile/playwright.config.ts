@@ -16,6 +16,11 @@
  *
  * That project runs when dist-pwa/ exists, and always with E2E_PWA=1 (CI), where a missing build fails.
  *
+ * The first launch inside the Nextcloud app (e2e/nc-embed.spec.ts) runs on the web app built for
+ * Nextcloud (`npm run build:nextcloud`, writes ../../build/nextcloud/triangulair/web), served by
+ * the test itself at a mocked Nextcloud origin (e2e/ncmock.ts): that project runs when the build
+ * exists, and always with E2E_NC=1 (CI), where a missing build fails.
+ *
  * `E2E_WEBKIT=1` adds a `webkit` project for the photo format tests (e2e/photo-formats.spec.ts:
  * iPhone photos as Safari reads them), when Playwright's WebKit is installed
  * (`npx playwright install webkit`).
@@ -43,6 +48,7 @@ const PWA = process.env['E2E_PWA'] === '1' || existsSync('dist-pwa/sw.js');
 if (PWA) process.env['E2E_PWA_PORT'] ??= String(freePort());
 const PWA_PORT = Number(process.env['E2E_PWA_PORT'] ?? 0);
 const WEBKIT = process.env['E2E_WEBKIT'] === '1';
+const NC_BUILT = process.env['E2E_NC'] === '1' || existsSync('../../build/nextcloud/triangulair/web/index.html');
 /** Must match `TL_WEB_BASE` in the export:web:pwa:fixtures script. */
 const PWA_BASE = '/triangulair';
 
@@ -64,7 +70,10 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'phone', testIgnore: /pwa\.spec\.ts$/, use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 } } },
+    { name: 'phone', testIgnore: /(pwa|nc-embed)\.spec\.ts$/, use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 } } },
+    ...(NC_BUILT
+      ? [{ name: 'nextcloud', testMatch: /nc-embed\.spec\.ts$/, use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' as const } }]
+      : []),
     ...(WEBKIT ? [{ name: 'webkit', testMatch: /photo-formats\.spec\.ts$/, use: { ...devices['Desktop Safari'], viewport: { width: 390, height: 844 } } }] : []),
     ...(PWA
       ? [

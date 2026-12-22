@@ -26,10 +26,14 @@ export interface LockSettings {
 export const LOCK_DELAYS_MS = [0, 60_000, 5 * 60_000, 15 * 60_000] as const;
 export const DEFAULT_LOCK_DELAY_MS = 5 * 60_000;
 
-/** Defaults (spec): on when the phone has no screen lock, with the app's own code (no system prompt is possible then). */
+/**
+ * Defaults: off (decided after the UX audit: the first launch no longer offers the lock; it stays
+ * in Settings for whoever wants it). The method follows the phone: its own unlock when it has a
+ * screen lock, else the app's own code. A setting saved before is kept as it is.
+ */
 export function defaultLockSettings(security: DeviceSecurity): LockSettings {
   return {
-    enabled: security === 'none',
+    enabled: false,
     method: security === 'passcode' || security === 'biometric' ? 'device' : 'code',
     delayMs: DEFAULT_LOCK_DELAY_MS,
   };

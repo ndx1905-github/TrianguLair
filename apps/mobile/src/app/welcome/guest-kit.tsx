@@ -30,7 +30,7 @@ export default function GuestKit() {
     return () => clearTimeout(id);
   }, []);
   if (state.kind !== 'ready') return <ActivityIndicator color={c.accent} style={{ flex: 1 }} />;
-  const next = () => router.replace('/welcome/lock');
+  const next = () => router.replace('/');
   if (!state.kitPending) {
     return (
       <Frame title={t('guestKit.savedTitle')} testID="guest-kit-saved">
