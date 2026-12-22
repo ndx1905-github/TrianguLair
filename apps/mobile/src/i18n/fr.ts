@@ -21,6 +21,7 @@ import { linksFr } from './links.fr';
 import { osmLinkFr } from './osmLink.fr';
 import { nextcloudFr } from './nextcloud.fr';
 import { communityFr } from './community.fr';
+import { passkeyFr } from './passkey.fr';
 
 /** Français. */
 export const fr: Messages = {
@@ -55,6 +56,7 @@ export const fr: Messages = {
   ...nextcloudFr,
   // Community maps, kept in their own file.
   ...communityFr,
+  ...passkeyFr,
 
   'common.back': 'Retour',
   'common.cancel': 'Annuler',

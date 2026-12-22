@@ -1,5 +1,5 @@
 /**
- * Settings: profile, recovery kit, storage (summary; Settings › Storage at /storage), app lock,
+ * Settings: profile, recovery kit, storage (summary; Settings › Storage at /storage), passkeys (web), app lock,
  * this device (primary device option), map (base map, shops and toilets) and appearance (theme, language).
  */
 import { useEffect, useState } from 'react';
@@ -34,6 +34,7 @@ import { MyContentSection } from '../privacy/SettingsSection';
 import { OsmLinkSettings } from '../osmLink/OsmLinkSettings';
 import { FormModeSetting } from '../places/FormModeSetting';
 import { BrowserStorageSection } from '../pwa/BrowserStorageSection';
+import { PasskeySettings } from '../identity/PasskeySettings';
 import { VersionSection } from '../pwa/VersionSection';
 import { LinkOriginSection } from '../links/LinkOriginSection';
 import { LINK_ORIGIN_EDITABLE } from '../links/origin';
@@ -166,6 +167,8 @@ function SettingsScreen() {
           </Section>
 
           <BrowserStorageSection kitPending={identity.kitPending} storageConnected={!!storage.state.current} />
+
+          <PasskeySettings />
 
           <Section title={t('settings.friends')}>
             <Muted>{t('settings.friendsHelp')}</Muted>

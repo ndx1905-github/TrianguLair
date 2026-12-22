@@ -7,6 +7,8 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Passkeys: sign in on a new browser without the 12 words** (web app): Settings › Passkeys › "Create a passkey" (French: "Créer une clé d'accès") on a device that has my identity registers a discoverable passkey with the WebAuthn PRF extension; its PRF output (HKDF-SHA-256) seals my master identity (XChaCha20-Poly1305) into `keys/passkey-<locator>.bin` in my storage folder. On a new browser, "Sign in with my passkey" ("Se connecter avec ma clé d'accès"), the read address from the kit, one passkey prompt (this device or a phone by QR code), and the app restores like the 12 words. No server, the storage host included, can unwrap it. Several passkeys (listed on every device, rename, remove: the blob is deleted); after an identity change they are marked "to confirm again" and their old blobs replaced. A passkey works only on the site where it was made; hidden where the browser cannot use PRF, with the reason. Docs: docs/SPEC.md "Passkeys" and threat model. (`apps/mobile/src/identity/passkey.ts`, `PasskeySettings.tsx`, `PasskeySignIn.tsx`.)
+
 ## [0.9.0-beta.41] - 2026-12-22
 
 Device pairing code on one line with a copy button; pasted word lists are cleaned (numbers, bullets, line breaks).
