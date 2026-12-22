@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.41] - 2026-12-22
+
+Device pairing code on one line with a copy button; pasted word lists are cleaned (numbers, bullets, line breaks).
+
 - **Device code easy to copy and paste**: "Add a device" shows the 6-word code on one line without numbers, with "Copy the code" (copies exactly the 6 words); the code and 12-word fields turn a pasted numbered or bulleted list ("1.", "1)", "•", one word per line, commas, capitals) into the plain words.
 
 ## [0.9.0-beta.40] - 2026-12-22
