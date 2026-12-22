@@ -45,6 +45,7 @@ import { SyncBar } from '../sync/SyncBar';
 import { useFriendColors } from '../sync/friendColors';
 import { joinNames, usePersonName } from '../sync/FriendsPicker';
 import { LocateButton, useLocate } from '../location/LocateButton';
+import { useFirstMapLocate } from '../firstLaunch/firstMapLocate';
 import { zoomForFix, type Fix } from '../location';
 import { basePoiParams, tileNames, type BasePoi } from '../places/basePoi';
 import type { Candidate } from '../places/add';
@@ -238,6 +239,7 @@ function MapScreen() {
     [regionZoom],
   );
   const locate = useLocate(centerOn);
+  useFirstMapLocate(centerOn);
 
   const toggleAdd = () => {
     if (hintAdd) dismissHint();

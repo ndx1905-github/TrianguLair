@@ -84,7 +84,7 @@ export default function Join() {
     let created = false;
     try {
       // 1. My identity, on this device (as "Get started").
-      await create({ name: profile.name.trim(), avatar: profile.avatar });
+      await create({ name: profile.name.trim(), avatar: profile.avatar }, 'done');
       created = true;
       // 2. The space (the invitation is used up here), kept until it is my storage.
       const config = await acceptInvite(urls.api, urls.server, token);
@@ -119,7 +119,7 @@ export default function Join() {
           <Button
             kind="secondary"
             label={t('common.continue')}
-            onPress={() => router.replace(phase.created ? '/welcome/lock' : '/welcome')}
+            onPress={() => router.replace(phase.created ? '/' : '/welcome')}
             testID="join-continue"
           />
         </>

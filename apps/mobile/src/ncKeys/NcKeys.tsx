@@ -4,13 +4,16 @@
  * - `NcKeysAgent` (mounted once): reads the state from the Nextcloud app, deposits or refreshes my
  *   key copy when it is on and this device holds the master key (an administrator's first use, a
  *   new key rotation, an identity move), and shows the explanation once (administrator: it is on,
- *   with the switch; another user: the offer to turn it on).
+ *   with the switch; another user: the offer to turn it on) as a dialog, never over the map's
+ *   buttons, and only to a device whose first launch did not already say it.
+ * - `useWelcomeKeys` (the Nextcloud welcome screen of the first launch): the same explanation as a
+ *   note there, and the choice saved before the identity exists, so the dialog never follows.
  * - `NcKeysSection` (Settings): the explanation, the switch (off deletes the server copy), the
  *   12 words when this device has no master key, and replacing another identity's copy.
  * Never for a hosted guest, an invitation being accepted, or nobody logged in to Nextcloud.
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Modal, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Banner, Button, SectionTitle } from '../components/ui';
@@ -27,7 +30,7 @@ import { useStorage } from '../storage/StorageProvider';
 import { isMemoryOnly } from '../session/memoryOnly';
 import { keysClient, type KeysClient } from './api';
 import { buildPayload, depositKeys, hasMasterAtHand } from './deposit';
-import { onKeysChanged } from './events';
+import { keysChanged, onKeysChanged } from './events';
 import { depositAction, keysNotice, keysRole, type KeysRole, type KeysStatus } from './rules';
 
 // ------------------------------------------------------------------ shared state
@@ -96,8 +99,9 @@ export function NcKeysAgent() {
     return onKeysChanged(() => void run());
   }, [run]);
 
-  // A memory-only session explains nothing more (its own bar says what matters there).
-  const notice = isMemoryOnly() ? null : keysNotice(role, state.status);
+  // A memory-only session explains nothing more (its own bar says what matters there); nor does
+  // the first launch (its welcome screen says it).
+  const notice = isMemoryOnly() || ready?.onboarding !== 'done' ? null : keysNotice(role, state.status);
   if (!client || !notice) return null;
   return <NcKeysNotice kind={notice} client={client} uid={uid!} />;
 }
@@ -121,9 +125,11 @@ function NcKeysNotice({ kind, client, uid }: { kind: 'admin-on' | 'user-offer'; 
       setBusy(false);
     }
   };
+  // A dialog (UX audit, journey C1): a card over the map hid its top buttons (Settings).
   return (
-    <View pointerEvents="box-none" style={[styles.wrap, { top: insets.top + 12 }]}>
-      <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border, shadowColor: c.shadow }]} testID={`nc-keys-notice-${kind}`} accessibilityRole="alert">
+    <Modal transparent animationType="fade" visible onRequestClose={() => void decide(kind === 'admin-on' ? null : false)}>
+    <View style={[styles.wrap, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
+      <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border, shadowColor: c.shadow }]} testID={`nc-keys-notice-${kind}`} accessibilityRole="alert" accessibilityViewIsModal>
         <Text style={{ color: c.text, fontSize: 16, fontWeight: '700' }} accessibilityRole="header" maxFontSizeMultiplier={2}>
           {t('ncKeys.title')}
         </Text>
@@ -148,7 +154,50 @@ function NcKeysNotice({ kind, client, uid }: { kind: 'admin-on' | 'user-offer'; 
         </View>
       </View>
     </View>
+    </Modal>
   );
+}
+
+/**
+ * The keys notice inside the Nextcloud welcome screen: what applies to this account (null:
+ * nothing to say), and `save`, which records the choice (a user's "keep a copy": `enabled`) and
+ * that the explanation was seen. Called before the identity is created; the agent then deposits.
+ */
+export function useWelcomeKeys(): { kind: 'admin-on' | 'user-offer' | null; save: (enabled: boolean) => Promise<void> } {
+  const nc = useNextcloud();
+  const user = nc.config?.user ?? null;
+  const urls = nc.urls;
+  const [status, setStatus] = useState<KeysStatus | null>(null);
+  const client = NEXTCLOUD_BUILD && urls && user ? keysClient(urls, async () => (await sessionToken()) || user.requestToken) : null;
+  useEffect(() => {
+    if (!client) return;
+    let live = true;
+    client.status().then(
+      (s) => {
+        if (!live) return;
+        setStatus(s);
+        set({ status: s });
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.uid, urls?.api]);
+  const kind = isMemoryOnly() || isJoining() ? null : keysNotice(keysRole({ loggedIn: !!user, admin: !!status?.admin, hostedGuest: false }), status);
+  return {
+    kind,
+    async save(enabled) {
+      if (!client || !kind) return;
+      try {
+        set({ status: await client.settings({ ...(kind === 'user-offer' ? { enabled } : {}), noticeSeen: true }) });
+        keysChanged();
+      } catch (e) {
+        console.warn('Keys kept in Nextcloud: choice not saved', e);
+      }
+    },
+  };
 }
 
 /** Just turned on: deposit when the master key is at hand (else Settings asks for the 12 words). */
@@ -236,7 +285,7 @@ export function NcKeysSection() {
 }
 
 const styles = StyleSheet.create({
-  wrap: { position: 'absolute', left: 12, right: 12, alignItems: 'center', zIndex: 50 },
+  wrap: { flex: 1, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.35)' },
   card: {
     width: '100%',
     maxWidth: 520,

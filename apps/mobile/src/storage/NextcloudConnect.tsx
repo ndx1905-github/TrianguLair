@@ -1,8 +1,9 @@
 /**
  * Nextcloud part of the storage wizard (T-202): "Connect in the browser" (Login Flow v2: server
- * address → the Nextcloud login page opens → the app polls → app password obtained), then, when
- * the user asks for it, the read-only public link of the TrianguLair folder made through the OCS
- * Share API. Both fill the same draft fields as the manual form, which stays below as fallback.
+ * address → the Nextcloud login page opens → the app polls → app password obtained), then, by
+ * itself, the read-only public link of the TrianguLair folder made through the OCS Share API, and
+ * `onLinked` (the wizard runs the connection test). Both fill the same draft fields as the manual
+ * form, which stays below as fallback; typed credentials still offer the link on request.
  */
 import { useEffect, useRef, useState } from 'react';
 import { Linking, View } from 'react-native';
@@ -18,7 +19,16 @@ type SharePhase = { k: 'idle' } | { k: 'busy' } | { k: 'done'; created: boolean;
 
 const problemOf = (e: unknown): NextcloudProblem => (e instanceof NextcloudError ? e.problem : 'failed');
 
-export function NextcloudConnect({ draft, set }: { draft: StorageDraft; set: (patch: Partial<StorageDraft>) => void }) {
+export function NextcloudConnect({
+  draft,
+  set,
+  onLinked,
+}: {
+  draft: StorageDraft;
+  set: (patch: Partial<StorageDraft>) => void;
+  /** After Login Flow and the public link: the whole patch, so the wizard can test at once. */
+  onLinked?: (patch: Partial<StorageDraft>) => void;
+}) {
   const { t } = useI18n();
   const [phase, setPhase] = useState<Phase>({ k: 'idle' });
   const [share, setShare] = useState<SharePhase>({ k: 'idle' });
@@ -42,26 +52,33 @@ export function NextcloudConnect({ draft, set }: { draft: StorageDraft; set: (pa
       } catch {
         // Older servers or a blocked OCS endpoint: the login name is the id in most setups.
       }
-      set({ ncServer: login.server, ncUser: login.loginName, ncPassword: login.appPassword, ncUserId: userId === login.loginName ? '' : userId });
+      const patch: Partial<StorageDraft> = { ncServer: login.server, ncUser: login.loginName, ncPassword: login.appPassword, ncUserId: userId === login.loginName ? '' : userId };
+      set(patch);
       setPhase({ k: 'connected', name: login.loginName });
+      // The public link and the test follow by themselves (UX audit: no three buttons in a row).
+      const linked = await makeShare({ server: login.server, user: login.loginName, password: login.appPassword, userId });
+      if (linked) onLinked?.({ ...patch, ...linked });
     } catch (e) {
       if (problemOf(e) === 'cancelled') setPhase({ k: 'idle' });
       else setPhase({ k: 'error', problem: problemOf(e) });
     }
   };
 
-  const makeShare = async () => {
+  const makeShare = async (from?: { server: string; user: string; password: string; userId: string }): Promise<Partial<StorageDraft> | null> => {
     setShare({ k: 'busy' });
     try {
-      const creds = { loginName: draft.ncUser.trim(), appPassword: draft.ncPassword.trim() };
-      const server = draft.ncServer.trim();
+      const creds = { loginName: (from?.user ?? draft.ncUser).trim(), appPassword: (from?.password ?? draft.ncPassword).trim() };
+      const server = (from?.server ?? draft.ncServer).trim();
       const base = nextcloudBase(server) ?? server;
-      const userId = draft.ncUserId.trim() || (await nextcloudUserId(base, creds).catch(() => creds.loginName));
+      const userId = from?.userId || draft.ncUserId.trim() || (await nextcloudUserId(base, creds).catch(() => creds.loginName));
       const s = await ensurePublicShare(base, userId, creds);
-      set({ ncShareLink: s.url, readUrl: '' });
+      const patch = { ncShareLink: s.url, readUrl: '' };
+      set(patch);
       setShare({ k: 'done', created: s.created, expiration: s.expiration });
+      return patch;
     } catch (e) {
       setShare({ k: 'error', problem: problemOf(e) });
+      return null;
     }
   };
 

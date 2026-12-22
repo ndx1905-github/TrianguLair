@@ -124,10 +124,10 @@ test('settings: six sections on one screen, each opening its page (French too)',
   }
 });
 
-test('the recovery kit has one name, and this browser a French default name', async ({ page }) => {
+test('the recovery kit has one name, and this browser a French default name (browser and system)', async ({ page }) => {
   await page.goto(autostart('/settings/account?lang=fr'));
   await expect(page.getByTestId('settings-page-account')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('settings-page-account')).toContainText('Kit de récupération');
   await expect(page.getByTestId('settings-page-account')).not.toContainText('kit de secours');
-  await expect(page.getByTestId('settings-device-name')).toContainText('Navigateur web');
+  await expect(page.getByTestId('settings-device-name')).toContainText('Chrome sur Windows');
 });
