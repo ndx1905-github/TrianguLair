@@ -104,6 +104,7 @@ test('community map: create, add a place, follow by link, join, review', async (
   await expect(a.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
   await jump(a, 48.8594, 2.3624, 16);
   await a.getByTestId('open-add').click();
+  await a.getByTestId('add-place').click();
   await a.getByTestId(`candidate-${PLACE}`).click();
   await a.getByTestId(`add-where-${MAP}`).click();
   // Only what goes into the map: no status, price or sharing.
@@ -189,6 +190,7 @@ test('community map: an existing place of mine goes to the map; a second time it
   await expect(a.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
   await jump(a, 48.8594, 2.3624, 16);
   await a.getByTestId('open-add').click();
+  await a.getByTestId('add-place').click();
   await a.getByTestId(`candidate-${PLACE}`).click();
   await a.getByTestId('add-form').getByTestId('comment').fill('My own note.');
   await a.getByTestId('save-place').click();

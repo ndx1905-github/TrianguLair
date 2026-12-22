@@ -54,7 +54,7 @@ function textField(page: Page, layer: string): Promise<unknown> {
 const label = (lang: string) => ['coalesce', ['get', `name:${lang}`], ['get', 'name:latin'], ['get', 'name_int'], ['get', 'name:en'], ['get', 'name']];
 
 async function setLatin(page: Page, on: boolean, lang = 'en'): Promise<void> {
-  await page.goto(autostart(`/settings?lang=${lang}`));
+  await page.goto(autostart(`/settings/display?lang=${lang}`));
   const toggle = page.getByTestId('settings-map-latin');
   await expect(toggle).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('settings-map')).toContainText(lang === 'fr' ? 'Afficher les noms en alphabet latin' : 'Show names in the Latin alphabet');
@@ -70,7 +70,7 @@ test('the map’s names: the app’s language, else Latin, on every style; off: 
 
   // A remote style (loaded by address): its two forms become one, its house numbers stay.
   await page.route('https://tiles.openfreemap.org/styles/liberty', (r) => fulfillOpenFreeMap(r, false, LIBERTY));
-  await page.goto(autostart('/settings'));
+  await page.goto(autostart('/settings/display'));
   await page.getByTestId('settings-basemap').getByRole('radio', { name: 'Liberty' }).click();
   await openMap(page);
   await expect.poll(() => textField(page, 'label_city')).toEqual(label('en'));

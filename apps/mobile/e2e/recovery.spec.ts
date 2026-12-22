@@ -160,6 +160,7 @@ async function addPlace(page: Page, name: string, opts: { private?: boolean; com
   await expect(page.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
   await jump(page, 48.8594, 2.3624, 16);
   await page.getByTestId('open-add').click();
+  await page.getByTestId('add-place').click();
   await page.getByTestId(`candidate-${name}`).click();
   const form = page.getByTestId('add-form');
   await expect(form).toBeVisible();
@@ -362,7 +363,7 @@ async function checkRestored(p: Phone): Promise<void> {
   await addPlace(page, AFTER, { at: '/' });
   await sync(page, '/sync');
   // The kit is saved already: Settings says so and does not offer it again.
-  await page.goto('/settings');
+  await page.goto('/settings/account');
   await expect(page.getByTestId('settings-kit-saved')).toBeVisible();
   await expect(page.getByTestId('settings-kit')).toHaveCount(0);
   expect(p.errors).toEqual([]);

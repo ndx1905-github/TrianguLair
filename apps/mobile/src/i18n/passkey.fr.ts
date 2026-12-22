@@ -47,6 +47,6 @@ export const passkeyFr: Messages = {
   'passkey.signIn': 'Se connecter avec ma clé d’accès',
   'passkey.signIn.lead': 'Votre clé d’accès déverrouille la copie de vos clés gardée dans votre stockage. Sur un ordinateur, le navigateur peut aussi afficher un QR code pour utiliser la clé d’accès de votre téléphone.',
   'passkey.signIn.address': 'Adresse de lecture du stockage',
-  'passkey.signIn.addressHelp': 'Elle figure dans votre kit de secours.',
+  'passkey.signIn.addressHelp': 'Elle figure dans votre kit de récupération.',
   'passkey.signIn.go': 'Utiliser ma clé d’accès',
 };

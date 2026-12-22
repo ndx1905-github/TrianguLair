@@ -1,7 +1,8 @@
 /**
  * Under the map's filter bar: the note about my storage when there is something to say ("Offline ·
  * 3 changes pending", "Your storage hasn't responded since yesterday", "Reconnect your storage"),
- * the What's new button with its badge, and the What's new highlight once "See on the map" was used.
+ * and the What's new highlight once "See on the map" was used. What's new itself is a tab
+ * (nav/TabBar.tsx), with its badge.
  */
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -13,20 +14,17 @@ import { useAppState } from '../state/AppState';
 import { noteText } from './noteText';
 import { noteHref, ownNote } from './problems';
 import { useMaybeSync } from './SyncProvider';
-import { useFollowed } from './FriendsPicker';
 
 export function SyncBar() {
   const c = useUiColors();
   const { t, locale } = useI18n();
   const router = useRouter();
   const sync = useMaybeSync();
-  const followed = useFollowed();
   const { highlight, setHighlight } = useAppState();
   const snap = sync?.snapshot ?? null;
   if (!snap) return null;
   const note = ownNote(snap.status, snap.publishes);
-  const showNews = followed.length > 0 || snap.friends.length > 0 || snap.unseen > 0 || snap.ownNews > 0;
-  if (!note && !showNews && !highlight) return null;
+  if (!note && !highlight) return null;
   const toneBg = note?.tone === 'error' ? c.warningBg : note?.tone === 'warning' ? c.warningBg : c.surface;
   const toneBorder = note?.tone === 'error' ? c.danger : note?.tone === 'warning' ? c.warning : c.border;
 
@@ -46,26 +44,6 @@ export function SyncBar() {
           <Text style={{ color: c.accent, fontSize: 14, fontWeight: '700' }} maxFontSizeMultiplier={2}>
             {note.action === 'storage' ? t('sync.note.fix') : t('sync.note.open')}
           </Text>
-        </Pressable>
-      )}
-      {showNews && (
-        <Pressable
-          onPress={() => router.push('/whatsnew')}
-          style={[styles.news, { backgroundColor: c.surface, borderColor: c.border, shadowColor: c.shadow }]}
-          accessibilityRole="button"
-          accessibilityLabel={t('wn.openA11y', { count: snap.unseen })}
-          testID="open-whatsnew"
-        >
-          <Text style={{ color: c.text, fontSize: 14, fontWeight: '700' }} maxFontSizeMultiplier={2}>
-            {t('wn.open')}
-          </Text>
-          {snap.unseen > 0 && (
-            <View style={[styles.badge, { backgroundColor: c.accent }]} testID="whatsnew-badge">
-              <Text style={styles.badgeText} maxFontSizeMultiplier={1.4}>
-                {snap.unseen > 99 ? '99+' : String(snap.unseen)}
-              </Text>
-            </View>
-          )}
         </Pressable>
       )}
       {highlight && (
@@ -99,19 +77,4 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     elevation: 3,
   },
-  news: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    minHeight: 40,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
-  },
-  badge: { minWidth: 22, minHeight: 22, borderRadius: 11, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
-  badgeText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
 });

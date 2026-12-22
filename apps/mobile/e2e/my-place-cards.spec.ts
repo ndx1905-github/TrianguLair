@@ -12,7 +12,7 @@ test('a What\'s new entry about my place opens my place\'s card, never "Add to m
   await openMap(page);
   await expect(page.getByTestId('closure-notice')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('closure-notice-later').click();
-  await page.getByTestId('open-whatsnew').click();
+  await page.getByTestId('tab-whatsnew').click();
   await page.getByTestId('whatsnew-item-closure').click();
   const card = page.getByTestId('place-card').filter({ visible: true });
   await expect(card).toContainText('Chez Paulette');
@@ -35,29 +35,24 @@ test('a place of the base map that is already one of my places opens my card ("I
 });
 
 for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 667 }]) {
-  test(`iPhone ${vp.width}×${vp.height}, dark: the floating buttons never cover What's new, a sheet open or not`, async ({ page }) => {
+  test(`iPhone ${vp.width}×${vp.height}, dark: stacked notices never hide or cover locate and +, a sheet open or not`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.setViewportSize(vp);
     await openMap(page);
+    // Several notices at once (closure check, examples, fixtures…) stack in the slot under the search bar.
     await expect(page.getByTestId('closure-notice')).toBeVisible({ timeout: 30_000 });
-    await page.getByTestId('closure-notice-later').click();
-    const news = page.getByTestId('open-whatsnew').filter({ visible: true });
-    await expect(news).toBeVisible();
-    const controls = ['locate-me', 'open-list', 'open-add', 'open-new-zone', 'open-lists'];
+    const banners = page.getByTestId('map-banners').filter({ visible: true });
+    const tabs = page.getByTestId('tab-bar');
     const check = async () => {
-      for (const id of controls) {
+      for (const id of ['locate-me', 'open-add']) {
         const el = page.getByTestId(id).filter({ visible: true }).first();
-        if ((await el.count()) === 0) continue;
-        const shown = await el.evaluate((n) => {
-          for (let e: Element | null = n; e; e = e.parentElement) if (getComputedStyle(e).opacity === '0') return false;
-          return true;
-        });
-        if (shown) expect(await overlap(el, news), `${id} over What's new`).toBe(false);
+        await expect(el, `${id} shown`).toBeVisible();
+        expect(await overlap(el, banners), `${id} under the notices`).toBe(false);
+        expect(await overlap(el, tabs), `${id} under the tab bar`).toBe(false);
       }
     };
     await check();
-    // A place sheet open: the buttons rise above it, still clear of What's new.
-    await page.getByTestId('filter-toggle').filter({ visible: true }).click();
+    // A place sheet open: the buttons rise above it, the notices scroll in less room.
     await page.locator('[data-pin-id]').first().click({ force: true });
     await expect(page.getByTestId('place-card').filter({ visible: true })).toBeVisible();
     await page.waitForTimeout(500); // the sheet's slide-in

@@ -223,7 +223,7 @@ test('settings: my Ollama server is kept on this device, and tested', async ({ p
     const body = path === '/api/show' ? { capabilities: ['completion', 'thinking'] } : { models: [{ name: 'llama3.2:3b' }] };
     return r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(body) });
   });
-  await page.goto(autostart('/settings'));
+  await page.goto(autostart('/settings/translation'));
   const s = page.getByTestId('settings-translation');
   await expect(s).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('settings-ollama-origins')).toContainText('OLLAMA_ORIGINS=http://127.0.0.1:');

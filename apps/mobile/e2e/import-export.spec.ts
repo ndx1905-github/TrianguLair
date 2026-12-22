@@ -11,7 +11,7 @@ const PINDROP = path.join(__dirname, '../../../packages/import/test/fixtures/pin
 const PINDROP_CUT = path.join(__dirname, '../../../packages/import/test/fixtures/pindrop/invalid.json');
 
 async function openImport(page: Page): Promise<void> {
-  await page.getByTestId('open-list').click();
+  await page.getByTestId('tab-places').click();
   await page.getByTestId('open-import').click();
   await expect(page.getByTestId('import-pick')).toBeVisible();
 }
@@ -195,7 +195,7 @@ test('import a Mapstr ZIP: counts, tags matched, status, comment, date; a second
   await page.getByTestId('back').filter({ visible: true }).click();
   await expect(page.getByTestId('list-search')).toBeVisible();
   await page.getByTestId('back').filter({ visible: true }).click();
-  await page.getByTestId('open-whatsnew').click();
+  await page.getByTestId('tab-whatsnew').click();
   const news = page.getByTestId('whatsnew-item-closureImport');
   await expect(news).toHaveCount(1).catch(async (e: unknown) => {
     await diagnose(page, 'no grouped import entry in What’s new');

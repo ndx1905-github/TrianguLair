@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BBox } from '@triangulair/data';
 
 import { ClosureNotice } from '../components/ClosureNotice';
-import { floatingMode } from '../places/floatingLayout';
+import { bannerSlotMaxHeight } from '../places/floatingLayout';
+import { AddButton, AddMenu } from '../nav/AddMenu';
 import { FilterBar } from '../components/FilterBar';
 import { MapSearch } from '../components/MapSearch';
 import Map from '../components/map/Map';
@@ -25,8 +26,8 @@ import { getSetting, setSetting } from '../data/deviceSettings';
 import { useReadyIdentity } from '../identity/IdentityProvider';
 import { ProtectCard } from '../identity/ProtectCard';
 import { GuestKitBanner } from '../hosted/GuestKitBanner';
-import { isMemoryOnly } from '../session/memoryOnly';
 import { protectState } from '../identity/protect';
+import { isMemoryOnly } from '../session/memoryOnly';
 import { useTags, useViewportFacts } from '../data/usePlaces';
 import { usePrunedFilter } from '../filters/usePrunedFilter';
 import { useLayout } from '../hooks/useLayout';
@@ -38,7 +39,6 @@ import { clusterPins, expansionZoom } from '../places/clustering';
 import { EMPTY_FILTER, expandTagSelection, isFilterActive, matchPlace, shownOnMap, summarize } from '../places/filters';
 import { useClosureCheck } from '../closure/useClosureCheck';
 import { useAppState } from '../state/AppState';
-import { MapShortcuts } from '../zones/MapShortcuts';
 import { useZonePlaces } from '../zones/useZonePlaces';
 import { zoneShapes } from '../zones/zoneLayer';
 import { SyncBar } from '../sync/SyncBar';
@@ -80,6 +80,7 @@ function MapScreen() {
   const { repo, persistence, version } = useData();
   const identity = useReadyIdentity();
   const [snoozedAt, setSnoozedAt] = useState(() => Number(getSetting('protect-snoozed')) || null);
+  const [addOpen, setAddOpen] = useState(false);
   const [hintAdd, setHintAdd] = useState(() => getSetting('hint-add') !== 'seen');
   const dismissHint = () => {
     setSetting('hint-add', 'seen');
@@ -107,11 +108,11 @@ function MapScreen() {
   // The buttons sit above the attribution, which wraps with large text.
   const [attribHeight, setAttribHeight] = useState(18);
   const actionsBottom = Math.max(sheetCover, insets.bottom) + 6 + attribHeight + 4;
-  // The floating buttons never cover What's new and the notices under the filter bar
-  // (places/floatingLayout.ts): measured heights of the top stack and of the buttons in full.
-  const [topBottom, setTopBottom] = useState(0);
-  const [actionsFull, setActionsFull] = useState(0);
-  const floating = floatingMode({ windowHeight: height, topBottom, actionsBottom, fullHeight: actionsFull });
+  // The banners under the search bar never push locate and + away (places/floatingLayout.ts): the
+  // slot is capped to the room left above them, and scrolls past that.
+  const [screenHeight, setScreenHeight] = useState(height);
+  const [slotTop, setSlotTop] = useState(0);
+  const bannerMax = bannerSlotMaxHeight({ screenHeight, slotTop, actionsBottom });
   const [camera, setCamera] = useState<CameraTarget | null>(null);
 
   // Initial camera: the last visible area, or one fitting all my places (computed once).
@@ -221,6 +222,7 @@ function MapScreen() {
   };
 
   const myPlaces = useMemo(() => repo.queryPlaces({ source: 'mine', limit: 5000 }).length, [repo, version]);
+  // The "Protect your places" card (its reminder dot is on the Settings tab: nav/TabBar.tsx).
   const protect = protectState({
     kitSaved: !identity.kitPending,
     myPlaces,
@@ -237,14 +239,22 @@ function MapScreen() {
   );
   const locate = useLocate(centerOn);
 
-  const openAdd = () => {
+  const toggleAdd = () => {
     if (hintAdd) dismissHint();
+    setAddOpen((o) => !o);
+  };
+  const openAdd = () => {
+    setAddOpen(false);
     const center = region?.center ?? initial.center;
     router.push({ pathname: '/add', params: { lat: String(center.lat), lon: String(center.lon) } });
   };
+  const openZone = () => {
+    setAddOpen(false);
+    router.push('/zone/new');
+  };
 
   return (
-    <View style={[styles.root, { backgroundColor: c.background }]}>
+    <View style={[styles.root, { backgroundColor: c.background }]} onLayout={(e) => setScreenHeight(e.nativeEvent.layout.height)}>
       <Map
         baseMap={baseMap}
         center={initial.center}
@@ -269,7 +279,7 @@ function MapScreen() {
         onShapePress={setSelectedId}
       />
 
-      <View style={[styles.top, { paddingTop: insets.top + 8 }]} pointerEvents="box-none" onLayout={(e) => setTopBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}>
+      <View style={[styles.top, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
         {searchOpen ? (
           <MapSearch region={region} onClose={() => setSearchOpen(false)} onPickMine={onSearchMine} onPickAround={onSearchAround} />
         ) : (
@@ -281,12 +291,25 @@ function MapScreen() {
           onOpenChange={onBarOpenChange}
           tags={tags}
           onManageTags={() => router.push('/tags')}
-          onSettings={() => router.push('/settings')}
-          settingsBadge={protect !== 'none'}
           maxHeight={Math.max(200, Math.round(height * (wide ? 0.6 : 0.5)))}
           onSearch={() => setSearchOpen(true)}
         />
         )}
+        {/*
+          Banner slot: every notice of the map stacks here, under the search bar, newest concerns
+          first (friend requests and other prompts go at the top of this slot). Capped to the room
+          above locate and +, it scrolls when there are many: the buttons always stay.
+        */}
+        <ScrollView
+          style={{ maxHeight: bannerMax, flexGrow: 0 }}
+          contentContainerStyle={{ paddingBottom: 2 }}
+          onLayout={(e) => setSlotTop(e.nativeEvent.layout.y)}
+          pointerEvents="box-none"
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          accessibilityLabel={t('mapbar.banners')}
+          testID="map-banners"
+        >
         {closure.notice && (
           <View style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }}>
             <ClosureNotice
@@ -334,6 +357,7 @@ function MapScreen() {
             </Banner>
           </View>
         )}
+        </ScrollView>
       </View>
 
       <View
@@ -346,42 +370,24 @@ function MapScreen() {
             right: insets.right + gutter + (wide && selectedId ? sheetWidth + gutter : 0),
           },
         ]}
-        pointerEvents={floating === 'hidden' ? 'none' : 'box-none'}
-        onLayout={(e) => {
-          if (floating === 'full') setActionsFull(e.nativeEvent.layout.height);
-        }}
-        {...(floating === 'hidden' ? { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' as const } : {})}
+        pointerEvents="box-none"
         testID="map-actions"
       >
-        <View style={[floating === 'full' ? styles.leftColumn : styles.leftRow, floating === 'hidden' && styles.gone]} pointerEvents="box-none">
-          <LocateButton busy={locate.busy} onPress={() => void locate.run()} />
-          <Pressable
-            onPress={() => router.push('/list')}
-            style={[styles.listButton, { backgroundColor: c.surface, borderColor: c.border, shadowColor: c.shadow }]}
-            accessibilityRole="button"
-            accessibilityLabel={t('nav.listA11y')}
-            testID="open-list"
-          >
-            <Text style={[styles.listText, { color: c.text }]} maxFontSizeMultiplier={2}>
-              ☰ {t('nav.list')}
-            </Text>
-          </Pressable>
-        </View>
-        {floating === 'full' && <MapShortcuts />}
-        <Pressable
-          onPress={openAdd}
-          style={[styles.fab, { backgroundColor: c.accent, shadowColor: c.shadow }, floating === 'hidden' && styles.gone]}
-          accessibilityRole="button"
-          accessibilityLabel={t('nav.addA11y')}
-          testID="open-add"
-        >
-          <Text style={styles.fabText} maxFontSizeMultiplier={1.4}>
-            +
-          </Text>
-        </Pressable>
+        <LocateButton busy={locate.busy} onPress={() => void locate.run()} />
+        <AddButton open={addOpen} onPress={toggleAdd} />
       </View>
 
-      {hintAdd && !selectedId && (
+      {addOpen && (
+        <AddMenu
+          bottom={actionsBottom + 58 + 10}
+          right={insets.right + gutter + (wide && selectedId ? sheetWidth + gutter : 0)}
+          onClose={() => setAddOpen(false)}
+          onPlace={openAdd}
+          onZone={openZone}
+        />
+      )}
+
+      {hintAdd && !selectedId && !addOpen && (
         <View
           style={[styles.hint, { bottom: actionsBottom + 70, right: insets.right + gutter, backgroundColor: c.text, shadowColor: c.shadow }]}
           testID="hint-add"
@@ -418,33 +424,6 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   top: { position: 'absolute', top: 0, left: 0, right: 0 },
   actions: { position: 'absolute', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
-  listButton: {
-    minHeight: 44,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    justifyContent: 'center',
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 4,
-  },
-  listText: { fontSize: 15, fontWeight: '700' },
-  leftColumn: { alignItems: 'flex-start', gap: 10 },
-  leftRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  gone: { opacity: 0 },
-  fab: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 6,
-  },
   hint: {
     position: 'absolute',
     maxWidth: 280,
@@ -470,5 +449,4 @@ const styles = StyleSheet.create({
     borderLeftColor: 'transparent',
     borderRightColor: 'transparent',
   },
-  fabText: { color: '#FFFFFF', fontSize: 32, fontWeight: '400', marginTop: -2 },
 });

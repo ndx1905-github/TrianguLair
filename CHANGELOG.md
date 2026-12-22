@@ -7,6 +7,12 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **New navigation: a bottom tab bar** (web, installed web app and native apps): Map, Places (the list of my places, formerly "List"), Friends & lists (my friends, community maps and my shared lists, formerly "Lists"), What's new (with its unseen count) and Settings (French: Carte, Lieux, Amis et listes, Nouveautés, Réglages). The bar sits above the iPhone home indicator. Addresses are unchanged (`/list`, `/lists`, `/whatsnew`, `/settings`); the tab screens no longer have a Back button.
+- **Uncluttered map**: at the top, one search field ("Search") with a "Filters" button ("Filters (2)" when filters are on); at the bottom, locate and "+". "+" offers "Add a place" or "Draw a zone" (the Zone button moved there). The filters start closed and their empty sections are hidden. The theme button left the map (Settings › Map & display). The List, Lists, Settings and What's new buttons became tabs.
+- **Notices never hide the map's buttons**: notices stack in a slot under the search field, capped to the room left above locate and "+" (it scrolls past that). Fixed: "+" and "List" could disappear when several notices were shown.
+- **Settings in six sections** on one screen: My account (name, recovery kit, passkeys, devices, app lock), Storage, Sharing & friends, Map & display (theme, language, detailed form, base map, photos), Translation and Advanced (import and export, spreadsheet, tags, OpenStreetMap, trash, this device's keys, lock without sync, version). Nothing was removed; a line at the top reminds to save the recovery kit (the dot moved to the Settings tab).
+- **One name for the recovery kit** in French ("kit de récupération", no more "kit de secours"); a new device's default name follows the app language (French: "Navigateur web", "Téléphone (web)").
+
 ## [0.9.0-beta.43] - 2026-12-23
 
 Fix: a restore (12 words or passkey) could come back without storage access when an earlier vault write was lost.
