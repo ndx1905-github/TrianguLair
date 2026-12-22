@@ -22,6 +22,7 @@ import { deviceName } from '../../devices/local';
 import { ToggleRow } from '../../firstLaunch/ToggleRow';
 import { GuideCard } from './lost';
 import { WordsField } from '../../devices/ui';
+import { wordsFromText } from '../../devices/words';
 import { useUiColors } from '../../hooks/useUiColors';
 import { useI18n } from '../../i18n';
 import { useIdentity, useReadyIdentity } from '../../identity/IdentityProvider';
@@ -88,7 +89,7 @@ function IdentityScreen() {
             ))}
             <ToggleRow label={t('idmove.access.done')} value={accessChanged} onChange={setAccessChanged} testID="idmove-access-done" />
           </Section>
-          <WordsField label={t('idmove.words')} value={phrase} onChange={setPhrase} testID="idmove-phrase" error={error === 'wrong'} />
+          <WordsField label={t('idmove.words')} value={phrase} onChange={setPhrase} testID="idmove-phrase" words error={error === 'wrong'} />
           {error && <Banner tone="warning" testID="idmove-error">{t(error === 'wrong' ? 'idmove.wrong' : 'idmove.failed')}</Banner>}
           {busy ? (
             <View style={styles.row}>
@@ -96,7 +97,7 @@ function IdentityScreen() {
               <Muted>{t('idmove.working')}</Muted>
             </View>
           ) : (
-            <Button kind="danger" label={t('idmove.go')} onPress={() => void go()} disabled={!accessChanged || phrase.trim().split(/\s+/).length !== 12} testID="idmove-go" />
+            <Button kind="danger" label={t('idmove.go')} onPress={() => void go()} disabled={!accessChanged || wordsFromText(phrase).length !== 12} testID="idmove-go" />
           )}
         </>
       )}

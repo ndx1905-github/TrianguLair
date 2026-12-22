@@ -225,6 +225,9 @@ test('a second device by link + code, then declared lost: wiped at its next sync
   const deviceLink = (await a.getByTestId('add-link-link').textContent())!;
   const code = (await a.getByTestId('add-code-text').textContent())!;
   expect(code.split(' ')).toHaveLength(6);
+  // The words on one line, no numbers to copy along, and a button that copies them plainly.
+  await expect(a.getByTestId('add-code')).not.toContainText('1.');
+  await expect(a.getByTestId('add-code-copy')).toBeVisible();
   await shot(a, 'phone-add-link.png');
 
   // The new device: first launch, "I already have TrianguLair on another device", link + code.
@@ -245,7 +248,9 @@ test('a second device by link + code, then declared lost: wiped at its next sync
   await t2.getByTestId('device-code').fill('abandon ability able about above absent');
   await t2.getByTestId('device-link-open').click();
   await expect(t2.getByTestId('device-link-error')).toContainText('does not match', { timeout: 60_000 });
-  await t2.getByTestId('device-code').fill(code);
+  // The code pasted as a numbered list (one word per line, capitals) becomes the plain words.
+  await t2.getByTestId('device-code').fill(code.split(' ').map((w, i) => `${i + 1}. ${i % 2 ? w.toUpperCase() : w}`).join('\n'));
+  await expect(t2.getByTestId('device-code')).toHaveValue(code);
   await t2.getByTestId('device-link-open').click();
   await expect(t2.getByTestId('device-fingerprint')).toBeVisible({ timeout: 60_000 });
   const fingerprint = (await t2.getByTestId('device-fingerprint').textContent())!.trim();
@@ -400,6 +405,18 @@ test('a second device by link + code, then declared lost: wiped at its next sync
   await anna.ctx.close();
   await ben.ctx.close();
   await tablet.ctx.close();
+});
+
+test('the 6-word code pasted as a numbered list fills the code field with the plain words', async ({ browser }) => {
+  const { ctx, page, errors } = await context(browser);
+  await page.goto('/welcome/device?way=link');
+  const words = ['abandon', 'ability', 'able', 'about', 'above', 'absent'];
+  await page.getByTestId('device-code').fill(words.map((w, i) => `${i + 1}. ${i % 2 ? w.toUpperCase() : w}`).join('\n'));
+  await expect(page.getByTestId('device-code')).toHaveValue(words.join(' '));
+  await page.getByTestId('device-code').fill(`• ${words.slice(0, 3).join(', ')}\n- ${words.slice(3).join('  ')}`);
+  await expect(page.getByTestId('device-code')).toHaveValue(words.join(' '));
+  expect(errors).toEqual([]);
+  await ctx.close();
 });
 
 test('French tablet: QR code on both sides, dark welcome', async ({ browser }) => {

@@ -109,6 +109,8 @@ export const devicesEn: Messages = {
   'add.link.start': 'Create the link',
   'add.link.message': 'Add my device to TrianguLair: {link}',
   'add.link.code': 'Code to type on the new device',
+  'add.link.copyCode': 'Copy the code',
+  'add.link.codeCopied': 'Code copied',
   'add.link.expires': { one: 'Expires in {count} minute', other: 'Expires in {count} minutes' },
   'add.link.waiting': 'Waiting for the new device…',
   'add.done': '“{name}” was added. It syncs your places now.',
