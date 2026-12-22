@@ -23,6 +23,7 @@ import { nextcloudFr } from './nextcloud.fr';
 import { ncKeysFr } from './ncKeys.fr';
 import { communityFr } from './community.fr';
 import { passkeyFr } from './passkey.fr';
+import { onboardingFr } from './onboarding.fr';
 
 /** Français. */
 export const fr: Messages = {
@@ -59,6 +60,7 @@ export const fr: Messages = {
   // Community maps, kept in their own file.
   ...communityFr,
   ...passkeyFr,
+  ...onboardingFr,
 
   'common.back': 'Retour',
   'common.cancel': 'Annuler',

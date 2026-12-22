@@ -6,6 +6,8 @@
 import { Platform } from 'react-native';
 
 import { getSetting, setSetting } from '../data/deviceSettings';
+import { webDeviceName } from '../firstLaunch/names';
+import { currentT } from '../i18n';
 import { nextClockMark, parseClockMark, parseStaleSync, type ClockMark, type StaleSyncSettings } from '../identity/lock';
 
 export const DEVICE_NAME_KEY = 'device-name';
@@ -13,12 +15,11 @@ export const MOVED_FROM_KEY = 'identity-moved-from';
 export const STALE_SYNC_KEY = 'stale-sync';
 export const CLOCK_MARK_KEY = 'clock-mark';
 
-/** A first guess for this device's name (the user can rename it in Settings › Devices). */
+/** A first guess for this device's name, in the app's language (the user can rename it in Settings › Devices). */
 export function defaultDeviceName(): string {
   if (Platform.OS === 'ios') return (Platform as { isPad?: boolean }).isPad ? 'iPad' : 'iPhone';
   if (Platform.OS === 'android') return 'Android';
-  if (typeof navigator !== 'undefined' && /Mobi/i.test(navigator.userAgent ?? '')) return 'Phone (web)';
-  return 'Web browser';
+  return webDeviceName(typeof navigator !== 'undefined' ? (navigator.userAgent ?? '') : '', currentT());
 }
 
 export function deviceName(): string {

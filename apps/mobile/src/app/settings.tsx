@@ -11,6 +11,7 @@ import { DataGate } from '../components/DataGate';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Banner, Button, SectionTitle, Segmented } from '../components/ui';
 import { CodeFields, codeProblem, type CodeDraft } from '../firstLaunch/CodeFields';
+import { ImportSettingsSection } from '../firstLaunch/ImportOffer';
 import { ProfileFields } from '../firstLaunch/ProfileFields';
 import { ToggleRow } from '../firstLaunch/ToggleRow';
 import { useLayout } from '../hooks/useLayout';
@@ -168,6 +169,8 @@ function SettingsScreen() {
             <Muted>{t('sync.settingsHelp')}</Muted>
             <Button kind="secondary" label={t('sync.settingsRow')} onPress={() => router.push('/sync')} testID="settings-sync" />
           </Section>
+
+          <ImportSettingsSection />
 
           {NEXTCLOUD_BUILD && <NcKeysSection />}
 

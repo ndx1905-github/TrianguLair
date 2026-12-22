@@ -37,28 +37,13 @@ export const firstLaunchEn: Messages = {
   'linkOrigin.save': 'Save the address',
   'linkOrigin.saved': 'Saved: your next links use this address. Links already sent keep theirs.',
 
-  'lockStep.title': 'Lock the app',
-  'lockStep.noScreenLock': 'Your phone has no screen lock. Choose a code to open TrianguLair, so whoever picks up your phone does not see your places.',
-  'lockStep.withScreenLock': 'Also ask for {method} to open TrianguLair?',
-  'lockStep.methodBiometric': 'Face ID or your fingerprint',
-  'lockStep.methodPasscode': 'your phone’s code',
-  'lockStep.web': 'In the web version, you can lock the app with a code of your own.',
-  'lockStep.enable': 'Lock TrianguLair',
   'lockStep.code': 'App code (4 to 12 digits)',
   'lockStep.codeAgain': 'The same code again',
   'lockStep.mismatch': 'The two codes are different.',
   'lockStep.invalid': 'Use 4 to 12 digits.',
-  'lockStep.later': 'You can change this in Settings.',
 
-  'location.title': 'Your location',
-  'location.lead': 'To center the map where you are. Your location stays on this device: it is never sent.',
-  'location.allow': 'Use my location',
-  'location.denied': 'Location is off. You can turn it on later in the phone’s settings.',
 
-  'importStep.title': 'Bring your places?',
   'importStep.lead': 'From Google Takeout, Mapstr, a KML, GeoJSON or CSV file. You can also do it later from the list.',
-  'importStep.import': 'Import a file',
-  'importStep.later': 'Later',
   // Example places (src/data/demo.ts): only on request, local only, deleted in one tap.
   'importStep.examples': 'Show me with examples',
   'importStep.examplesHelp': 'Sample places in Paris, saved by an example friend. They stay on this device, are never shared, and you can delete them in one tap.',

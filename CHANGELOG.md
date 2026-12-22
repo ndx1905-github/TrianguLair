@@ -7,6 +7,14 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+Shorter first launch (UX audit, journeys A and C): first name, then "Where to keep your places?" with Nextcloud in one field, then the map; inside Nextcloud, one welcome screen.
+
+- **First launch: 3 screens to the map** (was 6): welcome, first name ("Step 1 of 2"), "Where to keep your places?" ("Step 2 of 2"), map. The app lock, location and import steps are gone: the lock stays in Settings, now off by default (a setting already saved is kept); the location is asked once on the first map view (the system prompt only, nothing shown if refused); import and the example places are offered under the empty list ("Import from Mapstr, Google…") and in Settings › Import places. A first launch left on a removed step is finished as it is.
+- **Nextcloud at account creation, in one field**: "Your Nextcloud address" (a bare domain is fine), "Connect", allow access on the Nextcloud page (Login Flow v2); the TrianguLair folder, its read-only public link, the connection test and the certificate then follow by themselves, with details only when something fails (a folder that already holds TrianguLair content, or a device without the master key, still asks). "Later (on this device only)" keeps the places local; "Other storage (advanced)" opens the full wizard. Settings › Storage shows the same Nextcloud field first when no storage is set, the other storages under "Other storage (advanced)"; the manual Nextcloud form makes the public link and runs the test right after Login Flow (no more three buttons in a row).
+- **Inside the Nextcloud app: 2 screens**: "Welcome, Camille" with the first name taken from the Nextcloud account (editable), "Your places are kept encrypted in Files › TrianguLair." and the keys note (administrator: on, changeable in Settings; another user: a switch, off unless chosen), then the map. The "Keys kept in Nextcloud" card no longer covers the map's buttons: it is not shown after this screen, and otherwise opens as a dialog.
+- **Device names in the app's language**: "Safari sur Mac", "Chrome on Android", "Navigateur web" instead of "Web browser".
+- Tests: unit (steps, the chained Nextcloud connection, names), end to end with a mocked Nextcloud (`e2e/ncmock.ts`: first launch, Settings › Storage) and the web app built for Nextcloud in the Nextcloud page's frame (`e2e/nc-embed.spec.ts`, new "nextcloud" Playwright project, on in CI).
+
 ## [0.9.0-beta.43] - 2026-12-23
 
 Fix: a restore (12 words or passkey) could come back without storage access when an earlier vault write was lost.

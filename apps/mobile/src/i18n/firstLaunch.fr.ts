@@ -37,28 +37,13 @@ export const firstLaunchFr: Messages = {
   'linkOrigin.save': 'Enregistrer l’adresse',
   'linkOrigin.saved': 'Enregistré : vos prochains liens utilisent cette adresse. Les liens déjà envoyés gardent la leur.',
 
-  'lockStep.title': 'Verrouiller l’app',
-  'lockStep.noScreenLock': 'Votre téléphone n’a pas de verrouillage d’écran. Choisissez un code pour ouvrir TrianguLair, pour que personne ne voie vos lieux s’il prend votre téléphone.',
-  'lockStep.withScreenLock': 'Demander aussi {method} pour ouvrir TrianguLair ?',
-  'lockStep.methodBiometric': 'Face ID ou votre empreinte',
-  'lockStep.methodPasscode': 'le code de votre téléphone',
-  'lockStep.web': 'Dans la version web, vous pouvez verrouiller l’app avec un code à vous.',
-  'lockStep.enable': 'Verrouiller TrianguLair',
   'lockStep.code': 'Code de l’app (4 à 12 chiffres)',
   'lockStep.codeAgain': 'Le même code une seconde fois',
   'lockStep.mismatch': 'Les deux codes sont différents.',
   'lockStep.invalid': 'Utilisez 4 à 12 chiffres.',
-  'lockStep.later': 'Vous pourrez changer cela dans les réglages.',
 
-  'location.title': 'Votre position',
-  'location.lead': 'Pour centrer la carte là où vous êtes. Votre position reste sur cet appareil : elle n’est jamais envoyée.',
-  'location.allow': 'Utiliser ma position',
-  'location.denied': 'La localisation est désactivée. Vous pourrez l’activer plus tard dans les réglages du téléphone.',
 
-  'importStep.title': 'Apporter vos lieux ?',
   'importStep.lead': 'Depuis Google Takeout, Mapstr, un fichier KML, GeoJSON ou CSV. Vous pourrez aussi le faire plus tard depuis la liste.',
-  'importStep.import': 'Importer un fichier',
-  'importStep.later': 'Plus tard',
   // Example places (src/data/demo.ts): only on request, local only, deleted in one tap.
   'importStep.examples': 'Me montrer avec des exemples',
   'importStep.examplesHelp': 'Des lieux d’exemple à Paris, enregistrés par une amie d’exemple. Ils restent sur cet appareil, ne sont jamais partagés, et se suppriment en un geste.',

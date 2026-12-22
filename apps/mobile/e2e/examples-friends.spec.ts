@@ -4,34 +4,31 @@
  * The fixture build seeds the former demo data (my saves of sample places and the example friend
  * Léa), like a phone that installed the beta: it must get "Delete the example places". With
  * `?demoSeed=0` it is a real user's first launch instead: nothing seeded, and "Show me with
- * examples" on the last step adds the examples, local only (unit tests in src/data/data.test.ts).
+ * examples" under the empty list adds the examples, local only (unit tests in src/data/data.test.ts).
  */
 import type { Page } from '@playwright/test';
 
 import { autostart, collapseFilters, expect, jump, pinIds, test } from './helpers';
 
-/** A real user's first launch, up to the import step. */
+/** A real user's first launch, storage "later", up to the map. */
 async function firstLaunch(page: Page): Promise<void> {
   await page.goto('/?demoSeed=0');
   await page.getByTestId('welcome-start').click({ timeout: 30_000 });
   await page.getByTestId('profile-name').fill('Sam');
   await page.getByTestId('profile-continue').click();
-  await page.getByTestId('lock-skip').click();
-  await page.getByTestId('location-skip').click();
-  await expect(page.getByTestId('welcome-import')).toBeVisible();
+  await page.getByTestId('storage-step-later').click();
+  await expect(page.getByTestId('open-add')).toBeVisible();
 }
 
 test('a real first launch: no example place unless asked', async ({ page }) => {
   await firstLaunch(page);
-  await expect(page.getByTestId('import-examples')).toHaveText('Show me with examples');
-  await page.getByTestId('import-later').click();
-  await expect(page.getByTestId('open-add')).toBeVisible();
   await expect(page.getByTestId('examples-banner')).toHaveCount(0);
   await expect(page.locator('[data-pin-id]')).toHaveCount(0);
 
   // The list: empty, no banner; its header opens Friends, which explains how to invite.
   await page.getByTestId('open-list').click();
   await expect(page.getByTestId('place-list')).toContainText('No places yet');
+  await expect(page.getByTestId('empty-examples')).toHaveText('Show me with examples');
   await expect(page.getByTestId('examples-banner')).toHaveCount(0);
   await page.getByTestId('open-friends').click();
   await expect(page.getByTestId('contacts-screen')).toBeVisible();
@@ -43,13 +40,12 @@ test('a real first launch: no example place unless asked', async ({ page }) => {
 
 test('"Show me with examples": the example friend’s places, local only, deleted in one tap', async ({ page }) => {
   await firstLaunch(page);
-  await page.getByTestId('import-examples').click();
-  const banner = page.getByTestId('examples-banner');
-  await expect(banner).toContainText('These are example places: they stay on this device and are never shared.');
+  await page.getByTestId('open-list').click();
+  await page.getByTestId('empty-examples').click();
+  await expect(page.getByTestId('examples-banner').filter({ visible: true })).toContainText('These are example places: they stay on this device and are never shared.');
   await expect(page.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
 
   // They are the example friend's places, not mine: nothing to publish.
-  await page.getByTestId('open-list').click();
   await expect(page.getByTestId('row-Le Baron Rouge')).toContainText('Friends’ place');
   // The map stays mounted under the list: only the visible banner counts.
   const listBanner = page.getByTestId('examples-banner').filter({ visible: true });

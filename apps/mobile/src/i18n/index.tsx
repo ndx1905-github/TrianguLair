@@ -106,7 +106,15 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       }),
     [locale, chosen],
   );
+  active = value.t;
   return createElement(I18nContext.Provider, { value }, children);
+}
+
+let active: TFunction | null = null;
+
+/** The app's current translation, outside React (default names made by plain functions). */
+export function currentT(): TFunction {
+  return active ?? makeI18n(pickLocale([FORCED_LOCALE, urlLocale(), savedLocale(), ...deviceTags()])).t;
 }
 
 const fallback = makeI18n('en');

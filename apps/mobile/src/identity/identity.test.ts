@@ -214,8 +214,8 @@ describe('recovery kit', () => {
 });
 
 describe('app lock rules', () => {
-  it('is on by default only without a screen lock', () => {
-    expect(defaultLockSettings('none')).toMatchObject({ enabled: true, method: 'code' });
+  it('is off by default, with the method the phone allows', () => {
+    expect(defaultLockSettings('none')).toMatchObject({ enabled: false, method: 'code' });
     expect(defaultLockSettings('passcode')).toMatchObject({ enabled: false, method: 'device' });
     expect(defaultLockSettings('biometric')).toMatchObject({ enabled: false, method: 'device' });
     expect(defaultLockSettings('unknown')).toMatchObject({ enabled: false, method: 'code' });
