@@ -351,9 +351,11 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   await a.getByTestId('list-search').fill('Comptoir des Archives');
   await a.getByTestId(`row-${SHARED}`).click();
   await manageCard(a.getByTestId('place-card').filter({ visible: true }));
-  await a.getByTestId('place-card').filter({ visible: true }).getByTestId('status').getByRole('radio', { name: 'Tried' }).click();
+  // The simple form (default since the simple/detailed form): ♥ off = tried.
+  await a.getByTestId('place-card').filter({ visible: true }).getByTestId('favorite-toggle').click();
   await a.getByTestId('back').filter({ visible: true }).click();
-  await a.getByTestId('back').filter({ visible: true }).click();
+  // Places is a tab (no Back button): the Map tab.
+  await a.getByTestId('tab-map').click();
   await expect(a.getByTestId('sync-note-offline-pending')).toContainText('Offline · 1 change pending');
   const fold = a.getByTestId('filter-toggle').filter({ visible: true });
   if ((await fold.getAttribute('aria-expanded')) === 'true') await fold.click();
