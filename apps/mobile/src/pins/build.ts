@@ -69,6 +69,7 @@ export function buildPin(
     greyed,
     ...(facts.status === 'maybe_closed' ? { maybeClosed: true } : {}),
     ...(facts.mine && facts.saveStatus === 'to_try' ? { notTested: true } : {}),
+    ...(facts.mine && facts.saveStatus === 'favorite' ? { favorite: true } : {}),
     ...(colorOf && facts.friendIds?.length ? { dots: pinDots(facts.friendIds, colorOf) } : {}),
   };
 }

@@ -27,12 +27,45 @@ const CLOSED_BADGE =
   `<path d="M30.6 3.6L35.4 8.4M35.4 3.6L30.6 8.4" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/>`;
 
 /**
- * "Not tested yet" (my place): a small white disc with a dashed ring at the top left of the head,
- * clear of the "maybe closed" cross and of friends' dots (top right).
+ * My status on the pin (spec "Simple and detailed form"): "Not tested yet" (a "?") or "Favourite"
+ * (a heart), in one bubble at the top right of the head, about 40 % of its width. White with a dark
+ * ring and a dark mark in the light theme, inverted in the dark one: it reads on every tag colour
+ * and on both maps. The two states exclude each other; if both are set (old data), the heart.
+ * With the "maybe closed" cross (top right), the bubble moves to the top left.
  */
-const NOT_TESTED_BADGE =
-  `<g class="tl-not-tested"><circle cx="7" cy="6" r="5.4" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.3"/>` +
-  `<circle cx="7" cy="6" r="2.6" fill="none" stroke="#1F2937" stroke-width="1.2" stroke-dasharray="1.6 1.2"/></g>`;
+export type StatusBadge = 'favorite' | 'notTested';
+export const STATUS_BADGE = { r: 6.5, right: { cx: 33, cy: 6.8 }, left: { cx: 7, cy: 6.8 } } as const;
+
+export function statusBadgeOf(spec: Pick<PinSpec, 'favorite' | 'notTested'>): StatusBadge | null {
+  return spec.favorite ? 'favorite' : spec.notTested ? 'notTested' : null;
+}
+
+export function statusBadgeColors(dark: boolean): { fill: string; ring: string; mark: string } {
+  return dark ? { fill: ICON_HALO, ring: '#FFFFFF', mark: '#FFFFFF' } : { fill: '#FFFFFF', ring: ICON_HALO, mark: ICON_HALO };
+}
+
+/** The bubble's marks, in a 15 x 15 box centred on (7.5, 7.5). */
+function statusMarks(badge: StatusBadge, dark: boolean): string {
+  const c = statusBadgeColors(dark);
+  const mark =
+    badge === 'favorite'
+      ? `<path d="M7.5 11.1C5.3 9.6 4.1 8.4 4.1 6.9A1.85 1.85 0 0 1 7.5 5.75A1.85 1.85 0 0 1 10.9 6.9C10.9 8.4 9.7 9.6 7.5 11.1Z" fill="${c.mark}"/>`
+      : `<path d="M5.4 5.6A2.15 2.15 0 1 1 8.5 7.5C7.8 7.9 7.5 8.3 7.5 9" fill="none" stroke="${c.mark}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>` +
+        `<circle cx="7.5" cy="11" r="1" fill="${c.mark}"/>`;
+  return `<g class="tl-status tl-${badge === 'favorite' ? 'favorite' : 'not-tested'}"><circle cx="7.5" cy="7.5" r="${STATUS_BADGE.r}" fill="${c.fill}" stroke="${c.ring}" stroke-width="1.5"/>${mark}</g>`;
+}
+
+function statusBadgeOnPin(spec: PinSpec): string {
+  const badge = statusBadgeOf(spec);
+  if (!badge) return '';
+  const at = spec.maybeClosed ? STATUS_BADGE.left : STATUS_BADGE.right;
+  return `<g transform="translate(${at.cx - 7.5} ${at.cy - 7.5})">${statusMarks(badge, !!spec.dark)}</g>`;
+}
+
+/** The same bubble alone, `size` pixels wide (rows of the place list). */
+export function statusBadgeSvg(badge: StatusBadge, dark: boolean, size = 16): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 15 15">${statusMarks(badge, dark)}</svg>`;
+}
 
 export interface PinSpec {
   /** Tag colors in order (first = primary). */
@@ -45,8 +78,12 @@ export interface PinSpec {
   greyed?: boolean;
   /** Maybe closed: a small grey cross badge at the top right. */
   maybeClosed?: boolean;
-  /** My place, not tested yet: a small dashed badge at the top left. */
+  /** My place, not tested yet: a "?" bubble (statusBadgeOf). */
   notTested?: boolean;
+  /** My favourite: a heart bubble, same place and look as "not tested yet". */
+  favorite?: boolean;
+  /** Dark theme (the status bubble's colours). */
+  dark?: boolean;
   /** Friends shown who saved it: small dots in their colours at the head's top right. */
   dots?: PinDots | null;
 }
@@ -64,8 +101,10 @@ export interface PinLayout {
   scale: number;
 }
 
-export function pinLayout(spec: Pick<PinSpec, 'dots' | 'maybeClosed'>, scale = 1): PinLayout {
-  const dots = spec.dots && (spec.dots.colors.length > 0 || spec.dots.more > 0) ? dotLayout(spec.dots, { scale, maybeClosed: !!spec.maybeClosed }) : null;
+export function pinLayout(spec: Pick<PinSpec, 'dots' | 'maybeClosed' | 'notTested' | 'favorite'>, scale = 1): PinLayout {
+  // Friends' dots start below whatever takes the top right: the cross, else the status bubble.
+  const topRight = !!spec.maybeClosed || statusBadgeOf(spec) !== null;
+  const dots = spec.dots && (spec.dots.colors.length > 0 || spec.dots.more > 0) ? dotLayout(spec.dots, { scale, maybeClosed: topRight }) : null;
   const w = PIN_VIEWBOX.width + (dots?.padRight ?? 0);
   const h = PIN_VIEWBOX.height + (dots?.padTop ?? 0);
   const tipX = 20;
@@ -156,7 +195,7 @@ export function pinSvg(spec: PinSpec, size = { width: 40, height: 52 }): string 
     `<path d="${icon}" fill="#FFFFFF"/>` +
     `</g>` +
     (spec.maybeClosed ? CLOSED_BADGE : '') +
-    (spec.notTested ? NOT_TESTED_BADGE : '') +
+    statusBadgeOnPin(spec) +
     (layout.dots ? dotsSvg(layout.dots) : '') +
     `</g></svg>`
   );

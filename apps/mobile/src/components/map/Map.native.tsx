@@ -7,7 +7,7 @@ import { CAPTION_FONT, CAPTION_HEIGHT, CHIP_OUTLINE, CHIP_TEXT_COLOR, LABEL_TEXT
 import { PIN_VIEWBOX, pinLayout, pinScale, pinSvg } from '../../pins/pinSvg';
 import { dotsKey as dotsKeyOf } from '../../pins/dots';
 import { BADGE_VIEWBOX, badgeSvg } from '../../zones/badgeSvg';
-import { OUTLINE_LAYERS, SHAPE_LAYERS, SHAPES_SOURCE, shapesToGeoJSON } from '../../zones/shapes';
+import { OUTLINE_LAYERS, SHAPES_SOURCE, shapeBeforeId, shapeLayers, shapesToGeoJSON } from '../../zones/shapes';
 import { EDGE_TAP_RADIUS, resolveTap } from './tapPriority';
 import { BaseMapFallback, specKey, type BaseMapStyle, type StyleObject } from './baseMap';
 import { DEFAULT_LABELS, absolutizeStyle, localizeStyle, type LabelOptions } from './latinLabels';
@@ -141,11 +141,11 @@ const RANKED = new Set<string>([POI_DOT, POI_LABEL]);
 /** Ignore a map press right after a pin press (both can fire on some platforms). */
 const PIN_PRESS_GUARD_MS = 350;
 
-function PinMarker({ pin, selected, z, onPress }: { pin: MapPin; selected: boolean; z: number; onPress: (id: string) => void }) {
+function PinMarker({ pin, selected, z, dark, onPress }: { pin: MapPin; selected: boolean; z: number; dark: boolean; onPress: (id: string) => void }) {
   const scale = pinScale(pin, selected);
   const dotsKey = dotsKeyOf(pin.dots);
   const { xml, width, height, offset } = useMemo(() => {
-    const spec = { colors: pin.colors, iconPath: pin.iconPath, faded: pin.faded, greyed: pin.greyed, maybeClosed: !!pin.maybeClosed, notTested: !!pin.notTested, dots: pin.dots ?? null };
+    const spec = { colors: pin.colors, iconPath: pin.iconPath, faded: pin.faded, greyed: pin.greyed, maybeClosed: !!pin.maybeClosed, notTested: !!pin.notTested, favorite: !!pin.favorite, dark, dots: pin.dots ?? null };
     if (pin.badge) {
       const size = { width: BADGE_VIEWBOX.width * scale, height: BADGE_VIEWBOX.height * scale };
       return { xml: badgeSvg(spec, size), ...size, offset: [0, 0] as [number, number] };
@@ -155,7 +155,7 @@ function PinMarker({ pin, selected, z, onPress }: { pin: MapPin; selected: boole
     const layout = pinLayout(spec, scale);
     return { xml: pinSvg(spec, { width: PIN_VIEWBOX.width * scale, height: PIN_VIEWBOX.height * scale }), width: layout.width, height: layout.height, offset: layout.offset };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pin.colors, pin.iconPath, pin.faded, pin.greyed, pin.maybeClosed, pin.notTested, pin.badge, dotsKey, scale]);
+  }, [pin.colors, pin.iconPath, pin.faded, pin.greyed, pin.maybeClosed, pin.notTested, pin.favorite, dark, pin.badge, dotsKey, scale]);
   if (pin.chip) return <ChipMarker pin={pin} chip={pin.chip} selected={selected} z={z} onPress={onPress} />;
   // A caption over the head: the view grows upwards (and is wide enough for it), the tip stays on
   // the point.
@@ -495,9 +495,11 @@ export default function Map({
             handleTap(lat, lon, x, y, String(hit.properties!.id));
           }}
         >
-          {SHAPE_LAYERS.map((layer) => (
-            <Layer key={layer.id} {...(layer as LayerProps)} />
-          ))}
+          {shapeLayers(baseMap.dark).map((layer) => {
+            // The fill under the base map's names and places (a new layer when that changes).
+            const before = shapeBeforeId(layer.id, info?.firstSymbolId);
+            return <Layer key={`${layer.id}#${before ?? ''}`} {...(layer as LayerProps)} beforeId={before} />;
+          })}
         </GeoJSONSource>
         <Images images={GLYPH_IMAGES} />
         {overpassAmenities && <GeoJSONSource id={AMENITIES_SOURCE} data={amenities ?? { type: 'FeatureCollection', features: [] }} />}
@@ -508,7 +510,7 @@ export default function Map({
           m.kind === 'cluster' ? (
             <ClusterMarker key={`c:${m.cluster.id}`} cluster={m.cluster} z={m.z} onPress={handleClusterPress} />
           ) : (
-            <PinMarker key={`p:${m.pin.id}`} pin={m.pin} selected={m.selected} z={m.z} onPress={handlePinPress} />
+            <PinMarker key={`p:${m.pin.id}`} pin={m.pin} selected={m.selected} z={m.z} dark={baseMap.dark} onPress={handlePinPress} />
           ),
         )}
       </MLMap>

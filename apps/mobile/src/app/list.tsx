@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { SvgXml } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { PlaceHit } from '@triangulair/data';
 
@@ -24,8 +25,9 @@ import { INITIAL_CENTER } from '../config';
 import { useData } from '../data/DataProvider';
 import { useFactsLookup, useTags } from '../data/usePlaces';
 import { useLayout } from '../hooks/useLayout';
-import { useUiColors } from '../hooks/useUiColors';
+import { useIsDark, useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
+import { statusBadgeOf, statusBadgeSvg } from '../pins/pinSvg';
 import { categoryLabel, formatDistance } from '../places/card';
 import { expandTagSelection, isFilterActive, matchPlace, summarize, type Match } from '../places/filters';
 import { listQuery, type ListSort } from '../places/list';
@@ -42,6 +44,7 @@ interface Row {
 
 function ListScreen() {
   const c = useUiColors();
+  const dark = useIsDark();
   const tr = useI18n();
   const { t } = tr;
   const router = useRouter();
@@ -110,6 +113,7 @@ function ListScreen() {
     const statusText = hit.mine?.status ? t(`status.${hit.mine.status}`) : null;
     const dist = formatDistance(hit.distanceM, tr);
     const ticked = !!picked?.has(hit.id);
+    const badge = facts.mine ? statusBadgeOf({ favorite: facts.saveStatus === 'favorite', notTested: facts.saveStatus === 'to_try' }) : null;
     return (
       <Pressable
         onPress={() => open(hit.id)}
@@ -139,6 +143,12 @@ function ListScreen() {
             <View key={tag!.id} style={[styles.pill, { backgroundColor: faded ? c.textMuted : tag!.color }]} />
           ))}
         </View>
+        {badge ? (
+          // The pin's status bubble (pins/pinSvg.ts); the status is also in words below.
+          <View importantForAccessibility="no-hide-descendants" aria-hidden testID={`status-badge-${hit.name}`}>
+            <SvgXml xml={statusBadgeSvg(badge, dark, 18)} width={18} height={18} />
+          </View>
+        ) : null}
         <View style={styles.rowBody}>
           <Text style={[styles.rowName, { color: c.text }]} maxFontSizeMultiplier={2}>
             {hit.name}
