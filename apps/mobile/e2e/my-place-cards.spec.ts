@@ -1,7 +1,10 @@
+import type { Locator } from '@playwright/test';
+
 import { autostart, expect, openMap, openWhatsNew, test } from './helpers';
 
-/** Boxes of two elements overlap (null: one is not on screen). */
-async function overlap(a: { boundingBox(): Promise<{ x: number; y: number; width: number; height: number } | null> }, b: typeof a): Promise<boolean> {
+/** Boxes of two elements overlap (false when one is not on screen: a folded slot, the dock stepping aside). */
+async function overlap(a: Locator, b: Locator): Promise<boolean> {
+  if ((await a.count()) === 0 || (await b.count()) === 0) return false;
   const p = await a.boundingBox();
   const q = await b.boundingBox();
   if (!p || !q) return false;
