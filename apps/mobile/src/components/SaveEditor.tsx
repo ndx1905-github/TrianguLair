@@ -43,6 +43,7 @@ interface Props {
   languages?: {
     commentLang: string | null;
     versions: CommentTranslations;
+    autoVersions?: Readonly<Record<string, string>>;
     onLangChange: (lang: string | null) => void;
     onSaveVersion: (lang: string, text: string | null) => void;
   };

@@ -56,6 +56,18 @@ export {
 } from './lists.ts';
 export { desiredListPacks, type DesiredListPack } from './list-packs.ts';
 export {
+  MAX_TR_SUGGESTIONS_PER_FRIEND,
+  TR_SUGGESTION_TTL_MS,
+  decodeTrSuggestion,
+  desiredSuggestionPacks,
+  encodeTrSuggestion,
+  parseTrSuggestionKey,
+  readSuggestionsMember,
+  suggestionsBody,
+  trSuggestionKey,
+  type TrSuggestion,
+} from './tr-suggestions.ts';
+export {
   PERSONAL_PREFIX,
   MAX_PERSONAL_LINKS,
   MAX_LINK_NAME,

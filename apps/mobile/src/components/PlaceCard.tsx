@@ -36,6 +36,7 @@ import { copyFriendPhotos, createPlannedTags, friendTagColor, planAddFromFriends
 import { friendTagPath } from '../tags/friendTags';
 import { PhotoGallery } from '../photos/PhotoGallery';
 import { CommentsSection } from './CommentsSection';
+import { ProposedTranslations } from '../translation/ProposedTranslations';
 import { CommunitySection } from './CommunitySection';
 import { MyPlaceInMaps } from './MyPlaceInMaps';
 import { CuisineSection } from './CuisineSection';
@@ -374,6 +375,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
 
       {/* Everyone's comments first, right under the name (mine, then each friend's). */}
       <CommentsSection placeId={placeId} myComment={save?.comment ?? ''} myLang={save?.commentLang ?? null} friendTags={!save && friendSaves.length > 1} />
+      {save ? <ProposedTranslations placeId={placeId} /> : null}
 
       {/* Only what exists: ♥, "Not tested yet", my rating and price level ("tested" is the default, not shown). */}
       {save && (save.status === 'favorite' || save.status === 'to_try' || save.rating !== null || save.priceLevel !== null || (full && save.status === 'tried')) ? (
@@ -540,6 +542,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
                 languages={{
                   commentLang: save?.commentLang ?? null,
                   versions: save?.commentTr ?? {},
+                  autoVersions: save?.commentTrAuto ?? {},
                   onLangChange: (lang) => mutate((st) => st.updateSave(placeId, { commentLang: lang })),
                   onSaveVersion: (lang, text) => mutate((st) => st.updateSave(placeId, { commentTr: { [lang]: text } })),
                 }}

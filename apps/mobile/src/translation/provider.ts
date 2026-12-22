@@ -1,9 +1,9 @@
 /**
  * A source of translations for a comment I read (reader auto-translation).
  *
- * NOTE: a small stand-in, added with the friend's-server provider (ownerServer.ts) before the
- * reader auto-translation work and its provider abstraction landed. When that abstraction is
- * merged, ownerServer.ts plugs into it and this file goes (or becomes a re-export).
+ * The small interface of the friend's-server provider (ownerServer.ts). The reader auto-translation
+ * uses providers.ts, which plugs such a provider in with `commentAuthorProvider` (scope
+ * `'comment-author'`: only for the comments that friend wrote, after my own translators).
  */
 
 /** One comment to translate, and who wrote it. */

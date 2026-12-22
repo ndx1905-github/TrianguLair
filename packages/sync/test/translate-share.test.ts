@@ -14,7 +14,7 @@ describe('translation share: the field', () => {
     const body = placesCollection([], SHARE);
     const doc = JSON.parse(new TextDecoder().decode(body));
     expect(doc.triangulair).toEqual({ kind: 'places', version: 1, minor: 6, translate: SHARE });
-    expect(PLACES_MINOR).toBe(6);
+    expect(PLACES_MINOR).toBe(7);
     expect(parsePlacesPack(body)).toEqual({ features: [], translate: SHARE });
     expect(parsePlaces(body)).toEqual([]);
     expect(parsePlacesPack(placesCollection([])).translate).toBeNull();

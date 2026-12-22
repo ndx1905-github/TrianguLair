@@ -17,6 +17,7 @@ import { SqliteStateStore, type DeviceEntry } from '@triangulair/sync';
 
 import { onLocalEdit, useMaybeData } from '../data/DataProvider';
 import { clearSettings } from '../data/deviceSettings';
+import { clearTranslationCache } from '../translation/cache';
 import { useIdentity } from '../identity/IdentityProvider';
 import { SECRET_KEYS } from '../identity/secretStore.types';
 import { parseReceived } from '../contacts/local';
@@ -132,6 +133,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
           } finally {
             await dataRef.current?.erase().catch(() => {});
             clearSettings();
+            await clearTranslationCache().catch(() => {});
           }
         },
       },

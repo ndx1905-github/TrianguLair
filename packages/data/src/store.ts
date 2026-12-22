@@ -28,6 +28,7 @@ import {
   type TagInput,
   type TrashItemRef,
 } from './crdt/doc.ts';
+import { readTrSuggestions, writeTrSuggestions } from './crdt/trSuggestions.ts';
 import { readCommunities, readCommunity, writeCommunity, type CommunityEntry, type CommunityValue } from './crdt/community.ts';
 import { emptyTouched, projectAll, projectChanges, saveIdFor, trackChanges, type Touched } from './crdt/project.ts';
 import { applyBulkEdit, type BulkEdit, type BulkResult } from './bulk.ts';
@@ -56,7 +57,7 @@ export interface OpenStoreOptions {
 }
 
 /** Bump when the projection code changes in a way that needs a rebuild. */
-export const PROJECTION_VERSION = 11;
+export const PROJECTION_VERSION = 12;
 
 /** Encoding of the chunks in `doc_chunks` (recorded in `meta.doc_format`). */
 export const DOC_FORMAT = 'yjs-update-v1';
@@ -513,6 +514,16 @@ export class DataStore {
     this.apply((doc) => doc.transact(() => {
       for (const [id, patch] of Object.entries(patches)) writeCommunity(doc, id, patch);
     }, 'community'));
+  }
+  // ---------------------------------------------------------------- translation proposals (crdt/trSuggestions.ts)
+
+  /** Translations I propose to friends (key → JSON text), from my document. */
+  trSuggestions(): Record<string, string> {
+    return readTrSuggestions(this.doc);
+  }
+  /** Sets or removes proposals in one change (published like any other change). */
+  editTrSuggestions(patch: Readonly<Record<string, string | null>>): void {
+    this.apply((doc) => doc.transact(() => writeTrSuggestions(doc, patch), 'trSuggestions'));
   }
   /** Purges the trash (items older than 30 days); with `only`, that one item now ("Delete forever"). */
   purgeTrash(only?: TrashItemRef): number {

@@ -155,6 +155,11 @@ export interface SaveRecord {
    * My saves only.
    */
   commentTrOutdated?: readonly string[];
+  /**
+   * Versions of `commentTr` made automatically: language → hash of the comment they were made
+   * from (a friend's: the hash is unknown, an empty string). Absent: none.
+   */
+  commentTrAuto?: Readonly<Record<string, string>>;
   /** When I marked it "not on OpenStreetMap" (ms): never proposed again by the matching. My saves only. */
   osmAbsentAt?: number | null;
   /** When its owner saw it open on site (ms; null or absent: never). */

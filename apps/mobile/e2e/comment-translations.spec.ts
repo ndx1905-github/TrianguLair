@@ -218,8 +218,10 @@ test('settings: my Ollama server is kept on this device, and tested', async ({ p
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'GET, POST' };
   await page.context().route('http://ollama.test:11434/**', (r) => {
     if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
-    asked.push(`${r.request().method()} ${new URL(r.request().url()).pathname}`);
-    return r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ models: [{ name: 'llama3.2:3b' }] }) });
+    const path = new URL(r.request().url()).pathname;
+    asked.push(`${r.request().method()} ${path}`);
+    const body = path === '/api/show' ? { capabilities: ['completion', 'thinking'] } : { models: [{ name: 'llama3.2:3b' }] };
+    return r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(body) });
   });
   await page.goto(autostart('/settings'));
   const s = page.getByTestId('settings-translation');
@@ -229,9 +231,11 @@ test('settings: my Ollama server is kept on this device, and tested', async ({ p
   await page.getByTestId('settings-ollama-model').fill('llama3.2:3b');
   await page.getByTestId('settings-ollama-test').click();
   await expect(page.getByTestId('settings-ollama-status')).toHaveText('The server answers and has llama3.2:3b.');
+  // A "thinking" model: the app says it may be slow (thinking is turned off for translations).
+  await expect(page.getByTestId('settings-ollama-thinking')).toBeVisible();
   await page.getByTestId('settings-ollama-save').click();
   await expect(page.getByTestId('settings-ollama-url')).toHaveValue('http://ollama.test:11434');
-  expect(asked).toEqual(['GET /api/tags']);
+  expect(asked).toEqual(['GET /api/tags', 'POST /api/show']);
   const stored = await page.evaluate(() => localStorage.getItem('triangulair:translation.ollama'));
   expect(JSON.parse(stored!)).toEqual({ url: 'http://ollama.test:11434', model: 'llama3.2:3b' });
 
@@ -239,9 +243,12 @@ test('settings: my Ollama server is kept on this device, and tested', async ({ p
   await page.context().route('http://ollama.test:11434/api/generate', async (r) => {
     if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
     asked.push(`${r.request().method()} /api/generate`);
-    const body = JSON.parse(r.request().postData() ?? '{}') as { prompt: string; stream: boolean };
-    expect(body.stream).toBe(false);
-    return r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ response: EN, done: true }) });
+    const body = JSON.parse(r.request().postData() ?? '{}') as { prompt: string; stream: boolean; think: unknown; keep_alive: string };
+    expect(body).toMatchObject({ stream: true, think: false, keep_alive: '10m' });
+    // Streamed, one JSON object per line.
+    const half = Math.floor(EN.length / 2);
+    const ndjson = [{ response: EN.slice(0, half) }, { response: EN.slice(half) }, { response: '', done: true }].map((o) => JSON.stringify(o)).join('\n') + '\n';
+    return r.fulfill({ status: 200, contentType: 'application/x-ndjson', headers: cors, body: ndjson });
   });
   await page.addInitScript(() => {
     delete (window as unknown as { Translator?: unknown }).Translator;
@@ -255,6 +262,6 @@ test('settings: my Ollama server is kept on this device, and tested', async ({ p
   await card.getByTestId('comment-add-version').click();
   await card.getByTestId('comment-version-suggest').click();
   await expect(card.getByTestId('comment-version-input-en')).toHaveValue(EN);
-  expect(asked).toEqual(['GET /api/tags', 'POST /api/generate']);
+  expect(asked).toEqual(['GET /api/tags', 'POST /api/show', 'POST /api/generate']);
   await expect(card.getByTestId('comment-version-save')).toBeVisible();
 });

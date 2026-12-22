@@ -47,6 +47,7 @@ import type { TranslateShare } from './translate-share.ts';
 import { resolveLimits, type SyncLimits } from './limits.ts';
 import { decodePayload } from './payload.ts';
 import { isTombstone, parseLists, type ListDef } from './lists.ts';
+import type { TrSuggestion } from './tr-suggestions.ts';
 import type { SyncStateStore } from './state.ts';
 import { ByteBudget, Semaphore, mapLimit } from './util.ts';
 
@@ -121,6 +122,8 @@ interface PackSeen {
   items?: Record<string, string>;
   /** A readable lists pack: the list definitions it holds (lists.ts). */
   lists?: ListDef[];
+  /** Translations they propose to me (tr-suggestions.ts). */
+  trs?: TrSuggestion[];
   /** A readable places pack's translation share (translate-share.ts). */
   translate?: TranslateShare;
   /** Not readable with the keys of this fingerprint. */
@@ -140,6 +143,8 @@ interface FriendState {
   lastError: number | null;
   /** Their lists I can see (definitions, membership limited to the places I can read). */
   lists?: ListDef[];
+  /** Translations they propose to me for my comments (tr-suggestions.ts). */
+  trs?: TrSuggestion[];
   /** Their translation share, from a pack I can read (translate-share.ts). */
   translate?: TranslateShare;
 }
@@ -176,6 +181,11 @@ export class FriendReader {
   /** The lists of a friend that they shared with me (as of the last successful read). */
   friendLists(owner: string): ListDef[] {
     return this.stateOf(owner)?.lists ?? [];
+  }
+
+  /** Translations a friend proposes to me for my comments (as of the last successful read). */
+  trSuggestions(owner: string): TrSuggestion[] {
+    return this.stateOf(owner)?.trs ?? [];
   }
 
   /**
@@ -322,7 +332,8 @@ export class FriendReader {
         const { kind, body } = decodePayload(opened.payload, { maxBytes: L.placesPayloadBytes, budget });
         if (kind === 'lists') {
           // List definitions shared with me (the places are in places packs).
-          st.packs[p.hash] = { items: {}, lists: parseLists(body).lists.filter((l): l is ListDef => !isTombstone(l)) };
+          const parsed = parseLists(body);
+          st.packs[p.hash] = { items: {}, lists: parsed.lists.filter((l): l is ListDef => !isTombstone(l)), ...(parsed.suggestions && { trs: parsed.suggestions }) };
           return;
         }
         if (kind !== 'places') {
@@ -417,6 +428,14 @@ export class FriendReader {
       st.lists = [...lists.values()]
         .map((l) => ({ ...l, items: l.items.filter((id) => next[id]) }))
         .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : 1));
+      const trs = new Map<string, TrSuggestion>();
+      for (const p of listed) for (const x of st.packs[p.hash]?.trs ?? []) {
+        const k = `${x.place}\n${x.lang}`;
+        const cur = trs.get(k);
+        if (!cur || x.at > cur.at) trs.set(k, x);
+      }
+      if (trs.size) st.trs = [...trs.values()];
+      else delete st.trs;
       // Their translation share: from the readable pack with the lowest hash (deterministic).
       const tp = listed.filter((p) => st.packs[p.hash]?.translate).sort((a, b) => (a.hash < b.hash ? -1 : 1))[0];
       if (tp) st.translate = st.packs[tp.hash]!.translate!;

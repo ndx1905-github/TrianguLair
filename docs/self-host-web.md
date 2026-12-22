@@ -414,20 +414,52 @@ If uMap still says *Cannot load remote data* while the check is fine: on uMap, *
 data*; in the layer's settings › *Remote data*, turn on *Proxy request* (uMap's server reads it, so
 no CORS rule is needed, and the map follows the file when it changes).
 
-### Optional: my own Ollama server for translation suggestions
+### Optional: my own Ollama server for translation
 
 Settings › Translation can use an [Ollama](https://ollama.com) server of yours (for example a Mac mini at home with
-a small model such as `llama3.2:3b`) to suggest translations of your comments. Only the comment you ask a suggestion
-for is sent, to that address and nowhere else; the address stays on that device. The browser calls Ollama directly,
-so:
+a small model such as `llama3.2:3b` or `gemma3:4b`) to suggest translations of your comments, to translate the
+comments you read (when "Translate comments automatically" is on and the browser cannot translate on the device),
+and, if you turn it on for that device, to translate your own comments in the background. Comments are sent to that
+address and nowhere else; the address stays on that device. The browser calls Ollama directly, so:
 
 - Ollama must allow the web app's origin. On macOS: `launchctl setenv OLLAMA_ORIGINS "https://app.example.org"`, then
   restart Ollama (on Linux, `Environment="OLLAMA_ORIGINS=https://app.example.org"` in its systemd unit). To reach it
   from other devices, also `OLLAMA_HOST=0.0.0.0`.
-- A web app served over https can only call an https address (browsers block "mixed content", except
-  `http://localhost`): put Ollama behind https, for example a reverse proxy with a certificate on your network.
-- Test it with **Test** in Settings › Translation. Browsers with on-device translation (Chrome, Edge on desktop) need
-  none of this: they translate on the device.
+- A web app served over https can only call an https address (browsers block "mixed content"). Chrome and Firefox
+  make an exception for `http://localhost` and `http://127.0.0.1`; **Safari does not** (on a Mac, and every browser
+  on an iPhone or iPad): the app then says so. Use Chrome or Firefox on that computer, or put a local https proxy in
+  front of Ollama (below). For other devices of your network, put Ollama behind https, for example a reverse proxy
+  with a certificate on your network.
+- Test it with **Test** in Settings › Translation: it also says when the model is a "thinking" model (the app turns
+  thinking off for translations, `think: false`, but such models stay slower). The app shows the time a suggestion
+  takes, and suggests a lighter model after 15 seconds. Browsers with on-device translation (Chrome, Edge on desktop)
+  need none of this for reading: they translate on the device.
+
+#### Safari on a Mac: a local https proxy with Caddy
+
+[Caddy](https://caddyserver.com) serves `https://localhost:11443` with a certificate of its own local authority and
+forwards to Ollama:
+
+```sh
+brew install caddy
+caddy reverse-proxy --from localhost:11443 --to localhost:11434
+# in another terminal, once, while it runs: trust Caddy's local authority (asks for your password)
+caddy trust
+```
+
+Then use `https://localhost:11443` as the Ollama address in Settings › Translation (and add the web app's origin to
+`OLLAMA_ORIGINS` as above). To keep it running after a restart, write a Caddyfile and start it as a service:
+
+```sh
+cat > "$(brew --prefix)/etc/Caddyfile" <<'CADDY'
+localhost:11443 {
+	reverse_proxy localhost:11434
+}
+CADDY
+brew services start caddy
+```
+
+(`caddy trust` is needed once per Mac; Safari then trusts the certificate.)
 
 ## 5. Install the app on a phone
 

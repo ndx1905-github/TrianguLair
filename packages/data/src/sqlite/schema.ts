@@ -363,6 +363,15 @@ const V11 = `
 ALTER TABLE saves ADD COLUMN comment_tr_outdated TEXT;
 `;
 
+/**
+ * Version 12: my versions of a comment made automatically (`comment_tr_auto`, JSON object language
+ * → hash of the comment they were made from; a friend's: empty hashes; null when none). The
+ * projection is rebuilt after the upgrade (PROJECTION_VERSION 12).
+ */
+const V12 = `
+ALTER TABLE saves ADD COLUMN comment_tr_auto TEXT;
+`;
+
 const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -431,6 +440,12 @@ const MIGRATIONS: readonly Migration[] = [
     version: 11,
     up(db) {
       db.exec(V11);
+    },
+  },
+  {
+    version: 12,
+    up(db) {
+      db.exec(V12);
     },
   },
 ];

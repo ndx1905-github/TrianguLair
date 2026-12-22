@@ -22,6 +22,7 @@ import { SaveFailedPrompt } from '../data/SaveFailedPrompt';
 import { AppStateProvider } from '../state/AppState';
 import { StorageProvider } from '../storage/StorageProvider';
 import { SyncProvider } from '../sync/SyncProvider';
+import { TranslationAgent } from '../translation/agent';
 import { isViewerPath } from '../viewer/link';
 
 /**
@@ -81,6 +82,7 @@ export default function RootLayout() {
                     <ClipboardLinkPrompt />
                     <PwaUpdatePrompt />
                     <SaveFailedPrompt />
+                    <TranslationAgent />
                     {NEXTCLOUD_BUILD && <NextcloudAutoStorage />}
                     <HostedAutoStorage />
                   </LockProvider>
