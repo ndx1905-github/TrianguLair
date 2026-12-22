@@ -244,7 +244,7 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   // Ben visits What's new once (her first places: one grouped item), then Anna edits.
   await b.goto(autostart('/whatsnew'));
   await expect(b.getByTestId('whatsnew-item-followed')).toContainText('Anna shares');
-  await b.getByTestId('back').click();
+  await b.goto(autostart('/'));
 
   const a = anna.page;
   await a.goto(autostart('/list'));

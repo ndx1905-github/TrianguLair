@@ -407,7 +407,7 @@ test('lost phone: the kit entry from the password manager pasted on a fresh laun
   // The photo came back from the storage (the wipe left no copy).
   expect(p.media.length).toBeGreaterThanOrEqual(1);
   await page.goto('/devices');
-  await expect(page.getByTestId('device-me')).toContainText('Anna’s new phone', { timeout: 30_000 });
+  await expect(page.getByTestId('device-me')).toContainText('Chrome', { timeout: 30_000 });
   // Friends came back with the vault: Ben's place is on the restored phone, and Ben still reads
   // Anna (same identity, nothing to re-invite): the place added after the restore reaches him.
   await listed(page, BENS, '/list');

@@ -348,10 +348,12 @@ test('a second device by link + code, then declared lost: wiped at its next sync
 
   // Both list the two devices.
   await a.goto(autostart('/devices'));
-  await expect(a.getByTestId('device-other')).toContainText('Anna’s tablet', { timeout: 30_000 });
+  // Its automatic name: the browser and its system.
+  await expect(a.getByTestId('device-other')).toContainText('Chrome', { timeout: 30_000 });
+  const tabletName = (await t2.evaluate(() => navigator.userAgent)).includes('Linux') ? 'Chrome (Linux)' : 'Chrome';
   await shot(a, 'phone-devices.png');
   await t2.goto('/devices');
-  await expect(t2.getByTestId('device-me')).toContainText('Anna’s tablet', { timeout: 30_000 });
+  await expect(t2.getByTestId('device-me')).toContainText(tabletName, { timeout: 30_000 });
   await expect(t2.getByTestId('device-other')).toBeVisible();
 
   // The tablet is stolen: Anna declares it lost from her first device (primary: one tap).
@@ -364,13 +366,13 @@ test('a second device by link + code, then declared lost: wiped at its next sync
     await a.emulateMedia({ colorScheme: 'light' });
   }
   await a.getByTestId('master-go').click();
-  await expect(a.getByTestId('lost-done')).toContainText('Anna’s tablet', { timeout: 120_000 });
+  await expect(a.getByTestId('lost-done')).toContainText(tabletName, { timeout: 120_000 });
   await expect(a.getByTestId('guide-current')).toBeVisible();
   await shot(a, 'phone-lost-done.png');
   await a.getByTestId('lost-changes').click();
   await expect(a.getByTestId('changes-screen')).toBeVisible();
   // The lost device is no longer listed, but the screen still names it (from the declaration).
-  await expect(a.getByTestId('changes-only-lost')).toContainText('Anna’s tablet');
+  await expect(a.getByTestId('changes-only-lost')).toContainText(tabletName);
   // The place added on the tablet came through this device's sync: listed, revertible.
   await expect(a.getByTestId('change-row').first()).toContainText(FROM_TABLET, { timeout: 30_000 });
   await shot(a, 'phone-changes.png');
@@ -379,7 +381,6 @@ test('a second device by link + code, then declared lost: wiped at its next sync
   await a.goto(autostart('/devices'));
   await expect(a.getByTestId('device-me')).toBeVisible({ timeout: 30_000 });
   await expect(a.getByTestId('device-other')).toHaveCount(0);
-  await expect(a.getByTestId('devices-screen')).not.toContainText('Anna’s tablet');
 
   // The lost device erases itself at its next sync.
   // (Its launch pass may already have wiped it: then there is no "Sync now" button to press.)

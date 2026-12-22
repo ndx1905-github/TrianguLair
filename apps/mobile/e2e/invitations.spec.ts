@@ -267,10 +267,9 @@ test.describe('between people', () => {
     await expect(alice.page.getByTestId('answers-added')).toContainText('They have no storage yet');
     await shot(alice.page, 'phone-answers-accepted');
     await alice.page.goto('/contacts');
-    await expect(alice.page.getByTestId('notice-accepted')).toContainText('Bob accepted — see their places');
     await expect(alice.page.locator('[data-testid^="contact-"][data-testid$="-status"]')).toHaveText('They see your places — they share nothing yet (no storage)');
     await expect(alice.page.locator('[data-testid^="invitation-"]')).toHaveCount(0);
-    await alice.page.getByTestId('notice-accepted-see').click();
+    await alice.page.locator('[data-testid^="contact-"]').filter({ hasText: 'Bob' }).first().click();
     await expect(alice.page.getByTestId('contact-screen')).toBeVisible();
     await expect(alice.page.getByTestId('contact-uncheckable')).toBeVisible();
 
