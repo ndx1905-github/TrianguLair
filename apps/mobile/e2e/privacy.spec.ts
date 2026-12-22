@@ -188,7 +188,7 @@ async function syncNow(page: Page): Promise<void> {
 test('delete all my content, local only: confirmations, summary, a blank app', async ({ browser }) => {
   const a = await person(browser);
   const page = a.page;
-  await page.goto(autostart('/settings'));
+  await page.goto(autostart('/settings/advanced'));
   await expect(page.getByTestId('settings-my-content')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('settings-delete-all').click();
   await expect(page.getByTestId('delete-all-what')).toContainText('nothing to delete there');

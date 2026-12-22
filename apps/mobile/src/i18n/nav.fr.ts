@@ -1,0 +1,58 @@
+import type { Messages } from './core';
+
+/** Navigation (barre d’onglets, recherche et menu « + » de la carte, accueil des réglages), français. */
+export const navFr: Messages = {
+  'tab.map': 'Carte',
+  'tab.places': 'Lieux',
+  'tab.friends': 'Amis et listes',
+  'tab.whatsnew': 'Nouveautés',
+  'tab.settings': 'Réglages',
+  'tab.a11y': 'Navigation principale',
+  'tab.badgeA11y': { one: '{label}, {count} nouveauté', other: '{label}, {count} nouveautés' },
+  'tab.settingsReminderA11y': 'Réglages : enregistrez votre kit de récupération',
+
+  'mapbar.search': 'Rechercher',
+  'mapbar.filters': 'Filtres',
+  'mapbar.filtersCount': 'Filtres ({count})',
+  'mapbar.banners': 'Avis',
+
+  'addMenu.open': 'Ajouter',
+  'addMenu.place': 'Ajouter un lieu',
+  'addMenu.placeHelp': 'Un endroit autour d’ici, ou que vous cherchez',
+  'addMenu.zone': 'Dessiner une zone',
+  'addMenu.zoneHelp': 'Un quartier, quelques rues, un secteur',
+  'addMenu.close': 'Fermer le menu',
+
+  'friendsTab.title': 'Amis et listes',
+  'friendsTab.friends': 'Amis',
+  'friendsTab.friendsHelp': 'Invitez un ami pour voir vos lieux l’un de l’autre.',
+  'friendsTab.count': { one: '{count} ami', other: '{count} amis' },
+  'friendsTab.invite': 'Inviter un ami',
+  'friendsTab.contacts': 'Mes amis',
+  'friendsTab.community': 'Cartes communautaires',
+  'friendsTab.communityHelp': 'Des cartes partagées par un groupe : en suivre une, ou en créer une.',
+  'friendsTab.communityOpen': 'Cartes communautaires',
+  'friendsTab.lists': 'Mes listes partagées',
+
+  'settings.kitReminder': 'Enregistrez votre kit de récupération',
+  'settings.kitReminderHelp': 'Sans lui, perdre cet appareil, c’est perdre vos lieux.',
+  'settings.section.account': 'Mon compte',
+  'settings.section.accountHelp': 'Prénom, kit de récupération, clés d’accès, appareils, verrouillage',
+  'settings.section.storage': 'Stockage',
+  'settings.section.storageHelp': 'Où vos lieux sont gardés, synchronisation, ce navigateur',
+  'settings.section.sharing': 'Partage et amis',
+  'settings.section.sharingHelp': 'Inviter, mes amis, liens reçus',
+  'settings.section.display': 'Carte et affichage',
+  'settings.section.displayHelp': 'Thème, langue, fond de carte, fiche détaillée, photos',
+  'settings.section.translation': 'Traduction',
+  'settings.section.translationHelp': 'Traduire les commentaires et les noms',
+  'settings.section.advanced': 'Avancé',
+  'settings.section.advancedHelp': 'Import et export, tableur, OpenStreetMap, corbeille, clés de l’appareil, diagnostic',
+  'settings.importExport': 'Importer et exporter',
+  'settings.spreadsheet': 'Modifier comme un tableur',
+  'settings.tags': 'Mes étiquettes',
+  'settings.dataTools': 'Mes données',
+
+  'device.default.web': 'Navigateur web',
+  'device.default.phoneWeb': 'Téléphone (web)',
+};

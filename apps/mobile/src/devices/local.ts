@@ -7,6 +7,7 @@ import { Platform } from 'react-native';
 
 import { getSetting, setSetting } from '../data/deviceSettings';
 import { nextClockMark, parseClockMark, parseStaleSync, type ClockMark, type StaleSyncSettings } from '../identity/lock';
+import { activeI18n } from '../i18n';
 
 export const DEVICE_NAME_KEY = 'device-name';
 export const MOVED_FROM_KEY = 'identity-moved-from';
@@ -28,7 +29,10 @@ export function defaultDeviceName(ua: string | undefined = typeof navigator !== 
 export function browserName(ua: string): string {
   const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /OPR\//.test(ua) ? 'Opera' : /Chrome\/|CriOS\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Web';
   const system = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : '';
-  return system ? `${browser} (${system})` : browser === 'Web' ? 'Web browser' : browser;
+  if (browser !== 'Web') return system ? `${browser} (${system})` : browser;
+  // Unknown browser: a plain name in the app's language.
+  const { t } = activeI18n();
+  return /Mobi/i.test(ua) ? t('device.default.phoneWeb') : t('device.default.web');
 }
 
 export function deviceName(): string {

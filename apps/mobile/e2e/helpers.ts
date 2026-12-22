@@ -179,7 +179,14 @@ export async function pinColors(page: Page): Promise<Record<string, string>> {
 
 export const demo = (n: number): string => `local:demoplace${String(n).padStart(2, '0')}`;
 
-/** Folds the filter bar (expanded by default) so it does not cover the map. */
+/** Opens the filter panel (closed by default: from the map's search bar, or the list's filter bar). */
+export async function openFilters(page: Page): Promise<void> {
+  const toggle = page.getByTestId('filter-toggle').filter({ visible: true });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
+/** Folds the filter bar so it does not cover the map. */
 export async function collapseFilters(page: Page): Promise<void> {
   const toggle = page.getByTestId('filter-toggle').filter({ visible: true });
   if ((await toggle.getAttribute('aria-expanded')) === 'true') await toggle.click();

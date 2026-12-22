@@ -98,8 +98,9 @@ test('passkey: created on a device with my keys, renamed, removed; another one b
   await sync(page, autostart('/sync'));
 
   // Settings › Passkeys › Create a passkey (primary device: one tap), then remove it.
-  await page.goto(at(autostart('/settings')));
+  await page.goto(at(autostart('/settings/advanced')));
   const owner = (await page.getByTestId('settings-owner').textContent())!;
+  await page.goto(at('/settings/account'));
   const section = page.getByTestId('settings-passkeys');
   await expect(section.getByTestId('passkey-none')).toBeVisible({ timeout: 30_000 });
   await section.getByTestId('passkey-create').click();
@@ -144,7 +145,7 @@ test('passkey: created on a device with my keys, renamed, removed; another one b
   await settle(page);
 
   // The same identity (owner key), on a device of its own.
-  await page.goto(at('/settings'));
+  await page.goto(at('/settings/advanced'));
   await expect(page.getByTestId('settings-owner')).toHaveText(owner, { timeout: 30_000 });
   expect(errors).toEqual([]);
 });

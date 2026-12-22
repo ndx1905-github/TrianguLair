@@ -26,7 +26,7 @@ async function trashFromList(page: Page, name: string) {
 }
 
 async function openTrash(page: Page) {
-  await page.goto(autostart('/settings'));
+  await page.goto(autostart('/settings/advanced'));
   await expect(page.getByTestId('settings-my-content')).toBeVisible({ timeout: 30_000 });
   // Gap #7: the web test build's database is not encrypted, and says so.
   await expect(page.getByTestId('settings-db-encryption')).toContainText('not encrypted');
@@ -90,7 +90,7 @@ test('trash: dark mode and French', async ({ page }) => {
   await expect(page.getByText('Supprimé définitivement dans 30 jours')).toBeVisible();
   await expect(page.getByTestId('trash-restore')).toHaveText('Restaurer');
   await shot(page, 'phone-dark-fr-trash');
-  await page.goto(autostart('/settings?lang=fr'));
+  await page.goto(autostart('/settings/advanced?lang=fr'));
   await expect(page.getByTestId('settings-my-content')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('settings-my-content').scrollIntoViewIfNeeded();
   if (SHOTS) await page.getByTestId('settings-my-content').screenshot({ path: 'docs/phone-dark-fr-settings-my-content.png' });
