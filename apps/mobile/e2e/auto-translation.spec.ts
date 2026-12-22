@@ -107,7 +107,7 @@ test('background translation: my French comment gets an English version from my 
   await card.getByTestId('comment-version-save').click();
   await expect(card.getByTestId('comment-version-auto-en')).toHaveCount(0);
 
-  await page.goto('/settings');
+  await page.goto('/settings/translation');
   await expect(page.getByTestId('settings-translation-bg')).toHaveAttribute('aria-checked', 'true', { timeout: 30_000 });
   await expect(page.getByTestId('settings-bg-status')).toHaveText(/\d+ comments? left/);
 });

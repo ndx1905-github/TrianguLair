@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
-import { floatingMode } from './floatingLayout';
+import { MIN_BANNER_SLOT, bannerSlotMaxHeight } from './floatingLayout';
 
-describe('floating map buttons never cover the top stack', () => {
-  it('full when there is room, one row when tight, hidden when a sheet leaves no room', () => {
-    // iPhone portrait, no sheet: plenty of room.
-    expect(floatingMode({ windowHeight: 844, topBottom: 590, actionsBottom: 62, fullHeight: 102 })).toBe('full');
-    // A place sheet open on a small phone: the column would reach What's new.
-    expect(floatingMode({ windowHeight: 667, topBottom: 170, actionsBottom: 410, fullHeight: 102 })).toBe('row');
-    expect(floatingMode({ windowHeight: 667, topBottom: 170, actionsBottom: 460, fullHeight: 102 })).toBe('hidden');
-    // Not measured yet: as before.
-    expect(floatingMode({ windowHeight: 667, topBottom: 0, actionsBottom: 62, fullHeight: 0 })).toBe('full');
+describe('the banner slot never pushes the map buttons away', () => {
+  it('takes the room left above locate and +', () => {
+    // iPhone portrait above the tab bar (844 - 56 - 34 home indicator now in the bar): 754.
+    expect(bannerSlotMaxHeight({ screenHeight: 754, slotTop: 110, actionsBottom: 28 })).toBe(754 - 28 - 58 - 8 - 110);
+  });
+
+  it('folds away when a place sheet leaves less than one line (the buttons stay)', () => {
+    expect(bannerSlotMaxHeight({ screenHeight: 667, slotTop: 110, actionsBottom: 520 })).toBe(0);
+    expect(bannerSlotMaxHeight({ screenHeight: 667, slotTop: 110, actionsBottom: 440 })).toBe(667 - 440 - 58 - 8 - 110);
+  });
+
+  it('is never negative before the first measure', () => {
+    expect(bannerSlotMaxHeight({ screenHeight: 0, slotTop: 0, actionsBottom: 0 })).toBe(MIN_BANNER_SLOT);
   });
 });

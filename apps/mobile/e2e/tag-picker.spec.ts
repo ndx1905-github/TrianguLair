@@ -4,7 +4,7 @@
  * says "Restaurant › Italian"), a new sub-tag created at the level shown, the search over every
  * level, the keyboard on the web, and the same drill-down in the filter panel.
  */
-import { autostart, demo, expect, manageCard, openMap, openPin, test } from './helpers';
+import { autostart, demo, expect, manageCard, openFilters, openMap, openPin, test } from './helpers';
 
 // Demo data: Le Comptoir du Relais is one of my restaurants; "Pizza" is a sub-tag of "Restaurant".
 const RELAIS = { id: demo(2), lat: 48.8519, lon: 2.3388 };
@@ -96,6 +96,7 @@ test('the search jumps to a sub-tag; the keyboard opens a level and goes back', 
 
 test('filters: drill down from Restaurant to Pizza; a parent still includes its sub-tags', async ({ page }) => {
   await openMap(page);
+  await openFilters(page);
   const tags = page.getByTestId('filter-tags');
   await expect(tags.getByTestId('filter-tag-Pizza')).toHaveCount(0);
 

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { autostart, diagnose, expect, manageCard, openMap, preparePage, test } from './helpers';
+import { autostart, diagnose, expect, manageCard, openFilters, openMap, preparePage, test } from './helpers';
 
 const SMALL = path.join(__dirname, 'fixtures/small.geojson');
 /** The import package's INVENTED Mapstr export (4 places, macOS junk included). */
@@ -11,7 +11,7 @@ const PINDROP = path.join(__dirname, '../../../packages/import/test/fixtures/pin
 const PINDROP_CUT = path.join(__dirname, '../../../packages/import/test/fixtures/pindrop/invalid.json');
 
 async function openImport(page: Page): Promise<void> {
-  await page.getByTestId('open-list').click();
+  await page.getByTestId('tab-places').click();
   await page.getByTestId('open-import').click();
   await expect(page.getByTestId('import-pick')).toBeVisible();
 }
@@ -84,6 +84,7 @@ test('export everything and re-import it on a fresh device', async ({ page, brow
   const other = await ctx.newPage();
   const errors = await preparePage(other);
   await openMap(other);
+  await openFilters(other);
   const count = other.getByTestId('filter-count').filter({ visible: true });
   const before = Number((await count.innerText()).match(/\d+/)?.[0]);
   await openImport(other);
@@ -194,8 +195,7 @@ test('import a Mapstr ZIP: counts, tags matched, status, comment, date; a second
   await expect(page.getByTestId('import-pick')).toBeVisible();
   await page.getByTestId('back').filter({ visible: true }).click();
   await expect(page.getByTestId('list-search')).toBeVisible();
-  await page.getByTestId('back').filter({ visible: true }).click();
-  await page.getByTestId('open-whatsnew').click();
+  await page.getByTestId('tab-whatsnew').click();
   const news = page.getByTestId('whatsnew-item-closureImport');
   await expect(news).toHaveCount(1).catch(async (e: unknown) => {
     await diagnose(page, 'no grouped import entry in What’s new');

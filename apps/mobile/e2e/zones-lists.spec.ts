@@ -27,6 +27,7 @@ test('draw a zone by points and see it on the map', async ({ page }) => {
   await jump(page, 48.8642, 2.363, 15.2);
   expect(await shapesAt(page, 48.8642, 2.363)).toEqual([]);
   await expect(page.locator('[data-pin-id][data-badge="1"]')).toHaveCount(0);
+  await page.getByTestId('open-add').click();
   await page.getByTestId('open-new-zone').click();
   await expect(page.getByTestId('zone-panel')).toBeVisible();
   // By points is the only way to create a zone: no neighbourhood, street or painting mode.
@@ -62,6 +63,7 @@ test('draw a zone by points and see it on the map', async ({ page }) => {
 
 test('edit the shape of a zone of mine: move a corner, save, it stays after a reload', async ({ page }) => {
   await openMap(page);
+  await page.getByTestId('open-add').click();
   await page.getByTestId('open-new-zone').click();
   await jump(page, 48.863, 2.363, 15.4);
   const corners: [number, number][] = [
@@ -123,7 +125,7 @@ test('a filter list never includes a private place', async ({ page }) => {
   }).toPass({ timeout: 20_000 });
   await page.getByTestId('card-close').click();
 
-  await page.getByTestId('open-lists').click();
+  await page.getByTestId('tab-friends').click();
   await page.getByTestId('new-list').click();
   const editor = page.getByTestId('list-editor');
   await expect(editor).toBeVisible();

@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
-import { autostart, demo, expect, jump, manageCard, openMap, savedOnDevice, test } from './helpers';
+import { autostart, demo, expect, jump, manageCard, openFilters, openMap, savedOnDevice, test } from './helpers';
 
 const MUSEUM = 'Musée d’Orsay';
 const BAKERY = 'Du Pain et des Idées';
@@ -21,7 +21,8 @@ test('simple form: the essentials, "More details", "Not tested yet" on the card,
   await jump(page, 48.86, 2.3266, 15);
   await expect(page.locator(`[data-pin-id="${demo(3)}"]`)).toHaveAttribute('data-not-tested', '1');
 
-  await page.getByTestId('open-list').click();
+  await page.getByTestId('tab-places').click();
+  await openFilters(page);
   await expect(page.getByTestId('filter-status-to_try').filter({ visible: true })).toContainText('Not tested yet');
   const card = await openRow(page, MUSEUM);
   await expect(card.getByTestId('card-not-tested')).toHaveText('Not tested yet');
@@ -50,7 +51,7 @@ test('simple form: the essentials, "More details", "Not tested yet" on the card,
   await savedOnDevice(page);
 
   // The detailed form (Settings): every field, without "More details".
-  await page.goto(autostart('/settings'));
+  await page.goto(autostart('/settings/display'));
   await page.getByTestId('settings-form-detailed').click();
   await expect(page.getByTestId('settings-form-detailed')).toHaveAttribute('aria-checked', 'true');
   await page.goto(autostart('/list'));
@@ -72,7 +73,7 @@ function sheetOf(bytes: Uint8Array) {
 
 test('spreadsheet: export, edit comments in the file, re-import with a preview, apply, undo', async ({ page }, testInfo) => {
   await openMap(page);
-  await page.getByTestId('open-list').click();
+  await page.getByTestId('tab-places').click();
   await page.getByTestId('open-import').click();
   await page.getByTestId('open-sheet').click();
   await expect(page.getByTestId('sheet-screen')).toBeVisible();

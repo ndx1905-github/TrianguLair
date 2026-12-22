@@ -1,0 +1,58 @@
+import type { Messages } from './core';
+
+/** Navigation (tab bar, the map's search bar and "+" menu, the settings home and its sections), English. */
+export const navEn: Messages = {
+  'tab.map': 'Map',
+  'tab.places': 'Places',
+  'tab.friends': 'Friends & lists',
+  'tab.whatsnew': 'What’s new',
+  'tab.settings': 'Settings',
+  'tab.a11y': 'Main navigation',
+  'tab.badgeA11y': { one: '{label}, {count} new', other: '{label}, {count} new' },
+  'tab.settingsReminderA11y': 'Settings: save your recovery kit',
+
+  'mapbar.search': 'Search',
+  'mapbar.filters': 'Filters',
+  'mapbar.filtersCount': 'Filters ({count})',
+  'mapbar.banners': 'Notices',
+
+  'addMenu.open': 'Add',
+  'addMenu.place': 'Add a place',
+  'addMenu.placeHelp': 'A spot around here, or one you search for',
+  'addMenu.zone': 'Draw a zone',
+  'addMenu.zoneHelp': 'A neighborhood, a few streets, an area',
+  'addMenu.close': 'Close the menu',
+
+  'friendsTab.title': 'Friends & lists',
+  'friendsTab.friends': 'Friends',
+  'friendsTab.friendsHelp': 'Invite a friend to see each other’s places.',
+  'friendsTab.count': { one: '{count} friend', other: '{count} friends' },
+  'friendsTab.invite': 'Invite a friend',
+  'friendsTab.contacts': 'My friends',
+  'friendsTab.community': 'Community maps',
+  'friendsTab.communityHelp': 'Maps shared by a group: follow one, or start one.',
+  'friendsTab.communityOpen': 'Community maps',
+  'friendsTab.lists': 'My shared lists',
+
+  'settings.kitReminder': 'Save your recovery kit',
+  'settings.kitReminderHelp': 'Without it, losing this device means losing your places.',
+  'settings.section.account': 'My account',
+  'settings.section.accountHelp': 'Name, recovery kit, passkeys, devices, app lock',
+  'settings.section.storage': 'Storage',
+  'settings.section.storageHelp': 'Where your places are kept, sync, this browser',
+  'settings.section.sharing': 'Sharing & friends',
+  'settings.section.sharingHelp': 'Invite, my friends, links received',
+  'settings.section.display': 'Map & display',
+  'settings.section.displayHelp': 'Theme, language, base map, detailed form, photos',
+  'settings.section.translation': 'Translation',
+  'settings.section.translationHelp': 'Translating comments and names',
+  'settings.section.advanced': 'Advanced',
+  'settings.section.advancedHelp': 'Import and export, spreadsheet, OpenStreetMap, trash, device keys, diagnostics',
+  'settings.importExport': 'Import and export',
+  'settings.spreadsheet': 'Edit as a spreadsheet',
+  'settings.tags': 'My tags',
+  'settings.dataTools': 'My data',
+
+  'device.default.web': 'Web browser',
+  'device.default.phoneWeb': 'Phone (web)',
+};

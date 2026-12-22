@@ -23,7 +23,7 @@ test('memory-only session: nothing kept in the browser, full editing, "Log out" 
   await expect(page.getByTestId('public-logout')).toHaveText('Log out');
 
   // An edit works (in memory, and to the storage when there is one).
-  await page.getByTestId('open-list').click();
+  await page.getByTestId('tab-places').click();
   const row = page.locator('[data-testid^="row-"]').filter({ hasNotText: 'Favorite' }).first();
   await row.click();
   const card = page.getByTestId('place-card').filter({ visible: true });

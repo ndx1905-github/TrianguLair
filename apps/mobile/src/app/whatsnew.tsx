@@ -136,7 +136,6 @@ function WhatsNewScreen() {
     <View style={[styles.root, { backgroundColor: c.background }]}>
       <ScreenHeader
         title={t('wn.title')}
-        onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
         right={mapIds.length > 0 ? <Button kind="secondary" label={t('wn.seeOnMap')} onPress={() => seeOnMap(mapIds)} testID="whatsnew-map" /> : undefined}
       />
       <ScrollView

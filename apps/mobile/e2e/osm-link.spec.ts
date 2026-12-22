@@ -333,7 +333,7 @@ test('busy servers: a 429, a server the browser cannot reach (CORS), a 504: "bus
 
 test('review the places not linked: in a list, then one by one; kept on the device; the card shows no street-level picture', async ({ page }) => {
   const net = await prepare(page);
-  await page.goto(autostart('/settings'));
+  await page.goto(autostart('/settings/advanced'));
   await page.getByTestId('settings-osm-link').click();
   await expect(page.getByTestId('osm-link-count')).toHaveText(/^\d+ of your places are not linked to OpenStreetMap\.$/);
   await page.getByTestId('osm-link-start').click();
@@ -412,7 +412,7 @@ async function settledOn(map: Locator, placeId?: string): Promise<[number, numbe
 
 test('review one by one: my place and the numbered candidates on the map, their details; the map follows the next place', async ({ page }) => {
   await prepare(page);
-  await page.goto(autostart('/settings'));
+  await page.goto(autostart('/settings/advanced'));
   await page.getByTestId('settings-osm-link').click();
   await page.getByTestId('osm-link-start').click();
   await expect(page.getByTestId('osm-link-confident')).toHaveText('3 confident matches');
@@ -636,7 +636,7 @@ test('Fiorito, servers down: the bulk tool finds it in the base map’s tiles, n
       }),
     )
     .toBeGreaterThan(0);
-  await page.getByTestId('open-list').click();
+  await page.getByTestId('tab-places').click();
   await page.getByTestId('list-select').click();
   for (const name of ['Fiorito', 'Jardin du Luxembourg']) await page.getByTestId(`row-${name}`).click();
   await page.getByTestId('bulk-osm-link').click();

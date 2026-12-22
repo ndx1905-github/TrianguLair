@@ -199,7 +199,7 @@ describe('spec "Error cases": what the user sees, one test per row', () => {
     expect(storedIdentityKind(record, { deviceKeys: 'x', sharingKey: null })).toBe('keys-missing');
     expect(storedIdentityKind(record, { deviceKeys: 'x', sharingKey: 'y' })).toBe('present');
     expect(T.en('welcome.keysMissing.restore')).toBe('Restore with my recovery kit');
-    expect(T.fr('welcome.keysMissing.help')).toMatch(/kit de secours/);
+    expect(T.fr('welcome.keysMissing.help')).toMatch(/kit de récupération/);
     // A device holding an older key than the published one: the same request, writes stopped.
     const n = ownNote({ ...base, state: 'blocked', problem: { ...own(new AuthError('x')), kind: 'needs-key' } }, true)!;
     expect(T.en(n.key)).toBe('Enter your recovery kit to keep syncing');

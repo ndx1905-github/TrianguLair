@@ -70,7 +70,7 @@ test('in the installed app, links open directly and a copied link is offered on 
   await expect(page.getByTestId('follow-list-screen')).toBeVisible({ timeout: 30_000 });
 
   // Settings › I have a link.
-  await page.goto(autostart('/settings'));
+  await page.goto(autostart('/settings/sharing'));
   await page.getByTestId('settings-open-link').click();
   await expect(page.getByTestId('open-screen')).toBeVisible();
 });

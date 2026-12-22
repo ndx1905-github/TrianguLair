@@ -82,7 +82,7 @@ test('the manifest is served and valid, with the icons and iOS tags; the service
   expect(cached).toContain(`${origin}${BASE}/maplibre-gl-worker.js`);
 
   // Settings › Storage in this browser.
-  await page.goto(autostart(`${BASE}/settings`));
+  await page.goto(autostart(`${BASE}/settings/storage`));
   await expect(page.getByTestId('settings-browser-storage')).toBeVisible();
   await expect(page.getByTestId('settings-browser-persisted')).not.toBeEmpty();
   await expect(page.getByTestId('settings-browser-kit')).toBeVisible();
@@ -93,6 +93,7 @@ test('after one visit, the app opens offline with my places', async ({ page, con
   await openMap(page, `${BASE}/`);
   await jump(page, 48.8594, 2.3624, 16);
   await page.getByTestId('open-add').click();
+  await page.getByTestId('add-place').click();
   await page.getByTestId(`candidate-${NAME}`).click();
   await expect(page.getByTestId('add-form')).toBeVisible();
   await page.getByTestId('save-place').click();
@@ -194,7 +195,7 @@ test('works under a sub-path: routes, deep links, assets and the map worker', as
   expect(own.some((u) => u.startsWith(`${origin}${BASE}/maplibre-gl-worker.js`))).toBe(true);
 
   // In-app navigation keeps the sub-path.
-  await page.getByTestId('open-list').click();
+  await page.getByTestId('tab-places').click();
   await expect(page.getByTestId('place-list')).toBeVisible();
   expect(new URL(page.url()).pathname).toBe(`${BASE}/list`);
 

@@ -83,7 +83,7 @@ function renderedIds(page: Page, layer: string): Promise<number[]> {
 }
 
 async function openMapSettings(page: Page): Promise<void> {
-  await page.goto(autostart('/settings'));
+  await page.goto(autostart('/settings/display'));
   await expect(page.getByTestId('settings-map')).toBeVisible({ timeout: 30_000 });
 }
 
@@ -145,7 +145,7 @@ test('Positron gets the discreet places; Liberty keeps its own; the toggles take
   await expect(page.getByTestId('map')).toHaveAttribute('data-overlays', '');
   expect(await layerIds(page)).not.toContain('tl-wc');
   // French.
-  await page.goto(autostart('/settings?lang=fr'));
+  await page.goto(autostart('/settings/display?lang=fr'));
   await expect(page.getByTestId('settings-map')).toContainText('Afficher les toilettes publiques');
   await expect(page.getByTestId('settings-map')).toContainText('Afficher l’eau potable');
   await expect(page.getByTestId('settings-map')).toContainText('Afficher les lignes de métro et de tram');
@@ -272,6 +272,7 @@ test('inside one of my zones: a tap on a place of the base map adds it, a tap on
   await serveMockTiles(page);
   await openMap(page);
   // A zone of mine around the café (drawn by points; the drawing map takes every tap as a corner).
+  await page.getByTestId('open-add').click();
   await page.getByTestId('open-new-zone').click();
   await expect(page.getByTestId('zone-panel')).toBeVisible();
   // The panel covers the lower half of a phone: draw in the upper half.

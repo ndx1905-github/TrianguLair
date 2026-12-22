@@ -200,7 +200,7 @@ test.describe('without a storage', () => {
     await expect(page.getByTestId('received-screen')).toBeVisible();
     await expect(page.getByTestId('received-problem')).toContainText('not a complete');
 
-    await page.goto('/settings');
+    await page.goto('/settings/sharing');
     await page.getByTestId('settings-contacts').click();
     await expect(page.getByTestId('contacts-screen')).toBeVisible();
     await done(a);

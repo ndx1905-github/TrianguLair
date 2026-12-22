@@ -157,6 +157,7 @@ async function addPlace(page: Page, name: string): Promise<void> {
   await expect(page.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
   await jump(page, 48.8594, 2.3624, 16);
   await page.getByTestId('open-add').click();
+  await page.getByTestId('add-place').click();
   await page.getByTestId(`candidate-${name}`).click();
   await expect(page.getByTestId('add-form')).toBeVisible();
   await page.getByTestId('save-place').click();
@@ -312,7 +313,7 @@ test('photos: add with EXIF removed, friend gets the thumbnail, full photo on op
   await expect(bCard3.getByTestId('photos-friend')).toHaveCount(0, { timeout: 15_000 });
 
   // Settings › Photos: quality, the friends' cache size, the room taken here.
-  await b.goto(autostart('/settings'));
+  await b.goto(autostart('/settings/display'));
   const s = b.getByTestId('settings-photos');
   await s.scrollIntoViewIfNeeded();
   await expect(s.getByTestId('settings-photo-usage')).toContainText('friends’ photos');
