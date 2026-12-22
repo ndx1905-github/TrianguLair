@@ -34,6 +34,9 @@ import { MyContentSection } from '../privacy/SettingsSection';
 import { OsmLinkSettings } from '../osmLink/OsmLinkSettings';
 import { FormModeSetting } from '../places/FormModeSetting';
 import { BrowserStorageSection } from '../pwa/BrowserStorageSection';
+import { NcKeysSection } from '../ncKeys/NcKeys';
+import { NEXTCLOUD_BUILD } from '../nextcloud/env';
+import { isMemoryOnly } from '../session/memoryOnly';
 import { VersionSection } from '../pwa/VersionSection';
 import { LinkOriginSection } from '../links/LinkOriginSection';
 import { LINK_ORIGIN_EDITABLE } from '../links/origin';
@@ -165,7 +168,10 @@ function SettingsScreen() {
             <Button kind="secondary" label={t('sync.settingsRow')} onPress={() => router.push('/sync')} testID="settings-sync" />
           </Section>
 
-          <BrowserStorageSection kitPending={identity.kitPending} storageConnected={!!storage.state.current} />
+          {NEXTCLOUD_BUILD && <NcKeysSection />}
+
+          {/* A memory-only session (public computer) keeps nothing in this browser: nothing to install or keep. */}
+          {!isMemoryOnly() && <BrowserStorageSection kitPending={identity.kitPending} storageConnected={!!storage.state.current} />}
 
           <Section title={t('settings.friends')}>
             <Muted>{t('settings.friendsHelp')}</Muted>

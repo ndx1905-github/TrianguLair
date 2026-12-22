@@ -90,7 +90,8 @@ export default function Join() {
       const config = await acceptInvite(urls.api, urls.server, token);
       await secrets?.set(PENDING_KEY, JSON.stringify(config));
       pendingChanged();
-      router.replace('/welcome/lock');
+      // No Nextcloud account: the server never keeps a guest's keys. The kit, now (rule 3).
+      router.replace('/welcome/guest-kit');
     } catch (e) {
       setJoining(false);
       console.warn('Invitation not accepted', e);

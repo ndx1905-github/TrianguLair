@@ -9,12 +9,14 @@ declare(strict_types=1);
 namespace OCA\TrianguLair\AppInfo;
 
 use OCA\TrianguLair\Listener\SabreListener;
+use OCA\TrianguLair\Listener\UserDeletedListener;
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
 use OCP\AppFramework\Bootstrap\IRegistrationContext;
 use OCP\BeforeSabrePubliclyLoadedEvent;
 use OCP\SabrePluginEvent;
+use OCP\User\Events\UserDeletedEvent;
 
 class Application extends App implements IBootstrap {
 	public const APP_ID = 'triangulair';
@@ -31,6 +33,8 @@ class Application extends App implements IBootstrap {
 		// CORS for friends reading a TrianguLair folder's public link (lib/Dav/FriendsCorsPlugin.php).
 		$context->registerEventListener(BeforeSabrePubliclyLoadedEvent::class, SabreListener::class);
 		$context->registerEventListener(SabrePluginEvent::class, SabreListener::class);
+		// "Keys kept in Nextcloud": a deleted account's key copy goes with it.
+		$context->registerEventListener(UserDeletedEvent::class, UserDeletedListener::class);
 	}
 
 	public function boot(IBootContext $context): void {

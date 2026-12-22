@@ -24,6 +24,8 @@ import { useData } from '../data/DataProvider';
 import { getSetting, setSetting } from '../data/deviceSettings';
 import { useReadyIdentity } from '../identity/IdentityProvider';
 import { ProtectCard } from '../identity/ProtectCard';
+import { GuestKitBanner } from '../hosted/GuestKitBanner';
+import { isMemoryOnly } from '../session/memoryOnly';
 import { protectState } from '../identity/protect';
 import { useTags, useViewportFacts } from '../data/usePlaces';
 import { usePrunedFilter } from '../filters/usePrunedFilter';
@@ -309,9 +311,11 @@ function MapScreen() {
             />
           </View>
         )}
-        {(persistence === 'memory' || OSM_FIXTURES) && (
+        <GuestKitBanner style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }} />
+        {/* A public computer's memory-only session has its own bar (session/PublicSession.tsx). */}
+        {((persistence === 'memory' && !isMemoryOnly()) || OSM_FIXTURES) && (
           <View style={{ marginHorizontal: gutter, marginTop: 8, alignSelf: 'flex-start' }} pointerEvents="none">
-            {persistence === 'memory' ? <Banner tone="warning">{t('data.memoryOnly')}</Banner> : <Banner>{t('osm.fixtureShort')}</Banner>}
+            {persistence === 'memory' && !isMemoryOnly() ? <Banner tone="warning">{t('data.memoryOnly')}</Banner> : <Banner>{t('osm.fixtureShort')}</Banner>}
           </View>
         )}
         <View style={{ marginHorizontal: gutter, marginTop: 8 }} pointerEvents="box-none">

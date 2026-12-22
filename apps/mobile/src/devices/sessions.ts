@@ -36,6 +36,7 @@ import {
   verifyIndex,
   type DeviceCert,
   type DeviceKeys,
+  type Identity,
   type SharingKey,
   type TransferParams,
 } from '@triangulair/crypto';
@@ -759,6 +760,20 @@ export async function restoreWithPhrase(phrase: string, location: string, d: New
     throw new RestoreFailed('phrase');
   }
   try {
+    return await restoreWithIdentity(id, location, d, opts);
+  } finally {
+    id.master.secretKey.fill(0);
+    id.vaultKey.fill(0);
+  }
+}
+
+/**
+ * The same restore from the identity itself (master key and vault key) instead of the 12 words:
+ * "Keys kept in Nextcloud" (src/ncKeys) opens the identity from the copy the Nextcloud app keeps.
+ * The caller wipes `id` afterwards.
+ */
+export async function restoreWithIdentity(id: Identity, location: string, d: NewDeviceDeps, opts: { primary?: boolean; deviceKeys?: DeviceKeys } = {}): Promise<Joined> {
+  try {
     let at = location.trim();
     let reader: StorageAdapter;
     let g;
@@ -810,8 +825,5 @@ export async function restoreWithPhrase(phrase: string, location: string, d: New
   } catch (e) {
     if (e instanceof RestoreFailed) throw e;
     throw new RestoreFailed('failed');
-  } finally {
-    id.master.secretKey.fill(0);
-    id.vaultKey.fill(0);
   }
 }

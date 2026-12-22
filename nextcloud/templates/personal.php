@@ -135,6 +135,7 @@ $problems = [
 			<li><?php p($l->t('Your own Ollama server, only if you set one: the comments you ask to translate')); ?></li>
 			<li><?php p($l->t('If you share your Ollama with your friends: this server sends the comments they translate to your Ollama server, and stores nothing')); ?></li>
 		</ul>
+		<p class="settings-hint"><?php p($l->t('Keys kept in Nextcloud (optional): to open TrianguLair from any browser logged in to Nextcloud, this server can keep a copy of your keys, and could then read your places. On by default for administrators, off by default for other users, never for hosted guests. Turn it on or off in TrianguLair › Settings; off deletes the copy.')); ?></p>
 		<p class="settings-hint"><?php p($l->t('Addresses:')); ?> <?php p(implode(', ', array_map(static fn (string $h): string => (string)parse_url($h, PHP_URL_HOST), $_['thirdParty']))); ?></p>
 	</div>
 </div>

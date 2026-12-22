@@ -26,6 +26,8 @@ Friends reading your places need Nextcloud 29 or later (public WebDAV of links).
 
 Your places, notes, photos and lists are **end-to-end encrypted** on your devices: neither your Nextcloud nor anyone else can read them. The app has no server of its own and sends nothing to its authors.
 
+**Keys kept in Nextcloud** (optional): to open TrianguLair from any browser logged in to Nextcloud, this server can keep a copy of your keys, and could then read your places. On by default for administrators, off by default for other users (each user decides in TrianguLair's settings), never for hosted guests; turning it off deletes the copy.
+
 To show the map and find places, **your browser calls these third-party services directly**. They see your IP address and what is needed for the request, never your places or your account:
 
 - **OpenFreeMap** (tiles.openfreemap.org): the base map; sees the map area you look at.
@@ -48,6 +50,8 @@ Pour lire vos lieux, vos amis ont besoin de Nextcloud 29 ou plus récent (WebDAV
 ## Confidentialité
 
 Vos lieux, notes, photos et listes sont **chiffrés de bout en bout** sur vos appareils : ni votre Nextcloud ni personne d’autre ne peut les lire. L’application n’a pas de serveur à elle et n’envoie rien à ses auteurs.
+
+**Clés gardées dans Nextcloud** (facultatif) : pour ouvrir TrianguLair depuis n’importe quel navigateur connecté à Nextcloud, ce serveur peut garder une copie de vos clés, et pourrait alors lire vos lieux. Activé par défaut pour les administrateurs, désactivé par défaut pour les autres utilisateurs (chacun décide dans les réglages de TrianguLair), jamais pour les invités hébergés ; le désactiver supprime la copie.
 
 Pour afficher la carte et trouver des lieux, **votre navigateur appelle directement ces services tiers**. Ils voient votre adresse IP et ce qu’il faut pour la requête, jamais vos lieux ni votre compte :
 

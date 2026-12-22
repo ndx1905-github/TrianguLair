@@ -17,6 +17,7 @@ import { masterIdentity, rotateStoredSharingKey, type CertChange, type MasterKey
 import { LOCAL_ONLY, serializeStorageState } from '../storage/state';
 import { parseSyncKeys, serializeSyncKeys } from '../sync/keys';
 import { checkStoredIdentity, createIdentity, parseDeviceKeys, parseIdentityRecord, primaryFromPhrase, storedIdentityKind, type CreatedIdentity, type IdentityRecord } from './create';
+import { keysChanged } from '../ncKeys/events';
 import { encodeRecoveryCopy, parseRecoveryCopy, sealRecoveryCopy } from './recovery';
 import { openSecretStore, type SecretStore } from './secretStore';
 
@@ -138,6 +139,30 @@ async function writeMovedIdentity(store: SecretStore, p: PendingMove): Promise<v
   setSetting(MOVED_FROM_KEY, JSON.stringify([...new Set([...movedFrom(), p.from])]));
   await store.set('identity', JSON.stringify(p.record));
   await store.remove('pending-move');
+}
+
+/**
+ * Stores what a new device received (another device, the 12 words, or the copy kept in Nextcloud,
+ * src/ncKeys) with its settings; the identity record last. Returns the record.
+ */
+export async function storeJoined(store: SecretStore, joined: Joined, opts: { deviceName: string; profileName: string; now?: number }): Promise<IdentityRecord> {
+  const now = opts.now ?? Date.now();
+  const { record, secrets: s } = joinedIdentity(joined, now);
+  await store.set('device-keys', s.deviceKeys);
+  await store.set('sharing-key', s.sharingKey);
+  if (s.primaryIdentity) await store.set('primary-identity', s.primaryIdentity);
+  if (joined.vaultCopy) await store.set('recovery-copy', encodeRecoveryCopy(joined.vaultCopy, joined.sharing.cert));
+  await store.set('storage', serializeStorageState({ ...LOCAL_ONLY, current: joined.storage, connectedAt: joined.storage ? now : null }));
+  setSetting(PROFILE_KEY, JSON.stringify({ name: opts.profileName, avatar: null } satisfies Profile));
+  setSetting(ONBOARDING_KEY, 'done');
+  setSetting(DEVICE_NAME_KEY, opts.deviceName);
+  // My places come from my storage: no demo seed on this device.
+  setSetting('demo-seeded', '1');
+  setSetting('hint-add', 'seen');
+  setSetting('protect-snoozed', String(now));
+  // Written last: an interrupted join leaves no half identity behind.
+  await store.set('identity', JSON.stringify(record));
+  return record;
 }
 
 async function persist(store: SecretStore, created: CreatedIdentity): Promise<void> {
@@ -328,6 +353,8 @@ export function IdentityProvider({ children }: { children: ReactNode }) {
         }
         await secrets.set('sharing-key', result.sealedForThisDevice);
         await secrets.set('recovery-copy', encodeRecoveryCopy(result.vaultCopy, result.cert));
+        // The Nextcloud key copy, when it is on, records the new rotation (src/ncKeys).
+        setTimeout(keysChanged, 0);
         return result;
       },
       async currentSharingKey(): Promise<SharingKey> {
@@ -368,23 +395,8 @@ export function IdentityProvider({ children }: { children: ReactNode }) {
       },
       async adoptJoined(joined, opts) {
         if (!secrets) throw new Error('identity: secret store not open');
-        const now = Date.now();
-        const { record, secrets: s } = joinedIdentity(joined, now);
-        await secrets.set('device-keys', s.deviceKeys);
-        await secrets.set('sharing-key', s.sharingKey);
-        if (s.primaryIdentity) await secrets.set('primary-identity', s.primaryIdentity);
-        if (joined.vaultCopy) await secrets.set('recovery-copy', encodeRecoveryCopy(joined.vaultCopy, joined.sharing.cert));
-        await secrets.set('storage', serializeStorageState({ ...LOCAL_ONLY, current: joined.storage, connectedAt: joined.storage ? now : null }));
+        const record = await storeJoined(secrets, joined, opts);
         const profile: Profile = { name: opts.profileName, avatar: null };
-        setSetting(PROFILE_KEY, JSON.stringify(profile));
-        setSetting(ONBOARDING_KEY, 'done');
-        setSetting(DEVICE_NAME_KEY, opts.deviceName);
-        // My places come from my storage: no demo seed on this device.
-        setSetting('demo-seeded', '1');
-        setSetting('hint-add', 'seen');
-        setSetting('protect-snoozed', String(now));
-        // Written last: an interrupted join leaves no half identity behind.
-        await secrets.set('identity', JSON.stringify(record));
         setState({ kind: 'ready', record, profile, secretStore: secrets.kind, kitPending: false, onboarding: 'done' });
       },
       async prepareMove(phrase) {
@@ -405,6 +417,8 @@ export function IdentityProvider({ children }: { children: ReactNode }) {
         const p = decodePendingMove(encodePendingMove(moved, state.record.owner))!;
         await writeMovedIdentity(secrets, p);
         setState((cur) => (cur.kind === 'ready' ? { ...cur, record: moved.record, kitPending: true } : cur));
+        // The Nextcloud key copy, when it is on, now holds the new identity (src/ncKeys).
+        setTimeout(keysChanged, 0);
       },
       async checkPhrase(phrase: string): Promise<boolean> {
         if (state.kind !== 'ready') return false;

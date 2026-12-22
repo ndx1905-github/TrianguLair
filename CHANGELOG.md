@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Keys kept in Nextcloud** (Nextcloud app): TrianguLair opens from any browser logged in to your Nextcloud, without adding the device, without the 12 words and without installing the web app. The browser wraps your identity secret with a random key (XChaCha20-Poly1305, bound to your account and owner id); the server keeps the blob in the app's own table and the key encrypted with its own secret, and serves them only to you (session with CSRF token or app password; never public, never a hosted guest). On by default for Nextcloud administrators ("Your keys are kept on your server. Someone who hacks this server or gets one of its backups could recover your decryption keys and access your places.", shown once with a switch), off by default for other users ("The administrator of this server could recover your decryption keys and access your places.", opt-in), never for hosted guests. Settings › Keys kept in Nextcloud; turning it off deletes the server copy; refreshed after a key change; deleted with the account or the app. Docs: docs/nextcloud-app.md, threat model in docs/SPEC.md.
+- **Public or shared computer**: a browser opened with the copy kept in Nextcloud first asks "Is this a public or shared computer?". If so, a memory-only session: nothing written to the browser (no database, keys, settings, service worker or stored credentials), changes go straight to your storage, a band with "Log out", and the session ends after 10 minutes without activity or when the tab closes (also logging out of Nextcloud). The app warns that a compromised public computer could still see your data while it is open.
+- **Hosted guests: the recovery kit at setup**: right after accepting an invitation, the app asks for the recovery kit (the server never keeps a guest's keys); "Later" only after confirming, and a reminder stays on the map until the kit is saved.
+
 ## [0.9.0-beta.41] - 2026-12-22
 
 Device pairing code on one line with a copy button; pasted word lists are cleaned (numbers, bullets, line breaks).

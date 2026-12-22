@@ -18,6 +18,11 @@ export function isHosted(c: StorageConfig | null | undefined): c is HostedConfig
   return !!c && c.kind === 'hosted';
 }
 
+/** A hosted guest's kit reminder (hosted/GuestKitBanner.tsx): shown until the kit is saved; the server never keeps a guest's keys. */
+export function guestKitReminder(i: { hosted: boolean; kitPending: boolean }): boolean {
+  return i.hosted && i.kitPending;
+}
+
 export const PENDING_KEY = 'hosted-pending';
 
 /** Parses the pending settings (null when absent or not hosted settings). */

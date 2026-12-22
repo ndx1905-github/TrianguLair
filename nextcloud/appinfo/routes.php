@@ -45,5 +45,11 @@ return [
 		['name' => 'translate#putSettings', 'url' => '/api/v1/translate/settings', 'verb' => 'PUT'],
 		['name' => 'translate#rotate', 'url' => '/api/v1/translate/token', 'verb' => 'POST'],
 		['name' => 'translate#revoke', 'url' => '/api/v1/translate/token', 'verb' => 'DELETE'],
+		// "Keys kept in Nextcloud": the logged-in user's own wrapped key copy (never public).
+		['name' => 'keys#status', 'url' => '/api/v1/keys', 'verb' => 'GET'],
+		['name' => 'keys#blob', 'url' => '/api/v1/keys/blob', 'verb' => 'GET'],
+		['name' => 'keys#store', 'url' => '/api/v1/keys', 'verb' => 'PUT'],
+		['name' => 'keys#delete', 'url' => '/api/v1/keys', 'verb' => 'DELETE'],
+		['name' => 'keys#settings', 'url' => '/api/v1/keys/settings', 'verb' => 'PUT'],
 	],
 ];

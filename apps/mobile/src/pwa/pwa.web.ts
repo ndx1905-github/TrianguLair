@@ -7,6 +7,7 @@
  * (`npm run export:web:pwa`), never by the development server or the default fixture build used
  * by most end-to-end tests.
  */
+import { isMemoryOnly } from '../session/memoryOnly';
 import type { BrowserStorage, PwaState } from './pwa';
 
 export type { BrowserStorage, PwaState } from './pwa';
@@ -57,7 +58,9 @@ function track(reg: ServiceWorkerRegistration): void {
 
 /** Registers the service worker and asks for persistent storage (once, at startup). */
 export function startPwa(): void {
-  if (started || !PWA_ENABLED || typeof window === 'undefined' || typeof navigator === 'undefined') return;
+  // A memory-only session (public or shared computer) installs nothing: no service worker, no
+  // request to keep this site's data.
+  if (started || !PWA_ENABLED || isMemoryOnly() || typeof window === 'undefined' || typeof navigator === 'undefined') return;
   started = true;
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.addEventListener('controllerchange', () => {

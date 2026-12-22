@@ -9,6 +9,8 @@
  * app shows an error with a retry instead of starting empty and overwriting
  * it), and `save` resolves only when the IndexedDB transaction has committed.
  */
+import { isMemoryOnly } from '../session/memoryOnly';
+
 const DB_NAME = 'triangulair';
 const STORE = 'files';
 const KEY = 'main.sqlite';
@@ -47,7 +49,8 @@ export interface WebFileStore {
 }
 
 export async function openWebFileStore(): Promise<WebFileStore> {
-  const db = await openIdb();
+  // A memory-only session (public or shared computer): IndexedDB is not even opened.
+  const db = isMemoryOnly() ? null : await openIdb();
   if (!db) {
     return { persistent: false, load: async () => null, save: async () => false, keepUnreadable: async () => {}, remove: async () => {} };
   }
