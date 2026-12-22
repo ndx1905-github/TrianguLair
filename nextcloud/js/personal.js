@@ -1,9 +1,10 @@
 /**
  * SPDX-License-Identifier: MPL-2.0
  *
- * Nextcloud › Settings › TrianguLair: saves the folder and the Ollama server, makes the public
- * link. Plain script, no build step; the texts come translated from the template (data-*), the
- * CSRF token from the page (<head data-requesttoken>).
+ * Nextcloud › Settings › TrianguLair: saves the folder, the Ollama server and the sharing of an
+ * Ollama server with friends (revokes its key), makes the public link. Plain script, no build
+ * step; the texts come translated from the template (data-*), the CSRF token from the page
+ * (<head data-requesttoken>).
  */
 (function () {
 	'use strict'
@@ -86,6 +87,44 @@
 				}
 			} catch (err) {
 				show('triangulair-ollama-msg', d.error, true)
+			}
+		})
+
+		const tshareForm = document.getElementById('triangulair-tshare-form')
+		tshareForm?.addEventListener('submit', async (e) => {
+			e.preventDefault()
+			const body = {
+				enabled: document.getElementById('triangulair-tshare-enabled').checked,
+				url: document.getElementById('triangulair-tshare-url').value,
+				model: document.getElementById('triangulair-tshare-model').value,
+				daily: parseInt(document.getElementById('triangulair-tshare-daily').value, 10) || null,
+				maxChars: parseInt(document.getElementById('triangulair-tshare-max').value, 10) || null,
+			}
+			try {
+				const r = await call('PUT', '/translate/settings', body)
+				if (r.ok) {
+					document.getElementById('triangulair-tshare-url').value = r.json.settings.url
+					show('triangulair-tshare-msg', d.saved)
+				} else {
+					const text = { invalidUrl: d.invalidTshareUrl, addressNotAllowed: d.invalidTshareUrl, invalidModel: d.invalidModel }[r.json.error] || d.error
+					show('triangulair-tshare-msg', text, true)
+				}
+			} catch (err) {
+				show('triangulair-tshare-msg', d.error, true)
+			}
+		})
+
+		document.getElementById('triangulair-tshare-revoke')?.addEventListener('click', async (e) => {
+			try {
+				const r = await call('DELETE', '/translate/token')
+				if (r.ok) {
+					show('triangulair-tshare-key', d.tshareRevoked)
+					e.target.disabled = true
+				} else {
+					show('triangulair-tshare-msg', d.error, true)
+				}
+			} catch (err) {
+				show('triangulair-tshare-msg', d.error, true)
 			}
 		})
 

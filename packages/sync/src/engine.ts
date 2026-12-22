@@ -11,6 +11,7 @@
  * `wipe.data`), and, through `wipe.secrets`, the keys in the system vault.
  * Every later `sync()` returns at once with the same problem.
  */
+import type { TranslateShare } from './translate-share.ts';
 import {
   cancelAllInvitations,
   verifyIndex,
@@ -296,6 +297,17 @@ export class SyncEngine {
   /** Opt-in: link-only lists and the public file carry my tag names (kept in the vault: all my devices); publish after. */
   setPublicTagNames(on: boolean): void {
     this.book.setPublicTagNames(on, this.nowMs());
+    this.saveBook();
+  }
+
+  /** "Share my Ollama with my friends": the endpoint and token my packs carry (translate-share.ts). */
+  translationShare(): TranslateShare | null {
+    return this.book.translationShare();
+  }
+
+  /** Sets (after a rotation on my server) or removes it; the next publication carries the change. */
+  setTranslationShare(share: TranslateShare | null): void {
+    this.book.setTranslationShare(share, this.nowMs());
     this.saveBook();
   }
 
