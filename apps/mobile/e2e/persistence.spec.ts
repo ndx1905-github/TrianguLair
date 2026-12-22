@@ -3,7 +3,7 @@
  * download of the changes kept in memory), and saved places that cannot be read are never replaced
  * by an empty database (an error with Retry instead).
  */
-import { autostart, expect, manageCard, openMap, test } from './helpers';
+import { autostart, expect, manageCard, openMap, showList, test } from './helpers';
 
 test('a failed save is shown, the changes are kept, Retry saves them', async ({ page }) => {
   await page.addInitScript(() => {
@@ -15,7 +15,7 @@ test('a failed save is shown, the changes are kept, Retry saves them', async ({ 
     };
   });
   await openMap(page);
-  await page.getByTestId('tab-places').click();
+  await showList(page);
   const row = page.locator('[data-testid^="row-"]').filter({ hasNotText: 'Favorite' }).first();
   const name = (await row.getAttribute('data-testid'))!.slice('row-'.length);
   await row.click();

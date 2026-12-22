@@ -212,3 +212,26 @@ export async function manageCard(card: Locator): Promise<void> {
   if (await edit.isVisible()) await edit.click();
   await expect(card.getByTestId('save-editor')).toBeVisible();
 }
+
+/** The map screen's list view ("Map / List" under the search field), from any tab. */
+export async function showList(page: Page): Promise<void> {
+  const toggle = page.getByTestId('view-list').filter({ visible: true });
+  if (!(await toggle.isVisible())) await page.getByTestId('tab-map').click();
+  await toggle.click();
+  await expect(page.getByTestId('place-list').filter({ visible: true })).toBeVisible();
+}
+
+/**
+ * What's new: the map's bell while something is unread, else Settings › My account › What's new
+ * (its full history).
+ */
+export async function openWhatsNew(page: Page): Promise<void> {
+  const bell = page.getByTestId('whatsnew-bell').filter({ visible: true });
+  if (await bell.isVisible()) await bell.click();
+  else {
+    await page.getByTestId('tab-settings').click();
+    await page.getByTestId('settings-section-account').click();
+    await page.getByTestId('settings-whatsnew').click();
+  }
+  await expect(page.getByTestId('whatsnew')).toBeVisible();
+}

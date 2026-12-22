@@ -8,7 +8,7 @@ import { useI18n } from '../i18n';
 
 /**
  * Top bar of the stacked screens (list, add, card page): back button, title, optional action. The
- * tab screens (nav/tabs.ts) have no back button: the tab bar moves between them.
+ * tab screens (nav/tabs.ts) have no back button: the dock moves between them.
  */
 export function ScreenHeader({ title, onBack, right }: { title: string; onBack?: () => void; right?: ReactNode }) {
   const c = useUiColors();

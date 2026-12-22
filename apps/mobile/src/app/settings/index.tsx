@@ -1,7 +1,7 @@
 /**
- * The settings home (UX audit, F): six sections on one screen (settings/sections.ts), each opening
+ * The settings home (UX audit, F): seven sections on one screen (settings/sections.ts), each opening
  * its page (/settings/<id>, app/settings/[section].tsx), and a line at the top while the recovery
- * kit is not saved. A tab of the tab bar (nav/tabs.ts).
+ * kit is not saved. A tab of the dock (nav/tabs.ts).
  */
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';

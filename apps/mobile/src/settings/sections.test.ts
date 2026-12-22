@@ -5,8 +5,8 @@ import { fr } from '../i18n/fr';
 import { SECTION_ICONS, SETTINGS_SECTIONS, isSettingsSection } from './sections';
 
 describe('settings sections', () => {
-  it('are six, each titled and described in both languages', () => {
-    expect(SETTINGS_SECTIONS).toHaveLength(6);
+  it('are seven, each titled and described in both languages', () => {
+    expect(SETTINGS_SECTIONS).toHaveLength(7);
     for (const id of SETTINGS_SECTIONS) {
       expect(SECTION_ICONS[id]).toBeTruthy();
       for (const dict of [en, fr]) {
@@ -14,6 +14,11 @@ describe('settings sections', () => {
         expect(dict[`settings.section.${id}Help`]).toBeTruthy();
       }
     }
+  });
+
+  it('gives tags their own section, out of Advanced', () => {
+    expect(SETTINGS_SECTIONS).toContain('tags');
+    expect(SETTINGS_SECTIONS.indexOf('tags')).toBeLessThan(SETTINGS_SECTIONS.indexOf('advanced'));
   });
 
   it('recognizes section ids only', () => {

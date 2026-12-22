@@ -124,6 +124,11 @@ test('community map: create, add a place, follow by link, join, review', async (
   await expect(b.getByTestId('community-map-meta')).toContainText('You follow it');
   await settle(b);
   const benMapPath = new URL(b.url()).pathname;
+  // "Friends & lists" lists the map inline, with my role: Ben follows it, Anna created it.
+  await b.goto(autostart('/lists'));
+  await expect(b.getByTestId('community-section').getByTestId(`community-row-${MAP}`)).toContainText('You follow it', { timeout: 30_000 });
+  await a.goto(autostart('/lists'));
+  await expect(a.getByTestId('community-section').getByTestId(`community-row-${MAP}`)).toContainText('You created it', { timeout: 30_000 });
 
   // Its place shows like a friend's: Anna's comment at the top of the card, under her pseudonym.
   let card = await openCard(b, PLACE);

@@ -1,31 +1,32 @@
 /**
- * The bottom tab bar (Map, Places, Friends & lists, What's new, Settings): which tab a route is,
- * and how a tap moves there. The tabs are ordinary routes of the root stack (their addresses and
- * deep links are unchanged): the map stays at the bottom of the stack, another tab sits on top of
- * it, and moving between two other tabs replaces the top one. Pure, unit-tested.
+ * The floating dock (Map, Friends & lists, Settings): which tab a route is, how a tap moves there,
+ * and where the dock sits. The tabs are ordinary routes of the root stack (their addresses and deep
+ * links are unchanged): the map stays at the bottom of the stack, another tab sits on top of it, and
+ * moving between two other tabs replaces the top one. The list of places is the map screen in list
+ * mode (/list still opens it); What's new opens from the map's bell (/whatsnew is a plain screen).
+ * Pure, unit-tested.
  */
-export type TabKey = 'map' | 'places' | 'friends' | 'whatsnew' | 'settings';
+export type TabKey = 'map' | 'friends' | 'settings';
 
 export interface TabDef {
   key: TabKey;
-  href: '/' | '/list' | '/lists' | '/whatsnew' | '/settings';
-  /** A text glyph (no icon font in the app): shown above the label. */
-  icon: string;
+  href: '/' | '/lists' | '/settings';
   label: string;
 }
 
 export const TABS: readonly TabDef[] = [
-  { key: 'map', href: '/', icon: '◉', label: 'tab.map' },
-  { key: 'places', href: '/list', icon: '☰', label: 'tab.places' },
-  { key: 'friends', href: '/lists', icon: '☺', label: 'tab.friends' },
-  { key: 'whatsnew', href: '/whatsnew', icon: '✦', label: 'tab.whatsnew' },
-  { key: 'settings', href: '/settings', icon: '⚙', label: 'tab.settings' },
+  { key: 'map', href: '/', label: 'tab.map' },
+  { key: 'friends', href: '/lists', label: 'tab.friends' },
+  { key: 'settings', href: '/settings', label: 'tab.settings' },
 ];
 
-/** The tab a route is (the bar shows on these routes only), from expo-router's pathname. */
+/** Other addresses that are a tab: the list of places is the map screen in list mode. */
+const ALIASES: Record<string, TabKey> = { '/list': 'map' };
+
+/** The tab a route is (the dock shows on these routes only), from expo-router's pathname. */
 export function tabForPath(pathname: string | null | undefined): TabKey | null {
   const p = (pathname ?? '').replace(/\/+$/, '') || '/';
-  return TABS.find((tab) => tab.href === p)?.key ?? null;
+  return TABS.find((tab) => tab.href === p)?.key ?? ALIASES[p] ?? null;
 }
 
 export type TabMove = { kind: 'none' } | { kind: 'toMap' } | { kind: 'push'; href: TabDef['href'] } | { kind: 'replace'; href: TabDef['href'] };
@@ -38,8 +39,44 @@ export function tabMove(current: TabKey | null, target: TabKey): TabMove {
   return current === 'map' || current === null ? { kind: 'push', href } : { kind: 'replace', href };
 }
 
-/** The What's new badge: hidden at 0, capped at 99+. */
+/** A count on a badge (the map's What's new bell): hidden at 0, capped at 99+. */
 export function badgeText(count: number): string | null {
   if (!Number.isFinite(count) || count <= 0) return null;
   return count > 99 ? '99+' : String(Math.floor(count));
+}
+
+/** Gap between the dock and the bottom of the screen (or the iPhone home indicator). */
+export const DOCK_MARGIN = 12;
+/** Space kept between the dock and what floats above it (map buttons, end of a list). */
+export const DOCK_GAP = 8;
+/** The dock's height before it is measured: icon over label on a phone, side by side when wide. */
+export function dockHeightGuess(wide: boolean): number {
+  return wide ? 54 : 58;
+}
+
+/** Distance of the dock from the screen's bottom: above the home indicator when there is one. */
+export function dockBottom(insetBottom: number): number {
+  return insetBottom > 0 ? insetBottom + 6 : DOCK_MARGIN;
+}
+
+/**
+ * Room the dock takes at the bottom of a tab screen (its height, its distance from the bottom and a
+ * gap): what the screen keeps free below its content and its floating buttons. 0 while hidden.
+ */
+export function dockReserve(o: { insetBottom: number; height: number; hidden?: boolean }): number {
+  if (o.hidden) return 0;
+  return dockBottom(o.insetBottom) + Math.max(0, o.height) + DOCK_GAP;
+}
+
+/** Phone: the label sits under the icon; wide windows: beside it. */
+export function dockLayout(wide: boolean): 'stacked' | 'inline' {
+  return wide ? 'inline' : 'stacked';
+}
+
+/**
+ * The map's What's new bell: shown only with unread items, with their count (null: no bell). The
+ * full history stays in Settings › My account › What's new.
+ */
+export function bellBadge(unseen: number | null | undefined): string | null {
+  return badgeText(unseen ?? 0);
 }

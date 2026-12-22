@@ -54,7 +54,12 @@ export interface AppUiState {
   /** What's new "See on the map": only these places on the map (like a filter). */
   highlight: { placeIds: string[]; key: number } | null;
   setHighlight: (placeIds: string[] | null) => void;
+  /** The map screen's view: the map, or my places as a list ("Map / List"; /list opens the list). */
+  mapView: MapView;
+  setMapView: (v: MapView) => void;
 }
+
+export type MapView = 'map' | 'list';
 
 const Ctx = createContext<AppUiState | null>(null);
 
@@ -82,9 +87,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   );
   const [highlight, setHighlightState] = useState<AppUiState['highlight']>(null);
   const setHighlight = useCallback((placeIds: string[] | null) => setHighlightState(placeIds ? { placeIds, key: Date.now() } : null), []);
+  const [mapView, setMapView] = useState<MapView>('map');
   const value = useMemo(
-    () => ({ filter, setFilter, region, setRegion, filterOpen, setFilterOpen, focus, focusPlace, trashed, setTrashed, highlight, setHighlight }),
-    [filter, setFilter, region, filterOpen, setFilterOpen, focus, focusPlace, trashed, setTrashed, highlight, setHighlight],
+    () => ({ filter, setFilter, region, setRegion, filterOpen, setFilterOpen, focus, focusPlace, trashed, setTrashed, highlight, setHighlight, mapView, setMapView }),
+    [filter, setFilter, region, filterOpen, setFilterOpen, focus, focusPlace, trashed, setTrashed, highlight, setHighlight, mapView],
   );
   return createElement(Ctx.Provider, { value }, children);
 }

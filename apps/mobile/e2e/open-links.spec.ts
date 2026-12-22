@@ -31,7 +31,8 @@ async function publicFile(page: Page): Promise<void> {
 
 async function openLinkScreen(page: Page, from: 'contacts' | 'devices' | 'lists'): Promise<void> {
   await page.goto(autostart(`/${from}?name=Lou`));
-  await page.getByTestId(`${from}-open-link`).click();
+  // Friends & lists (/lists) has one "I have a link" in its header.
+  await page.getByTestId(from === 'lists' ? 'friends-open-link' : `${from}-open-link`).click();
   await expect(page.getByTestId('open-screen')).toBeVisible({ timeout: 30_000 });
 }
 

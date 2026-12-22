@@ -195,9 +195,9 @@ test('works under a sub-path: routes, deep links, assets and the map worker', as
   expect(own.some((u) => u.startsWith(`${origin}${BASE}/maplibre-gl-worker.js`))).toBe(true);
 
   // In-app navigation keeps the sub-path.
-  await page.getByTestId('tab-places').click();
-  await expect(page.getByTestId('place-list')).toBeVisible();
-  expect(new URL(page.url()).pathname).toBe(`${BASE}/list`);
+  await page.getByTestId('tab-friends').click();
+  await expect(page.getByTestId('friends-section')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe(`${BASE}/lists`);
 
   // The static host serves a copy of the app for every route without a parameter (no fallback page).
   for (const route of ['l', 'i', 'r', 'settings', 'lists/follow']) {

@@ -1,33 +1,39 @@
 /**
- * The navigation ("Option B" of the UX audit): a bottom tab bar (Map, Places, Friends & lists,
- * What's new, Settings) on the five tab routes, an uncluttered map (a search field that also opens
- * the filters, locate, and a "+" offering "Add a place" or "Draw a zone"), and the settings home in
- * six sections. Old addresses keep working.
+ * The navigation: a floating dock (Map, Friends & lists, Settings) on the tab routes, an uncluttered
+ * map (a search field with Filters, "Map / List", a bell only while something is unread, locate, and
+ * a "+" offering "Add a place" or "Draw a zone"), and the settings home in seven sections. Old
+ * addresses keep working (/list opens the map screen in list mode, /whatsnew What's new).
  */
-import { autostart, expect, openMap, test } from './helpers';
+import type { Locator } from '@playwright/test';
+import { autostart, expect, openMap, openWhatsNew, test } from './helpers';
 
-const TABS = ['tab-map', 'tab-places', 'tab-friends', 'tab-whatsnew', 'tab-settings'];
+const TABS = ['tab-map', 'tab-friends', 'tab-settings'];
 
-test('the tab bar moves between the five tabs, with labels, and keeps their addresses', async ({ page }) => {
+/** Boxes of two elements overlap (false when one is not on screen: a folded slot, the dock stepping aside). */
+async function overlap(a: Locator, b: Locator): Promise<boolean> {
+  if ((await a.count()) === 0 || (await b.count()) === 0) return false;
+  const p = await a.boundingBox();
+  const q = await b.boundingBox();
+  if (!p || !q) return false;
+  return p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height;
+}
+
+test('the dock moves between the three tabs, with labels, and keeps their addresses', async ({ page }) => {
   await openMap(page);
+  await expect(page.getByTestId('tab-bar')).toHaveCount(0);
   for (const id of TABS) await expect(page.getByTestId(id)).toBeVisible();
+  for (const gone of ['tab-places', 'tab-whatsnew']) await expect(page.getByTestId(gone)).toHaveCount(0);
   await expect(page.getByTestId('tab-map')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByTestId('tab-places')).toContainText('Places');
-
-  await page.getByTestId('tab-places').click();
-  await expect(page.getByTestId('place-list')).toBeVisible();
-  await expect(page).toHaveURL(/\/list$/);
-  await expect(page.getByTestId('tab-places')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('tab-map')).toContainText('Map');
+  await expect(page.getByTestId('tab-friends')).toContainText('Friends & lists');
+  await expect(page.getByTestId('tab-settings')).toContainText('Settings');
 
   await page.getByTestId('tab-friends').click();
   await expect(page).toHaveURL(/\/lists$/);
+  await expect(page.getByTestId('tab-friends')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('friends-section')).toBeVisible();
   await expect(page.getByTestId('community-section')).toBeVisible();
   await expect(page.getByTestId('new-list')).toBeVisible();
-
-  await page.getByTestId('tab-whatsnew').click();
-  await expect(page).toHaveURL(/\/whatsnew$/);
-  await expect(page.getByTestId('whatsnew')).toBeVisible();
 
   await page.getByTestId('tab-settings').click();
   await expect(page).toHaveURL(/\/settings$/);
@@ -38,10 +44,108 @@ test('the tab bar moves between the five tabs, with labels, and keeps their addr
   await expect(page.getByTestId('filter-bar')).toBeVisible();
   await expect(page.locator('[data-pin-id]').first()).toBeAttached();
 
-  // A screen that is not a tab has no tab bar.
+  // A screen that is not a tab has no dock.
   await page.goto(autostart('/settings/storage'));
   await expect(page.getByTestId('settings-page-storage')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('tab-bar')).toHaveCount(0);
+  await expect(page.getByTestId('dock')).toHaveCount(0);
+});
+
+for (const vp of [{ width: 390, height: 844, wide: false }, { width: 1280, height: 800, wide: true }]) {
+  test(`the dock floats, centered and as wide as its tabs, clear of locate and + (${vp.width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+    await openMap(page);
+    const dock = page.getByTestId('dock');
+    const box = (await dock.boundingBox())!;
+    // Centered, narrower than the window, off the bottom edge.
+    expect(Math.abs(box.x + box.width / 2 - vp.width / 2)).toBeLessThanOrEqual(2);
+    expect(box.width).toBeLessThan(vp.width - 80);
+    expect(box.y + box.height).toBeLessThan(vp.height - 4);
+    expect(await dock.evaluate((e) => parseFloat(getComputedStyle(e).borderTopLeftRadius))).toBeGreaterThanOrEqual(18);
+    // Label under the icon on a phone, beside it when wide.
+    const map = (await page.getByTestId('tab-map').boundingBox())!;
+    if (vp.wide) expect(map.width).toBeGreaterThan(map.height);
+    else expect(map.height).toBeGreaterThanOrEqual(44);
+    // The active tab is tinted.
+    const bg = await page.getByTestId('tab-map').evaluate((e) => getComputedStyle(e).backgroundColor);
+    expect(bg).not.toBe('rgba(0, 0, 0, 0)');
+    // + at the bottom right, locate at the bottom left, neither under the dock.
+    const add = page.getByTestId('open-add');
+    const locate = page.getByTestId('locate-me');
+    expect(await overlap(add, dock)).toBe(false);
+    expect(await overlap(locate, dock)).toBe(false);
+    const a = (await add.boundingBox())!;
+    const l = (await locate.boundingBox())!;
+    expect(a.x).toBeGreaterThan(vp.width / 2);
+    expect(l.x).toBeLessThan(vp.width / 2);
+  });
+}
+
+test('Friends & lists: each section lists its items, with compact actions; one "I have a link"', async ({ page }) => {
+  await page.goto(autostart('/lists'));
+  await expect(page.getByTestId('friends-section')).toBeVisible({ timeout: 30_000 });
+  // The example friend is listed inline (no separate "My friends" or "Community maps" buttons).
+  await expect(page.getByTestId('friends-section').getByTestId('contact-example')).toBeVisible();
+  for (const gone of ['open-friends', 'friends-community', 'lists-followed', 'lists-follow', 'lists-open-link']) {
+    await expect(page.getByTestId(gone)).toHaveCount(0);
+  }
+  // Empty sections: one sentence, the action in the header.
+  await expect(page.getByTestId('community-section-empty')).toBeVisible();
+  await expect(page.getByTestId('followed-section-empty')).toBeVisible();
+  await expect(page.getByTestId('friends-community-new')).toHaveText('Create');
+  await expect(page.getByTestId('friends-community-open')).toHaveText('Follow by link');
+  await page.getByTestId('friends-community-new').click();
+  await expect(page).toHaveURL(/\/community(\?|$)/);
+  await page.goBack();
+  await page.getByTestId('friends-community-open').click();
+  await expect(page).toHaveURL(/\/community\/open/);
+  await page.goBack();
+  // One action for every link received (invitation, list, community map, device).
+  await page.getByTestId('friends-open-link').click();
+  await expect(page).toHaveURL(/\/open/);
+});
+
+test('"Map / List": the list on the map screen, same filters; /list opens it', async ({ page }) => {
+  await openMap(page);
+  await expect(page.getByTestId('view-map')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('view-list').click();
+  await expect(page.getByTestId('place-list')).toBeVisible();
+  await expect(page).toHaveURL(/\/(\?[^/]*)?$/);
+  // Still the map tab, with the same search bar and Filters.
+  await expect(page.getByTestId('tab-map')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('filter-toggle')).toBeVisible();
+  await expect(page.getByTestId('locate-me')).toHaveCount(0);
+  // A filter chosen in the list applies to the map too.
+  await page.getByTestId('filter-toggle').click();
+  await page.locator('[data-testid^="filter-category-"]').first().click();
+  await expect(page.getByTestId('filter-toggle')).toContainText('Filters (1)');
+  await page.getByTestId('view-map').click();
+  await expect(page.getByTestId('place-list')).toHaveCount(0);
+  await expect(page.getByTestId('filter-toggle')).toContainText('Filters (1)');
+  await page.getByTestId('filter-clear').click();
+
+  // The old address opens the map screen in list mode.
+  await page.goto(autostart('/list'));
+  await expect(page.getByTestId('place-list')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('view-list')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('dock')).toBeVisible();
+});
+
+test('What\'s new: a bell only while something is unread; the full history in Settings › My account', async ({ page }) => {
+  await openMap(page);
+  // The fixtures' Chez Paulette may be closed: one unread entry, the bell with its count.
+  await expect(page.getByTestId('closure-notice')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('closure-notice-later').click();
+  await expect(page.getByTestId('whatsnew-badge')).toHaveText(/^[1-9]/);
+  await page.getByTestId('whatsnew-bell').click();
+  await expect(page).toHaveURL(/\/whatsnew$/);
+  await expect(page.getByTestId('whatsnew')).toBeVisible();
+  await expect(page.getByTestId('dock')).toHaveCount(0);
+  await page.getByTestId('back').click();
+  // Seen: no bell any more.
+  await expect(page.getByTestId('filter-bar')).toBeVisible();
+  await expect(page.getByTestId('whatsnew-bell')).toHaveCount(0);
+  await openWhatsNew(page);
+  await expect(page).toHaveURL(/\/whatsnew$/);
 });
 
 test('the map: search field with Filters, locate and +, no theme or list buttons; filters closed by default', async ({ page }) => {
@@ -91,7 +195,7 @@ test('"+" offers "Add a place" or "Draw a zone"', async ({ page }) => {
   await expect(page.getByTestId('candidates')).toBeVisible({ timeout: 30_000 });
 });
 
-test('settings: six sections on one screen, each opening its page (French too)', async ({ page }) => {
+test('settings: seven sections on one screen, each opening its page (French too)', async ({ page }) => {
   await page.goto(autostart('/settings?lang=fr'));
   await expect(page.getByTestId('settings')).toBeVisible({ timeout: 30_000 });
   const sections: [string, string, string][] = [
@@ -99,17 +203,18 @@ test('settings: six sections on one screen, each opening its page (French too)',
     ['storage', 'Stockage', 'settings-storage'],
     ['sharing', 'Partage et amis', 'settings-invite'],
     ['display', 'Carte et affichage', 'settings-theme'],
+    ['tags', 'Tags', 'settings-tags'],
     ['translation', 'Traduction', 'settings-translation'],
     ['advanced', 'Avancé', 'settings-my-content'],
   ];
-  await expect(page.locator('[data-testid^="settings-section-"]')).toHaveCount(6);
+  await expect(page.locator('[data-testid^="settings-section-"]')).toHaveCount(7);
   for (const [id, title] of sections) {
     await expect(page.getByTestId(`settings-section-${id}`)).toContainText(title);
   }
-  // The six fit on one iPhone screen (above the tab bar).
+  // The seven fit on one iPhone screen (above the dock).
   const last = await page.getByTestId('settings-section-advanced').boundingBox();
-  const bar = await page.getByTestId('tab-bar').boundingBox();
-  expect(last!.y + last!.height).toBeLessThanOrEqual(bar!.y);
+  const dock = await page.getByTestId('dock').boundingBox();
+  expect(last!.y + last!.height).toBeLessThanOrEqual(dock!.y);
   for (const [id, , inside] of sections) {
     await page.getByTestId(`settings-section-${id}`).click();
     await expect(page.getByTestId(`settings-page-${id}`)).toBeVisible();
@@ -117,11 +222,20 @@ test('settings: six sections on one screen, each opening its page (French too)',
     await page.getByTestId('back').click();
     await expect(page.getByTestId('settings')).toBeVisible();
   }
-  // Moved, not deleted: import and export, spreadsheet and tags are in Advanced.
-  await page.getByTestId('settings-section-advanced').click();
-  for (const id of ['settings-import', 'settings-sheet', 'settings-tags', 'settings-owner', 'settings-version']) {
+  // Tags: the editor and "Ranger mes tags", out of Advanced.
+  await page.getByTestId('settings-section-tags').click();
+  await expect(page.getByTestId('settings-tags-tidy')).toContainText('Ranger mes tags');
+  await page.getByTestId('settings-tags-tidy').click();
+  await expect(page).toHaveURL(/\/tags-tidy/);
+  await page.goto(autostart('/settings/advanced?lang=fr'));
+  await expect(page.getByTestId('settings-page-advanced')).toBeVisible({ timeout: 30_000 });
+  for (const id of ['settings-import', 'settings-sheet', 'settings-owner', 'settings-version']) {
     await expect(page.getByTestId(id)).toBeAttached();
   }
+  await expect(page.getByTestId('settings-tags')).toHaveCount(0);
+  // What's new, in full, under My account.
+  await page.goto(autostart('/settings/account?lang=fr'));
+  await expect(page.getByTestId('settings-whatsnew')).toContainText('Nouveautés', { timeout: 30_000 });
 });
 
 test('the recovery kit has one name, and this browser a French default name (browser and system)', async ({ page }) => {
