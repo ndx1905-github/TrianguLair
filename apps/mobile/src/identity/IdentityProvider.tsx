@@ -17,6 +17,7 @@ import { masterIdentity, rotateStoredSharingKey, type CertChange, type MasterKey
 import { LOCAL_ONLY, serializeStorageState } from '../storage/state';
 import { parseSyncKeys, serializeSyncKeys } from '../sync/keys';
 import { checkStoredIdentity, createIdentity, parseDeviceKeys, parseIdentityRecord, primaryFromPhrase, storedIdentityKind, type CreatedIdentity, type IdentityRecord } from './create';
+import { onboardingFromSetting, type OnboardingStep } from '../firstLaunch/steps';
 import { keysChanged } from '../ncKeys/events';
 import { encodeRecoveryCopy, parseRecoveryCopy, sealRecoveryCopy } from './recovery';
 import { openSecretStore, type SecretStore } from './secretStore';
@@ -27,7 +28,7 @@ export interface Profile {
   avatar: string | null;
 }
 
-export type OnboardingStep = 'lock' | 'location' | 'import' | 'done';
+export type { OnboardingStep } from '../firstLaunch/steps';
 
 export type IdentityState =
   | { kind: 'loading' }
@@ -51,8 +52,8 @@ export interface IdentityApi extends SharingCertRotation {
   state: IdentityState;
   /** Starts creating the keys in the background (profile screen). Idempotent; resolves when they are ready. */
   prepare(): Promise<void>;
-  /** Stores the prepared identity with the profile. */
-  create(profile: Profile): Promise<void>;
+  /** Stores the prepared identity with the profile; `onboarding` is the next step (default: storage). */
+  create(profile: Profile, onboarding?: OnboardingStep): Promise<void>;
   updateProfile(profile: Profile): void;
   setOnboarding(step: OnboardingStep): void;
   /** The phrase while the kit is pending, else null. */
@@ -99,8 +100,7 @@ function readProfile(): Profile {
 }
 
 function readOnboarding(): OnboardingStep {
-  const v = getSetting(ONBOARDING_KEY);
-  return v === 'lock' || v === 'location' || v === 'import' ? v : 'done';
+  return onboardingFromSetting(getSetting(ONBOARDING_KEY));
 }
 
 /** Web test builds in fixture mode: `?autostart=1[&name=…]` skips the first launch (screenshots, end-to-end tests). */
@@ -268,15 +268,15 @@ export function IdentityProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const create = useCallback(
-    async (profile: Profile) => {
+    async (profile: Profile, onboarding: OnboardingStep = 'storage') => {
       if (!secrets) throw new Error('identity: secret store not open');
       if (!prepared.current) void prepare().catch(() => {});
       const created = await prepared.current!;
       await persist(secrets, created);
       prepared.current = null;
       setSetting(PROFILE_KEY, JSON.stringify(profile));
-      setSetting(ONBOARDING_KEY, 'lock');
-      setState({ kind: 'ready', record: created.record, profile, secretStore: secrets.kind, kitPending: true, onboarding: 'lock' });
+      setSetting(ONBOARDING_KEY, onboarding);
+      setState({ kind: 'ready', record: created.record, profile, secretStore: secrets.kind, kitPending: true, onboarding });
     },
     [secrets, prepare],
   );

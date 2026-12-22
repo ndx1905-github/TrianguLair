@@ -23,6 +23,7 @@ import { nextcloudEn } from './nextcloud.en';
 import { ncKeysEn } from './ncKeys.en';
 import { communityEn } from './community.en';
 import { passkeyEn } from './passkey.en';
+import { onboardingEn } from './onboarding.en';
 import { navEn } from './nav.en';
 
 /** English (reference dictionary: every key exists here). */
@@ -60,6 +61,7 @@ export const en: Messages = {
   // Community maps, kept in their own file.
   ...communityEn,
   ...passkeyEn,
+  ...onboardingEn,
   // Navigation: tab bar, the map's search bar and + menu, the settings home.
   ...navEn,
 

@@ -152,8 +152,7 @@ async function accept(page: Page, returnLink: string, expectedName: string): Pro
   await page.goto(autostart('/open'));
   await page.getByTestId('open-input').fill(returnLink);
   await page.getByTestId('open-open').click();
-  // A friend request on opening; Accept. His name travels with his answer.
-  // From afar it is a friend request: one tap on Accept.
+  // A friend request on opening: one tap on Accept. His name travels with his answer.
   await page.getByTestId('answers-request-accept').click();
   await expect(page.getByTestId('answers-added')).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId('answers-friends')).toContainText(expectedName);
@@ -244,7 +243,7 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   // Ben visits What's new once (her first places: one grouped item), then Anna edits.
   await b.goto(autostart('/whatsnew'));
   await expect(b.getByTestId('whatsnew-item-followed')).toContainText('Anna shares');
-  await b.goto(autostart('/'));
+  await b.getByTestId('back').click();
 
   const a = anna.page;
   await a.goto(autostart('/list'));

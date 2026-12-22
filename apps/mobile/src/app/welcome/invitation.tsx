@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Platform, Text, TextInput } from 'react-native';
+import { Text, TextInput } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
 
 import { Banner, Button } from '../../components/ui';
@@ -28,7 +28,7 @@ import { useIdentity } from '../../identity/IdentityProvider';
  * opens, and a list or an answer says to set the app up first.
  */
 export default function InvitationEntry() {
-  const { state, secrets, create, prepare, setOnboarding } = useIdentity();
+  const { state, secrets, create, prepare } = useIdentity();
   const { t } = useI18n();
   const c = useUiColors();
   const [myName, setMyName] = useState('');
@@ -81,14 +81,10 @@ export default function InvitationEntry() {
   const acceptAndCreate = async () => {
     setCreating(true);
     try {
-      await create({ name: myName.trim(), avatar: null });
+      // Straight to the map, where the invitation is accepted (the storage can wait: Settings).
+      await create({ name: myName.trim(), avatar: null }, 'done');
       setAcceptOnOpen(true);
-      if (Platform.OS === 'web') {
-        setOnboarding('done');
-        router.replace('/');
-      } else {
-        router.replace('/welcome/lock');
-      }
+      router.replace('/');
     } catch (e) {
       console.error('Identity not created', e);
       setCreating(false);

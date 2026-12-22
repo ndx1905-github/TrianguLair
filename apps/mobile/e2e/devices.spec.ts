@@ -350,7 +350,8 @@ test('a second device by link + code, then declared lost: wiped at its next sync
   await a.goto(autostart('/devices'));
   // Its automatic name: the browser and its system.
   await expect(a.getByTestId('device-other')).toContainText('Chrome', { timeout: 30_000 });
-  const tabletName = (await t2.evaluate(() => navigator.userAgent)).includes('Linux') ? 'Chrome (Linux)' : 'Chrome';
+  // Automatic names name the browser ("Chrome sur …").
+  const tabletName = 'Chrome';
   await shot(a, 'phone-devices.png');
   await t2.goto('/devices');
   await expect(t2.getByTestId('device-me')).toContainText(tabletName, { timeout: 30_000 });

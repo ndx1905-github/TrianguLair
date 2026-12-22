@@ -1,6 +1,8 @@
 /**
- * Storage wizard (spec "Later, at the right moment" › Storage): choose the protocol, fill in the
- * form, run the full connection test, then:
+ * Storage wizard (spec "Later, at the right moment" › Storage). With no storage yet, Nextcloud
+ * comes first, in one field (storage/NextcloudQuick.tsx: Login Flow, public link, test and
+ * certificate chained); the other storages are under "Other storage (advanced)". There: choose
+ * the protocol, fill in the form, run the full connection test (by itself after Login Flow), then:
  * - no storage yet: certify the read address with the master key and connect;
  * - `mode=edit` (same read address): save new credentials, no new certificate;
  * - otherwise: hand the tested config to the move screen (copy, verify, certify, redirect).
@@ -32,10 +34,12 @@ import {
 import { runConnectionTest, type TestReport, type TestStep } from '../../storage/connectionTest';
 import { ChoiceCard, CopyBlock, Field, MasterKeyPrompt, Muted, Section, StorageScreen, TestResults } from '../../storage/components';
 import { NextcloudConnect } from '../../storage/NextcloudConnect';
+import { NextcloudQuick } from '../../storage/NextcloudQuick';
 import { NextcloudReconnect } from '../../nextcloud/NextcloudReconnect';
 import { NEXTCLOUD_BUILD } from '../../nextcloud/env';
 import { isSameOrigin } from '../../nextcloud/session';
 import { useStorage } from '../../storage/StorageProvider';
+import { useIdentity } from '../../identity/IdentityProvider';
 import { safeReturn } from '../../storage/useStorageForSharing';
 import { s3AccessKeyPolicy } from '../../storage/fixes';
 
@@ -53,6 +57,8 @@ function SetupScreen() {
   const returnTo = safeReturn(params.return);
   const mode = one(params.mode);
   const storage = useStorage();
+  const identity = useIdentity().state;
+  const primary = identity.kind === 'ready' && identity.record.primary;
   const current = storage.state.current;
   const editing = mode === 'edit' && current !== null;
 
@@ -66,6 +72,10 @@ function SetupScreen() {
   const [error, setError] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
   const [sftpInfo, setSftpInfo] = useState(false);
+  // No storage yet: Nextcloud in one field first, every other choice under "advanced". Kept while
+  // connecting: the quick connection sets the storage itself and must stay mounted until it is done.
+  const [quickStarted, setQuickStarted] = useState(false);
+  const quick = quickStarted || (!editing && !current);
 
   const built = useMemo(() => buildConfig(draft), [draft]);
   const problemsFor = (f: DraftField): DraftProblem[] => built.problems.filter((p) => p.field === f && (showProblems || p.level === 'warning'));
@@ -81,11 +91,12 @@ function SetupScreen() {
     else router.dismissTo('/storage');
   };
 
-  const test = async () => {
+  /** `patch` (after Login Flow and the public link): test that draft, then use it if nothing needs asking. */
+  const test = async (patch?: Partial<StorageDraft>) => {
     setShowProblems(true);
     setError(null);
-    if (!built.config) return;
-    const config = built.config;
+    const config = patch ? buildConfig({ ...draft, ...patch }).config : built.config;
+    if (!config) return;
     setTesting(true);
     setSteps([]);
     try {
@@ -98,14 +109,15 @@ function SetupScreen() {
       setSteps(r.steps);
       const tested: StorageConfig = config.kind !== 'https' && config.kind !== 'hosted' && r.conditionalWrites !== null ? { ...config, conditionalWrites: r.conditionalWrites } : config;
       setReport({ config: tested, report: r });
+      if (patch && r.ok && !current && !r.hasIndex && primary) await use({ kind: 'primary' }, tested);
     } finally {
       setTesting(false);
     }
   };
 
-  const use = async (master?: Parameters<typeof storage.switchTo>[1]) => {
-    if (!report?.report.ok) return;
-    const config = report.config;
+  const use = async (master?: Parameters<typeof storage.switchTo>[1], tested?: StorageConfig) => {
+    if (!tested && !report?.report.ok) return;
+    const config = tested ?? report!.config;
     setError(null);
     if (current && config.readUrl === current.readUrl) {
       // Same read address: new credentials (or the same folder through another URL), nothing to certify.
@@ -150,13 +162,19 @@ function SetupScreen() {
     <StorageScreen title={editing ? t('storage.setup.editTitle') : current ? t('storage.setup.moveTitle') : t('storage.setup.title')} testID="storage-setup">
       {reason ? <Banner testID="storage-reason">{t(`storage.reason.${reason}`)}</Banner> : null}
       {NEXTCLOUD_BUILD && (editing || !current) && <NextcloudReconnect onDone={finish} />}
+      {quick && !chosen && (
+        <Section title={t('onboarding.storage.ncTitle')}>
+          <Muted>{t('onboarding.storage.lead')}</Muted>
+          <NextcloudQuick onStart={() => setQuickStarted(true)} onDone={() => setConnected(true)} />
+        </Section>
+      )}
       {!editing && !chosen && (
-        <Section title={t('storage.setup.choose')}>
+        <Section title={quick ? t('onboarding.storage.otherTitle') : t('storage.setup.choose')}>
           {!current && <ChoiceCard title={t('storage.choice.local')} help={t('storage.choice.localHelp')} onPress={finish} testID="choice-local" />}
           {CHOICES.map((ch) => (
             <ChoiceCard
               key={ch}
-              title={t(`storage.choice.${ch}`)}
+              title={quick && ch === 'nextcloud' ? t('onboarding.storage.ncManual') : t(`storage.choice.${ch}`)}
               help={t(`storage.choice.${ch}Help`)}
               selected={(chosen && ch === choice) || (ch === 'sftp' && sftpInfo)}
               badge={ch === 'sftp' ? t('storage.desktopOnly') : undefined}
@@ -203,7 +221,7 @@ function SetupScreen() {
           {choice === 'nextcloud' && (
             <>
               <Field label={t('storage.field.ncServer')} value={draft.ncServer} onChange={(v) => set({ ncServer: v })} placeholder="https://cloud.example.org" keyboard="url" problems={problemsFor('ncServer')} testID="field-ncServer" />
-              <NextcloudConnect draft={draft} set={set} />
+              <NextcloudConnect draft={draft} set={set} onLinked={(patch) => void test(patch)} />
               <Field label={t('storage.field.ncUser')} value={draft.ncUser} onChange={(v) => set({ ncUser: v, ncUserId: '' })} help={t('storage.field.ncUserHelp')} problems={problemsFor('ncUser')} testID="field-ncUser" />
               <Field label={t('storage.field.ncPassword')} value={draft.ncPassword} onChange={(v) => set({ ncPassword: v })} help={t('storage.field.ncPasswordHelp')} secret problems={problemsFor('ncPassword')} testID="field-ncPassword" />
               {ncFolder && <Muted testID="nc-dav-url">{t('storage.field.ncFolder', { url: ncFolder })}</Muted>}

@@ -42,7 +42,7 @@ export default function ProfileStep() {
     setSaving(true);
     try {
       await create({ name: profile.name.trim(), avatar: profile.avatar });
-      router.replace('/welcome/lock');
+      router.replace('/welcome/storage');
     } catch (e) {
       console.error('Identity not created', e);
       setKeys('failed');
