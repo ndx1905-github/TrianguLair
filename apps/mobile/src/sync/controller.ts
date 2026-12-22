@@ -57,6 +57,13 @@ import {
   type ListPreview,
   type ListReport,
   heldPublicPlaces,
+  clearInviteDrop,
+  dropInviteFile,
+  inviteDropPath,
+  inviteDropsOf,
+  readInviteInbox,
+  sealInviteDrop,
+  withInviteDrop,
   inboxKeyPair,
   listsReady,
   newLinkId,
@@ -1585,6 +1592,47 @@ export class SyncController implements StorageMoveHooks {
           return r;
         }),
       lastSuccess: base.lastSuccess,
+      // Friend requests dropped in my storage (sync invite-inbox.ts): a drop per invitation (lists/drops.ts).
+      makeInviteDrop: async (id, publicKey, expires) => {
+        await listsReady();
+        const w = this.d.access.writeAdapter();
+        const days = Math.max(1, Math.ceil((expires - this.now()) / 86_400_000) + 1);
+        const drop = await makeDrop(this.d.access.config(), id, { ttlDays: days });
+        if (!w || !drop) return false;
+        try {
+          await w.put(inviteDropPath(id), sealInviteDrop(drop, publicKey), { contentType: 'application/octet-stream' });
+        } catch {
+          await removeDrop(this.d.access.config(), drop);
+          return false;
+        }
+        base.updateRecords((r) => withInviteDrop(r, id, { drop, expires }, this.now()));
+        return true;
+      },
+      removeInviteDrop: async (id) => {
+        const e = inviteDropsOf(engine.book.records)[id];
+        if (!e || 'removed' in e) return;
+        await removeDrop(this.d.access.config(), e.drop);
+        const w = this.d.access.writeAdapter();
+        if (w) await clearInviteDrop(w, id).catch(() => undefined);
+        base.updateRecords((r) => withInviteDrop(r, id, null, this.now()));
+      },
+      inviteDropIds: () =>
+        Object.entries(inviteDropsOf(engine.book.records))
+          .filter(([, e]) => !('removed' in e) && e.expires + 7 * 86_400_000 > this.now())
+          .map(([id]) => id),
+      readInviteInbox: async (id, keyPair) => {
+        await listsReady();
+        const w = this.d.access.writeAdapter();
+        return w ? readInviteInbox(w, id, keyPair) : [];
+      },
+      dropInviteFile: async (id, file) => {
+        const w = this.d.access.writeAdapter();
+        if (w) await dropInviteFile(w, id, file);
+      },
+      readFile: async (location, path, maxBytes) => {
+        await listsReady();
+        return (await this.readAdapter(location).get(path, { maxBytes }))?.data ?? null;
+      },
     };
     this.portCache = { engine, port };
     return port;

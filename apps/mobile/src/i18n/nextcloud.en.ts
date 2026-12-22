@@ -17,7 +17,7 @@ export const nextcloudEn: Messages = {
   'nextcloud.phone.way': 'My phone',
   'nextcloud.phone.lead': 'Scan this code with your phone’s camera. TrianguLair opens on your phone, on this Nextcloud.',
   'nextcloud.phone.qrLabel': 'QR code to add your phone',
-  'nextcloud.phone.steps': 'On your phone, tap “Grant access” and confirm on the Nextcloud page. Your phone then shows a number: type its last 4 digits here.',
+  'nextcloud.phone.steps': 'On your phone, tap “Grant access” and confirm on the Nextcloud page. Then answer here whether the digits on both screens match.',
   'nextcloud.phone.waiting': 'Waiting for your phone…',
   'nextcloud.phone.revoke': 'Your phone gets its own app password. You can revoke it at any time in Nextcloud › Settings › Security › Devices & sessions.',
   'nextcloud.pair.title': 'Add this phone',
@@ -29,7 +29,7 @@ export const nextcloudEn: Messages = {
   'nextcloud.pair.grant': 'Grant access',
   'nextcloud.pair.revoke': 'This phone gets its own app password: revoke it at any time in Nextcloud › Settings › Security › Devices & sessions.',
   'nextcloud.pair.waitingLogin': 'Waiting for your Nextcloud… Tap “Grant access” on the Nextcloud page, then come back here.',
-  'nextcloud.pair.check': 'On your computer, type the last 4 digits of this number:',
+  'nextcloud.pair.check': 'Your computer asks whether these digits match:',
   'nextcloud.pair.waiting': 'Waiting for your computer…',
   // Hosted guests (src/hosted) and this computer (src/nextcloud/install.ts).
   'storage.protocol.hosted': 'Hosted by a friend’s Nextcloud',

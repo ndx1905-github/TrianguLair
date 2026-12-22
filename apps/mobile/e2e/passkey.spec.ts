@@ -131,7 +131,9 @@ test('passkey: created on a device with my keys, renamed, removed; another one b
   // A new browser: nothing left but the passkey. Without the right address, nothing is found.
   await wipe(page);
   await page.goto(at('/welcome'));
-  await page.getByTestId('welcome-passkey').click();
+  // "I already have an account" › "Use my passkey".
+  await page.getByTestId('welcome-device').click();
+  await page.getByTestId('device-passkey').click();
   // Not a public computer: the usual sign-in (a public one is a memory-only session, e2e/public-computer.spec.ts).
   await page.getByTestId('passkey-private').click();
   await page.getByTestId('passkey-signin-address').fill(`${FRIENDS}/pub/${dir}-elsewhere/`);
@@ -150,7 +152,9 @@ test('passkey: created on a device with my keys, renamed, removed; another one b
 
 test('passkey on a public computer: the question first; "Yes" reloads into a memory-only session', async ({ page }) => {
   await page.goto(at('/welcome'));
-  await page.getByTestId('welcome-passkey').click();
+  // "I already have an account" › "Use my passkey".
+  await page.getByTestId('welcome-device').click();
+  await page.getByTestId('device-passkey').click();
   await expect(page.getByTestId('passkey-ask-public')).toContainText('Is this a public or shared computer?');
   await page.getByTestId('passkey-public').click();
   // After the reload: the sign-in itself, nothing more asked, this tab memory-only.

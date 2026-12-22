@@ -16,6 +16,14 @@
  *   LinkReceiver enter → opening → waiting (request link shown) → approved   (+ wrong-code, expired, gone, failed)
  *   QrReceiver   showing → opening → approved                            (+ gone, failed)
  *   restoreWithPhrase(phrase, read address)                              (the 12 words: no other device)
+ * One scan (channel.ts "One scan"):
+ *   QrSender + QrReceiver with a `TLDA2:` offer: the new device knows my read address and polls for
+ *     its package (`QrReceiver.poll`); the old device shows no answer code.
+ *   DropSender   creating → showing (my code) → confirm → approving → sent → done
+ *                                          (+ no-drop, conflict, refused, expired, cancelled, failed)
+ *   DropReceiver scan → waiting (request dropped, digits shown) → approved   (+ bad-code, gone, failed)
+ * The approver confirms with Yes or No on the digits both screens show (`confirmDigits`); typing
+ * the last 4 digits (`approve(master, digits)`) still works for the link + code way.
  */
 import {
   decryptTransfer,
@@ -41,7 +49,7 @@ import {
   type TransferParams,
 } from '@triangulair/crypto';
 import type { StorageAdapter } from '@triangulair/storage';
-import { ContactBook, keyPath, VAULT_PATH } from '@triangulair/sync';
+import { ContactBook, DROP_MAX_BYTES, inboxPrefix, isInboxFile, keyPath, newInboxFile, VAULT_PATH } from '@triangulair/sync';
 
 import { adoptLinkOriginFrom } from '../links/origin';
 import type { MasterKeySource } from '../storage/certify';
@@ -51,12 +59,18 @@ import {
   TRANSFER_WINDOW_MS,
   decodeInvite,
   deviceFingerprint,
+  parseDropOffer,
+  qrFileV2,
+  splitQrFileV2,
+  type DropOffer,
+  type TransferDrop,
   encodeDeviceLink,
   encodeInvite,
   encodeRequestLink,
   newChannelKey,
   parseRequestLink,
   type DeviceInvite,
+  encodeDropOffer,
   encodeOffer,
   encodeReply,
   ephemeralKeys,
@@ -152,6 +166,10 @@ export interface OldDeviceDeps {
   register(cert: DeviceCert, name: string): Promise<void>;
   /** A slot whose files must be deleted at `expiresAt` even if this screen is closed. */
   trackSlot?(slot: string, expiresAt: number): void;
+  /** A drop for `inbox/<slot>/` (one scan, `DropSender`), or null when my storage cannot make one. */
+  makeDrop?(slot: string): Promise<(TransferDrop & { share?: string }) | null>;
+  /** Removes that drop (the Nextcloud share); its files are deleted by the sender. */
+  removeDrop?(drop: TransferDrop & { share?: string }): Promise<void>;
   now?: () => number;
   /** Argon2id parameters (default: libsodium INTERACTIVE, the format's minimum). */
   argon?: TransferParams;
@@ -172,8 +190,9 @@ export function maskedFingerprint(fingerprint: string): string {
   return fingerprint.replace(/\d{4}$/, '····');
 }
 
-function digitsMatch(device: PendingDevice, typed: string): boolean {
-  return typed.replace(/\D/g, '') === lastDigits(device.fingerprint);
+/** No digits: the user answered Yes to "Do the digits match?" (`confirmDigits`). Typed digits must match. */
+function digitsMatch(device: PendingDevice, typed: string | undefined): boolean {
+  return typed === undefined || typed.replace(/\D/g, '') === lastDigits(device.fingerprint);
 }
 
 export type LinkSenderState =
@@ -250,7 +269,7 @@ export class LinkSender extends Machine<LinkSenderState> {
    * The user typed the last 4 digits the new device shows (`digits`) and the master key is at hand:
    * issue the certificate, seal the keys to the new device, drop the approval.
    */
-  async approve(master: MasterKeySource, digits: string): Promise<void> {
+  async approve(master: MasterKeySource, digits?: string): Promise<void> {
     const s = this.s;
     if (s.phase !== 'request' || !this.key) return;
     if (this.now() >= s.expiresAt) return this.expire();
@@ -367,7 +386,8 @@ export type QrSenderState =
   | { phase: 'idle' }
   | { phase: 'confirm'; device: PendingDevice; error?: string }
   | { phase: 'approving'; device: PendingDevice }
-  | { phase: 'showing'; reply: string; name: string; expiresAt: number }
+  /** `finds`: the new device fetches its package itself (`TLDA2:`): no answer code to show. */
+  | { phase: 'showing'; reply: string; name: string; expiresAt: number; finds?: boolean }
   | { phase: 'done'; name: string; device: string }
   | { phase: 'refused'; device: PendingDevice }
   | { phase: 'expired' }
@@ -401,7 +421,7 @@ export class QrSender extends Machine<QrSenderState> {
     this.set({ phase: 'confirm', device: { device: offer.device, box: offer.box, name: offer.name, fingerprint: deviceFingerprint(offer.device) } });
   }
 
-  async approve(master: MasterKeySource, digits: string): Promise<void> {
+  async approve(master: MasterKeySource, digits?: string): Promise<void> {
     const s = this.s;
     if (s.phase !== 'confirm' || !this.offer) return;
     if (!digitsMatch(s.device, digits)) return this.set({ ...s, error: 'digits' });
@@ -410,16 +430,19 @@ export class QrSender extends Machine<QrSenderState> {
     try {
       const cert = await this.d.certify({ device: this.offer.device, box: this.offer.box }, master);
       const sharing = await this.d.sharing();
-      this.slot = newSlot();
+      // `TLDA2:`: the slot the new device chose (it may look for the file there by itself).
+      const v2 = this.offer.slot !== undefined;
+      this.slot = this.offer.slot ?? newSlot();
       const key = sharedKey(eph, this.offer.ephemeral, 'old', this.slot);
-      const bytes = sealQrPackage({ cert, sealed: sealSharingKey(sharing, cert) }, key, this.slot);
+      const sealed = sealQrPackage({ cert, sealed: sealSharingKey(sharing, cert) }, key, this.slot);
       key.fill(0);
+      const bytes = v2 ? qrFileV2(eph.publicKey, sealed) : sealed;
       const expiresAt = this.now() + TRANSFER_WINDOW_MS;
       this.d.trackSlot?.(this.slot, expiresAt);
       await this.d.storage.put(slotFiles(this.slot).qr, bytes, { contentType: 'application/octet-stream' });
       this.cert = cert;
       this.early = registerNow(this.d, cert, s.device.name);
-      this.set({ phase: 'showing', reply: encodeReply({ slot: this.slot, ephemeral: eph.publicKey, location: this.d.location }), name: s.device.name, expiresAt });
+      this.set({ phase: 'showing', reply: encodeReply({ slot: this.slot, ephemeral: eph.publicKey, location: this.d.location }), name: s.device.name, expiresAt, ...(this.offer.finds && { finds: true }) });
     } catch (e) {
       const error = errorCode(e);
       if (error === 'phrase-mismatch' || error === 'master-key-needed') this.set({ ...s, error });
@@ -671,21 +694,69 @@ export class LinkReceiver extends Machine<LinkReceiverState> {
 }
 
 export type QrReceiverState =
-  | { phase: 'showing'; offer: string; fingerprint: string; error?: 'bad-code' | 'gone' | 'failed' }
+  | { phase: 'showing'; offer: string; fingerprint: string; error?: 'bad-code' | 'gone' | 'failed'; finds?: boolean }
   | { phase: 'opening' }
   | { phase: 'approved'; joined: Joined };
 
-/** "QR code" on the new device: show my code, then scan the old device's answer. */
+/**
+ * "QR code" on the new device: show my code, then scan the old device's answer. With `location`
+ * (my read address, known here without asking: the web app on my Nextcloud), the code says so
+ * (`TLDA2:`) and `poll` fetches the package at the slot it names: one scan in all.
+ */
 export class QrReceiver extends Machine<QrReceiverState> {
   readonly deviceKeys: DeviceKeys;
   private readonly eph: EphemeralKeys;
-  constructor(private readonly d: NewDeviceDeps, deviceName: string) {
+  private readonly slot: string | null;
+  private readonly location: string | null;
+  constructor(private readonly d: NewDeviceDeps, deviceName: string, opts: { location?: string | null } = {}) {
     const deviceKeys = generateDeviceKeys();
     const eph = ephemeralKeys();
     const pub = devicePublicKeys(deviceKeys);
-    super({ phase: 'showing', offer: encodeOffer({ device: pub.device, box: pub.box, ephemeral: eph.publicKey, name: deviceName }), fingerprint: deviceFingerprint(deviceKeys.id) });
+    const slot = opts.location ? newSlot() : null;
+    const offer = encodeOffer({ device: pub.device, box: pub.box, ephemeral: eph.publicKey, name: deviceName, ...(slot && { slot, finds: true }) });
+    super({ phase: 'showing', offer, fingerprint: deviceFingerprint(deviceKeys.id), ...(slot && { finds: true }) });
     this.deviceKeys = deviceKeys;
     this.eph = eph;
+    this.slot = slot;
+    this.location = opts.location ?? null;
+  }
+
+  /** `TLDA2:` with my read address: looks for the package the old device drops at my slot. */
+  async poll(): Promise<void> {
+    const s = this.s;
+    if (s.phase !== 'showing' || !this.slot || !this.location) return;
+    let g;
+    try {
+      g = await this.d.readAdapter(this.location).get(slotFiles(this.slot).qr, { maxBytes: MAX_FILE });
+    } catch {
+      return; // try again
+    }
+    if (!g || this.s.phase !== 'showing') return;
+    try {
+      const { ephemeral, sealed } = splitQrFileV2(g.data);
+      await this.openPackage(sealed, ephemeral, this.slot, this.location);
+    } catch {
+      // Not (yet) a package for me: wait for the next one, or the answer code.
+    }
+  }
+
+  private async openPackage(bytes: Uint8Array, ephemeral: Uint8Array, slot: string, location: string): Promise<void> {
+    const reader = this.d.readAdapter(location);
+    const key = sharedKey(this.eph, ephemeral, 'new', slot);
+    let pkg;
+    try {
+      pkg = openQrPackage(bytes, key, slot);
+    } finally {
+      key.fill(0);
+    }
+    const sharing = openSharingKey(fromB64Url(pkg.sealed, 'sealed'), this.deviceKeys);
+    const cert = verifyDeviceCert(pkg.cert as never, { expectedOwner: sharing.cert.owner });
+    if (cert.device !== this.deviceKeys.id || cert.box !== devicePublicKeys(this.deviceKeys).box) throw new Error('not for me');
+    if (sharing.cert.location !== location) throw new Error('another address');
+    const v = await readVaultValues(reader, sharing);
+    if (v.storage && v.storage.kind !== 'https') await this.d.writeAdapter(v.storage).delete(slotFiles(slot).qr).catch(() => {});
+    this.eph.secretKey.fill(0);
+    this.set({ phase: 'approved', joined: { owner: sharing.cert.owner, deviceKeys: this.deviceKeys, deviceCert: cert, sharing, storage: v.storage, profileName: v.profileName, primaryIdentity: null, vaultCopy: null } });
   }
 
   async scanned(text: string): Promise<void> {
@@ -699,22 +770,297 @@ export class QrReceiver extends Machine<QrReceiverState> {
     }
     this.set({ phase: 'opening' });
     try {
-      const reader = this.d.readAdapter(reply.location);
-      const g = await reader.get(slotFiles(reply.slot).qr, { maxBytes: MAX_FILE });
+      const g = await this.d.readAdapter(reply.location).get(slotFiles(reply.slot).qr, { maxBytes: MAX_FILE });
       if (!g) return this.set({ ...s, error: 'gone' });
-      const key = sharedKey(this.eph, reply.ephemeral, 'new', reply.slot);
-      const pkg = openQrPackage(g.data, key, reply.slot);
-      key.fill(0);
-      const sharing = openSharingKey(fromB64Url(pkg.sealed, 'sealed'), this.deviceKeys);
-      const cert = verifyDeviceCert(pkg.cert as never, { expectedOwner: sharing.cert.owner });
-      if (cert.device !== this.deviceKeys.id || cert.box !== devicePublicKeys(this.deviceKeys).box) throw new Error('not for me');
-      if (sharing.cert.location !== reply.location) throw new Error('another address');
-      const v = await readVaultValues(reader, sharing);
-      if (v.storage && v.storage.kind !== 'https') await this.d.writeAdapter(v.storage).delete(slotFiles(reply.slot).qr).catch(() => {});
-      this.eph.secretKey.fill(0);
-      this.set({ phase: 'approved', joined: { owner: sharing.cert.owner, deviceKeys: this.deviceKeys, deviceCert: cert, sharing, storage: v.storage, profileName: v.profileName, primaryIdentity: null, vaultCopy: null } });
+      // A `TLDA2:` package carries the old device's key in front (the same as the answer code's).
+      const bytes = this.slot ? splitQrFileV2(g.data).sealed : g.data;
+      await this.openPackage(bytes, reply.ephemeral, reply.slot, reply.location);
     } catch {
       this.set({ ...s, error: 'failed' });
+    }
+  }
+}
+
+// ================================================================== one scan: the old device's code
+
+/** At most this many request files are read per pass from a transfer's drop. */
+const MAX_DROP_FILES = 20;
+
+export type DropSenderState =
+  | { phase: 'idle' }
+  | { phase: 'creating' }
+  /** My code, for the new device to scan. */
+  | { phase: 'showing'; code: string; expiresAt: number }
+  | { phase: 'confirm'; code: string; expiresAt: number; device: PendingDevice; error?: string }
+  | { phase: 'approving'; expiresAt: number; device: PendingDevice }
+  | { phase: 'sent'; name: string; device: string; expiresAt: number }
+  | { phase: 'done'; name: string; device: string }
+  /** My storage cannot make a drop: the other way (the new device shows its code). */
+  | { phase: 'no-drop' }
+  /** Two different devices answered the same code: someone else saw it. Nothing was given. */
+  | { phase: 'conflict' }
+  | { phase: 'refused'; device: PendingDevice }
+  | { phase: 'expired' }
+  | { phase: 'cancelled' }
+  | { phase: 'failed'; error: string };
+
+/**
+ * One scan, the old device shows its code (channel.ts `TLDC1:`): a drop for this transfer only,
+ * the new device's request read from it, "Do the digits match?" answered Yes, the certificate
+ * issued with the master key, and only then the approval (the keys sealed to the new device) at
+ * `transfer/<slot>.ok`. A second, different request before the approval stops the transfer
+ * (`conflict`): someone else saw the code. Nothing is listed or delivered before the approval.
+ */
+export class DropSender extends Machine<DropSenderState> {
+  private slot = '';
+  private key: Uint8Array | null = null;
+  private drop: (TransferDrop & { share?: string }) | null = null;
+  private cert: DeviceCert | null = null;
+  private early: Promise<boolean> | null = null;
+  constructor(private readonly d: OldDeviceDeps) {
+    super({ phase: 'idle' });
+  }
+  private now(): number {
+    return this.d.now?.() ?? Date.now();
+  }
+
+  async start(): Promise<void> {
+    if (this.s.phase !== 'idle') return;
+    this.set({ phase: 'creating' });
+    try {
+      this.slot = newSlot();
+      this.drop = (await this.d.makeDrop?.(this.slot).catch(() => null)) ?? null;
+      if (!this.drop) return this.set({ phase: 'no-drop' });
+      this.key = newChannelKey();
+      const expiresAt = this.now() + TRANSFER_WINDOW_MS;
+      this.d.trackSlot?.(this.slot, expiresAt);
+      this.set({ phase: 'showing', code: encodeDropOffer({ slot: this.slot, key: this.key, location: this.d.location, drop: this.drop }), expiresAt });
+    } catch (e) {
+      await this.cleanup();
+      this.set({ phase: 'failed', error: errorCode(e) });
+    }
+  }
+
+  /** Reads the drop (every few seconds while showing or confirming), then, once sent, waits for the pickup. */
+  async poll(): Promise<void> {
+    const s = this.s;
+    if (s.phase === 'showing' || s.phase === 'confirm') {
+      if (this.now() >= s.expiresAt) return this.expire();
+      return this.readDrop();
+    }
+    if (s.phase !== 'sent') return;
+    try {
+      if (!(await this.d.storage.head(slotFiles(this.slot).approval))) return this.finish();
+    } catch {
+      return; // try again
+    }
+    if (this.now() >= s.expiresAt) await this.expire();
+  }
+
+  private async readDrop(): Promise<void> {
+    if (!this.key || !this.d.storage.capabilities.list) return;
+    let entries;
+    try {
+      entries = await this.d.storage.list(inboxPrefix(this.slot));
+    } catch {
+      return; // nothing yet (no folder), or try again
+    }
+    const files = entries.filter((e) => isInboxFile(e.path.slice(e.path.lastIndexOf('/') + 1))).slice(0, MAX_DROP_FILES);
+    const seen = new Map<string, DeviceRequest>();
+    for (const f of files) {
+      let req: DeviceRequest;
+      try {
+        const g = f.size <= DROP_MAX_BYTES ? await this.d.storage.get(f.path, { maxBytes: DROP_MAX_BYTES }) : null;
+        if (!g) throw new Error('gone');
+        req = openRequest(g.data, this.key, this.slot);
+      } catch {
+        await quietDelete(this.d.storage, f.path); // not a request of this transfer
+        continue;
+      }
+      seen.set(req.device, req);
+    }
+    const s = this.s;
+    if (s.phase !== 'showing' && s.phase !== 'confirm') return;
+    if (s.phase === 'confirm') seen.set(s.device.device, s.device);
+    if (seen.size > 1) {
+      await this.cleanup();
+      return this.set({ phase: 'conflict' });
+    }
+    const req = [...seen.values()][0];
+    if (req && s.phase === 'showing') this.set({ phase: 'confirm', code: s.code, expiresAt: s.expiresAt, device: { device: req.device, box: req.box, name: req.name, fingerprint: deviceFingerprint(req.device) } });
+  }
+
+  /** The user answered Yes to "Do the digits match?" and the master key is at hand. */
+  async approve(master: MasterKeySource): Promise<void> {
+    const s = this.s;
+    if (s.phase !== 'confirm' || !this.key) return;
+    if (this.now() >= s.expiresAt) return this.expire();
+    // A last look: a second request that came meanwhile stops everything.
+    await this.readDrop();
+    if (this.s.phase !== 'confirm') return;
+    this.set({ phase: 'approving', expiresAt: s.expiresAt, device: s.device });
+    try {
+      const cert = await this.d.certify({ device: s.device.device, box: s.device.box }, master);
+      const sharing = await this.d.sharing();
+      await this.d.storage.put(slotFiles(this.slot).approval, sealApproval({ cert, sealed: sealSharingKey(sharing, cert) }, this.key, this.slot), { contentType: 'application/octet-stream' });
+      this.cert = cert;
+      await this.closeDrop();
+      this.wipe();
+      this.set({ phase: 'sent', name: s.device.name, device: cert.device, expiresAt: s.expiresAt });
+      this.early = registerNow(this.d, cert, s.device.name);
+    } catch (e) {
+      const error = errorCode(e);
+      if (error === 'phrase-mismatch' || error === 'master-key-needed') this.set({ ...s, error });
+      else {
+        await this.cleanup();
+        this.set({ phase: 'failed', error });
+      }
+    }
+  }
+
+  private async finish(): Promise<void> {
+    const s = this.s;
+    if (s.phase !== 'sent' || !this.cert) return;
+    this.set({ phase: 'done', name: s.name, device: s.device });
+    if (this.early && (await this.early)) return;
+    try {
+      await this.d.register(this.cert, s.name);
+    } catch {
+      // it lists itself at its first sync anyway
+    }
+  }
+
+  /** No: the digits differ, or not my device. Nothing was given to it. */
+  async refuse(): Promise<void> {
+    const s = this.s;
+    if (s.phase !== 'confirm') return this.cancel();
+    await this.cleanup();
+    this.set({ phase: 'refused', device: s.device });
+  }
+
+  async cancel(): Promise<void> {
+    const s = this.s;
+    if (s.phase === 'done' || s.phase === 'cancelled' || s.phase === 'refused' || s.phase === 'conflict' || s.phase === 'no-drop') return;
+    if (s.phase === 'sent') {
+      const there = await this.d.storage.head(slotFiles(this.slot).approval).catch(() => true);
+      if (!there) return this.finish();
+    }
+    await this.cleanup();
+    this.set({ phase: 'cancelled' });
+  }
+
+  private async expire(): Promise<void> {
+    await this.cleanup();
+    this.set({ phase: 'expired' });
+  }
+
+  /** The drop goes (the share, and the request files). */
+  private async closeDrop(): Promise<void> {
+    const drop = this.drop;
+    this.drop = null;
+    if (drop) await this.d.removeDrop?.(drop).catch(() => undefined);
+    if (!this.slot || !this.d.storage.capabilities.list) return;
+    const entries = await this.d.storage.list(inboxPrefix(this.slot)).catch(() => []);
+    for (const e of entries) await quietDelete(this.d.storage, e.path);
+  }
+
+  private async cleanup(): Promise<void> {
+    this.wipe();
+    await this.closeDrop();
+    if (this.slot) await quietDelete(this.d.storage, slotFiles(this.slot).approval);
+  }
+
+  private wipe(): void {
+    this.key?.fill(0);
+    this.key = null;
+  }
+}
+
+export type DropReceiverState =
+  | { phase: 'scan'; error?: 'bad-code' | 'drop' | 'failed' }
+  | { phase: 'sending' }
+  /** Request dropped: the same digits as the old device's question. */
+  | { phase: 'waiting'; fingerprint: string; expiresAt: number }
+  | { phase: 'approved'; joined: Joined };
+
+/** Uploads a request to a transfer's drop (Nextcloud file drop: PUT; S3: POST form). Resolves false when refused. */
+export type DropUpload = (drop: TransferDrop, file: string, bytes: Uint8Array) => Promise<boolean>;
+
+/**
+ * One scan, on the new device: scan the old device's code (`TLDC1:`), drop my request (public keys
+ * and name, under the channel key), show the digits, and wait for the approval, which alone carries
+ * the keys.
+ */
+export class DropReceiver extends Machine<DropReceiverState> {
+  readonly deviceKeys: DeviceKeys;
+  private offer: DropOffer | null = null;
+  constructor(private readonly d: NewDeviceDeps & { upload: DropUpload }, private readonly deviceName: string) {
+    super({ phase: 'scan' });
+    this.deviceKeys = generateDeviceKeys();
+  }
+  private now(): number {
+    return this.d.now?.() ?? Date.now();
+  }
+  get fingerprint(): string {
+    return deviceFingerprint(this.deviceKeys.id);
+  }
+
+  /** The old device's code, scanned or pasted. */
+  async scanned(text: string): Promise<void> {
+    if (this.s.phase !== 'scan') return;
+    let offer: DropOffer;
+    try {
+      offer = parseDropOffer(text);
+    } catch {
+      return this.set({ phase: 'scan', error: 'bad-code' });
+    }
+    this.set({ phase: 'sending' });
+    const pub = devicePublicKeys(this.deviceKeys);
+    const sealed = sealRequest({ device: pub.device, box: pub.box, name: this.deviceName }, offer.key, offer.slot);
+    let ok = false;
+    try {
+      ok = await this.d.upload(offer.drop, newInboxFile(this.now()), sealed);
+    } catch {
+      ok = false;
+    }
+    if (!ok) return this.set({ phase: 'scan', error: 'drop' });
+    this.offer = offer;
+    this.set({ phase: 'waiting', fingerprint: this.fingerprint, expiresAt: this.now() + TRANSFER_WINDOW_MS });
+  }
+
+  /** Looks for the approval at my read address (every few seconds while waiting). */
+  async poll(): Promise<void> {
+    const o = this.offer;
+    if (this.s.phase !== 'waiting' || !o) return;
+    const f = slotFiles(o.slot);
+    let joined: Joined;
+    try {
+      const reader = this.d.readAdapter(o.location);
+      const g = await reader.get(f.approval, { maxBytes: MAX_FILE });
+      if (!g) return;
+      const a = openApproval(g.data, o.key, o.slot);
+      const sharing = openSharingKey(fromB64Url(a.sealed, 'sealed'), this.deviceKeys);
+      const cert = verifyDeviceCert(a.cert as never, { expectedOwner: sharing.cert.owner });
+      if (cert.device !== this.deviceKeys.id || cert.box !== devicePublicKeys(this.deviceKeys).box) return;
+      if (sharing.cert.location !== o.location) return;
+      const v = await readVaultValues(reader, sharing);
+      joined = { owner: sharing.cert.owner, deviceKeys: this.deviceKeys, deviceCert: cert, sharing, storage: v.storage, profileName: v.profileName, primaryIdentity: null, vaultCopy: null };
+    } catch {
+      return; // not there yet, or not for me
+    }
+    // Picked up: the old device sees the file gone and lists this device.
+    if (joined.storage && joined.storage.kind !== 'https') await quietDelete(this.d.writeAdapter(joined.storage), f.approval);
+    o.key.fill(0);
+    this.offer = null;
+    this.set({ phase: 'approved', joined });
+  }
+
+  /** Back to the scanner (another try). */
+  reset(): void {
+    if (this.s.phase === 'scan' || this.s.phase === 'waiting') {
+      this.offer?.key.fill(0);
+      this.offer = null;
+      this.set({ phase: 'scan' });
     }
   }
 }

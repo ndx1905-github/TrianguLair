@@ -17,7 +17,7 @@ export const nextcloudFr: Messages = {
   'nextcloud.phone.way': 'Mon téléphone',
   'nextcloud.phone.lead': 'Scannez ce code avec l’appareil photo de votre téléphone. TrianguLair s’ouvre sur votre téléphone, sur ce Nextcloud.',
   'nextcloud.phone.qrLabel': 'QR code pour ajouter votre téléphone',
-  'nextcloud.phone.steps': 'Sur votre téléphone, touchez « Autoriser l’accès » et confirmez sur la page Nextcloud. Votre téléphone affiche ensuite un nombre : tapez ici ses 4 derniers chiffres.',
+  'nextcloud.phone.steps': 'Sur votre téléphone, touchez « Autoriser l’accès » et confirmez sur la page Nextcloud. Répondez ensuite ici si les chiffres des deux écrans correspondent.',
   'nextcloud.phone.waiting': 'En attente de votre téléphone…',
   'nextcloud.phone.revoke': 'Votre téléphone reçoit son propre mot de passe d’application. Vous pouvez le révoquer à tout moment dans Nextcloud › Paramètres › Sécurité › Appareils et sessions.',
   'nextcloud.pair.title': 'Ajouter ce téléphone',
@@ -29,7 +29,7 @@ export const nextcloudFr: Messages = {
   'nextcloud.pair.grant': 'Autoriser l’accès',
   'nextcloud.pair.revoke': 'Ce téléphone reçoit son propre mot de passe d’application : révoquez-le à tout moment dans Nextcloud › Paramètres › Sécurité › Appareils et sessions.',
   'nextcloud.pair.waitingLogin': 'En attente de votre Nextcloud… Touchez « Autoriser l’accès » sur la page Nextcloud, puis revenez ici.',
-  'nextcloud.pair.check': 'Sur votre ordinateur, tapez les 4 derniers chiffres de ce nombre :',
+  'nextcloud.pair.check': 'Votre ordinateur vous demandera si ces chiffres correspondent :',
   'nextcloud.pair.waiting': 'En attente de votre ordinateur…',
   // Hosted guests (src/hosted) and this computer (src/nextcloud/install.ts).
   'storage.protocol.hosted': 'Hébergé par le Nextcloud d’un ami',

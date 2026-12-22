@@ -28,7 +28,7 @@ import {
   type VaultRecords,
 } from '@triangulair/crypto';
 import type { StorageAdapter } from '@triangulair/storage';
-import type { Contact, FriendReport, FriendTarget, SharePolicy, SyncEngine, SyncStateStore } from '@triangulair/sync';
+import type { Contact, DroppedAnswer, FriendReport, FriendTarget, SharePolicy, SyncEngine, SyncStateStore } from '@triangulair/sync';
 
 export interface SyncPort {
   /** My owner id ("ed25519:…"). */
@@ -67,6 +67,20 @@ export interface SyncPort {
   readFriend(target: FriendTarget): Promise<FriendReport>;
   /** When the friend was last read successfully (ms), or null. */
   lastSuccess(owner: string): number | null;
+
+  // Friend requests dropped in my storage (sync invite-inbox.ts). Optional: without them, answers come as return links only.
+  /** Makes a drop for one of my invitations and publishes where it is (sealed to the invitation key). Resolves false when my storage cannot. */
+  makeInviteDrop?(invitationId: string, invitationPublicKey: Uint8Array, expires: number): Promise<boolean>;
+  /** Removes an invitation's drop (accepted, cancelled). */
+  removeInviteDrop?(invitationId: string): Promise<void>;
+  /** The invitations of mine that have a live drop. */
+  inviteDropIds?(): string[];
+  /** Answers waiting in an invitation's inbox (junk deleted). */
+  readInviteInbox?(invitationId: string, keyPair: KeyPair): Promise<DroppedAnswer[]>;
+  /** Deletes a handled answer file. */
+  dropInviteFile?(invitationId: string, file: string): Promise<void>;
+  /** A small file at someone's read address (anonymous), or null. */
+  readFile?(location: string, path: string, maxBytes: number): Promise<Uint8Array | null>;
 }
 
 export interface EngineSyncPortOptions {

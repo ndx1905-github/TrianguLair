@@ -1,8 +1,9 @@
 /**
  * The answers to one invitation (spec "Adding a friend", "One answer per invitation", "Late
- * answers"). Usually it only says "Sam accepted — you are friends" (the answer was accepted
- * automatically: the only one to a valid link, or scanned face to face), with "See their places"
- * and a name field when the app has no name for them. Only when it was not (several people answered
+ * answers"). A single answer from afar is a friend request: "Sam wants to be your friend — Accept /
+ * Refuse" (the same as the map's banner). Once accepted (or scanned face to face), it says "Sam
+ * accepted — you are friends", with "See their places" and a name field when the app has no name
+ * for them. Only when something is off (several people answered
  * a forwarded link, an expired link, a late answer after one was accepted) does it list the answers
  * with their warnings and the safety code to compare, and ask who to accept. What they see is always
  * everything I share with friends (a per-friend restriction stays in the friend's details).
@@ -14,6 +15,7 @@ import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { DataGate } from '../../components/DataGate';
 import { Banner, Button } from '../../components/ui';
 import { useContacts } from '../../contacts/ContactsProvider';
+import { FriendRequestRow } from '../../contacts/FriendRequestBanner';
 import { DEFAULT_SCOPE, type AnswerRow } from '../../contacts/model';
 import { linkProblemOf, type LinkProblem } from '../../contacts/problems';
 import type { AnswerDetail } from '../../contacts/service';
@@ -164,10 +166,14 @@ function AnswersScreen() {
   const accepted = detail.invitation.accepted;
   const acceptedName = accepted ? detail.names[accepted] || shortKey(accepted) : '';
   const late = detail.warnings.includes('late-after-accept');
-  const rows = accepted && !late ? [] : detail.rows;
+  // One answer from afar, nothing to warn about: the friend request itself, Accept or Refuse.
+  const requests = svc ? svc.friendRequests().filter((r) => r.invitationId === id) : [];
+  const simple = !accepted && detail.warnings.length === 0 && detail.rows.length === 1 && requests.length === 1;
+  const rows = (accepted && !late) || simple ? [] : detail.rows;
   return (
     <StorageScreen title={accepted && !late ? t('friend.addedScreen') : t('answers.title')} testID="answers-screen">
       {accepted && !late && <AddedCard owner={accepted} detail={detail} />}
+      {simple && <FriendRequestRow r={requests[0]!} testID="answers-request" />}
       {rows.length > 0 && (
         <Section title={detail.warnings.includes('several') ? t('friend.chooseTitle') : t('friend.confirmTitle')}>
           {detail.warnings.includes('several') && <Muted testID="answers-choose">{t('friend.chooseLead')}</Muted>}

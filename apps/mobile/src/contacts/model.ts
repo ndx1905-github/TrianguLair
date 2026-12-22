@@ -282,8 +282,10 @@ export function keyNotices(
 // ------------------------------------------------------------------ automatic acceptance
 
 export type AutoAcceptDecision =
-  /** Accept now, with everything I share with friends, both ways. */
+  /** Accept now, with everything I share with friends, both ways (face to face only). */
   | 'accept'
+  /** A single answer from afar (a return link, or dropped in my storage): a friend request I accept or refuse. */
+  | 'confirm'
   /** Several people answered the same link (it was forwarded): I choose, the safety code helps. */
   | 'choose'
   /** The link expired, or the answer was opened after expiry: never granted without asking. */
@@ -307,10 +309,11 @@ export interface AutoAcceptInput {
 }
 
 /**
- * Spec "Adding a friend": an answer is accepted without asking when it is the only one to a link
- * that is still valid, or when it was scanned face to face. A link is single-use for this: once an
- * answer is accepted, a later one is never accepted automatically (the "first answer may be an
- * impostor" warning shows instead).
+ * Spec "Adding a friend": an answer is accepted without asking only when it was scanned face to
+ * face. From afar (a return link, or an answer dropped in my storage), it becomes a friend request
+ * ("Sam wants to be your friend — Accept / Refuse") that stays until I answer it, on all my devices.
+ * A link is single-use: once an answer is accepted, a later one is never accepted automatically
+ * (the "first answer may be an impostor" warning shows instead).
  */
 export function autoAcceptDecision(i: AutoAcceptInput): AutoAcceptDecision {
   if (i.accepted === i.responder) return 'already';
@@ -318,7 +321,7 @@ export function autoAcceptDecision(i: AutoAcceptInput): AutoAcceptDecision {
   if (i.openedAfterExpiry || i.now >= i.expires) return 'confirm-expired';
   if (i.faceToFace) return 'accept';
   const others = i.responders.filter((r) => r !== i.responder);
-  return others.length > 0 ? 'choose' : 'accept';
+  return others.length > 0 ? 'choose' : 'confirm';
 }
 
 // ------------------------------------------------------------------ status in plain words

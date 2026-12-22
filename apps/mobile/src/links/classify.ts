@@ -13,8 +13,8 @@
  * | `community`      | `https://<app>/c#…` (a map link or a join request) | the community map screen  |
  * | `device`         | `https://<app>/d#…` (first byte 1)            | the new device's "link + code" |
  * | `device-request` | `https://<app>/d#…` (first byte 2)            | Add a device, on the old one   |
- * | `device-offer`   | `TLDA1:…` (QR shown by a new device)          | Add a device › QR              |
- * | `device-reply`   | `TLDB1:…` (QR shown by the old device)        | the new device's QR screen     |
+ * | `device-offer`   | `TLDA1:…`, `TLDA2:…` (QR shown by a new device)| Add a device › QR              |
+ * | `device-reply`   | `TLDB1:…`, `TLDC1:…` (QR shown by the old device)| the new device's QR screen     |
  * | `viewer`         | `https://<app>/v#…`                           | the public page                |
  * | `public-file`    | `https://…/….geojson` (a public lists file)   | the public page of that file   |
  *
@@ -48,7 +48,7 @@ const B64U_PREFIX = /^[A-Za-z0-9_-]+/;
 // https://<host>[:port]/[<sub-path>/]<k>[/]#<fragment>, triangulair://<k>#…, triangulair:///<k>#…
 // Any host: each build has its own link address (src/links/origin.ts), a friend's may differ.
 const LINK_RE = /(?:https?:\/\/[A-Za-z0-9.-]+(?::\d+)?\/(?:[A-Za-z0-9._~-]+\/)*|triangulair:\/\/\/?)([irldvc])\/?#(\S+)/gi;
-const DEVICE_CODE_RE = /\b(TLD([AB])1:[A-Za-z0-9_-]+)/;
+const DEVICE_CODE_RE = /\b(TLD([ABC])[12]:[A-Za-z0-9_-]+)/;
 const URL_RE = /https?:\/\/[^\s<>"'`]+/gi;
 
 /** The first byte of a base64url text (null when it is too short). */

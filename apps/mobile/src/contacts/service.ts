@@ -42,6 +42,9 @@ import {
   type VaultRecords,
 } from '@triangulair/crypto';
 
+import { friendRequestKey, friendRequestsOf, inviteDropPath, newInboxFile, openInviteDrop, sealInviteAnswer, withFriendRequest } from '@triangulair/sync';
+
+import { uploadToDrop } from './dropUpload';
 import { buildInvitationLink, buildReturnLink, findLink, LinkKindError, returnLinkBytes, withName } from './links';
 import { cleanName, LocalContacts, parseReceived, type LocalKV, type ReceivedInvitation, type SecretKV } from './local';
 import {
@@ -124,6 +127,16 @@ export interface OpenedInvitation extends OpenedSummary {
   faceToFace: boolean;
 }
 
+/** "Sam wants to be your friend": an answer from afar to one of my invitations, not accepted nor refused yet. */
+export interface FriendRequest {
+  invitationId: string;
+  owner: string;
+  /** Their name hint, the name I gave them, or my invitation's name ('' if none). */
+  name: string;
+  /** When they answered (ms). */
+  at: number;
+}
+
 export interface AcceptChoice {
   name: string;
   share: ShareScope;
@@ -168,11 +181,19 @@ export interface ContactsService {
 
   // Invitee.
   openInvitation(text: string, opts?: { faceToFace?: boolean }): Promise<OpenedInvitation>;
-  answerInvitation(token: string, choice: AnswerChoice): Promise<{ link: string }>;
+  /** `delivered`: the answer was dropped in their storage (no link to send back). */
+  answerInvitation(token: string, choice: AnswerChoice): Promise<{ link: string; delivered: boolean }>;
   /** Invitation keys that still read `owner`'s places (until my answer is accepted or the link expires). */
   invitationKeysFor(owner: string): KeyPair[];
   /** The name I gave an invitation of mine (for the sync's "Your pending invitations were cancelled"). */
   invitationName(id: string): string | undefined;
+
+  // Friend requests (answers from afar), the same on all my devices (vault).
+  friendRequests(): FriendRequest[];
+  acceptRequest(invitationId: string, owner: string): Promise<void>;
+  refuseRequest(invitationId: string, owner: string): Promise<void>;
+  /** Reads the inboxes of my invitations (answers dropped in my storage) into friend requests. */
+  pollRequests(): Promise<number>;
 
   // Contacts.
   contacts(): ContactView[];
@@ -202,6 +223,8 @@ export interface ContactsServiceOptions {
   now?: () => number;
   /** A contact got a name (people table, so their places show it). */
   onName?: (owner: string, name: string) => void;
+  /** Uploads an answer to the inviter's drop (default: contacts/dropUpload.ts). */
+  upload?: (drop: Parameters<typeof uploadToDrop>[0], file: string, bytes: Uint8Array) => Promise<boolean>;
 }
 
 /** Loads the received invitations from the secret store, then builds the service. */
@@ -313,6 +336,12 @@ class Service implements ContactsService {
     this.local.update((s) => {
       s.labels[invitation.id] = { name: cleanName(opts.name ?? ''), ...(opts.faceToFace && { faceToFace: true }), ...(opts.auto && { auto: true }) };
     });
+    // Where the answer drops by itself (best effort: without it, the friend sends the return link).
+    try {
+      await this.port.makeInviteDrop?.(invitation.id, invitation.keyPair.publicKey, Date.parse(invitation.expires));
+    } catch {
+      // no drop
+    }
     this.emit();
     return { id: invitation.id, link: withName(buildInvitationLink(fragment), opts.from ?? ''), expires: Date.parse(invitation.expires) };
   }
@@ -398,6 +427,7 @@ class Service implements ContactsService {
   }
 
   async cancelInvitation(id: string): Promise<void> {
+    await this.port.removeInviteDrop?.(id).catch(() => undefined);
     // Withdrawn: no longer listed, so the link stops working, and no longer a recipient (the
     // packs it could open are re-sealed for the others at this publication).
     this.dropInvitation(id);
@@ -409,8 +439,11 @@ class Service implements ContactsService {
   }
 
   async receiveAnswer(text: string, opts: { faceToFace?: boolean } = {}): Promise<ReceivedAnswer> {
-    const bytes = returnLinkBytes(text);
-    const hint = findLink(text)?.name ?? '';
+    return this.receiveBytes(returnLinkBytes(text), findLink(text)?.name ?? '', opts);
+  }
+
+  /** An answer, from a return link or dropped in my storage (`hint`: their name, a label only). */
+  private async receiveBytes(bytes: Uint8Array, hint: string, opts: { faceToFace?: boolean } = {}): Promise<ReceivedAnswer> {
     let expired = false;
     for (const x of this.opened()) {
       let resp: InvitationResponse;
@@ -439,6 +472,8 @@ class Service implements ContactsService {
       }
       this.emit();
       const decision = this.decide(id, resp.owner, !!opts.faceToFace);
+      // A friend request on all my devices (vault), with their name hint, until I answer it.
+      if (decision !== 'accept' && decision !== 'already') this.port.updateRecords((r) => withFriendRequest(r, id, resp.owner, { name: cleanName(hint) }, this.now()));
       if (decision === 'accept') {
         try {
           const name = this.name(resp.owner) || hint || this.local.state.labels[id]?.name || '';
@@ -571,7 +606,7 @@ class Service implements ContactsService {
     };
   }
 
-  async answerInvitation(token: string, choice: AnswerChoice): Promise<{ link: string }> {
+  async answerInvitation(token: string, choice: AnswerChoice): Promise<{ link: string; delivered: boolean }> {
     const p = this.pending.get(token);
     if (!p) throw new LinkProblemError('no-longer-works');
     const bytes = createInvitationResponse(p.received, this.port.device(), this.port.sharingCert(), { now: this.date() });
@@ -602,8 +637,95 @@ class Service implements ContactsService {
         // The next sync publishes; the inviter sees "unreachable" and retries meanwhile.
       }
     }
+    // After my publication: the inviter checks my index when accepting.
+    const delivered = await this.dropAnswer(p.received, bytes, choice.from ?? '');
     this.emit();
-    return { link: withName(buildReturnLink(bytes), choice.from ?? '') };
+    return { link: withName(buildReturnLink(bytes), choice.from ?? ''), delivered };
+  }
+
+  /** Drops my answer in the inviter's storage when their invitation has a drop (invite-inbox.ts). */
+  private async dropAnswer(received: CryptoReceived, response: Uint8Array, from: string): Promise<boolean> {
+    if (!this.port.readFile) return false;
+    try {
+      const file = await this.port.readFile(received.location, inviteDropPath(received.id), 4096);
+      if (!file) return false;
+      const drop = openInviteDrop(file, received.keyPair);
+      const sealed = sealInviteAnswer({ response, from }, received.keyPair.publicKey);
+      return await (this.o.upload ?? uploadToDrop)(drop, newInboxFile(this.now()), sealed);
+    } catch {
+      return false; // the return link instead
+    }
+  }
+
+  // ------------------------------------------------------------------ friend requests
+
+  friendRequests(): FriendRequest[] {
+    const marks = friendRequestsOf(this.records());
+    const out: FriendRequest[] = [];
+    for (const x of this.opened()) {
+      if (x.accepted !== undefined) continue;
+      const label = this.local.state.labels[x.invitation.id];
+      for (const a of this.collect(x).answers) {
+        if (isBlocked(a.owner) || a.owner === this.owner) continue;
+        const m = marks[friendRequestKey(x.invitation.id, a.owner)];
+        if (m?.refused) continue;
+        out.push({ invitationId: x.invitation.id, owner: a.owner, name: this.name(a.owner) || m?.name || label?.name || '', at: Date.parse(a.created) });
+      }
+    }
+    return out.sort((a, b) => a.at - b.at || (a.owner < b.owner ? -1 : 1));
+  }
+
+  async acceptRequest(invitationId: string, owner: string): Promise<void> {
+    const r = this.friendRequests().find((q) => q.invitationId === invitationId && q.owner === owner);
+    if (!r) throw new LinkProblemError('no-longer-works');
+    const x = this.opened().find((i) => i.invitation.id === invitationId);
+    const checkable = !!x && this.collect(x).answers.find((a) => a.owner === owner)?.location !== undefined;
+    await this.acceptAnswer(invitationId, owner, { name: r.name, share: DEFAULT_SCOPE, follow: checkable });
+    // Single use: the drop goes (later answers would only be warnings).
+    await this.port.removeInviteDrop?.(invitationId).catch(() => undefined);
+    this.emit();
+  }
+
+  async refuseRequest(invitationId: string, owner: string): Promise<void> {
+    this.port.updateRecords((r) => withFriendRequest(r, invitationId, owner, { refused: true }, this.now()));
+    this.emit();
+    // In the vault: my other devices drop the banner at their next sync.
+    if (this.port.canPublish()) await this.port.publish().catch(() => undefined);
+  }
+
+  private polling: Promise<number> | null = null;
+
+  pollRequests(): Promise<number> {
+    if (!this.polling) this.polling = this.poll().finally(() => (this.polling = null));
+    return this.polling;
+  }
+
+  private async poll(): Promise<number> {
+    const p = this.port;
+    if (!p.inviteDropIds || !p.readInviteInbox || !p.dropInviteFile) return 0;
+    const ids = new Set(p.inviteDropIds());
+    let n = 0;
+    for (const x of this.opened()) {
+      const id = x.invitation.id;
+      if (!ids.has(id)) continue;
+      let answers;
+      try {
+        answers = await p.readInviteInbox(id, x.invitation.keyPair);
+      } catch {
+        continue; // unreachable now
+      }
+      for (const a of answers) {
+        try {
+          await this.receiveBytes(a.response, a.from);
+          n++;
+        } catch {
+          // not for this invitation, expired, blocked: dropped
+        }
+        await p.dropInviteFile(id, a.file).catch(() => undefined);
+      }
+    }
+    if (n) this.emit();
+    return n;
   }
 
   invitationKeysFor(owner: string): KeyPair[] {

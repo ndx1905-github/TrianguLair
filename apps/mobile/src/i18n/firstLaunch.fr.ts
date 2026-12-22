@@ -10,7 +10,7 @@ export const firstLaunchFr: Messages = {
   'welcome.promise': 'Vos lieux, chez vous, chiffrés',
   'welcome.lead': 'Gardez les lieux que vous aimez sur votre téléphone, partagez-les avec les amis de votre choix. Personne d’autre ne peut les lire.',
   'welcome.start': 'Commencer',
-  'welcome.haveDevice': 'J’ai déjà TrianguLair sur un autre appareil',
+  'welcome.haveDevice': 'J’ai déjà un compte',
   'welcome.keysMissing.title': 'Vos clés ne sont plus sur cet appareil',
   'welcome.keysMissing.lead': 'Cet appareil a sans doute été restauré depuis une sauvegarde, sans les clés qui protègent vos lieux : elles ne quittent jamais le coffre sécurisé du téléphone.',
   'welcome.keysMissing.help': 'Rien n’est envoyé ni modifié tant que vous ne les avez pas restaurées. Saisissez les 12 mots de votre kit de récupération, ou ajoutez cet appareil depuis un autre des vôtres.',
