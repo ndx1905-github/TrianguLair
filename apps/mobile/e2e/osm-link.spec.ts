@@ -7,7 +7,7 @@
  */
 import type { Locator, Page, Route } from '@playwright/test';
 
-import { autostart, collapseFilters, expect, jump, manageCard, openMap, openPin, savedOnDevice, test } from './helpers';
+import { autostart, collapseFilters, expect, jump, manageCard, openMap, openPin, savedOnDevice, showList, test } from './helpers';
 import { encodeTile, type MockFeature } from './mvt';
 
 const CORS = { 'access-control-allow-origin': '*' };
@@ -636,7 +636,7 @@ test('Fiorito, servers down: the bulk tool finds it in the base map’s tiles, n
       }),
     )
     .toBeGreaterThan(0);
-  await page.getByTestId('tab-places').click();
+  await showList(page);
   await page.getByTestId('list-select').click();
   for (const name of ['Fiorito', 'Jardin du Luxembourg']) await page.getByTestId(`row-${name}`).click();
   await page.getByTestId('bulk-osm-link').click();

@@ -28,7 +28,7 @@ import { StorageProvider } from '../storage/StorageProvider';
 import { SyncProvider } from '../sync/SyncProvider';
 import { TranslationAgent } from '../translation/agent';
 import { isViewerPath } from '../viewer/link';
-import { TabBar, useShownTab } from '../nav/TabBar';
+import { Dock, DockProvider, useDockReserve, useShownTab } from '../nav/Dock';
 
 /**
  * The public page (`/v#…`, app/v.tsx) opened in a browser: read-only, for anyone. It gets the
@@ -39,17 +39,19 @@ import { TabBar, useShownTab } from '../nav/TabBar';
 // The browser's install prompt fires once, soon after the page loads (app/computer.tsx offers it).
 if (NEXTCLOUD_BUILD) catchInstallPrompt();
 
-const TAB_ROUTES = ['index', 'list', 'lists/index', 'whatsnew', 'settings/index'] as const;
+const TAB_ROUTES = ['index', 'list', 'lists/index', 'settings/index'] as const;
 
 /**
- * The screens and, on the tab routes, the bottom tab bar under them (nav/TabBar.tsx). The bar
- * takes the bottom safe area, so the screens above it see none (same tree either way: switching
- * to or from a tab never remounts the stack).
+ * The screens and, on the tab routes, the floating dock over them (nav/Dock.tsx). The tab screens
+ * other than the map see the dock's room in their bottom safe area, so their content ends above it;
+ * the map screen places its own buttons above it (same tree either way: switching to or from a tab
+ * never remounts the stack).
  */
-function ScreensWithTabs() {
+function ScreensWithDock() {
   const insets = useSafeAreaInsets();
   const tab = useShownTab();
-  const inner = useMemo(() => (tab ? { ...insets, bottom: 0 } : insets), [tab, insets]);
+  const reserve = useDockReserve();
+  const inner = useMemo(() => (tab && tab !== 'map' && reserve > 0 ? { ...insets, bottom: reserve } : insets), [tab, reserve, insets]);
   return (
     <>
       <SafeAreaInsetsContext.Provider value={inner}>
@@ -57,7 +59,7 @@ function ScreensWithTabs() {
           <ThemedStack />
         </View>
       </SafeAreaInsetsContext.Provider>
-      {tab && <TabBar current={tab} />}
+      {tab && <Dock current={tab} />}
     </>
   );
 }
@@ -76,7 +78,7 @@ function ThemedStack() {
           contentStyle: { backgroundColor: c.background },
         }}
       >
-        {/* The tabs (nav/tabs.ts) switch without a slide. */}
+        {/* The dock's tabs (nav/tabs.ts) switch without a slide. */}
         {TAB_ROUTES.map((name) => (
           <Stack.Screen key={name} name={name} options={{ animation: 'none' }} />
         ))}
@@ -115,7 +117,9 @@ export default function RootLayout() {
                     {/* A public computer's session band sits above the screens (session/PublicSession.tsx). */}
                     <View style={{ flex: 1 }}>
                       <PublicSession />
-                      <ScreensWithTabs />
+                      <DockProvider>
+                        <ScreensWithDock />
+                      </DockProvider>
                     </View>
                     <PendingInvitation />
                     <ClipboardLinkPrompt />

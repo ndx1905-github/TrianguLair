@@ -7,6 +7,12 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Floating dock instead of the bottom tab bar**: three tabs (Map, Friends & lists, Settings; French: Carte, Amis et listes, Réglages) in a rounded dock centered at the bottom, as wide as its tabs, floating over the map above the iPhone home indicator; the active tab is tinted with the accent colour. Icon over a small label on phones, icon and label side by side on wider screens. Map has a real folded-map icon. The dock steps aside while a place sheet is open on a phone and while selecting places in the list.
+- **"Map / List" on the map screen**: the former Places tab is now a list view of the map screen, under the search field, with the same filters (and the same "Whose places" choice, in Filters) for both views. `/list` still opens it. Import / export and Select stay in the list; managing friends is in Friends & lists.
+- **What's new bell**: next to the search field, shown only while something is unread, with the count; it opens What's new (`/whatsnew` unchanged, now with a Back button). Friend requests stay as banners on the map until answered. The full history is in Settings › My account › What's new.
+- **Settings › Tags**: a section of its own with the tag editor and "Tidy my tags" (French: « Ranger mes tags »), moved out of Advanced. Settings now has seven sections.
+- "+" stays at the bottom right and "Center on me" at the bottom left, both above the dock.
+
 ## [0.9.0-beta.44] - 2026-12-22
 
 Simpler app: bottom tab bar, cleaner map and settings, shorter first launch with Nextcloud quick connect, one-scan device pairing with a Yes/No check, friend requests that arrive by themselves with a banner, subtler zones and clearer "not tested" and favourite badges.

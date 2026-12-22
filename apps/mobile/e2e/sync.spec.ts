@@ -16,7 +16,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { autostart, expect, jump, manageCard, preparePage, test } from './helpers';
+import { autostart, expect, jump, manageCard, openWhatsNew, preparePage, showList, test } from './helpers';
 
 const DAV = 'http://127.0.0.1:8081';
 const AUTH = 'Basic ' + Buffer.from('alice:s3cret').toString('base64');
@@ -284,7 +284,7 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
     await t.click();
     await settle(b);
   }
-  await b.getByTestId('tab-whatsnew').click();
+  await openWhatsNew(b);
   const item = b.getByTestId('whatsnew-item-comment');
   await expect(item).toContainText('Anna commented on Le Comptoir des Archives');
   await expect(item).toContainText('Best cider in the Marais');
@@ -347,7 +347,7 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   await expect(a.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
   await anna.ctx.setOffline(true);
   await a.evaluate(() => window.dispatchEvent(new Event('offline')));
-  await a.getByTestId('tab-places').click();
+  await showList(a);
   await a.getByTestId('list-search').fill('Comptoir des Archives');
   await a.getByTestId(`row-${SHARED}`).click();
   await manageCard(a.getByTestId('place-card').filter({ visible: true }));

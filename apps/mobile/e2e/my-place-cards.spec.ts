@@ -1,4 +1,4 @@
-import { autostart, expect, openMap, test } from './helpers';
+import { autostart, expect, openMap, openWhatsNew, test } from './helpers';
 
 /** Boxes of two elements overlap (null: one is not on screen). */
 async function overlap(a: { boundingBox(): Promise<{ x: number; y: number; width: number; height: number } | null> }, b: typeof a): Promise<boolean> {
@@ -12,7 +12,7 @@ test('a What\'s new entry about my place opens my place\'s card, never "Add to m
   await openMap(page);
   await expect(page.getByTestId('closure-notice')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('closure-notice-later').click();
-  await page.getByTestId('tab-whatsnew').click();
+  await openWhatsNew(page);
   await page.getByTestId('whatsnew-item-closure').click();
   const card = page.getByTestId('place-card').filter({ visible: true });
   await expect(card).toContainText('Chez Paulette');
@@ -42,7 +42,7 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 667 }]) {
     // Several notices at once (closure check, examples, fixtures…) stack in the slot under the search bar.
     await expect(page.getByTestId('closure-notice')).toBeVisible({ timeout: 30_000 });
     const banners = page.getByTestId('map-banners').filter({ visible: true });
-    const tabs = page.getByTestId('tab-bar');
+    const tabs = page.getByTestId('dock');
     const check = async () => {
       for (const id of ['locate-me', 'open-add']) {
         const el = page.getByTestId(id).filter({ visible: true }).first();

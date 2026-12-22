@@ -1,11 +1,12 @@
 /**
  * The pages of the settings sections (settings/sections.ts), opened from the settings home:
- * - My account: profile, recovery kit, passkeys (web), my devices, app lock;
+ * - My account: profile, recovery kit, passkeys (web), my devices, What's new (its full history);
  * - Storage: summary (Settings › Storage at /storage), sync, keys kept in Nextcloud, this browser;
  * - Sharing & friends: invite, my friends, a link received, the links' address;
  * - Map & display: theme, language, detailed form, base map, photos;
+ * - Tags: the tag editor and "Tidy my tags";
  * - Translation;
- * - Advanced: import and export, spreadsheet, tags, OpenStreetMap, my content (trash, blocked,
+ * - Advanced: import and export, spreadsheet, OpenStreetMap, my content (trash, blocked,
  *   delete all), this device's keys and primary option, lock without sync, version.
  */
 import { useEffect, useState, type ReactNode } from 'react';
@@ -265,7 +266,30 @@ function DataToolsSection() {
     <Section title={t('settings.dataTools')} testID="settings-data-tools">
       <Button kind="secondary" label={t('settings.importExport')} onPress={() => router.push('/import')} testID="settings-import" />
       <Button kind="secondary" label={t('settings.spreadsheet')} onPress={() => router.push('/sheet')} testID="settings-sheet" />
-      <Button kind="secondary" label={t('settings.tags')} onPress={() => router.push('/tags')} testID="settings-tags" />
+    </Section>
+  );
+}
+
+/** Tags, out of Advanced: the editor and the "Tidy my tags" assistant. */
+function TagsSection() {
+  const { t } = useI18n();
+  const router = useRouter();
+  return (
+    <Section title={t('settings.section.tags')} testID="settings-tags-section">
+      <Muted>{t('settings.tagsIntro')}</Muted>
+      <Button label={t('settings.tags')} onPress={() => router.push('/tags')} testID="settings-tags" />
+      <Button kind="secondary" label={t('tags.tidy')} onPress={() => router.push('/tags-tidy')} testID="settings-tags-tidy" />
+    </Section>
+  );
+}
+
+/** What's new: the full history (the map's bell shows only while something is unread). */
+function WhatsNewSection() {
+  const { t } = useI18n();
+  const router = useRouter();
+  return (
+    <Section title={t('settings.whatsnew')} testID="settings-whatsnew-section">
+      <Button kind="secondary" label={t('settings.whatsnew')} onPress={() => router.push('/whatsnew')} testID="settings-whatsnew" />
     </Section>
   );
 }
@@ -370,6 +394,7 @@ export function SettingsSectionPage({ id }: { id: SettingsSectionId }) {
           <KitSection />
           <PasskeySettings />
           <DevicesSection />
+          <WhatsNewSection />
         </>
       );
     case 'storage':
@@ -392,6 +417,8 @@ export function SettingsSectionPage({ id }: { id: SettingsSectionId }) {
           <PhotoSettings />
         </>
       );
+    case 'tags':
+      return <TagsSection />;
     case 'translation':
       return <TranslationSettings />;
     case 'advanced':

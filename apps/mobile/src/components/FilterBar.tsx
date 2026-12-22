@@ -40,6 +40,10 @@ interface Props {
    * open panel, or next to the active filters when folded.
    */
   onSearch?: () => void;
+  /** Map screen: shown between the search field and Filters (the What's new bell, when there is news). */
+  searchExtra?: ReactNode;
+  /** Map screen: a line under the search field ("Map / List"). */
+  below?: ReactNode;
 }
 
 const SUB_DIMS: SubDimension[] = ['kinds', 'cuisines', 'museums', 'shops'];
@@ -53,7 +57,7 @@ const SUB_DIMS: SubDimension[] = ['kinds', 'cuisines', 'museums', 'shops'];
  * matching places and "Clear filters". Collapses into one summary line: one
  * pill per active filter with a cross, and "Filters (n)" to expand again.
  */
-export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags, onManageTags, maxHeight, onSearch }: Props) {
+export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags, onManageTags, maxHeight, onSearch, searchExtra, below }: Props) {
   const c = useUiColors();
   const tr = useI18n();
   const { t } = tr;
@@ -135,6 +139,7 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags,
               {t('mapbar.search')}
             </Text>
           </Pressable>
+          {searchExtra}
           <Pressable
             onPress={() => onOpenChange(!open)}
             style={[styles.filtersButton, { borderColor: n > 0 ? c.accent : c.border, backgroundColor: n > 0 ? c.selectedBg : c.surface }]}
@@ -169,6 +174,7 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags,
           </Pressable>
         </View>
       )}
+      {onSearch && below}
       {/* Map: the count, once filters are on or the panel is open. */}
       {onSearch && (open || n > 0) && (
         <Text style={[styles.count, styles.countLine, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="filter-count">

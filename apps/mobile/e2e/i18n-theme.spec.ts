@@ -12,7 +12,8 @@ test('switch to French', async ({ page }) => {
   await openMap(page, '/?lang=fr');
   await expect(page.getByTestId('filter-toggle')).toContainText('Filtres');
   await expect(page.getByTestId('open-search')).toContainText('Rechercher');
-  await expect(page.getByTestId('tab-places')).toContainText('Lieux');
+  await expect(page.getByTestId('tab-map')).toContainText('Carte');
+  await expect(page.getByTestId('view-list')).toContainText('Liste');
   await expect(page.getByTestId('tab-friends')).toContainText('Amis et listes');
   await page.getByTestId('filter-toggle').click();
   await expect(page.getByTestId('filter-count')).toHaveText(/\d+ lieux/);

@@ -1,4 +1,4 @@
-import { autostart, expect, jump, manageCard, openMap, test } from './helpers';
+import { autostart, expect, jump, manageCard, openMap, openWhatsNew, showList, test } from './helpers';
 
 const NAME = 'Le Comptoir des Archives';
 
@@ -32,7 +32,7 @@ test('add a place from the nearby list, find it in the list, edit, trash and und
   await page.getByTestId('card-close').click();
 
   // List view: the place is there with its tags and status; the comment is searchable.
-  await page.getByTestId('tab-places').click();
+  await showList(page);
   await expect(page.getByTestId('place-list')).toBeVisible();
   const row = page.getByTestId(`row-${NAME}`);
   await expect(row).toBeVisible();
@@ -105,8 +105,9 @@ test('a place of mine that may no longer exist shows up in What\'s new; its card
   await openMap(page);
   await expect(page.getByTestId('closure-notice')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('closure-notice-later').click();
+  // The bell next to the search field shows only while something is unread, with the count.
   await expect(page.getByTestId('whatsnew-badge')).toHaveText(/^[1-9]/);
-  await page.getByTestId('tab-whatsnew').click();
+  await page.getByTestId('whatsnew-bell').click();
 
   const item = page.getByTestId('whatsnew-item-closure');
   await expect(item).toHaveCount(1);
@@ -132,7 +133,9 @@ test('a place of mine that may no longer exist shows up in What\'s new; its card
   // Seen: no badge nor dot any more, and no second entry for the same flag.
   await page.getByTestId('card-close').click();
   await expect(page.getByTestId('whatsnew-badge')).toHaveCount(0);
-  await page.getByTestId('tab-whatsnew').click();
+  await expect(page.getByTestId('whatsnew-bell')).toHaveCount(0);
+  // The full history stays in Settings › My account › What's new.
+  await openWhatsNew(page);
   await expect(item).toHaveCount(1);
   await expect(item.getByTestId('whatsnew-unseen')).toHaveCount(0);
 });

@@ -112,9 +112,12 @@ test('tick two places, add a tag, remove it, set a status', async ({ page }) => 
   await expect(page.getByTestId('bulk-bar')).toHaveCount(0);
 });
 
-test('the list header opens Friends', async ({ page }) => {
+test('friends are managed from "Friends & lists", not from the list', async ({ page }) => {
   await page.goto(autostart('/list'));
-  await page.getByTestId('open-friends').click({ timeout: 30_000 });
+  await expect(page.getByTestId('place-list')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('open-friends')).toHaveCount(0);
+  await page.getByTestId('tab-friends').click();
+  await page.getByTestId('open-friends').click();
   await expect(page.getByTestId('contacts-screen')).toBeVisible();
   await expect(page.getByTestId('contacts-invite')).toBeVisible();
 });

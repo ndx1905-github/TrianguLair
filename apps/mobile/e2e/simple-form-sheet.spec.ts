@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
-import { autostart, demo, expect, jump, manageCard, openFilters, openMap, savedOnDevice, test } from './helpers';
+import { autostart, demo, expect, jump, manageCard, openFilters, openMap, savedOnDevice, showList, test } from './helpers';
 
 const MUSEUM = 'Musée d’Orsay';
 const BAKERY = 'Du Pain et des Idées';
@@ -21,7 +21,7 @@ test('simple form: the essentials, "More details", "Not tested yet" on the card,
   await jump(page, 48.86, 2.3266, 15);
   await expect(page.locator(`[data-pin-id="${demo(3)}"]`)).toHaveAttribute('data-not-tested', '1');
 
-  await page.getByTestId('tab-places').click();
+  await showList(page);
   await openFilters(page);
   await expect(page.getByTestId('filter-status-to_try').filter({ visible: true })).toContainText('Not tested yet');
   const card = await openRow(page, MUSEUM);
@@ -73,7 +73,7 @@ function sheetOf(bytes: Uint8Array) {
 
 test('spreadsheet: export, edit comments in the file, re-import with a preview, apply, undo', async ({ page }, testInfo) => {
   await openMap(page);
-  await page.getByTestId('tab-places').click();
+  await showList(page);
   await page.getByTestId('open-import').click();
   await page.getByTestId('open-sheet').click();
   await expect(page.getByTestId('sheet-screen')).toBeVisible();

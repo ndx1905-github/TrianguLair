@@ -1,8 +1,8 @@
 /**
  * Under the map's filter bar: the note about my storage when there is something to say ("Offline ·
  * 3 changes pending", "Your storage hasn't responded since yesterday", "Reconnect your storage"),
- * and the What's new highlight once "See on the map" was used. What's new itself is a tab
- * (nav/TabBar.tsx), with its badge.
+ * and the What's new highlight once "See on the map" was used. What's new itself opens from the
+ * bell next to the search field (nav/WhatsNewBell.tsx), shown while something is unread.
  */
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';

@@ -8,7 +8,7 @@
  */
 import type { Page } from '@playwright/test';
 
-import { autostart, collapseFilters, expect, jump, pinIds, test } from './helpers';
+import { autostart, collapseFilters, expect, jump, pinIds, showList, test } from './helpers';
 
 /** A real user's first launch, storage "later", up to the map. */
 async function firstLaunch(page: Page): Promise<void> {
@@ -25,11 +25,12 @@ test('a real first launch: no example place unless asked', async ({ page }) => {
   await expect(page.getByTestId('examples-banner')).toHaveCount(0);
   await expect(page.locator('[data-pin-id]')).toHaveCount(0);
 
-  // The list: empty, no banner; its header opens Friends, which explains how to invite.
-  await page.getByTestId('tab-places').click();
+  // The list: empty, no banner; "Friends & lists" opens Friends, which explains how to invite.
+  await showList(page);
   await expect(page.getByTestId('place-list')).toContainText('No places yet');
   await expect(page.getByTestId('empty-examples')).toHaveText('Show me with examples');
   await expect(page.getByTestId('examples-banner')).toHaveCount(0);
+  await page.getByTestId('tab-friends').click();
   await page.getByTestId('open-friends').click();
   await expect(page.getByTestId('contacts-screen')).toBeVisible();
   await expect(page.getByTestId('contacts-empty')).toContainText('No friends yet. Tap “Add a friend”');
@@ -40,7 +41,7 @@ test('a real first launch: no example place unless asked', async ({ page }) => {
 
 test('"Show me with examples": the example friend’s places, local only, deleted in one tap', async ({ page }) => {
   await firstLaunch(page);
-  await page.getByTestId('tab-places').click();
+  await showList(page);
   await page.getByTestId('empty-examples').click();
   await expect(page.getByTestId('examples-banner').filter({ visible: true })).toContainText('These are example places: they stay on this device and are never shared.');
   await expect(page.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
@@ -50,14 +51,19 @@ test('"Show me with examples": the example friend’s places, local only, delete
   // The map stays mounted under the list: only the visible banner counts.
   const listBanner = page.getByTestId('examples-banner').filter({ visible: true });
   await expect(listBanner).toHaveCount(1);
+  await page.getByTestId('tab-friends').click();
   await page.getByTestId('open-friends').click();
   await expect(page.getByTestId('contact-example')).toContainText('Léa (example)');
   await page.getByTestId('back').filter({ visible: true }).click();
+  // Back to the map screen, still in list mode.
+  await page.getByTestId('tab-map').click();
+  await expect(page.getByTestId('place-list').filter({ visible: true })).toBeVisible();
 
   await listBanner.getByTestId('examples-delete').click();
   await expect(page.getByTestId('examples-deleted').filter({ visible: true })).toHaveText(/15 example places deleted/);
   await expect(page.getByTestId('row-Le Baron Rouge')).toHaveCount(0);
   await expect(page.getByTestId('place-list')).toContainText('No places yet');
+  await page.getByTestId('tab-friends').click();
   await page.getByTestId('open-friends').click();
   await expect(page.getByTestId('contact-example')).toHaveCount(0);
   await expect(page.getByTestId('contacts-empty')).toBeVisible();
