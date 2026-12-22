@@ -19,7 +19,7 @@ import { fetchNextcloudConfig } from '../nextcloud/config';
 import { currentNextcloudUrls } from '../nextcloud/env';
 import { nextcloudState } from '../nextcloud/state';
 import { useMaybeSync } from '../sync/SyncProvider';
-import { autoLockDelay, createAutoLock, endMemoryOnlyMark, isMemoryOnly, subscribeMemoryOnly } from './memoryOnly';
+import { autoLockDelay, createAutoLock, endMemoryOnlyMark, isMemoryOnly, isReloadingIntoMemoryOnly, subscribeMemoryOnly } from './memoryOnly';
 
 const ACTIVITY = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll'] as const;
 
@@ -94,6 +94,7 @@ function PublicSessionBar() {
     document.addEventListener('visibilitychange', visible);
     // The tab closes (or leaves the app): log out of Nextcloud too, best effort.
     const hide = () => {
+      if (isReloadingIntoMemoryOnly()) return;
       const urls = currentNextcloudUrls();
       const token = nextcloudState().config?.user?.requestToken;
       endMemoryOnlyMark();

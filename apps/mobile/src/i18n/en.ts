@@ -22,6 +22,7 @@ import { osmLinkEn } from './osmLink.en';
 import { nextcloudEn } from './nextcloud.en';
 import { ncKeysEn } from './ncKeys.en';
 import { communityEn } from './community.en';
+import { passkeyEn } from './passkey.en';
 
 /** English (reference dictionary: every key exists here). */
 export const en: Messages = {
@@ -57,6 +58,7 @@ export const en: Messages = {
   ...ncKeysEn,
   // Community maps, kept in their own file.
   ...communityEn,
+  ...passkeyEn,
 
   'common.back': 'Back',
   'common.cancel': 'Cancel',

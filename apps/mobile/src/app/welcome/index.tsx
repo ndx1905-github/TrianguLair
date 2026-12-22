@@ -7,6 +7,7 @@ import { Hero } from '../../firstLaunch/Hero';
 import { useUiColors } from '../../hooks/useUiColors';
 import { useI18n } from '../../i18n';
 import { useIdentity } from '../../identity/IdentityProvider';
+import { passkeyEntryVisible } from '../../identity/PasskeySignIn';
 
 /** First launch, step 1 (spec "Three entry points"): the promise, then three ways in. */
 export default function Welcome() {
@@ -51,6 +52,7 @@ export default function Welcome() {
           <Button label={t('welcome.start')} onPress={() => router.push('/welcome/profile')} testID="welcome-start" />
           <Button kind="secondary" label={t('welcome.haveDevice')} onPress={() => router.push('/welcome/device')} testID="welcome-device" />
           <Button kind="secondary" label={t('welcome.invited')} onPress={() => router.push('/welcome/invitation')} testID="welcome-invitation" />
+          {passkeyEntryVisible() && <Button kind="secondary" label={t('passkey.signIn')} onPress={() => router.push('/welcome/passkey')} testID="welcome-passkey" />}
         </>
       }
     >

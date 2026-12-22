@@ -13,8 +13,7 @@
  * 4. The copy is fetched and opened, this browser restores as a new device of mine (ncKeys/deposit.ts),
  *    then the app opens on my places, the storage being the Nextcloud folder with this session.
  *
- * A registered passkey unlock (identity/unlockHooks.ts) is offered the same way when there is no
- * Nextcloud copy. The public page (`/v`), invitations to hosted storage (`/join`), pairing (`/pair`,
+ * A passkey sign-in (app/welcome/passkey.tsx) asks the same question there. The public page (`/v`), invitations to hosted storage (`/join`), pairing (`/pair`,
  * `/computer`) and the identity-less routes are left alone.
  */
 import { useEffect, useState, type ReactNode } from 'react';
@@ -29,13 +28,12 @@ import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { storeJoined } from '../identity/IdentityProvider';
 import { openSecretStore } from '../identity/secretStore';
-import { passkeyUnlock } from '../identity/unlockHooks';
 import { fetchNextcloudConfig, type NextcloudConfig } from '../nextcloud/config';
 import { currentNextcloudUrls, NEXTCLOUD_BUILD, type NextcloudUrls } from '../nextcloud/env';
 import { isMemoryOnly, startMemoryOnly } from '../session/memoryOnly';
 import { writeAdapter } from '../storage/adapters';
 import { keysClient } from './api';
-import { restoreFromPayload, restoreFromServed } from './deposit';
+import { restoreFromServed } from './deposit';
 import { keysRole, unlockAction } from './rules';
 
 const deps: NewDeviceDeps = {
@@ -46,7 +44,7 @@ const deps: NewDeviceDeps = {
 /** Routes that must never be taken over (they make or receive an identity of their own, or none). */
 const SKIP = /^\/(v|join|pair|computer|d)(\/|$)/;
 
-type Source = { kind: 'nextcloud'; config: NextcloudConfig } | { kind: 'passkey'; config: NextcloudConfig | null };
+type Source = { kind: 'nextcloud'; config: NextcloudConfig };
 type Phase = { k: 'probe' } | { k: 'pass' } | { k: 'ask'; source: Source } | { k: 'unlocking' } | { k: 'failed'; source: Source; reason: string };
 
 /**
@@ -88,14 +86,6 @@ async function probe(urls: NextcloudUrls): Promise<Phase> {
       // No key routes (an older app version) or refused: as usual.
     }
   }
-  const pk = passkeyUnlock();
-  if (pk) {
-    try {
-      if (await pk.available()) return { k: 'ask', source: { kind: 'passkey', config } };
-    } catch {
-      // not available
-    }
-  }
   return { k: 'pass' };
 }
 
@@ -129,23 +119,15 @@ export function NcKeysGate({ children }: { children: ReactNode }) {
     if (publicComputer) startMemoryOnly();
     setPhase({ k: 'unlocking' });
     try {
-      let joined: Joined;
-      let config = source.config;
-      if (source.kind === 'nextcloud') {
-        const user = source.config.user!;
-        const served = await keysClient(urls, async () => user.requestToken).fetch();
-        if (!served) throw new Error('gone');
-        joined = await restoreFromServed(served, source.config, deps);
-      } else {
-        const pk = passkeyUnlock();
-        if (!pk) throw new Error('gone');
-        config ??= await fetchNextcloudConfig(urls).catch(() => null);
-        joined = await restoreFromPayload(await pk.unlock(), config ?? { version: '', server: urls.server, web: urls.web, user: null, share: null, hosting: false }, deps);
-      }
+      const config = source.config;
+      const user = config.user!;
+      const served = await keysClient(urls, async () => user.requestToken).fetch();
+      if (!served) throw new Error('gone');
+      const joined: Joined = await restoreFromServed(served, config, deps);
       const store = await openSecretStore();
       await storeJoined(store, joined, {
         deviceName: publicComputer ? t('ncKeys.device.public', { date: new Date().toLocaleDateString() }) : t('ncKeys.device.private', { name: defaultDeviceName() }),
-        profileName: joined.profileName || config?.user?.displayName || '',
+        profileName: joined.profileName || user.displayName || '',
       });
       setPhase({ k: 'pass' });
     } catch (e) {
@@ -171,9 +153,9 @@ export function NcKeysGate({ children }: { children: ReactNode }) {
       </Frame>
     );
   }
-  const who = phase.source.config?.user?.displayName;
+  const who = phase.source.config.user?.displayName;
   return (
-    <Frame title={t('ncKeys.ask.title')} lead={phase.source.kind === 'nextcloud' ? t('ncKeys.ask.lead', { name: who ?? '' }) : t('ncKeys.ask.leadPasskey')} testID="nc-keys-ask">
+    <Frame title={t('ncKeys.ask.title')} lead={t('ncKeys.ask.lead', { name: who ?? '' })} testID="nc-keys-ask">
       <Frame.Note>{t('ncKeys.ask.publicHelp')}</Frame.Note>
       <Banner tone="warning" testID="nc-keys-public-warning">{t('ncKeys.public.warning')}</Banner>
       <Button label={t('ncKeys.ask.public')} onPress={() => void unlock(phase.source, true)} testID="nc-keys-public" />

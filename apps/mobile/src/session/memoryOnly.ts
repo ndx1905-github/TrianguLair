@@ -62,8 +62,26 @@ export function startMemoryOnly(): void {
   for (const l of listeners) l();
 }
 
+let reloading = false;
+
+/**
+ * Turns this tab memory-only and reloads it (a screen whose stores were opened before the answer:
+ * the passkey sign-in). The session is not ended by this page's own unload.
+ */
+export function reloadIntoMemoryOnly(): void {
+  reloading = true;
+  startMemoryOnly();
+  globalThis.location?.reload();
+}
+
+/** This page is being reloaded into a memory-only session (its unload ends nothing). */
+export function isReloadingIntoMemoryOnly(): boolean {
+  return reloading;
+}
+
 /** Forgets the tab's mark (the session ends). */
 export function endMemoryOnlyMark(): void {
+  if (reloading) return;
   try {
     globalThis.sessionStorage?.removeItem(MARK);
   } catch {

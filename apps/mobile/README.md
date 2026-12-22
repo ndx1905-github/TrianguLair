@@ -183,6 +183,13 @@ Wired to the workspace packages `@triangulair/data` (local SQLite + document) an
   device keeps the master key so the next one can be added by QR code), the `TLPI` blob. Each secret is
   its own secret-store entry (below); on start the device certificate, the sealed sharing key and the
   primary blob are checked to belong together. The format package is unchanged.
+- **Passkeys** (web app; `src/identity/passkey.ts`, tested in `passkey.test.ts` with a mocked authenticator and
+  `e2e/passkey.spec.ts` with Chrome's virtual authenticator, `hasPrf`): Settings › Passkeys (`PasskeySettings.tsx`)
+  creates a discoverable WebAuthn credential with PRF; its output (HKDF-SHA-256) seals the master identity
+  (XChaCha20-Poly1305) to `keys/passkey-<locator>.bin`, listed in `keys/passkeys.bin` (names sealed with the vault
+  data key). "Sign in with my passkey" (`PasskeySignIn.tsx`, route `/welcome/passkey`; `passkeyEntryVisible()`,
+  `signInWithPasskey(location, deps)`: pass Nextcloud-session `deps` on that origin) restores like the 12 words.
+  Rename, remove (blob deleted), "Confirm again" after an identity change. docs/SPEC.md "Passkeys".
 - **Owner migration**: databases created under the placeholder owner `local-me` move to the new
   identity on first open (`reassignOwner` in the data package: the owner-keyed projection is dropped and
   rebuilt from the document). A database owned by another identity is never overwritten.

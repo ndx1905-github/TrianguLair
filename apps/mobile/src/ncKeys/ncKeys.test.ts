@@ -14,7 +14,7 @@ import type { NextcloudConfig } from '../nextcloud/config';
 import { masterIdentity, rotateStoredSharingKey } from '../storage/certify';
 import { keysClient, parseServed, parseStatus } from './api';
 import { NC_KEYS_FORMAT, unwrapKeys, wrapKeys, type NcKeysPayload } from './blob';
-import { restoreFromPayload, restoreFromServed } from './deposit';
+import { restoreFromPayload, restoreFromServed, withNextcloudSession } from './deposit';
 import { canUseKeys, depositAction, keysEnabled, keysNotice, keysRole, unlockAction, type KeysRole, type KeysStatus } from './rules';
 
 await ready();
@@ -253,5 +253,13 @@ describe('opening a browser from the copy', () => {
     const other = await restoreFromPayload(p, { ...config, share: { ...config.share!, readUrl: `${SERVER}/public.php/dav/files/other/` } }, deps);
     expect(other.storage).toBeNull();
     await expect(restoreFromPayload({ primaryIdentity: p.primaryIdentity, location: null }, { ...config, share: null }, deps)).rejects.toThrow('no-location');
+  });
+
+  it('a passkey sign-in on the Nextcloud origin gets the session storage too; elsewhere what the vault gave', async () => {
+    const { deps, config, p } = await setup();
+    const vaultOnly = await restoreFromPayload(p, { ...config, user: null }, deps);
+    expect(vaultOnly.storage).toBeNull();
+    expect(withNextcloudSession(vaultOnly, config).storage).toMatchObject({ readUrl: LOCATION, nextcloud: { session: true } });
+    expect(withNextcloudSession(vaultOnly, null)).toBe(vaultOnly);
   });
 });

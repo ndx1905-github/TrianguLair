@@ -360,8 +360,9 @@ Settings › Devices as "<browser> (Nextcloud)" or "Public computer (<date>)"; r
   An older copy still opens your identity (the 12 words do not change with a key rotation): the browser reads your
   current sharing key from your storage, as a restore with the 12 words does.
 - A deleted account, disabling or removing the app delete the copies.
-- Passkeys: a passkey unlock module can register itself (`apps/mobile/src/identity/unlockHooks.ts`); the same
-  question and memory-only session then apply.
+- Passkeys (Sign in with my passkey, on a new browser): the same question "Is this a public or shared computer?"
+  comes first (yes: the tab becomes a memory-only session and the screen reloads); on this Nextcloud, logged in, the
+  read address is the folder's public link and the storage is that folder with the session (nothing to type).
 
 ## How it works
 

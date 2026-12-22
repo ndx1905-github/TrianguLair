@@ -759,18 +759,12 @@ export async function restoreWithPhrase(phrase: string, location: string, d: New
   } catch {
     throw new RestoreFailed('phrase');
   }
-  try {
-    return await restoreWithIdentity(id, location, d, opts);
-  } finally {
-    id.master.secretKey.fill(0);
-    id.vaultKey.fill(0);
-  }
+  return restoreWithIdentity(id, location, d, opts);
 }
 
 /**
- * The same restore from the identity itself (master key and vault key) instead of the 12 words:
- * "Keys kept in Nextcloud" (src/ncKeys) opens the identity from the copy the Nextcloud app keeps.
- * The caller wipes `id` afterwards.
+ * The same restore from the master identity itself (the 12 words above, or a passkey:
+ * identity/passkey.ts). Takes ownership of `id`: its secret parts are wiped when it returns.
  */
 export async function restoreWithIdentity(id: Identity, location: string, d: NewDeviceDeps, opts: { primary?: boolean; deviceKeys?: DeviceKeys } = {}): Promise<Joined> {
   try {
@@ -825,5 +819,8 @@ export async function restoreWithIdentity(id: Identity, location: string, d: New
   } catch (e) {
     if (e instanceof RestoreFailed) throw e;
     throw new RestoreFailed('failed');
+  } finally {
+    id.master.secretKey.fill(0);
+    id.vaultKey.fill(0);
   }
 }

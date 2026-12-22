@@ -58,7 +58,7 @@ export async function restoreFromServed(served: ServedKeys, config: NextcloudCon
   return restoreFromPayload(payload, config, deps);
 }
 
-/** The same from a payload (also what a passkey unlock gives, identity/unlockHooks.ts). */
+/** The same from a payload. */
 export async function restoreFromPayload(payload: Pick<NcKeysPayload, 'primaryIdentity' | 'location'>, config: NextcloudConfig, deps: NewDeviceDeps): Promise<Joined> {
   await ready();
   const location = payload.location ?? config.share?.readUrl ?? null;
@@ -66,19 +66,28 @@ export async function restoreFromPayload(payload: Pick<NcKeysPayload, 'primaryId
   let id: Identity | null = null;
   try {
     id = decodePrimaryIdentity(fromB64Url(payload.primaryIdentity, 'primaryIdentity'));
+    // restoreWithIdentity wipes the identity when it returns (the finally below is a second, harmless wipe).
     const joined = await restoreWithIdentity(id, location, deps, { primary: false });
-    const user = config.user;
-    if (user) {
-      try {
-        const t = reconnectTarget(null, config.server, user, config.share, joined.sharing.cert.location ?? null);
-        return { ...joined, storage: sessionStorageConfig(config.server, { ...user, davUrl: t.url }, t.readUrl, t.shareLink) };
-      } catch {
-        // Not this account's TrianguLair folder: the storage found in my vault (or none: Settings › Storage).
-      }
-    }
-    return joined;
+    return withNextcloudSession(joined, config);
   } finally {
     id?.master.secretKey.fill(0);
     id?.vaultKey.fill(0);
+  }
+}
+
+/**
+ * A browser restored on the Nextcloud origin (key copy, passkey): its storage is the Nextcloud folder
+ * with the browser's session when that folder's public link is my certified read address (no
+ * credentials kept; the reconnect rule of nextcloud/reconnect.ts); otherwise what the vault gave.
+ */
+export function withNextcloudSession(joined: Joined, config: NextcloudConfig | null): Joined {
+  const user = config?.user;
+  if (!config || !user) return joined;
+  try {
+    const t = reconnectTarget(null, config.server, user, config.share, joined.sharing.cert.location ?? null);
+    return { ...joined, storage: sessionStorageConfig(config.server, { ...user, davUrl: t.url }, t.readUrl, t.shareLink) };
+  } catch {
+    // Not this account's TrianguLair folder: the storage found in my vault (or none: Settings › Storage).
+    return joined;
   }
 }
