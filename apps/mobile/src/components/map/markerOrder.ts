@@ -2,7 +2,7 @@
  * Stacking order of the map's markers, shared by the web map (CSS z-index of the HTML markers)
  * and the native map (zIndex of the Marker views, and their drawing order). Pure.
  *
- * Top to bottom: the selected place; the cluster bubbles; the pins; the greyed pins. The main map
+ * Top to bottom: the selected place; the cluster bubbles; my favourites; the pins; the greyed pins. The main map
  * shows only the matching places with a filter on (no greyed bubble or pin there but the selected
  * place); greyed pins are the places outside a list in its map preview (lists/ListMap.tsx).
  */
@@ -12,13 +12,14 @@ import type { MapCluster, MapPin } from './types';
 export const MARKER_Z = {
   greyedPin: 1,
   pin: 2,
-  cluster: 3,
+  favoritePin: 3,
+  cluster: 4,
   selected: 10,
 } as const;
 
-export function pinZIndex(pin: Pick<MapPin, 'greyed'>, selected: boolean): number {
+export function pinZIndex(pin: Pick<MapPin, 'greyed' | 'favorite'>, selected: boolean): number {
   if (selected) return MARKER_Z.selected;
-  return pin.greyed ? MARKER_Z.greyedPin : MARKER_Z.pin;
+  return pin.greyed ? MARKER_Z.greyedPin : pin.favorite ? MARKER_Z.favoritePin : MARKER_Z.pin;
 }
 
 export function clusterZIndex(): number {

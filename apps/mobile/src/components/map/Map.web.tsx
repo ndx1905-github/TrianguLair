@@ -7,7 +7,7 @@ import { CAPTION_FONT, CAPTION_HEIGHT, CHIP_OUTLINE, CHIP_TEXT_COLOR, LABEL_TEXT
 import { PIN_VIEWBOX, pinLayout, pinScale, pinSvg } from '../../pins/pinSvg';
 import { dotsKey as dotsKeyOf } from '../../pins/dots';
 import { BADGE_VIEWBOX, badgeSvg } from '../../zones/badgeSvg';
-import { OUTLINE_LAYERS, PRESSABLE_LAYERS, SHAPE_LAYERS, SHAPES_SOURCE, shapesToGeoJSON } from '../../zones/shapes';
+import { OUTLINE_LAYERS, PRESSABLE_LAYERS, SHAPE_LAYERS, SHAPES_SOURCE, shapeBeforeId, shapeLayers, shapesToGeoJSON } from '../../zones/shapes';
 import { EDGE_TAP_RADIUS, resolveTap } from './tapPriority';
 import { BaseMapFallback, specKey, type BaseMapStatus, type BaseMapStyle } from './baseMap';
 import { redactToken } from './baseMapChoice';
@@ -75,10 +75,10 @@ function glStyle(s: BaseMapStyle): string | StyleSpecification {
   return s as string | StyleSpecification;
 }
 
-function pinKey(pin: MapPin, selected: boolean): string {
+function pinKey(pin: MapPin, selected: boolean, dark: boolean): string {
   const dots = dotsKeyOf(pin.dots);
   const chip = pin.chip ? `${pin.chip.text}+${pin.chip.label ? 1 : 0}` : '';
-  return [pin.lat, pin.lon, pin.colors.join(','), pin.iconPath.length, pin.faded, pin.greyed, !!pin.maybeClosed, !!pin.notTested, pin.badge, dots, pin.label, selected, chip, pin.caption ?? '', pin.kind ?? ''].join('|');
+  return [pin.lat, pin.lon, pin.colors.join(','), pin.iconPath.length, pin.faded, pin.greyed, !!pin.maybeClosed, !!pin.notTested, !!pin.favorite, dark, pin.badge, dots, pin.label, selected, chip, pin.caption ?? '', pin.kind ?? ''].join('|');
 }
 
 function clusterKey(c: MapCluster): string {
@@ -93,7 +93,7 @@ function pinBox(pin: MapPin, selected: boolean): { width: number; height: number
   }
   const scale = pinScale(pin, selected);
   if (pin.badge) return { width: BADGE_VIEWBOX.width * scale, height: BADGE_VIEWBOX.height * scale, offset: [0, 0] };
-  return pinLayout({ dots: pin.dots ?? null, maybeClosed: !!pin.maybeClosed }, scale);
+  return pinLayout({ dots: pin.dots ?? null, maybeClosed: !!pin.maybeClosed, notTested: !!pin.notTested, favorite: !!pin.favorite }, scale);
 }
 
 /** A round marker with a number, or a small label (pins/chip.ts). */
@@ -128,7 +128,7 @@ function makeChipElement(pin: MapPin, chip: NonNullable<MapPin['chip']>, selecte
   return el;
 }
 
-function makePinElement(pin: MapPin, selected: boolean, onPress: (id: string) => void): HTMLElement {
+function makePinElement(pin: MapPin, selected: boolean, onPress: (id: string) => void, dark: boolean): HTMLElement {
   if (pin.chip) return makeChipElement(pin, pin.chip, selected, onPress);
   const scale = pinScale(pin, selected);
   const { width, height } = pinBox(pin, selected);
@@ -142,6 +142,7 @@ function makePinElement(pin: MapPin, selected: boolean, onPress: (id: string) =>
   if (pin.greyed) el.dataset.greyed = '1';
   if (pin.badge) el.dataset.badge = '1';
   if (pin.notTested) el.dataset.notTested = '1';
+  if (pin.favorite) el.dataset.favorite = '1';
   if (pin.dots) el.dataset.dots = `${pin.dots.colors.length + pin.dots.more}`;
   if (pin.dots?.community?.some(Boolean)) el.dataset.community = '1';
   if (pin.kind) el.dataset.kind = pin.kind;
@@ -149,7 +150,7 @@ function makePinElement(pin: MapPin, selected: boolean, onPress: (id: string) =>
   el.style.cssText =
     `width:${width}px;height:${height}px;padding:0;margin:0;border:0;background:none;` +
     `cursor:pointer;display:block;z-index:${pinZIndex(pin, selected)}`;
-  const spec = { colors: pin.colors, iconPath: pin.iconPath, faded: pin.faded, greyed: pin.greyed, maybeClosed: !!pin.maybeClosed, notTested: !!pin.notTested, dots: pin.dots ?? null };
+  const spec = { colors: pin.colors, iconPath: pin.iconPath, faded: pin.faded, greyed: pin.greyed, maybeClosed: !!pin.maybeClosed, notTested: !!pin.notTested, favorite: !!pin.favorite, dark, dots: pin.dots ?? null };
   el.innerHTML = pin.badge ? badgeSvg(spec, { width, height }) : pinSvg(spec, { width: PIN_VIEWBOX.width * scale, height: PIN_VIEWBOX.height * scale });
   if (pin.caption) {
     // Over the pin's head, outside its box (the marker's tip stays on the point).
@@ -510,6 +511,16 @@ export default function Map({
       };
       const clickableAt = (point: { x: number; y: number }): boolean =>
         (!!cb.current.onShapePress && shapeAt(point) !== null) || (!!cb.current.onBasePoiPress && poiAt(point) !== undefined);
+      // The zone under the mouse gets the selected zone's stronger look (feature-state, zones/shapes.ts).
+      let hoveredShape: string | null = null;
+      const setHovered = (id: string | null) => {
+        if (id === hoveredShape) return;
+        const m = map!;
+        if (!m.getSource(SHAPES_SOURCE)) return;
+        if (hoveredShape !== null) m.setFeatureState({ source: SHAPES_SOURCE, id: hoveredShape }, { hover: false });
+        if (id !== null) m.setFeatureState({ source: SHAPES_SOURCE, id }, { hover: true });
+        hoveredShape = id;
+      };
       map.on('mousemove', (e) => {
         // A drag: the map's grabbing cursor.
         if ((e.originalEvent as MouseEvent | undefined)?.buttons) {
@@ -524,6 +535,7 @@ export default function Map({
           if (cancelled || !hoverAt) return;
           try {
             setCursor(clickableAt(hoverAt) ? 'pointer' : '');
+            setHovered(cb.current.onShapePress ? shapeAt(hoverAt) : null);
           } catch {
             // A style being replaced: the next move looks again.
           }
@@ -532,13 +544,22 @@ export default function Map({
       map.on('mouseout', () => {
         hoverAt = null;
         setCursor('');
+        try {
+          setHovered(null);
+        } catch {
+          // A style being replaced: its feature states go with it.
+        }
       });
       // Zones and drafts: one GeoJSON source, added again after every style change (dark mode).
       const addShapes = () => {
         const m = map!;
-        if (!m.getSource(SHAPES_SOURCE)) m.addSource(SHAPES_SOURCE, { type: 'geojson', data: shapesToGeoJSON(shapesRef.current) });
-        for (const layer of SHAPE_LAYERS) {
-          if (!m.getLayer(layer.id)) m.addLayer({ ...layer, source: SHAPES_SOURCE } as Parameters<GLMap['addLayer']>[0]);
+        hoveredShape = null;
+        if (!m.getSource(SHAPES_SOURCE)) m.addSource(SHAPES_SOURCE, { type: 'geojson', data: shapesToGeoJSON(shapesRef.current), promoteId: 'id' });
+        // The fill under the base map's names and places, the rest on top.
+        const firstSymbol = analyzeStyle(m.getStyle() as Parameters<typeof analyzeStyle>[0]).firstSymbolId;
+        for (const layer of shapeLayers(darkRef.current, true)) {
+          const before = shapeBeforeId(layer.id, firstSymbol);
+          if (!m.getLayer(layer.id)) m.addLayer({ ...layer, source: SHAPES_SOURCE } as Parameters<GLMap['addLayer']>[0], before && m.getLayer(before) ? before : undefined);
         }
       };
       map.on('style.load', () => {
@@ -651,11 +672,11 @@ export default function Map({
     for (const pin of pins) {
       seen.add(pin.id);
       const selected = pin.id === selectedPinId;
-      const key = pinKey(pin, selected);
+      const key = pinKey(pin, selected, baseMap.dark);
       const existing = markers.get(pin.id);
       if (existing?.key === key) continue;
       existing?.marker.remove();
-      const el = makePinElement(pin, selected, (id) => cb.current.onPinPress?.(id));
+      const el = makePinElement(pin, selected, (id) => cb.current.onPinPress?.(id), baseMap.dark);
       const marker = new lib.Marker({
         element: el,
         anchor: pin.badge || pin.chip ? 'center' : 'bottom',
@@ -672,7 +693,7 @@ export default function Map({
       }
     }
     if (map.isStyleLoaded()) dupRefresh.current(map);
-  }, [ready, pins, selectedPinId]);
+  }, [ready, pins, selectedPinId, baseMap.dark]);
 
   // Sync zone shapes.
   useEffect(() => {

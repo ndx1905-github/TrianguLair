@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { pinSvg } from '../pins/pinSvg';
+import { buildPin } from '../pins/build';
+import { ICON_HALO, STATUS_BADGE, pinLayout, pinSvg, statusBadgeColors, statusBadgeOf, statusBadgeSvg } from '../pins/pinSvg';
 import { scopeIds } from '../sheet/scope';
 import { officialStars } from './card';
 import { hasHiddenFields, visibleOptionalFields, type OptionalValues } from './formMode';
@@ -46,6 +47,50 @@ describe('"Not tested yet" pin badge', () => {
     const spec = { colors: ['#E11D48'], iconPath: 'M0 0', faded: false };
     expect(pinSvg({ ...spec, notTested: true })).toContain('tl-not-tested');
     expect(pinSvg(spec)).not.toContain('tl-not-tested');
+  });
+  it('is a clearly visible bubble at the top right, about 40 % of the head, contrasting in both themes', () => {
+    const base = { colors: ['#E11D48'], iconPath: 'M0 0', faded: false };
+    expect((STATUS_BADGE.r * 2) / 32).toBeGreaterThanOrEqual(0.4);
+    const at = STATUS_BADGE.right;
+    // Inside the viewBox (40 x 52), not cut off.
+    expect(at.cx + STATUS_BADGE.r).toBeLessThanOrEqual(40);
+    expect(at.cy - STATUS_BADGE.r).toBeGreaterThanOrEqual(0);
+    const light = pinSvg({ ...base, notTested: true });
+    expect(light).toContain(`translate(${at.cx - 7.5} ${at.cy - 7.5})`);
+    expect(light).toContain(`fill="#FFFFFF" stroke="${ICON_HALO}"`);
+    expect(light).not.toContain('dasharray');
+    const dark = pinSvg({ ...base, notTested: true, dark: true });
+    expect(dark).toContain(`fill="${ICON_HALO}" stroke="#FFFFFF"`);
+    expect(statusBadgeColors(false)).toEqual({ fill: '#FFFFFF', ring: ICON_HALO, mark: ICON_HALO });
+    expect(statusBadgeColors(true)).toEqual({ fill: ICON_HALO, ring: '#FFFFFF', mark: '#FFFFFF' });
+    // With the "maybe closed" cross at the top right: the bubble at the top left.
+    expect(pinSvg({ ...base, notTested: true, maybeClosed: true })).toContain(`translate(${STATUS_BADGE.left.cx - 7.5} ${STATUS_BADGE.left.cy - 7.5})`);
+  });
+  it('favourite: a heart in the same bubble, in the neutral mark colour (not red); the heart wins over "?"', () => {
+    const base = { colors: ['#E11D48'], iconPath: 'M0 0', faded: false };
+    const fav = pinSvg({ ...base, favorite: true });
+    expect(fav).toContain('tl-favorite');
+    expect(fav).not.toContain('tl-not-tested');
+    expect(fav.slice(fav.indexOf('tl-favorite'))).toContain(`fill="${ICON_HALO}"`);
+    expect(statusBadgeOf({ favorite: true, notTested: true })).toBe('favorite');
+    expect(statusBadgeOf({ notTested: true })).toBe('notTested');
+    expect(statusBadgeOf({})).toBeNull();
+    expect(pinSvg({ ...base, favorite: true, notTested: true })).not.toContain('tl-not-tested');
+    // Friends' dots start below the bubble, as below the cross.
+    const dots = { colors: ['#000000'], more: 0 };
+    expect(pinLayout({ dots, favorite: true }).dots).toEqual(pinLayout({ dots, maybeClosed: true }).dots);
+    // The same bubble in the place list.
+    expect(statusBadgeSvg('favorite', false, 18)).toContain('tl-favorite');
+    expect(statusBadgeSvg('notTested', true, 18)).toContain('width="18"');
+  });
+  it('is set from my save status only', () => {
+    const pin = (saveStatus: 'to_try' | 'favorite' | 'tried', mine = true) =>
+      buildPin({ facts: { id: 'p', lat: 0, lon: 0, name: 'P', mine, saveStatus, tagIds: [], status: 'open' } as never, match: 'match' } as never, {} as never, [], new Map(), false);
+    expect(pin('favorite').favorite).toBe(true);
+    expect(pin('favorite').notTested).toBeUndefined();
+    expect(pin('to_try').notTested).toBe(true);
+    expect(pin('to_try').favorite).toBeUndefined();
+    expect(pin('favorite', false).favorite).toBeUndefined();
   });
 });
 

@@ -30,8 +30,8 @@ import { isOwnStyleName } from './triangulairStyle';
 
 /** The GeoJSON source of the toilets and drinking water fetched from Overpass. */
 export const AMENITIES_SOURCE = 'tl-amenities';
-/** Our layers go under this one (the first of the zones' layers, zones/shapes.ts). */
-export const OVERLAY_BEFORE = 'tl-fill';
+/** Our layers go under this one (the first of the zones' layers above their fill, zones/shapes.ts). */
+export const OVERLAY_BEFORE = 'tl-blur-outer';
 
 export const TRANSIT_LINE = 'tl-transit-line';
 export const TRANSIT_TUNNEL = 'tl-transit-tunnel';

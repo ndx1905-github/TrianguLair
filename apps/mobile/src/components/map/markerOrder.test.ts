@@ -22,4 +22,13 @@ describe('stacking order of the markers', () => {
     ).map((m) => (m.kind === 'pin' ? m.pin.id : m.cluster.id));
     expect(order).toEqual(['out', 'a', 'c', 'red', 'blue', 'sel']);
   });
+
+  it('my favourites above the other pins, under the bubbles and the selected place', () => {
+    const fav = { ...pin('fav'), favorite: true };
+    expect(pinZIndex(fav, false)).toBeGreaterThan(pinZIndex(pin('p'), false));
+    expect(pinZIndex(fav, false)).toBeLessThan(clusterZIndex());
+    expect(pinZIndex({ ...fav, greyed: true }, false)).toBe(MARKER_Z.greyedPin);
+    const order = orderedMarkers([fav, pin('a'), pin('sel')], [cluster('red')], 'sel').map((m) => (m.kind === 'pin' ? m.pin.id : m.cluster.id));
+    expect(order).toEqual(['a', 'fav', 'red', 'sel']);
+  });
 });

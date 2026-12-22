@@ -94,8 +94,20 @@ test('default: the app’s own style, shops, drinking water and toilets layers u
   await expect.poll(() => mapStyleName(page)).toBe('triangulair-light');
   await expect(page.getByTestId('map')).toHaveAttribute('data-overlays', DEFAULT_OVERLAYS);
   const ids = await layerIds(page);
-  // Under the zones' layers (the pins are HTML markers above the canvas).
-  expect(ids.indexOf('tl-wc-label')).toBeLessThan(ids.indexOf('tl-fill'));
+  // Under the zones' outlines (the pins are HTML markers above the canvas), above their faint fill,
+  // itself under the base map's names and places.
+  expect(ids.indexOf('tl-wc-label')).toBeLessThan(ids.indexOf('tl-outline'));
+  expect(ids.indexOf('tl-fill')).toBeLessThan(ids.indexOf('tl-wc-label'));
+  expect(ids.indexOf('tl-fill')).toBeGreaterThan(-1);
+  expect(ids.indexOf('tl-fill')).toBeLessThan(ids.indexOf('road-name'));
+  // Subtle zones (zones/shapes.ts): a fill fading with the zoom, a thin outline, hover on the web.
+  const paint = await page.evaluate(() => {
+    const m = (window as unknown as { __tlMap: { getPaintProperty(l: string, p: string): unknown } }).__tlMap;
+    return { fill: m.getPaintProperty('tl-fill', 'fill-opacity'), width: m.getPaintProperty('tl-outline', 'line-width') };
+  });
+  expect((paint.fill as unknown[]).slice(0, 3)).toEqual(['interpolate', ['linear'], ['zoom']]);
+  expect(JSON.stringify(paint.fill)).toContain('0.08');
+  expect(JSON.stringify(paint.width)).toContain('feature-state');
   // Their glyphs are there.
   expect(await page.evaluate(() => (window as unknown as { __tlMap: { hasImage(id: string): boolean } }).__tlMap.hasImage('tl-glyph-drop'))).toBe(true);
   expect(ids.indexOf('tl-poi-dot')).toBeGreaterThan(ids.indexOf('road-motorway'));

@@ -27,8 +27,10 @@ export interface MapPin extends LatLon {
   greyed: boolean;
   /** Maybe closed: small grey cross on the pin (spec "Pins" > "Statuses"). */
   maybeClosed?: boolean;
-  /** My place, not tested yet: a small dashed badge (spec "Simple and detailed form"). */
+  /** My place, not tested yet: a "?" bubble (spec "Simple and detailed form", pins/pinSvg.ts). */
   notTested?: boolean;
+  /** My favourite: a heart bubble in the same place; drawn above other pins (markerOrder.ts). */
+  favorite?: boolean;
   /** Zone badge: a rounded square without a tip, centred on the point (spec "Zones"). */
   badge?: boolean;
   /** Friends shown who saved it: their coloured dots at the head's top right (spec "Pins" > "Whose map"). */
