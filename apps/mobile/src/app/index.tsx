@@ -44,6 +44,7 @@ import { fitCamera } from '../places/camera';
 import { clusterPins, expansionZoom } from '../places/clustering';
 import { EMPTY_FILTER, expandTagSelection, isFilterActive, matchPlace, shownOnMap, summarize } from '../places/filters';
 import { useClosureCheck } from '../closure/useClosureCheck';
+import { useWarningMigration } from '../places/useWarningMigration';
 import { useAppState } from '../state/AppState';
 import { useZonePlaces } from '../zones/useZonePlaces';
 import { zoneShapes } from '../zones/zoneLayer';
@@ -97,6 +98,7 @@ function MapScreen() {
   const { filter, setFilter, region, setRegion, filterOpen, setFilterOpen, focus, highlight } = useAppState();
   usePrunedFilter();
   const closure = useClosureCheck();
+  const warningMigration = useWarningMigration();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Moving the map folds the bar (spec); the remembered state stays the user's own choice.
@@ -328,6 +330,11 @@ function MapScreen() {
           accessibilityLabel={t('mapbar.banners')}
           testID="map-banners"
         >
+        {warningMigration.done && (
+          <Pressable onPress={warningMigration.dismiss} accessibilityRole="button" accessibilityHint={t('warningMigration.dismiss')} style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }} testID="warning-migration-notice">
+            <Banner>{t('warningMigration.done', { count: warningMigration.done.places, tag: warningMigration.done.trashed[0] ?? '' })}</Banner>
+          </Pressable>
+        )}
         {/* A friend request stays until answered (contacts/FriendRequestBanner.tsx). */}
         <FriendRequestBanner style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }} />
         {closure.notice && (

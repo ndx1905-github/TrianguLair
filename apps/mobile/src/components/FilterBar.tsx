@@ -328,7 +328,8 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags,
             ...summary.placeStatuses.map(({ value, count }) => (
               <Pill
                 key={value}
-                label={t(`placeStatus.${value}`)}
+                // Closed for good: off the map unless asked for ("Show closed places").
+                label={value === 'closed' ? t('filters.showClosed') : t(`placeStatus.${value}`)}
                 count={count}
                 selected={(filter.placeStatuses ?? []).includes(value)}
                 onPress={() => set(toggleValue(filter, 'placeStatuses', value))}

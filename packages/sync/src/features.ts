@@ -34,6 +34,10 @@
  * ("I saw it open", an ISO date). Only in friends' packs, declared only when
  * one of its places has it: an older reader reads the pack leniently.
  *
+ * `warning` (places minor 8): `true` when the owner marked the place "Read before going" (the
+ * comment is a warning: a bubble on the pin, the comment first on the card). Only in friends'
+ * packs, declared only when one of its places has it: an older reader reads the pack leniently.
+ *
  * `labels` on a tag (places minor 5): the tag's labels per language, so a
  * friend sees it in their language. Only in friends' packs (lists packs and
  * the public file are read strictly by earlier versions), declared only when
@@ -92,7 +96,8 @@ export const PLACES_VERSION = 1;
  * translated automatically (friends' packs only; declared only when one of its places has it: an
  * older reader reads the pack leniently and shows those versions as the author's own).
  */
-export const PLACES_MINOR = 7;
+/** Minor 8: `warning` on a place (friends' packs only; declared only when one of its places has it). */
+export const PLACES_MINOR = 8;
 /**
  * Reader limits (checked before projecting anything). The writer puts at
  * most `capacity` places in a pack (default 200, never more than this).
@@ -139,6 +144,8 @@ export interface PlaceFeature {
     rating?: Rating;
     /** When the owner saw it open on site, ISO date (minor 4; friends' packs only). */
     seen_open?: string;
+    /** "Read before going" (minor 8; friends' packs only). */
+    warning?: true;
     tags?: TagOut[];
     /** Personal photos (minor 1), oldest first. */
     photos?: PhotoRef[];
@@ -159,6 +166,8 @@ export interface OwnItem {
   rating: Rating | null;
   /** When I saw it open on site (ms; null: never). */
   seenOpenAt: number | null;
+  /** "Read before going". */
+  warning?: boolean;
   /** Language of the comment (null: unknown). */
   commentLang: string | null;
   /** My versions of the comment in other languages. */
@@ -226,11 +235,11 @@ export function readOwnItems(repo: Repository): OwnItem[] {
   return repo.db
     .all<{
       id: string; place_id: string; comment: string; comment_visibility: CommentVisibility; status: SaveStatus | null;
-      price_level: PriceLevel | null; rating: Rating | null; seen_open_at: number | null; comment_lang: string | null; comment_tr: string | null; comment_tr_auto: string | null; custom_name: string | null; sharing: 'private' | 'friends'; created_at: number; updated_at: number;
+      price_level: PriceLevel | null; rating: Rating | null; seen_open_at: number | null; warning: number | null; comment_lang: string | null; comment_tr: string | null; comment_tr_auto: string | null; custom_name: string | null; sharing: 'private' | 'friends'; created_at: number; updated_at: number;
       snap: string | null; osm_fields: string; name: string; category: string | null; kind: 'place' | 'zone';
       edge: 'sharp' | 'blurred'; geom: string; pstatus: string; address: string | null;
     }>(
-      `SELECT s.id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.rating, s.seen_open_at, s.comment_lang, s.comment_tr, s.comment_tr_auto, s.custom_name, s.sharing, s.created_at,
+      `SELECT s.id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.rating, s.seen_open_at, s.warning, s.comment_lang, s.comment_tr, s.comment_tr_auto, s.custom_name, s.sharing, s.created_at,
          s.updated_at, s.place_snapshot AS snap, p.osm_fields, p.name, p.category, p.kind, p.edge, p.geom, p.status AS pstatus, p.address
        FROM saves s JOIN places p ON p.id = s.place_id
        WHERE s.owner_id = ? AND s.deleted_at IS NULL ORDER BY s.place_id`,
@@ -258,6 +267,7 @@ export function readOwnItems(repo: Repository): OwnItem[] {
         priceLevel: r.price_level,
         rating: r.rating,
         seenOpenAt: r.seen_open_at ?? null,
+        ...(r.warning ? { warning: true } : {}),
         commentLang: normalizeLangTag(r.comment_lang),
         commentTr: r.comment_tr ? cleanCommentTr(JSON.parse(r.comment_tr)) : {},
         commentTrAuto: autoLangs(r.comment_tr_auto),
@@ -338,6 +348,7 @@ export function featureFor(item: OwnItem, audience: 'friends' | 'public', opts: 
   if (item.priceLevel) props.price_level = item.priceLevel;
   if (audience === 'friends' && item.rating) props.rating = item.rating;
   if (audience === 'friends' && item.seenOpenAt) props.seen_open = iso(item.seenOpenAt);
+  if (audience === 'friends' && item.warning) props.warning = true;
   if (item.tags.length && (audience === 'friends' || opts.tagNames)) {
     props.tags = item.tags.map((t) => {
       const { labels, ...rest } = t;
@@ -398,7 +409,9 @@ export function placesCollection(features: PlaceFeature[], translate?: Translate
   if (translate) {
     return utf8(JSON.stringify({ type: 'FeatureCollection', triangulair: { kind: 'places', version: PLACES_VERSION, minor: 6, translate: { url: translate.url, token: translate.token } }, features }));
   }
-  const minor = features.some((f) => f.properties.comment_tr_auto !== undefined)
+  const minor = features.some((f) => f.properties.warning !== undefined)
+    ? { minor: 8 }
+    : features.some((f) => f.properties.comment_tr_auto !== undefined)
     ? { minor: 7 }
     : features.some((f) => f.properties.tags?.some((t) => t.labels !== undefined))
     ? { minor: 5 }
@@ -417,7 +430,7 @@ export function placesCollection(features: PlaceFeature[], translate?: Translate
 // ------------------------------------------------------------------ reader side
 
 const STATUSES = new Set(['to_try', 'tried', 'favorite']);
-const PROPS = new Set(['name', 'category', 'kind', 'edge', 'comment', 'comment_visibility', 'comment_lang', 'comment_tr', 'comment_tr_auto', 'status', 'price_level', 'rating', 'seen_open', 'tags', 'photos', 'created', 'updated']);
+const PROPS = new Set(['name', 'category', 'kind', 'edge', 'comment', 'comment_visibility', 'comment_lang', 'comment_tr', 'comment_tr_auto', 'status', 'price_level', 'rating', 'seen_open', 'warning', 'tags', 'photos', 'created', 'updated']);
 const TAG_KEYS = new Set(['name', 'color', 'icon', 'parent', 'labels']);
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/;
 
@@ -538,6 +551,10 @@ export function parseFeatureArray(features: unknown, lenient: boolean, opts: { f
       if (!opts.friendsPack) fail('seen_open is not allowed here');
       date(p.seen_open, 'seen_open');
     }
+    if (p.warning !== undefined) {
+      if (!opts.friendsPack) fail('warning is not allowed here');
+      if (p.warning !== true) fail('bad warning');
+    }
     if (p.tags !== undefined) {
       if (!Array.isArray(p.tags) || p.tags.length > MAX_TAGS) fail('bad tags');
       for (const t of p.tags) {
@@ -607,6 +624,7 @@ export function toForeignSave(owner: string, f: PlaceFeature, now: number = Date
     priceLevel: p.price_level ?? null,
     rating: p.rating ?? null,
     seenOpenAt: p.seen_open !== undefined ? clamp(p.seen_open) : null,
+    ...(p.warning === true && { warning: true }),
     commentLang: p.comment_lang ?? null,
     commentTr: p.comment_tr ?? null,
     ...(p.comment_tr_auto && { commentTrAuto: [...p.comment_tr_auto] }),

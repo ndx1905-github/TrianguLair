@@ -24,7 +24,8 @@
  * `status`, `priceLevel`, `rating`, `customName` (my name for the place, an
  * OSM place's display name override), `osmAbsentAt` (when I marked it "not
  * on OpenStreetMap": never proposed again by the automatic matching),
- * `seenOpenAt` (when I saw it open on site), `mainTagId`, `createdAt`,
+ * `seenOpenAt` (when I saw it open on site), `warning` (true: "Read before going", the comment
+ * is a warning; absent: no), `mainTagId`, `createdAt`,
  * `updatedAt`, and keyed elements: `t:<tagId>` (tag set), `tr:<lang>` (my
  * version of the comment in that language, a plain string), `m:<mediaId>`
  * (photo metadata), `u:<mediaId>` (where that photo is on my storage, its key;
@@ -111,7 +112,7 @@ const BASE_CLIENT = 0;
 const SEP = '\n';
 
 /** Scalar keys and element prefixes of a save entry that this version knows (others are preserved and copied). */
-const SAVE_KEYS = new Set(['place', 'comment', 'commentVisibility', 'commentLang', 'status', 'priceLevel', 'rating', 'customName', 'osmAbsentAt', 'seenOpenAt', 'mainTagId', 'createdAt', 'updatedAt']);
+const SAVE_KEYS = new Set(['place', 'comment', 'commentVisibility', 'commentLang', 'status', 'priceLevel', 'rating', 'customName', 'osmAbsentAt', 'seenOpenAt', 'warning', 'mainTagId', 'createdAt', 'updatedAt']);
 const TAG = 't:';
 /** My version of the comment in another language (`tr:<lang>`, a string; last writer wins per language). */
 const TRANSLATION = 'tr:';
@@ -633,6 +634,8 @@ export interface SaveInput {
   osmAbsentAt?: number | null;
   /** When I saw it open on site (ms; null: never). */
   seenOpenAt?: number | null;
+  /** "Read before going": the comment is a warning (pin bubble, comment first on the card). */
+  warning?: boolean;
   /** Default "friends" (spec). */
   sharing?: Sharing;
   tagIds?: readonly string[];
@@ -679,6 +682,8 @@ export interface SavePatch {
   osmAbsentAt?: number | null;
   /** When I saw it open on site (ms; null: none, the key is removed). */
   seenOpenAt?: number | null;
+  /** "Read before going" (false: the key is removed). */
+  warning?: boolean;
   sharing?: Sharing;
   mainTagId?: string | null;
   /** Manual places and drawn zones only: rename, move, redraw. */
@@ -1031,6 +1036,7 @@ export class DocTx {
       if (commentLang !== null) e.set('commentLang', commentLang);
       if (osmAbsentAt !== null) e.set('osmAbsentAt', osmAbsentAt);
       if (seenOpenAt !== null) e.set('seenOpenAt', seenOpenAt);
+      if (input.warning === true) e.set('warning', true);
       writeTr(e, tr);
       if (sharing !== 'friends') e.set(SHARING + this.me, sharing);
       if (main !== null) e.set('mainTagId', main);
@@ -1050,6 +1056,7 @@ export class DocTx {
       ...(input.commentTr !== undefined && { commentTr: input.commentTr }),
       ...(input.osmAbsentAt !== undefined && { osmAbsentAt: input.osmAbsentAt }),
       ...(input.seenOpenAt !== undefined && { seenOpenAt: input.seenOpenAt }),
+      ...(input.warning !== undefined && { warning: input.warning }),
       ...(input.sharing !== undefined && { sharing: input.sharing }),
       ...(input.mainTagId !== undefined && { mainTagId: input.mainTagId }),
     });
@@ -1124,6 +1131,12 @@ export class DocTx {
       if (commentLang === null) {
         if (s.has('commentLang')) s.delete('commentLang');
       } else if (s.get('commentLang') !== commentLang) s.set('commentLang', commentLang);
+    }
+    if (patch.warning !== undefined) {
+      if (typeof patch.warning !== 'boolean') throw new TypeError('invalid warning');
+      if (!patch.warning) {
+        if (s.has('warning')) s.delete('warning');
+      } else if (s.get('warning') !== true) s.set('warning', true);
     }
     for (const [k, v] of [['osmAbsentAt', osmAbsentAt], ['seenOpenAt', seenOpenAt]] as const) {
       if (v === undefined) continue;
@@ -1299,6 +1312,7 @@ export class DocTx {
         customName: fromCustom,
         commentLang: fromLang,
         seenOpenAt: fromSeen,
+        warning: from.get('warning') === true,
         sharing: readSharing(from),
         tagIds: fromTags,
         mainTagId: fromMain,
@@ -1319,6 +1333,7 @@ export class DocTx {
       if (readCustomName(t) === null && fromCustom !== null) t.set('customName', fromCustom);
       if (readCommentLang(t) === null && fromLang !== null) t.set('commentLang', fromLang);
       if (fromSeen !== null && (readTime(t, 'seenOpenAt') ?? 0) < fromSeen) t.set('seenOpenAt', fromSeen);
+      if (from.get('warning') === true && t.get('warning') !== true) t.set('warning', true);
       if (readSharing(from) === 'private') mvSet(new Slots(t, SHARING), this.me, 'private');
       // The comments are joined: the joined text keeps the most restrictive of their audiences.
       const audience = (v: string | null) => (v === 'private' ? 0 : v === 'public' ? 2 : 1);
@@ -1674,7 +1689,7 @@ function fold(w: YMap, l: YMap, lk: string): void {
   const wc = getText(w, 'comment');
   const lc = getText(l, 'comment');
   if (lc && !wc.includes(lc)) w.set('comment', new Y.Text(wc ? `${wc}\n\n${lc}` : lc));
-  for (const k of ['status', 'priceLevel', 'rating', 'customName', 'osmAbsentAt', 'seenOpenAt', 'mainTagId', 'commentVisibility', 'commentLang'] as const) {
+  for (const k of ['status', 'priceLevel', 'rating', 'customName', 'osmAbsentAt', 'seenOpenAt', 'warning', 'mainTagId', 'commentVisibility', 'commentLang'] as const) {
     if (w.get(k) == null && l.get(k) != null) w.set(k, l.get(k));
   }
   const lc0 = getNum(l, 'createdAt');

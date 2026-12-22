@@ -100,7 +100,12 @@ export function useFactsLookup(): (placeId: string, friends?: boolean) => PlaceF
         facts.friendCount = new Set(others.map((s) => selectionOwner(s.ownerId))).size;
         // "To check on site" (places/existence.ts): closed or gone, or not found and not seen open.
         const friendsSeenAt = Math.max(0, ...others.map((o) => o.seenOpenAt ?? 0));
-        if (needsVisit(existenceOf({ place, signals: readSignals(place), notFound: reviewState().matches[placeId]?.kind === 'none', kept: reviewState().kept.includes(placeId), friendsSeenAt }))) facts.toCheck = true;
+        const existence = existenceOf({ place, signals: readSignals(place), notFound: reviewState().matches[placeId]?.kind === 'none', kept: reviewState().kept.includes(placeId), friendsSeenAt });
+        if (needsVisit(existence)) facts.toCheck = true;
+        // Temporarily closed: still on the map, with a "×" bubble (pins/pinSvg.ts).
+        if (existence?.kind === 'temporarilyClosed') facts.tempClosed = true;
+        // "Read before going", mine or a friend's I see: a "⚠" bubble on the pin.
+        if (shownMine?.warning || others.some((o) => o.warning)) facts.warning = true;
         // A community map's contributors count as the map: one dot, one name.
         facts.friendIds = [...new Set(others.map((s) => selectionOwner(s.ownerId)))].sort(byName);
         if (!facts.mine) {

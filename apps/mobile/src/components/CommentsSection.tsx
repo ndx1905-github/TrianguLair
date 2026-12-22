@@ -9,6 +9,9 @@
  * my language when they wrote a version in it, and can be translated on this device otherwise
  * (`CommentText`).
  *
+ * "⚠ Read before going" (the save's `warning`, mine or a friend's): that comment comes first,
+ * highlighted (warning border and tint, never folded) under "⚠ Read before going".
+ *
  * `friendTags` (a friend's place saved by several friends): each friend's tags under their comment,
  * in their colours and with their path ("Restaurant › Thaï"), so whose tag is whose stays clear. A
  * friend with tags or a rating but no comment still gets a block then.
@@ -38,11 +41,14 @@ export function CommentsSection({
   placeId,
   myComment,
   myLang = null,
+  myWarning = false,
   friendTags = false,
 }: {
   placeId: string;
   myComment: string;
   myLang?: string | null;
+  /** My "Read before going". */
+  myWarning?: boolean;
   friendTags?: boolean;
 }) {
   const c = useUiColors();
@@ -65,7 +71,9 @@ export function CommentsSection({
     () =>
       friendSavesOf(repo.savesForPlace(placeId), repo.meId)
         .map((s) => ({ s, text: s.commentVisibility !== 'private' ? s.comment.trim() : '', tags: tagsBySave.get(s.id) ?? [] }))
-        .filter((x) => x.text || x.s.rating !== null || x.tags.length > 0),
+        .filter((x) => x.text || x.s.rating !== null || x.tags.length > 0)
+        // Warnings first (a stable sort keeps the most recent first otherwise).
+        .sort((a, b) => Number(!!b.s.warning && !!b.text) - Number(!!a.s.warning && !!a.text)),
     [repo, placeId, version, tagsBySave],
   );
   const mine = myComment.trim();
@@ -74,11 +82,11 @@ export function CommentsSection({
   return (
     <View style={styles.root} testID="card-comments">
       {mine ? (
-        <View style={[styles.quote, { borderColor: c.accent }]} testID="card-my-comment">
-          <Text style={[styles.who, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
-            {t('card.myComment')}
+        <View style={[styles.quote, { borderColor: myWarning ? c.warning : c.accent }, myWarning && { backgroundColor: c.warning + '1F' }]} testID="card-my-comment" {...(myWarning && { accessibilityLabel: `${t('save.warning')}. ${mine}` })}>
+          <Text style={[styles.who, { color: myWarning ? c.warning : c.textMuted }]} maxFontSizeMultiplier={2} testID={myWarning ? 'card-warning' : undefined}>
+            {myWarning ? `⚠ ${t('save.warning')}` : t('card.myComment')}
           </Text>
-          <Folding text={mine}>
+          <Folding text={mine} never={myWarning}>
             {(lines) => (
               <Text style={[styles.text, { color: c.text }]} maxFontSizeMultiplier={2} numberOfLines={lines} {...langProps(myLang)}>
                 {mine}
@@ -90,7 +98,12 @@ export function CommentsSection({
       {friends.map(({ s, text, tags }) => {
         const name = nameOf(s.ownerId);
         return (
-          <View key={s.id} style={[styles.quote, { borderColor: colorOf(s.ownerId) }]} testID="card-friend-comment-top">
+          <View key={s.id} style={[styles.quote, { borderColor: s.warning && text ? c.warning : colorOf(s.ownerId) }, !!s.warning && !!text && { backgroundColor: c.warning + '1F' }]} testID="card-friend-comment-top">
+            {s.warning && text ? (
+              <Text style={[styles.who, { color: c.warning }]} maxFontSizeMultiplier={2} testID="card-friend-warning">
+                {`⚠ ${t('save.warning')}`}
+              </Text>
+            ) : null}
             <View style={styles.whoRow}>
               <FriendDot color={colorOf(s.ownerId)} size={8} />
               <Text style={[styles.who, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="card-friend-comment-label">
@@ -130,10 +143,10 @@ export function CommentsSection({
 }
 
 /** A long text folded to a few lines, with "Show more" / "Show less" under it. */
-function Folding({ text, children }: { text: string; children: (lines: number | undefined) => ReactNode }) {
+function Folding({ text, children, never = false }: { text: string; children: (lines: number | undefined) => ReactNode; never?: boolean }) {
   const c = useUiColors();
   const { t } = useI18n();
-  const long = text.length > FOLD_CHARS || text.split('\n').length > FOLDED_LINES;
+  const long = !never && (text.length > FOLD_CHARS || text.split('\n').length > FOLDED_LINES);
   const [open, setOpen] = useState(false);
   return (
     <>

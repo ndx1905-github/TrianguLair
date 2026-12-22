@@ -115,6 +115,7 @@ export function readSave(doc: DataDoc, placeId: string, meId: string): Projected
       commentTrAuto: readCommentTrAuto(s),
       osmAbsentAt: readTime(s, 'osmAbsentAt'),
       seenOpenAt: readTime(s, 'seenOpenAt'),
+      ...(s.get('warning') === true && { warning: true }),
       sharing: readSharing(s),
       mainTagId: main,
       tagIds,

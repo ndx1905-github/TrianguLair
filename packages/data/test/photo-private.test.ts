@@ -58,7 +58,7 @@ describe('private photos', () => {
       const s = DataStore.open({ driver: new NodeSqliteDriver(file), meId: ME, actor: hexActor(7) });
       s.putSave({ place: osmPoint(1, 'Napoli', 48.85, 2.35) });
       const id = s.addMedia(P1, { file: 'b2b256:a', thumb: 'b2b256:at', mime: 'image/webp', width: 4, height: 3, private: true });
-      s.repo.db.exec(`ALTER TABLE media DROP COLUMN private; ALTER TABLE saves DROP COLUMN osm_absent_at; ALTER TABLE saves DROP COLUMN seen_open_at; ALTER TABLE tags DROP COLUMN labels; ALTER TABLE saves DROP COLUMN comment_tr_outdated; ALTER TABLE saves DROP COLUMN comment_tr_auto; PRAGMA user_version = 7`);
+      s.repo.db.exec(`ALTER TABLE media DROP COLUMN private; ALTER TABLE saves DROP COLUMN osm_absent_at; ALTER TABLE saves DROP COLUMN seen_open_at; ALTER TABLE tags DROP COLUMN labels; ALTER TABLE saves DROP COLUMN comment_tr_outdated; ALTER TABLE saves DROP COLUMN comment_tr_auto; ALTER TABLE saves DROP COLUMN warning; PRAGMA user_version = 7`);
       s.repo.db.run(`UPDATE meta SET value = '7' WHERE key = 'projection_version'`);
       s.close();
       const r = DataStore.open({ driver: new NodeSqliteDriver(file), meId: ME, actor: hexActor(7) });

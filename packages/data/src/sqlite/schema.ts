@@ -372,6 +372,15 @@ const V12 = `
 ALTER TABLE saves ADD COLUMN comment_tr_auto TEXT;
 `;
 
+/**
+ * Version 13: "Read before going" (`warning`, 0 or 1, my saves and friends'): the comment is a
+ * warning, shown first on the card and as a bubble on the pin. The projection is rebuilt after the
+ * upgrade (PROJECTION_VERSION 13).
+ */
+const V13 = `
+ALTER TABLE saves ADD COLUMN warning INTEGER NOT NULL DEFAULT 0;
+`;
+
 const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -446,6 +455,12 @@ const MIGRATIONS: readonly Migration[] = [
     version: 12,
     up(db) {
       db.exec(V12);
+    },
+  },
+  {
+    version: 13,
+    up(db) {
+      db.exec(V13);
     },
   },
 ];

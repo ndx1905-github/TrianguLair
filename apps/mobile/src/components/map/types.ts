@@ -25,8 +25,12 @@ export interface MapPin extends LatLon {
   faded: boolean;
   /** Outside the active filter: grey, translucent and smaller (spec "Filtered display"). */
   greyed: boolean;
-  /** Maybe closed: small grey cross on the pin (spec "Pins" > "Statuses"). */
+  /** Maybe closed: a lighter "×" bubble on the pin (spec "Pins" > "Statuses"). */
   maybeClosed?: boolean;
+  /** Temporarily closed: a "×" bubble on the pin, top right (pins/pinSvg.ts). */
+  tempClosed?: boolean;
+  /** "Read before going": a "⚠" bubble on the pin (pins/pinSvg.ts). */
+  warning?: boolean;
   /** My place, not tested yet: a "?" bubble (spec "Simple and detailed form", pins/pinSvg.ts). */
   notTested?: boolean;
   /** My favourite: a heart bubble in the same place; drawn above other pins (markerOrder.ts). */

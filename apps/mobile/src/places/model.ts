@@ -91,6 +91,10 @@ export interface PlaceFacts {
   friendIds?: string[];
   /** "To check on site": closed or gone, or not found on OpenStreetMap and not seen open (existence.ts). */
   toCheck?: boolean;
+  /** Temporarily closed (existence.ts): a "×" bubble on its pin. */
+  tempClosed?: boolean;
+  /** "Read before going" on my save or a shown friend's: a "⚠" bubble on its pin. */
+  warning?: boolean;
 }
 
 /** A friend's tag not mapped to one of mine, on one place. */

@@ -26,6 +26,8 @@ export interface SaveFields {
   comment: string;
   commentVisibility: CommentVisibility;
   sharing: Sharing;
+  /** "⚠ Read before going" (the card; leave it out where it is not offered). */
+  warning?: boolean;
 }
 
 interface Props {
@@ -172,6 +174,10 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, 
         accessibilityLabel={t('save.comment')}
         testID="comment"
       />
+      {/* Always visible, simple form too: the comment is a warning (pin bubble, comment first on the card). */}
+      {!community && value.warning !== undefined && (
+        <ToggleRow label={`⚠ ${t('save.warning')}`} value={value.warning} onChange={(warning) => onChange({ warning })} testID="warning-toggle" />
+      )}
       {!community && shown.has('commentVisibility') && (
         <>
           <Text style={[styles.label, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
