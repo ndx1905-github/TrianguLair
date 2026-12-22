@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.44] - 2026-12-22
+
+Simpler app: bottom tab bar, cleaner map and settings, shorter first launch with Nextcloud quick connect, one-scan device pairing with a Yes/No check, friend requests that arrive by themselves with a banner, subtler zones and clearer "not tested" and favourite badges.
+
 Shorter first launch (UX audit, journeys A and C): first name, then "Where to keep your places?" with Nextcloud in one field, then the map; inside Nextcloud, one welcome screen.
 
 Add a device with one scan and no field; friends' answers arrive by themselves as a request to accept.
