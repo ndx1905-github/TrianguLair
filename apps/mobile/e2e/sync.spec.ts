@@ -151,7 +151,11 @@ async function answer(page: Page, link: string, inviter: string): Promise<string
 async function accept(page: Page, returnLink: string, expectedName: string): Promise<void> {
   await page.goto(autostart('/open'));
   await page.getByTestId('open-input').fill(returnLink);
-  await page.getByTestId('open-open').click();
+  // "The app is still opening" right after a reload: open it again until the request shows.
+  await expect(async () => {
+    if (await page.getByTestId('open-open').isVisible()) await page.getByTestId('open-open').click();
+    await expect(page.getByTestId('answers-request-accept')).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 60_000 });
   // A friend request on opening: one tap on Accept. His name travels with his answer.
   await page.getByTestId('answers-request-accept').click();
   await expect(page.getByTestId('answers-added')).toBeVisible({ timeout: 60_000 });
@@ -243,7 +247,8 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   // Ben visits What's new once (her first places: one grouped item), then Anna edits.
   await b.goto(autostart('/whatsnew'));
   await expect(b.getByTestId('whatsnew-item-followed')).toContainText('Anna shares');
-  await b.getByTestId('back').click();
+  // What's new is a tab: leave it for the map (the visit counts when leaving).
+  await b.getByTestId('tab-map').click();
 
   const a = anna.page;
   await a.goto(autostart('/list'));
