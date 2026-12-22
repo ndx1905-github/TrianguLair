@@ -1,5 +1,6 @@
 import { ActivityIndicator, View } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
+import { IosPasteAsk } from '../../links/ClipboardLinkPrompt';
 
 import { Banner, Button } from '../../components/ui';
 import { Frame, SecretStoreNotice } from '../../firstLaunch/Frame';
@@ -64,6 +65,8 @@ export default function Welcome() {
         </>
       }
     >
+      {/* Installed on an iPhone: a link copied from Safari (an invitation, a device link). */}
+      <IosPasteAsk />
       <SecretStoreNotice kind={state.secretStore} />
     </Frame>
   );

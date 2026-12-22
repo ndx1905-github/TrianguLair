@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
+import { IosPasteAsk } from '../../links/ClipboardLinkPrompt';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ready } from '@triangulair/crypto';
 import { HttpsReadOnlyAdapter } from '@triangulair/storage';
@@ -93,6 +94,7 @@ export default function DeviceEntry() {
         <ActivityIndicator />
       ) : (
         <>
+          <IosPasteAsk />
           {way === 'onescan' && passkeyEntryVisible() && (
             <ChoiceCard title={t('device.passkey')} help={t('device.passkeyHelp')} onPress={() => router.push('/welcome/passkey')} testID="device-passkey" />
           )}

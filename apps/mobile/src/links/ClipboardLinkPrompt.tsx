@@ -7,9 +7,12 @@
  * aside are not offered (again).
  *
  * The web app installed on an iPhone's home screen never receives links (iOS opens them in Safari,
- * links/iosLinks.ts) and cannot read the clipboard without a tap: there, when the app opens or comes
- * back to the front, the map asks "Copied a TrianguLair link?" and reads the clipboard only when
- * "Paste and open" is tapped (iOS then shows its own Paste button). "Not now" hides it for the session.
+ * links/iosLinks.ts) and cannot read the clipboard without a tap: there, "Copied a TrianguLair link?"
+ * (`IosPasteAsk`, read only when "Paste and open" is tapped: iOS then shows its own Paste button)
+ * shows only where a link is expected: the first-launch and "I already have a device" screens, and
+ * while an invitation or a pairing I started waits for an answer. Never on the map (it showed at
+ * every opening before beta.46); "I have a link" in Friends & lists is always there. "Not now" hides
+ * it for the session.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
@@ -51,8 +54,6 @@ export function ClipboardLinkPrompt() {
   const identity = useIdentity();
   const { open } = useOpenLink();
   const [text, setText] = useState<string | null>(null);
-  const [ask, setAsk] = useState(false);
-  const [askEmpty, setAskEmpty] = useState(false);
   const ready = identity.state.kind === 'ready' && identity.state.onboarding === 'done';
   const onMap = pathname === '/';
 
@@ -61,7 +62,6 @@ export function ClipboardLinkPrompt() {
     void silentClipboardLink().then(
       (found) => {
         setText(found);
-        if (!found && iosApp() && !iosAskOff()) setAsk(true);
       },
       () => setText(null),
     );
@@ -79,43 +79,6 @@ export function ClipboardLinkPrompt() {
 
   const found = text ? classifyLink(text) : null;
   if (!onMap || !ready) return null;
-  if (!found && ask) {
-    const hide = () => {
-      setAsk(false);
-      setAskEmpty(false);
-      try {
-        sessionStorage.setItem(IOS_ASK_KEY, '1');
-      } catch {
-        // Memory only.
-      }
-    };
-    // Read on the tap only: iOS shows its own Paste button for it.
-    const paste = async () => {
-      const s = await readClipboard();
-      if (!s || !classifyLink(s)) return setAskEmpty(true);
-      setAsk(false);
-      setAskEmpty(false);
-      rememberLink(s);
-      const notice = await open(s);
-      if (notice) {
-        setPendingLink(s, false, notice);
-        router.push('/open');
-      }
-    };
-    return (
-      <View pointerEvents="box-none" style={[styles.wrap, { top: insets.top + 12 }]}>
-        <View style={[styles.bar, { backgroundColor: c.surface, borderColor: c.border }]} testID="clipboard-ios-ask">
-          <Text style={{ color: c.text, fontSize: 14, flexShrink: 1 }} maxFontSizeMultiplier={2}>
-            {askEmpty ? t('open.clipboard.iosNone') : t('open.clipboard.iosAsk')}
-          </Text>
-          <View style={styles.actions}>
-            <Button kind="secondary" label={t('open.clipboard.ignore')} onPress={hide} testID="clipboard-ios-ignore" />
-            <Button label={t('open.clipboard.iosPaste')} onPress={() => void paste()} testID="clipboard-ios-paste" />
-          </View>
-        </View>
-      </View>
-    );
-  }
   if (!text || !found) return null;
   const close = () => {
     rememberLink(text);
@@ -139,6 +102,50 @@ export function ClipboardLinkPrompt() {
           <Button kind="secondary" label={t('open.clipboard.ignore')} onPress={close} testID="clipboard-link-ignore" />
           <Button label={t('open.clipboard.open')} onPress={() => void go()} testID="clipboard-link-open" />
         </View>
+      </View>
+    </View>
+  );
+}
+
+/** The installed iPhone app: "Copied a TrianguLair link?" inline, where a link is expected (see above). */
+export function IosPasteAsk() {
+  const c = useUiColors();
+  const { t } = useI18n();
+  const router = useRouter();
+  const { open } = useOpenLink();
+  const [ask, setAsk] = useState(() => iosApp() && !iosAskOff());
+  const [askEmpty, setAskEmpty] = useState(false);
+  if (!ask) return null;
+  const hide = () => {
+    setAsk(false);
+    setAskEmpty(false);
+    try {
+      sessionStorage.setItem(IOS_ASK_KEY, '1');
+    } catch {
+      // Memory only.
+    }
+  };
+  // Read on the tap only: iOS shows its own Paste button for it.
+  const paste = async () => {
+    const s = await readClipboard();
+    if (!s || !classifyLink(s)) return setAskEmpty(true);
+    setAsk(false);
+    setAskEmpty(false);
+    rememberLink(s);
+    const notice = await open(s);
+    if (notice) {
+      setPendingLink(s, false, notice);
+      router.push('/open');
+    }
+  };
+  return (
+    <View style={[styles.bar, { backgroundColor: c.surface, borderColor: c.border, shadowOpacity: 0, elevation: 0 }]} testID="clipboard-ios-ask">
+      <Text style={{ color: c.text, fontSize: 14, flexShrink: 1 }} maxFontSizeMultiplier={2}>
+        {askEmpty ? t('open.clipboard.iosNone') : t('open.clipboard.iosAsk')}
+      </Text>
+      <View style={styles.actions}>
+        <Button kind="secondary" label={t('open.clipboard.ignore')} onPress={hide} testID="clipboard-ios-ignore" />
+        <Button label={t('open.clipboard.iosPaste')} onPress={() => void paste()} testID="clipboard-ios-paste" />
       </View>
     </View>
   );

@@ -9,6 +9,7 @@
  * Nextcloud, "a phone without the app" stay under "Other ways".
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { IosPasteAsk } from '../../links/ClipboardLinkPrompt';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 
@@ -194,6 +195,7 @@ function LinkWay({ deps }: { deps: OldDeviceDeps }) {
       <Muted testID="add-expires">{t('add.link.expires', { count: minutes })}</Muted>
       {s.phase === 'waiting' ? (
         <>
+          <IosPasteAsk />
           <WordsField label={t('add.link.reply')} value={reply} onChange={setReply} testID="add-link-reply" lines={3} error={s.error === 'bad-link'} />
           {s.error === 'bad-link' && !notice && <ErrorText testID="add-link-reply-error">{t('add.link.badReply')}</ErrorText>}
           {notice && <OpenNoticeView notice={notice} testID="add-link-reply-notice" />}
