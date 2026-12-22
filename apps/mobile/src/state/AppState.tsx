@@ -68,7 +68,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     });
   }, []);
   const [region, setRegion] = useState<MapRegion | null>(null);
-  const [filterOpen, setOpen] = useState(() => getSetting('filters-open') !== '0');
+  const [filterOpen, setOpen] = useState(() => getSetting('filters-open') === '1');
   const setFilterOpen = useCallback((open: boolean) => {
     setOpen(open);
     setSetting('filters-open', open ? '1' : '0');

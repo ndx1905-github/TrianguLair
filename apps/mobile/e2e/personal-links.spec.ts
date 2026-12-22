@@ -73,6 +73,7 @@ test('personal link: a viewer without an account suggests through the fallback l
   await expect(a.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
   await jump(a, 48.8594, 2.3624, 16);
   await a.getByTestId('open-add').click();
+  await a.getByTestId('add-place').click();
   await a.getByTestId(`candidate-${PLACE}`).click();
   await a.getByTestId('add-form').getByTestId('comment').fill('Cider on the terrace.');
   await a.getByTestId('save-place').click();

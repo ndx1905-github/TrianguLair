@@ -24,6 +24,7 @@ import { ncKeysFr } from './ncKeys.fr';
 import { communityFr } from './community.fr';
 import { passkeyFr } from './passkey.fr';
 import { onboardingFr } from './onboarding.fr';
+import { navFr } from './nav.fr';
 
 /** Français. */
 export const fr: Messages = {
@@ -61,6 +62,8 @@ export const fr: Messages = {
   ...communityFr,
   ...passkeyFr,
   ...onboardingFr,
+  // Navigation: tab bar, the map's search bar and + menu, the settings home.
+  ...navFr,
 
   'common.back': 'Retour',
   'common.cancel': 'Annuler',

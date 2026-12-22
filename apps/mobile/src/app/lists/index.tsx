@@ -4,14 +4,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DataGate } from '../../components/DataGate';
 import { ScreenHeader } from '../../components/ScreenHeader';
-import { Banner, Button } from '../../components/ui';
+import { Banner, Button, SectionTitle } from '../../components/ui';
 import { useData } from '../../data/DataProvider';
 import { useLayout } from '../../hooks/useLayout';
 import { useUiColors } from '../../hooks/useUiColors';
 import { useI18n } from '../../i18n';
 import { useLists } from '../../lists/useListData';
+import { useContacts } from '../../contacts/ContactsProvider';
 
-/** My lists (T-112): name, kind, number of places, visibility. */
+/**
+ * The "Friends & lists" tab: my friends (invite, the friends screen), community maps, then my
+ * shared lists (T-112: name, kind, number of places, visibility). Its address stays /lists.
+ */
 function ListsScreen() {
   const c = useUiColors();
   const { t } = useI18n();
@@ -20,12 +24,12 @@ function ListsScreen() {
   const { gutter, wide } = useLayout();
   const { repo } = useData();
   const lists = useLists();
+  const friends = useContacts()?.contacts().length ?? 0;
 
   return (
     <View style={[styles.root, { backgroundColor: c.background }]}>
       <ScreenHeader
-        title={t('lists.title')}
-        onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+        title={t('friendsTab.title')}
         right={<Button label={`+ ${t('lists.new')}`} onPress={() => router.push('/lists/edit')} testID="new-list" />}
       />
       <FlatList
@@ -35,6 +39,26 @@ function ListsScreen() {
         contentContainerStyle={{ padding: gutter, paddingBottom: insets.bottom + 24, gap: 8 }}
         ListHeaderComponent={
           <View style={{ marginBottom: 8, gap: 8 }}>
+            <View style={[styles.card, { borderColor: c.border, backgroundColor: c.surface }]} testID="friends-section">
+              <SectionTitle>{t('friendsTab.friends')}</SectionTitle>
+              <Text style={[styles.meta, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
+                {friends > 0 ? t('friendsTab.count', { count: friends }) : t('friendsTab.friendsHelp')}
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <Button label={t('friendsTab.invite')} onPress={() => router.push('/invite')} testID="friends-invite" />
+                <Button kind="secondary" label={t('friendsTab.contacts')} onPress={() => router.push('/contacts')} testID="open-friends" />
+              </View>
+            </View>
+            <View style={[styles.card, { borderColor: c.border, backgroundColor: c.surface }]} testID="community-section">
+              <SectionTitle>{t('friendsTab.community')}</SectionTitle>
+              <Text style={[styles.meta, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
+                {t('friendsTab.communityHelp')}
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <Button kind="secondary" label={t('friendsTab.communityOpen')} onPress={() => router.push('/community')} testID="friends-community" />
+              </View>
+            </View>
+            <SectionTitle>{t('friendsTab.lists')}</SectionTitle>
             <Banner>{t('lists.intro')}</Banner>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               <Button kind="secondary" label={t('followed.open')} onPress={() => router.push('/lists/followed')} testID="lists-followed" />
@@ -89,6 +113,7 @@ export default function ListsRoute() {
 }
 
 const styles = StyleSheet.create({
+  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, padding: 14, gap: 8 },
   root: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
   icon: { fontSize: 22, width: 28, textAlign: 'center' },

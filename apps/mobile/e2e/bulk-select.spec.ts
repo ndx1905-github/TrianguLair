@@ -5,7 +5,7 @@
  */
 import type { Page } from '@playwright/test';
 
-import { autostart, expect, test } from './helpers';
+import { autostart, collapseFilters, expect, openFilters, test } from './helpers';
 
 // Sample places (src/data/demo.ts) tagged Bar: two of mine, two only my friend's.
 const MY_BARS = ['Le Baron Rouge', 'New Morning'];
@@ -14,8 +14,10 @@ const THEIR_BAR = 'Le Perchoir';
 async function selectBars(page: Page): Promise<number> {
   await page.goto(autostart('/list'));
   await expect(page.getByTestId(`row-${MY_BARS[0]}`)).toBeVisible({ timeout: 30_000 });
+  await openFilters(page);
   await page.getByTestId('filter-tag-Bar').click();
   await expect(page.getByTestId('filter-count')).toHaveText(/^\d+ of \d+ places$/);
+  await collapseFilters(page);
   await page.getByTestId('list-select').click();
   await expect(page.getByTestId('select-count')).toHaveText('0 selected');
   const all = page.getByTestId('select-all');

@@ -26,7 +26,7 @@ test('a real first launch: no example place unless asked', async ({ page }) => {
   await expect(page.locator('[data-pin-id]')).toHaveCount(0);
 
   // The list: empty, no banner; its header opens Friends, which explains how to invite.
-  await page.getByTestId('open-list').click();
+  await page.getByTestId('tab-places').click();
   await expect(page.getByTestId('place-list')).toContainText('No places yet');
   await expect(page.getByTestId('empty-examples')).toHaveText('Show me with examples');
   await expect(page.getByTestId('examples-banner')).toHaveCount(0);
@@ -40,7 +40,7 @@ test('a real first launch: no example place unless asked', async ({ page }) => {
 
 test('"Show me with examples": the example friend’s places, local only, deleted in one tap', async ({ page }) => {
   await firstLaunch(page);
-  await page.getByTestId('open-list').click();
+  await page.getByTestId('tab-places').click();
   await page.getByTestId('empty-examples').click();
   await expect(page.getByTestId('examples-banner').filter({ visible: true })).toContainText('These are example places: they stay on this device and are never shared.');
   await expect(page.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
@@ -83,13 +83,13 @@ test('the beta’s seed: marked as examples, deleted in one tap from the map, th
   await page.goto(autostart('/contacts'));
   await expect(page.getByTestId('contacts-screen')).toBeVisible();
   await expect(page.getByTestId('contact-example')).toHaveCount(0);
-  await page.goto(autostart('/settings'));
-  await expect(page.getByTestId('settings')).toBeVisible();
+  await page.goto(autostart('/settings/advanced'));
+  await expect(page.getByTestId('settings-page-advanced')).toBeVisible();
   await expect(page.getByTestId('settings-examples')).toHaveCount(0);
 });
 
 test('Settings › My content › Example places: the same delete, in French too', async ({ page }) => {
-  await page.goto(autostart('/settings?lang=fr'));
+  await page.goto(autostart('/settings/advanced?lang=fr'));
   await expect(page.getByTestId('settings-my-content').getByTestId('settings-examples')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('settings-examples-delete').click();
   await expect(page.getByTestId('settings-examples-deleted')).toHaveText(/lieux d’exemple supprimés/);

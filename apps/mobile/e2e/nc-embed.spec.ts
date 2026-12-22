@@ -48,7 +48,8 @@ test('administrator, first launch in Nextcloud: welcome with the first name, the
   await expect.poll(() => nc.keys.noticeSeen).toBe(true);
   await expect.poll(() => nc.keys.stored, { timeout: 30_000 }).toBe(true);
   await expect(app.getByTestId('nc-keys-notice-admin-on')).toHaveCount(0);
-  await app.getByTestId('open-settings').click();
+  await app.getByTestId('tab-settings').click();
+  await app.getByTestId('settings-section-storage').click();
   await expect(app.getByTestId('settings-storage-current')).toContainText('Nextcloud', { timeout: 30_000 });
 
   // The folder was connected by itself (the certificate is written there).

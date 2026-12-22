@@ -92,6 +92,11 @@ function savedLocale(): Locale | null {
   return v === 'en' || v === 'fr' ? v : null;
 }
 
+/** The language the app shows, outside React (e.g. a device's default name). */
+export function activeI18n(): I18n {
+  return makeI18n(pickLocale([FORCED_LOCALE, urlLocale(), savedLocale(), ...deviceTags()]));
+}
+
 const I18nContext = createContext<I18n | null>(null);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
@@ -106,15 +111,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       }),
     [locale, chosen],
   );
-  active = value.t;
   return createElement(I18nContext.Provider, { value }, children);
-}
-
-let active: TFunction | null = null;
-
-/** The app's current translation, outside React (default names made by plain functions). */
-export function currentT(): TFunction {
-  return active ?? makeI18n(pickLocale([FORCED_LOCALE, urlLocale(), savedLocale(), ...deviceTags()])).t;
 }
 
 const fallback = makeI18n('en');

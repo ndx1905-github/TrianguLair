@@ -28,10 +28,7 @@ export const onboardingFr: Messages = {
   'onboarding.nc.keysAdmin': 'Vous pourrez ouvrir TrianguLair depuis tout navigateur connecté à votre Nextcloud (modifiable dans les Réglages).',
   'onboarding.nc.keysUser': 'Ouvrir TrianguLair depuis tout navigateur connecté à mon Nextcloud',
 
-  'onboarding.import.title': 'Importer des lieux',
   'onboarding.import.from': 'Importer depuis Mapstr, Google…',
 
   'device.default.browserOn': '{browser} sur {os}',
-  'device.default.phoneWeb': 'Téléphone (web)',
-  'device.default.web': 'Navigateur web',
 };

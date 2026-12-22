@@ -15,7 +15,7 @@ test('a failed save is shown, the changes are kept, Retry saves them', async ({ 
     };
   });
   await openMap(page);
-  await page.getByTestId('open-list').click();
+  await page.getByTestId('tab-places').click();
   const row = page.locator('[data-testid^="row-"]').filter({ hasNotText: 'Favorite' }).first();
   const name = (await row.getAttribute('data-testid'))!.slice('row-'.length);
   await row.click();

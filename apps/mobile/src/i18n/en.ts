@@ -24,6 +24,7 @@ import { ncKeysEn } from './ncKeys.en';
 import { communityEn } from './community.en';
 import { passkeyEn } from './passkey.en';
 import { onboardingEn } from './onboarding.en';
+import { navEn } from './nav.en';
 
 /** English (reference dictionary: every key exists here). */
 export const en: Messages = {
@@ -61,6 +62,8 @@ export const en: Messages = {
   ...communityEn,
   ...passkeyEn,
   ...onboardingEn,
+  // Navigation: tab bar, the map's search bar and + menu, the settings home.
+  ...navEn,
 
   'common.back': 'Back',
   'common.cancel': 'Cancel',

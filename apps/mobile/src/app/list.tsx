@@ -214,7 +214,6 @@ function ListScreen() {
           onChange={setFilter}
           open={picked ? selectFiltersOpen : filterOpen}
           onOpenChange={picked ? setSelectFiltersOpen : setFilterOpen}
-          showTheme={false}
           tags={tags}
           onManageTags={() => router.push('/tags')}
         />
@@ -258,7 +257,6 @@ function ListScreen() {
     <View style={[styles.root, { backgroundColor: c.background }]}>
       <ScreenHeader
         title={t('list.title')}
-        onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
         right={
           <View style={{ alignItems: 'flex-end' }}>
             <Text style={{ color: c.textMuted }} maxFontSizeMultiplier={2}>

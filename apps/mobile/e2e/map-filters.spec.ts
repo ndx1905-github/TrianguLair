@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { demo, expect, jump, openMap, openPin, test } from './helpers';
+import { demo, expect, jump, openFilters, openMap, openPin, test } from './helpers';
 
 /** The pin of a demo place, after centering the map on it (zoom 16: no clusters). */
 async function pinAt(page: Page, n: number, lat: number, lon: number) {
@@ -11,6 +11,7 @@ async function pinAt(page: Page, n: number, lat: number, lon: number) {
 
 test('first launch shows the demo map', async ({ page }) => {
   await openMap(page);
+  await openFilters(page);
   await expect(page.getByTestId('map')).toBeVisible();
   // The 15 demo places (plus the fixture-mode saves) are counted by the filter bar.
   await expect(page.getByTestId('filter-count')).toHaveText(/\b1[5-9] places\b/);
@@ -42,6 +43,7 @@ async function filterCount(page: Page): Promise<{ matching: number; total: numbe
 
 test('filter by tag: only the matching places are on the map', async ({ page }) => {
   await openMap(page);
+  await openFilters(page);
   await page.getByTestId('filter-tag-Bar').click();
   await filterCount(page);
   // Le Baron Rouge is a bar; Du Pain et des Idées is not: it leaves the map.
@@ -56,6 +58,7 @@ test('filter by tag: only the matching places are on the map', async ({ page }) 
 
 test('with a filter, the bubbles and pins drawn are exactly the matching places', async ({ page }) => {
   await openMap(page);
+  await openFilters(page);
   await page.getByTestId('filter-tag-Bar').click();
   const { matching, total } = await filterCount(page);
   expect(matching).toBeGreaterThan(0);
@@ -106,6 +109,7 @@ test('with a filter, the open card’s place stays on the map, above the others'
 
 test('filter by "open now"', async ({ page }) => {
   await openMap(page);
+  await openFilters(page);
   await page.getByTestId('filter-criterion-openNow').click();
   await expect(page.getByTestId('filter-count')).toHaveText(/^\d+ of \d+ places$/);
   // Friday 18:30: New Morning opens at 19:30, Du Pain et des Idées closes at 19:30.

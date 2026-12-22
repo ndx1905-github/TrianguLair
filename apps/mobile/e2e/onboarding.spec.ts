@@ -46,14 +46,14 @@ test('first launch: 3 screens to the map, storage offered, nothing else asked', 
   seen.push('map');
   expect(seen).toEqual(['welcome', 'welcome-profile', 'welcome-storage', 'map']);
 
-  // Import, offered when useful: under the empty list, and in Settings.
-  await page.getByTestId('open-list').click();
+  // Import, offered when useful: under the empty list, and in Settings › Advanced.
+  await page.getByTestId('tab-places').click();
   await expect(page.getByTestId('empty-import')).toHaveText('Import from Mapstr, Google…');
   await page.getByTestId('empty-import').click();
   await expect(page).toHaveURL(/\/import/);
-  await page.goto('/settings');
+  await page.goto('/settings/advanced');
   await expect(page.getByTestId('settings-import')).toBeVisible({ timeout: 30_000 });
-  // The app lock is off (no longer offered at the first launch).
+  // The app lock is off, in Advanced (no longer offered at the first launch).
   await expect(page.getByTestId('settings-lock')).toHaveAttribute('aria-checked', 'false');
 });
 
@@ -88,7 +88,7 @@ test('first launch with Nextcloud: one address, allow access, connected by itsel
   await expect(page.getByTestId('open-add')).toBeVisible({ timeout: 30_000 });
 
   // The storage is the Nextcloud folder, read by friends through the public link.
-  await page.goto('/settings');
+  await page.goto('/settings/storage');
   await expect(page.getByTestId('settings-storage-current')).toContainText('Nextcloud', { timeout: 30_000 });
   await expect(page.getByText(`${NC}/public.php/dav/files/Ab12Cd34Ef/`)).toBeVisible();
   await page.screenshot({ path: 'test-results/onboarding-nextcloud.png' });

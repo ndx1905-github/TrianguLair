@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useLayout } from '../hooks/useLayout';
-import { useThemeMode, useUiColors } from '../hooks/useUiColors';
+import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { euros, groupLabel, pillLabel, subLabel } from '../filters/labels';
 import { activePills, toggleValue } from '../filters/pills';
@@ -19,7 +19,6 @@ import {
 import type { AppTag } from '../places/model';
 import { PATH_SEPARATOR } from '../tags/tree';
 import { FRIEND_TAG_ID, friendPickerTags } from '../tags/friendTags';
-import { nextThemeMode } from '../theme/themeMode';
 import { WhoseRow, WhoseSummaryPill, useWhoseFiltered } from '../sync/FriendsPicker';
 import { TagPicker } from './TagPicker';
 import { Pill } from './ui';
@@ -30,18 +29,16 @@ interface Props {
   onChange: (f: FilterState) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Hide the theme button (e.g. inside the list screen header). */
-  showTheme?: boolean;
   /** All my active tags (labels of sub-tags and of the summary pills). */
   tags?: readonly AppTag[];
   onManageTags?: () => void;
-  /** Settings button next to the theme button (map screen). */
-  onSettings?: () => void;
-  /** Small dot on the settings button (recovery kit not saved yet). */
-  settingsBadge?: boolean;
   /** Max height of the expanded panel (it scrolls beyond). */
   maxHeight?: number;
-  /** "Search" button in the header (map screen: my places and the places around here). */
+  /**
+   * Map screen: the header is a search field ("Search", my places and the places around here) with
+   * the Filters button at its end, "Filters (n)" with filters on; the count of places shows in the
+   * open panel, or next to the active filters when folded.
+   */
   onSearch?: () => void;
 }
 
@@ -56,12 +53,11 @@ const SUB_DIMS: SubDimension[] = ['kinds', 'cuisines', 'museums', 'shops'];
  * matching places and "Clear filters". Collapses into one summary line: one
  * pill per active filter with a cross, and "Filters (n)" to expand again.
  */
-export function FilterBar({ summary, filter, onChange, open, onOpenChange, showTheme = true, tags, onManageTags, onSettings, settingsBadge, maxHeight, onSearch }: Props) {
+export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags, onManageTags, maxHeight, onSearch }: Props) {
   const c = useUiColors();
   const tr = useI18n();
   const { t } = tr;
   const { wide, filterMaxWidth, gutter } = useLayout();
-  const { mode, setMode } = useThemeMode();
   const n = activeFilterCount(filter);
   const allTags = tags ?? summary.tags.map((x) => x.tag);
   const tagById = new Map(allTags.map((tag) => [tag.id, tag]));
@@ -103,6 +99,8 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, showT
   );
 
   const pills = activePills(filter);
+  // Empty sections stay hidden (no place to filter on yet).
+  const sharingShown = summary.visibility.some(({ value }) => value !== 'friendsOnly' || (filter.visibility ?? []).includes(value)) || summary.priceLevels.length > 0;
   // Whose places are shown (spec "Whose places"): a row at the top of the panel, a pill when folded.
   const friendsHidden = useWhoseFiltered();
 
@@ -121,67 +119,62 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, showT
       ]}
       testID="filter-bar"
     >
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => onOpenChange(!open)}
-          style={[styles.toggle, onSearch ? styles.toggleNarrow : null]}
-          accessibilityRole="button"
-          aria-expanded={open}
-          accessibilityLabel={open ? t('filters.collapse') : t('filters.expand')}
-          testID="filter-toggle"
-        >
-          <Text style={[styles.title, { color: c.text }]} maxFontSizeMultiplier={2}>
-            {n > 0 ? t('filters.titleCount', { count: n }) : t('filters.title')}
-          </Text>
-          <Text style={[styles.count, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="filter-count">
-            {countText}
-          </Text>
-          <Text style={[styles.chevron, { color: c.textMuted }]}>{open ? '▴' : '▾'}</Text>
-        </Pressable>
-        {onSearch && (
+      {onSearch ? (
+        <View style={styles.searchHeader}>
           <Pressable
             onPress={onSearch}
-            style={[styles.theme, { borderColor: c.border, backgroundColor: c.surfaceAlt }]}
+            style={[styles.searchField, { backgroundColor: c.surfaceAlt, borderColor: c.border }]}
             accessibilityRole="button"
             accessibilityLabel={t('search.openA11y')}
-            hitSlop={6}
             testID="open-search"
           >
-            <Text style={[styles.searchIcon, { color: c.text }]} maxFontSizeMultiplier={1.6}>
+            <Text style={[styles.searchIcon, { color: c.textMuted }]} maxFontSizeMultiplier={1.6}>
               ⌕
             </Text>
-          </Pressable>
-        )}
-        {showTheme && (
-          <Pressable
-            onPress={() => setMode(nextThemeMode(mode))}
-            style={[styles.theme, { borderColor: c.border, backgroundColor: c.surfaceAlt }]}
-            accessibilityRole="button"
-            accessibilityLabel={t('theme.change', { mode: t(`theme.${mode}`) })}
-            hitSlop={6}
-            testID="theme-toggle"
-          >
-            <Text style={[styles.themeText, { color: c.text }]} maxFontSizeMultiplier={2}>
-              {t('theme.label', { mode: t(`theme.${mode}`) })}
+            <Text style={[styles.searchText, { color: c.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={2}>
+              {t('mapbar.search')}
             </Text>
           </Pressable>
-        )}
-        {onSettings && (
           <Pressable
-            onPress={onSettings}
-            style={[styles.theme, { borderColor: c.border, backgroundColor: c.surfaceAlt }]}
+            onPress={() => onOpenChange(!open)}
+            style={[styles.filtersButton, { borderColor: n > 0 ? c.accent : c.border, backgroundColor: n > 0 ? c.selectedBg : c.surface }]}
             accessibilityRole="button"
-            accessibilityLabel={settingsBadge ? `${t('nav.settingsA11y')}. ${t('protect.reminder')}` : t('nav.settingsA11y')}
-            hitSlop={6}
-            testID="open-settings"
+            aria-expanded={open}
+            accessibilityLabel={open ? t('filters.collapse') : t('filters.expand')}
+            testID="filter-toggle"
           >
-            <Text style={[styles.themeText, { color: c.text }]} maxFontSizeMultiplier={2}>
-              {t('nav.settings')}
+            <Text style={[styles.filtersText, { color: n > 0 ? c.accent : c.text }]} maxFontSizeMultiplier={2}>
+              {n > 0 ? t('mapbar.filtersCount', { count: n }) : t('mapbar.filters')}
             </Text>
-            {settingsBadge ? <View style={[styles.badgeDot, { backgroundColor: c.warning, borderColor: c.surface }]} testID="settings-badge" /> : null}
+            <Text style={[styles.chevron, { color: c.textMuted }]}>{open ? '▴' : '▾'}</Text>
           </Pressable>
-        )}
-      </View>
+        </View>
+      ) : (
+        <View style={styles.header}>
+          <Pressable
+            onPress={() => onOpenChange(!open)}
+            style={styles.toggle}
+            accessibilityRole="button"
+            aria-expanded={open}
+            accessibilityLabel={open ? t('filters.collapse') : t('filters.expand')}
+            testID="filter-toggle"
+          >
+            <Text style={[styles.title, { color: c.text }]} maxFontSizeMultiplier={2}>
+              {n > 0 ? t('filters.titleCount', { count: n }) : t('filters.title')}
+            </Text>
+            <Text style={[styles.count, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="filter-count">
+              {countText}
+            </Text>
+            <Text style={[styles.chevron, { color: c.textMuted }]}>{open ? '▴' : '▾'}</Text>
+          </Pressable>
+        </View>
+      )}
+      {/* Map: the count, once filters are on or the panel is open. */}
+      {onSearch && (open || n > 0) && (
+        <Text style={[styles.count, styles.countLine, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="filter-count">
+          {countText}
+        </Text>
+      )}
 
       {!open && (pills.length > 0 || friendsHidden) && (
         <ScrollView
@@ -313,7 +306,7 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, showT
                 />
               )),
             )}
-          {row('mine', t('fb.section.mine'), [
+          {summary.statuses.length + summary.placeStatuses.length > 0 && row('mine', t('fb.section.mine'), [
             ...summary.statuses.map(({ value, count }) => (
               <Pill
                 key={value}
@@ -335,7 +328,7 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, showT
               />
             )),
           ])}
-          {row('sharing', t('fb.section.sharing'), [
+          {sharingShown && row('sharing', t('fb.section.sharing'), [
             // "Friends' places" is now "Whose places"; still offered to remove it if it is on.
             ...summary.visibility.filter(({ value }) => value !== 'friendsOnly' || (filter.visibility ?? []).includes(value)).map(({ value, count }) => (
               <Pill
@@ -417,12 +410,13 @@ const styles = StyleSheet.create({
   },
   header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingLeft: 14, paddingRight: 8 },
   toggle: { flexGrow: 1, flexShrink: 1, flexBasis: 140, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, paddingVertical: 6, minHeight: 44 },
-  // With the search button too: the title and count wrap inside (same height) before the buttons do.
-  toggleNarrow: { flexBasis: 90 },
-  theme: { justifyContent: 'center', paddingHorizontal: 10, minHeight: 32, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth },
-  themeText: { fontSize: 13, fontWeight: '600' },
+  searchHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8 },
+  searchField: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 12, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
   searchIcon: { fontSize: 18, fontWeight: '700', minWidth: 16, textAlign: 'center' },
-  badgeDot: { position: 'absolute', top: -3, right: -3, width: 11, height: 11, borderRadius: 6, borderWidth: 2 },
+  searchText: { fontSize: 16, flexShrink: 1 },
+  filtersButton: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1 },
+  filtersText: { fontSize: 15, fontWeight: '700' },
+  countLine: { paddingHorizontal: 14, paddingTop: 6 },
   title: { fontSize: 16, fontWeight: '700' },
   count: { fontSize: 13, flexShrink: 1 },
   chevron: { fontSize: 16 },

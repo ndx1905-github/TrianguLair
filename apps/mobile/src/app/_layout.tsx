@@ -1,8 +1,9 @@
 import '../polyfills';
+import { useMemo } from 'react';
 import { Platform, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaInsetsContext, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ContactsProvider } from '../contacts/ContactsProvider';
 import { PendingInvitation } from '../contacts/PendingInvitation';
@@ -27,6 +28,7 @@ import { StorageProvider } from '../storage/StorageProvider';
 import { SyncProvider } from '../sync/SyncProvider';
 import { TranslationAgent } from '../translation/agent';
 import { isViewerPath } from '../viewer/link';
+import { TabBar, useShownTab } from '../nav/TabBar';
 
 /**
  * The public page (`/v#…`, app/v.tsx) opened in a browser: read-only, for anyone. It gets the
@@ -36,6 +38,29 @@ import { isViewerPath } from '../viewer/link';
  */
 // The browser's install prompt fires once, soon after the page loads (app/computer.tsx offers it).
 if (NEXTCLOUD_BUILD) catchInstallPrompt();
+
+const TAB_ROUTES = ['index', 'list', 'lists/index', 'whatsnew', 'settings/index'] as const;
+
+/**
+ * The screens and, on the tab routes, the bottom tab bar under them (nav/TabBar.tsx). The bar
+ * takes the bottom safe area, so the screens above it see none (same tree either way: switching
+ * to or from a tab never remounts the stack).
+ */
+function ScreensWithTabs() {
+  const insets = useSafeAreaInsets();
+  const tab = useShownTab();
+  const inner = useMemo(() => (tab ? { ...insets, bottom: 0 } : insets), [tab, insets]);
+  return (
+    <>
+      <SafeAreaInsetsContext.Provider value={inner}>
+        <View style={{ flex: 1 }}>
+          <ThemedStack />
+        </View>
+      </SafeAreaInsetsContext.Provider>
+      {tab && <TabBar current={tab} />}
+    </>
+  );
+}
 
 const PUBLIC_PAGE = Platform.OS === 'web' && isViewerPath(globalThis.location?.pathname, process.env.EXPO_BASE_URL ?? '');
 
@@ -50,7 +75,12 @@ function ThemedStack() {
           headerShown: false,
           contentStyle: { backgroundColor: c.background },
         }}
-      />
+      >
+        {/* The tabs (nav/tabs.ts) switch without a slide. */}
+        {TAB_ROUTES.map((name) => (
+          <Stack.Screen key={name} name={name} options={{ animation: 'none' }} />
+        ))}
+      </Stack>
       <StatusBarBand />
     </>
   );
@@ -85,7 +115,7 @@ export default function RootLayout() {
                     {/* A public computer's session band sits above the screens (session/PublicSession.tsx). */}
                     <View style={{ flex: 1 }}>
                       <PublicSession />
-                      <ThemedStack />
+                      <ScreensWithTabs />
                     </View>
                     <PendingInvitation />
                     <ClipboardLinkPrompt />

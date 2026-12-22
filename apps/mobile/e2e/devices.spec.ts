@@ -172,6 +172,7 @@ async function addPlace(page: Page, name: string, opts: { private?: boolean } = 
   await expect(page.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
   await jump(page, 48.8594, 2.3624, 16);
   await page.getByTestId('open-add').click();
+  await page.getByTestId('add-place').click();
   await page.getByTestId(`candidate-${name}`).click();
   const form = page.getByTestId('add-form');
   await expect(form).toBeVisible();
