@@ -22,12 +22,24 @@ import {
 } from '@triangulair/crypto';
 import { DataStore } from '@triangulair/data';
 import { MemoryAdapter, type StorageAdapter } from '@triangulair/storage';
-import { MemoryStateStore, SyncEngine } from '@triangulair/sync';
+import {
+  MemoryStateStore,
+  SyncEngine,
+  dropInviteFile,
+  inviteDropPath,
+  inviteDropsOf,
+  inviteInboxPrefix,
+  listsReady,
+  readInviteInbox,
+  sealInviteDrop,
+  withInviteDrop,
+  type DropTarget,
+} from '@triangulair/sync';
 
 import { SqlJsDriver } from '../data/sqljsDriver';
 import { findLink, MAX_INVITE_LINK_CHARS } from './links';
 import { memoryKV, memorySecrets } from './local';
-import { engineSyncPort } from './port';
+import { engineSyncPort, type SyncPort } from './port';
 import { linkProblemOf } from './problems';
 import { createContactsService, type ContactsService } from './service';
 
@@ -56,7 +68,17 @@ interface User {
 }
 
 let actor = 0;
-async function user(w: World, name: string, opts: { storage?: boolean; clock?: { now: number }; friendKeys?: boolean } = {}): Promise<User> {
+/** Drops of the test (a Nextcloud file drop): drop URL → the inviter's storage. */
+const drops = new Map<string, StorageAdapter>();
+const upload = async (d: DropTarget, file: string, bytes: Uint8Array) => {
+  const target = d.kind === 'webdav' ? drops.get(d.url) : undefined;
+  if (!target || bytes.length > 8192) return false;
+  const id = /\/inbox\/([^/]+)\/$/.exec(d.url)![1]!;
+  await target.put(inviteInboxPrefix(id) + file, bytes);
+  return true;
+};
+
+async function user(w: World, name: string, opts: { storage?: boolean; clock?: { now: number }; friendKeys?: boolean; drops?: boolean } = {}): Promise<User> {
   const identity = identityFromPhrase(generateRecoveryPhrase());
   const keys = generateDeviceKeys();
   const signer: DeviceSigner = { keys, cert: issueDeviceCert(identity, devicePublicKeys(keys)) };
@@ -78,8 +100,27 @@ async function user(w: World, name: string, opts: { storage?: boolean; clock?: {
   let svc: ContactsService | null = null;
   const friendKeys = opts.friendKeys === false ? undefined : (owner: string) => svc?.invitationKeysFor(owner) ?? [];
   const engine = new SyncEngine({ store, state, sharing, device: signer, ...(storage && { storage }), readAdapter: w.readAdapter, fullCheckMs: 0, now: () => new Date(clock.now), ...(friendKeys && { friendKeys }) });
-  const port = engineSyncPort({ engine, state, sharing: () => sharing.cert, device: () => signer, readAdapter: w.readAdapter });
-  svc = await createContactsService({ port, local: memoryKV(), secrets: memorySecrets(), now: () => clock.now });
+  let port: SyncPort = engineSyncPort({ engine, state, sharing: () => sharing.cert, device: () => signer, readAdapter: w.readAdapter });
+  if (opts.drops) {
+    const base = port;
+    port = {
+      ...base,
+      makeInviteDrop: async (id, pk, expires) => {
+        if (!storage) return false;
+        const drop: DropTarget = { kind: 'webdav', url: `https://drop.example/${name}/inbox/${id}/` };
+        drops.set(drop.url, storage);
+        await storage.put(inviteDropPath(id), sealInviteDrop(drop, pk));
+        base.updateRecords((r) => withInviteDrop(r, id, { drop, expires }, clock.now));
+        return true;
+      },
+      removeInviteDrop: async (id) => base.updateRecords((r) => withInviteDrop(r, id, null, clock.now)),
+      inviteDropIds: () => Object.entries(inviteDropsOf(base.records())).filter(([, e]) => !('removed' in e)).map(([id]) => id),
+      readInviteInbox: (id, kp) => readInviteInbox(storage!, id, kp),
+      dropInviteFile: (id, f) => dropInviteFile(storage!, id, f),
+      readFile: async (loc, path, max) => (await w.readAdapter(loc).get(path, { maxBytes: max }))?.data ?? null,
+    };
+  }
+  svc = await createContactsService({ port, local: memoryKV(), secrets: memorySecrets(), now: () => clock.now, upload });
   return { name, identity, owner: identity.owner, signer, sharing, store, engine, svc: svc!, clock };
 }
 
@@ -102,6 +143,48 @@ async function problemOf(p: Promise<unknown>): Promise<string> {
 
 beforeAll(async () => {
   await ready();
+});
+
+describe('answers dropped in my storage (friend requests)', () => {
+  it('the answer arrives by itself, sealed; a persistent request on both my devices; refusing on one clears the other', async () => {
+    await listsReady();
+    const w = new World();
+    const alice = await user(w, 'alice', { drops: true });
+    const sam = await user(w, 'sam', { drops: true });
+    alice.store.putSave({ place: point(1, 'Shared') });
+    await alice.engine.sync();
+    const inv = await alice.svc.createInvitation({ name: '' });
+    const opened = await sam.svc.openInvitation(inv.link);
+    const r = await sam.svc.answerInvitation(opened.token, { name: 'Alice', shareBack: true, from: 'Sam' });
+    expect(r.delivered).toBe(true);
+    // Nothing yet until Alice's app reads the inbox; then a request named by the hint, nothing accepted.
+    expect(alice.svc.friendRequests()).toEqual([]);
+    expect(await alice.svc.pollRequests()).toBe(1);
+    expect(alice.svc.friendRequests()).toMatchObject([{ owner: sam.owner, name: 'Sam' }]);
+    expect(alice.svc.contacts()).toEqual([]);
+    expect(await alice.svc.pollRequests()).toBe(0); // the file went
+    // It survives: it is in the vault (another device of Alice's reads the same records).
+    const records = alice.engine.book.records;
+    expect(JSON.stringify(records)).toContain('freq');
+    await alice.svc.refuseRequest(inv.id, sam.owner);
+    expect(alice.svc.friendRequests()).toEqual([]);
+    expect(alice.svc.contacts()).toEqual([]);
+
+    // A second invitation: accepted from the request; the drop goes.
+    const inv2 = await alice.svc.createInvitation({});
+    const o2 = await sam.svc.openInvitation(inv2.link);
+    expect((await sam.svc.answerInvitation(o2.token, { name: 'Alice', shareBack: true, from: 'Sam' })).delivered).toBe(true);
+    await alice.svc.pollRequests();
+    await alice.svc.acceptRequest(inv2.id, sam.owner);
+    expect(alice.svc.contacts()).toMatchObject([{ owner: sam.owner, name: 'Sam', follow: true, share: { kind: 'all' } }]);
+    expect(inviteDropsOf(alice.engine.book.records)[inv2.id]).toMatchObject({ removed: true });
+    // Without a drop (an inviter on another storage), the return link as before.
+    const bob = await user(w, 'bob');
+    await bob.engine.sync();
+    const inv3 = await bob.svc.createInvitation({});
+    const o3 = await sam.svc.openInvitation(inv3.link);
+    expect((await sam.svc.answerInvitation(o3.token, { name: 'Bob', shareBack: false })).delivered).toBe(false);
+  });
 });
 
 describe('invitation by link and return link', () => {
@@ -155,13 +238,15 @@ describe('invitation by link and return link', () => {
     expect(bob.svc.contacts()).toMatchObject([{ owner: alice.owner, name: 'Alice', follow: true, share: { kind: 'all' }, verified: false, checkable: true }]);
     expect(bob.svc.invitationKeysFor(alice.owner)).toHaveLength(1);
 
-    // Alice receives the answer: the only one to a valid link, so it is accepted right away, with
-    // everything she shares with friends, both ways (spec "Adding a friend"); the invitation key
-    // stops reading anything new (packs re-sealed with new pack keys).
+    // Alice receives the answer from afar: a friend request ("Bob wants to be your friend"), then
+    // Accept, with everything she shares with friends, both ways (spec "Adding a friend"); the
+    // invitation key stops reading anything new (packs re-sealed with new pack keys).
     const invKey = bob.svc.invitationKeysFor(alice.owner)[0]!;
     const got = await alice.svc.receiveAnswer(`here: ${returnLink}`);
-    expect(got).toEqual({ invitationId: inv.id, responder: bob.owner, decision: 'accept', accepted: true });
-    expect(alice.svc.notices()).toMatchObject([{ owner: bob.owner, kind: 'accepted' }]);
+    expect(got).toEqual({ invitationId: inv.id, responder: bob.owner, decision: 'confirm', accepted: false });
+    expect(alice.svc.friendRequests()).toMatchObject([{ invitationId: inv.id, owner: bob.owner, name: 'Bob' }]);
+    await alice.svc.acceptRequest(inv.id, bob.owner);
+    expect(alice.svc.friendRequests()).toEqual([]);
     // The same answer twice is still one responder, and nothing more to do.
     expect(await alice.svc.receiveAnswer(returnLink)).toMatchObject({ decision: 'already', accepted: false });
     const detail = alice.svc.answers(inv.id)!;
@@ -261,7 +346,7 @@ describe('invitation by link and return link', () => {
     // Bob's storage cannot be reached when his answer arrives: it is kept, not accepted.
     const bobStorage = w.storages.get('https://bob.example/tl/')!;
     w.storages.delete('https://bob.example/tl/');
-    expect(await alice.svc.receiveAnswer(fromBob)).toMatchObject({ decision: 'accept', accepted: false });
+    expect(await alice.svc.receiveAnswer(fromBob)).toMatchObject({ decision: 'confirm', accepted: false });
     expect(alice.svc.invitations()[0]!.phase).toBe('answered');
     w.storages.set('https://bob.example/tl/', bobStorage);
     // A second person answers the same link (it was forwarded): nobody is accepted, I choose.
@@ -280,8 +365,10 @@ describe('invitation by link and return link', () => {
     const a3 = async (u: User) => (await u.svc.answerInvitation((await u.svc.openInvitation(inv3.link)).token, { name: 'A', shareBack: false })).link;
     const bob3 = await a3(bob);
     const eve3 = await a3(eve);
-    expect(await alice.svc.receiveAnswer(bob3)).toMatchObject({ decision: 'accept', accepted: true });
+    expect(await alice.svc.receiveAnswer(bob3)).toMatchObject({ decision: 'confirm', accepted: false });
+    await alice.svc.acceptRequest(inv3.id, bob.owner);
     expect(await alice.svc.receiveAnswer(eve3)).toMatchObject({ decision: 'accepted-other', accepted: false });
+    expect(alice.svc.friendRequests().filter((r) => r.invitationId === inv3.id)).toEqual([]);
     expect(alice.svc.contact(eve.owner)).toBeUndefined();
     expect(alice.svc.invitations().find((i) => i.id === inv3.id)!.phase).toBe('accepted-late');
 

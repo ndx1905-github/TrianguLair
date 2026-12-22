@@ -7,6 +7,11 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+Add a device with one scan and no field; friends' answers arrive by themselves as a request to accept.
+
+- **Add a device with one scan** ("I already have an account", French "J'ai déjà un compte"): one screen that tries the passkey first (when the browser has one), then shows this device's code; "Other ways" holds the recovery kit and link + code. On the old device, "Add a device" shows its own code: whichever device has a camera scans the other once, the rest goes through the storage (a per-transfer drop on Nextcloud or S3 for the new device's request; or, when the new device is the web app of my Nextcloud, it fetches its keys itself). Instead of typing 4 digits, the approver answers "Do the digits match? 1234 5678" with Yes or No; a second device answering the same code stops the transfer. No device name to type ("Safari (Mac)" by default). The recovery kit's address is filled from the kit or known on Nextcloud, asked only when missing. Threat model: docs/SPEC.md (approval by a Yes tap is weaker than typing digits). (`apps/mobile/src/devices/channel.ts`, `sessions.ts`, `app/devices/add.tsx`, `app/welcome/device.tsx`)
+- **Friend requests arrive by themselves**: when my storage can make a drop (Nextcloud file drop, S3 POST policy), my invitation tells my friend's app where to drop its answer (sealed to the invitation key, at most 8 KB); no link to send back. On my side, "Sam wants to be your friend — Accept / Refuse" stays at the top of the map and in What's new until I answer, on all my devices (kept in my vault). Answers from afar are no longer accepted automatically; face to face stays immediate. Without a drop, the return link as before. (`packages/sync/src/invite-inbox.ts`, `apps/mobile/src/contacts/service.ts`, `contacts/FriendRequestBanner.tsx`; Nextcloud smoke test of the invite drop.)
+
 ## [0.9.0-beta.43] - 2026-12-23
 
 Fix: a restore (12 words or passkey) could come back without storage access when an earlier vault write was lost.

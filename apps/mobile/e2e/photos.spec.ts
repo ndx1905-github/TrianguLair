@@ -144,10 +144,12 @@ async function answer(page: Page, link: string, inviter: string): Promise<string
 }
 
 async function accept(page: Page, returnLink: string): Promise<void> {
-  // Opening the answer accepts it (the only answer to a valid link): everything shared with friends, both ways.
+  // Opening the answer shows the friend request; Accept: everything shared with friends, both ways.
   await page.goto(autostart('/open'));
   await page.getByTestId('open-input').fill(returnLink);
   await page.getByTestId('open-open').click();
+  // From afar it is a friend request: one tap on Accept.
+  await page.getByTestId('answers-request-accept').click();
   await expect(page.getByTestId('answers-added')).toBeVisible({ timeout: 60_000 });
   await settle(page);
 }

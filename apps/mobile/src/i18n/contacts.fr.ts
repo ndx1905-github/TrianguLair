@@ -270,4 +270,11 @@ export const contactsFr: Messages = {
   'friend.verifyOpen': 'Comparer le code de sécurité',
   'friend.advanced': 'Avancé : limiter ce qu’il voit',
   'friend.welcomeNameHelp': 'C’est tout : vos lieux restent sur votre appareil, chiffrés. Vous pourrez ajouter un stockage plus tard pour partager les vôtres.',
+  'freq.wants': '{name} veut être votre ami',
+  'freq.wantsSomeone': 'Quelqu’un a répondu à votre invitation et veut être votre ami',
+  'freq.more': { one: '(et {count} autre demande)', other: '(et {count} autres demandes)' },
+  'freq.accept': 'Accepter',
+  'freq.refuse': 'Refuser',
+  'freq.delivered': 'C’est envoyé : {name} reçoit votre réponse dans l’application et n’a plus qu’à l’accepter.',
+  'freq.deliveredFallback': 'Si {name} ne la voit pas, envoyez votre réponse en lien :',
 };

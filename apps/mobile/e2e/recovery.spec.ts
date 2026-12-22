@@ -186,6 +186,7 @@ async function befriend(anna: Page, ben: Page): Promise<void> {
   await anna.goto(autostart('/open'));
   await anna.getByTestId('open-input').fill(back);
   await anna.getByTestId('open-open').click();
+  await anna.getByTestId('answers-request-accept').click();
   await expect(anna.getByTestId('answers-added')).toBeVisible({ timeout: 60_000 });
   await settle(anna);
 }
@@ -394,11 +395,11 @@ test('lost phone: the kit entry from the password manager pasted on a fresh laun
   p.media.length = 0;
   const page = p.page;
   await openRestore(page);
-  await page.getByTestId('device-name').fill('Anna’s new phone');
   // The whole entry, pasted: the words and the address are picked out of it.
   await page.getByTestId('device-phrase-words').fill(entry);
-  await expect(page.getByTestId('device-phrase-address')).toHaveValue(p.location);
+  // Both found: the address is not even asked.
   await expect(page.getByTestId('device-kit-found')).toBeVisible();
+  await expect(page.getByTestId('device-phrase-address')).toHaveCount(0);
   await shot(page, 'phone-restore-kit.png');
   await page.getByTestId('device-phrase-go').click();
   await checkRestored(p);

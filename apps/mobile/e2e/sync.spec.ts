@@ -152,7 +152,9 @@ async function accept(page: Page, returnLink: string, expectedName: string): Pro
   await page.goto(autostart('/open'));
   await page.getByTestId('open-input').fill(returnLink);
   await page.getByTestId('open-open').click();
-  // Accepted on opening (the only answer); his name travels with his answer.
+  // A friend request on opening; Accept. His name travels with his answer.
+  // From afar it is a friend request: one tap on Accept.
+  await page.getByTestId('answers-request-accept').click();
   await expect(page.getByTestId('answers-added')).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId('answers-friends')).toContainText(expectedName);
   await settle(page);

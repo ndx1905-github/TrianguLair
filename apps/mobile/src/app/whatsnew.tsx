@@ -13,6 +13,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { signalText } from '../closure/labels';
 import { DataGate } from '../components/DataGate';
+import { useContacts } from '../contacts/ContactsProvider';
+import { FriendRequestRow } from '../contacts/FriendRequestBanner';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Button, Pill } from '../components/ui';
 import { useData } from '../data/DataProvider';
@@ -42,6 +44,20 @@ function ClosureIcon({ size = 36 }: { size?: number }) {
       <Svg width={size * 0.6} height={size * 0.6} viewBox="0 0 24 24">
         <Path d={MARKER_OFF} fill={c.text} />
       </Svg>
+    </View>
+  );
+}
+
+/** Friend requests waiting for my answer (the same as the map's banner, all of them). */
+function FriendRequests() {
+  const svc = useContacts();
+  const all = svc?.friendRequests() ?? [];
+  if (!all.length) return null;
+  return (
+    <View style={{ gap: 10 }} testID="whatsnew-friend-requests">
+      {all.map((r) => (
+        <FriendRequestRow key={`${r.invitationId} ${r.owner}`} r={r} testID="whatsnew-friend-request" />
+      ))}
     </View>
   );
 }
@@ -150,6 +166,7 @@ function WhatsNewScreen() {
             <Pill key={x} label={t(`wn.type.${x}`)} selected={type === x} onPress={() => setType(x)} testID={`whatsnew-type-${x}`} />
           ))}
         </ScrollView>
+        <FriendRequests />
         <ProposedTranslations showPlace />
         {owners.length > 1 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>

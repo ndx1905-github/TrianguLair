@@ -24,6 +24,7 @@ import { useData } from '../data/DataProvider';
 import { getSetting, setSetting } from '../data/deviceSettings';
 import { useReadyIdentity } from '../identity/IdentityProvider';
 import { ProtectCard } from '../identity/ProtectCard';
+import { FriendRequestBanner } from '../contacts/FriendRequestBanner';
 import { GuestKitBanner } from '../hosted/GuestKitBanner';
 import { isMemoryOnly } from '../session/memoryOnly';
 import { protectState } from '../identity/protect';
@@ -311,6 +312,8 @@ function MapScreen() {
             />
           </View>
         )}
+        {/* A friend request stays until answered (contacts/FriendRequestBanner.tsx). */}
+        <FriendRequestBanner style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }} />
         <GuestKitBanner style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }} />
         {/* A public computer's memory-only session has its own bar (session/PublicSession.tsx). */}
         {((persistence === 'memory' && !isMemoryOnly()) || OSM_FIXTURES) && (

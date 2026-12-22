@@ -270,4 +270,11 @@ export const contactsEn: Messages = {
   'friend.verifyOpen': 'Compare the safety code',
   'friend.advanced': 'Advanced: limit what they see',
   'friend.welcomeNameHelp': 'That is all it takes: your places stay on your device, encrypted. You can add a storage later to share yours.',
+  'freq.wants': '{name} wants to be your friend',
+  'freq.wantsSomeone': 'Someone answered your invitation and wants to be your friend',
+  'freq.more': { one: '(and {count} more request)', other: '(and {count} more requests)' },
+  'freq.accept': 'Accept',
+  'freq.refuse': 'Refuse',
+  'freq.delivered': 'Sent: {name} gets your answer in the app and only has to accept it.',
+  'freq.deliveredFallback': 'If {name} does not see it, send your answer as a link:',
 };
