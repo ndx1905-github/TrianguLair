@@ -20,7 +20,7 @@ import { ready } from '@triangulair/crypto';
 import { HttpsReadOnlyAdapter, type StorageAdapter } from '@triangulair/storage';
 
 import { Banner, Button } from '../components/ui';
-import { parseDeviceLink, slotFiles } from '../devices/channel';
+import { confirmDigits, parseDeviceLink, slotFiles } from '../devices/channel';
 import { defaultDeviceName } from '../devices/local';
 import { LinkReceiver, type Joined } from '../devices/sessions';
 import { ErrorText, Fingerprint, useMachine, usePoll } from '../devices/ui';
@@ -210,7 +210,7 @@ function PairScreen() {
       {phase.k === 'waiting' && s?.phase === 'waiting' && (
         <View style={{ gap: 12 }} testID="pair-waiting">
           <Frame.Note>{t('nextcloud.pair.check')}</Frame.Note>
-          <Fingerprint value={s.fingerprint} testID="pair-fingerprint" />
+          <Fingerprint value={confirmDigits(s.fingerprint)} testID="pair-fingerprint" />
           <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
             <ActivityIndicator color={c.accent} />
             <Frame.Note>{t('nextcloud.pair.waiting')}</Frame.Note>

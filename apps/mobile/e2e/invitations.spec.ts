@@ -253,16 +253,23 @@ test.describe('between people', () => {
     await bob.page.goto('/contacts');
     await expect(bob.page.locator('[data-testid^="contact-"][data-testid$="-status"]')).toHaveText('You see their places — they don’t see yours');
 
-    // Alice opens his answer: accepted at once (the only answer to a valid link), no question.
+    // Alice opens his answer: a friend request, "Bob wants to be your friend", until she answers it
+    // (here too on the map, after a reload); one tap on Accept.
+    await openAnswer(alice.page, returnLink);
+    await expect(alice.page.getByTestId('answers-request-text')).toHaveText('Bob wants to be your friend', { timeout: 30_000 });
+    await alice.page.goto(autostart('/'));
+    await expect(alice.page.getByTestId('friend-request-text')).toHaveText('Bob wants to be your friend', { timeout: 30_000 });
+    await shot(alice.page, 'phone-friend-request-banner');
+    await alice.page.getByTestId('friend-request-accept').click();
+    await expect(alice.page.getByTestId('friend-request')).toHaveCount(0, { timeout: 30_000 });
     await openAnswer(alice.page, returnLink);
     await expect(alice.page.getByTestId('answers-friends')).toHaveText('Bob accepted — you are friends', { timeout: 30_000 });
     await expect(alice.page.getByTestId('answers-added')).toContainText('They have no storage yet');
     await shot(alice.page, 'phone-answers-accepted');
     await alice.page.goto('/contacts');
-    await expect(alice.page.getByTestId('notice-accepted')).toContainText('Bob accepted — see their places');
     await expect(alice.page.locator('[data-testid^="contact-"][data-testid$="-status"]')).toHaveText('They see your places — they share nothing yet (no storage)');
     await expect(alice.page.locator('[data-testid^="invitation-"]')).toHaveCount(0);
-    await alice.page.getByTestId('notice-accepted-see').click();
+    await alice.page.locator('[data-testid^="contact-"]').filter({ hasText: 'Bob' }).first().click();
     await expect(alice.page.getByTestId('contact-screen')).toBeVisible();
     await expect(alice.page.getByTestId('contact-uncheckable')).toBeVisible();
 
@@ -358,6 +365,7 @@ test.describe('between people', () => {
     const fromBob = await answer(bob.page, link);
     const fromEve = await answer(eve.page, link);
     await openAnswer(alice.page, fromBob);
+    await alice.page.getByTestId('answers-request-accept').click();
     await expect(alice.page.getByTestId('answers-friends')).toHaveText('Bob accepted — you are friends', { timeout: 30_000 });
     // Eve's answer to the same link (single use): never added; the warning offers to remove the first one.
     await openAnswer(alice.page, fromEve);
@@ -388,6 +396,7 @@ test.describe('between people', () => {
     const returnLink = (await dana.page.getByTestId('received-return-link').textContent())!;
     expect(returnLink.endsWith('~Dana')).toBe(true);
     await openAnswer(alice.page, returnLink);
+    await alice.page.getByTestId('answers-request-accept').click();
     await expect(alice.page.getByTestId('answers-friends')).toHaveText('Dana accepted — you are friends', { timeout: 30_000 });
     await done(alice, dana);
   });

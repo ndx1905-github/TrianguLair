@@ -25,6 +25,7 @@ import { useData } from '../data/DataProvider';
 import { getSetting, setSetting } from '../data/deviceSettings';
 import { useReadyIdentity } from '../identity/IdentityProvider';
 import { ProtectCard } from '../identity/ProtectCard';
+import { FriendRequestBanner } from '../contacts/FriendRequestBanner';
 import { GuestKitBanner } from '../hosted/GuestKitBanner';
 import { protectState } from '../identity/protect';
 import { isMemoryOnly } from '../session/memoryOnly';
@@ -312,6 +313,8 @@ function MapScreen() {
           accessibilityLabel={t('mapbar.banners')}
           testID="map-banners"
         >
+        {/* A friend request stays until answered (contacts/FriendRequestBanner.tsx). */}
+        <FriendRequestBanner style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }} />
         {closure.notice && (
           <View style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }}>
             <ClosureNotice

@@ -41,6 +41,8 @@ function ReceivedScreen() {
   const [opened, setOpened] = useState<OpenedInvitation | null>(null);
   const [answerProblem, setAnswerProblem] = useState<LinkProblem | null>(null);
   const [faceToFace, setFaceToFace] = useState(false);
+  /** My answer was dropped in their storage: nothing to send back. */
+  const [delivered, setDelivered] = useState(false);
   const [notice, setNotice] = useState<OpenNotice | null>(null);
   const autoAnswer = useRef(false);
   const { open } = useOpenLink();
@@ -91,6 +93,7 @@ function ReceivedScreen() {
         verified: opened.faceToFace,
         from: me.profile.name,
       });
+      setDelivered(r.delivered);
       dispatch({ type: 'answered', returnLink: r.link });
     } catch (e) {
       setAnswerProblem(linkProblemOf(e));
@@ -166,8 +169,14 @@ function ReceivedScreen() {
       {state.step === 'answered' && (
         <Card testID="received-answered">
           <Strong>{t('friend.acceptedTitle', { name: shownName })}</Strong>
-          <Muted>{t('friend.lastStep', { name: shownName })}</Muted>
-          {faceToFace ? (
+          {!(delivered && !faceToFace) && <Muted>{t('friend.lastStep', { name: shownName })}</Muted>}
+          {delivered && !faceToFace ? (
+            <>
+              <Muted testID="received-delivered">{t('freq.delivered', { name: shownName })}</Muted>
+              <Muted>{t('freq.deliveredFallback', { name: shownName })}</Muted>
+              {backSend}
+            </>
+          ) : faceToFace ? (
             <>
               <Muted>{t('friend.showBack', { name: shownName })}</Muted>
               {backQr}

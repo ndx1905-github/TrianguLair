@@ -10,6 +10,31 @@ export { FriendReader, READ_MAJORS, type ReaderOptions, type FriendTarget, type 
 export { SyncScheduler, type SchedulerOptions, type SyncStatus, type SyncReason, type Timers, type RunOptions } from './scheduler.ts';
 export { ContactBook, mergeBooks, laterAnchor, listsSeenBy, OWN_ANCHOR_STEP, MAX_FOLLOWED_LISTS, FOLLOWED_REMOVED_KEEP_MS, TooManyFollowedListsError, type Contact, type ContactPolicy, type SharePolicy, type FollowedListEntry, type PublishPrefs, type PersonalLinkEntry, type PersonalLinkInfo, type DropRecord } from './contacts.ts';
 export {
+  MAX_REQUEST_NAME,
+  friendRequestKey,
+  friendRequestsOf,
+  inviteDropsOf,
+  withFriendRequest,
+  withInviteDrop,
+  type FriendRequestEntry,
+  type InviteDropEntry,
+} from './contacts.ts';
+export {
+  INVITES_DIR,
+  MAX_DROPPED_RESPONSE_BYTES,
+  InviteDropError,
+  clearInviteDrop,
+  dropInviteFile,
+  inviteDropPath,
+  inviteInboxPrefix,
+  openInviteAnswer,
+  openInviteDrop,
+  readInviteInbox,
+  sealInviteAnswer,
+  sealInviteDrop,
+  type DroppedAnswer,
+} from './invite-inbox.ts';
+export {
   DEVICES_KEY,
   VALUES_KEY,
   MAX_DEVICE_NAME,

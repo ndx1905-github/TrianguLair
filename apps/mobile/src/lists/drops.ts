@@ -71,7 +71,7 @@ function nextcloudTarget(c: StorageConfig, base?: FetchLike): NcTarget | null {
   };
 }
 
-async function nextcloudDrop(t: NcTarget, linkId: string): Promise<DropRecord | null> {
+async function nextcloudDrop(t: NcTarget, linkId: string, expireDate?: string): Promise<DropRecord | null> {
   for (const dir of ['inbox/', inboxPrefix(linkId)]) {
     const r = await t.fetch(t.folderUrl + dir, { method: 'MKCOL', headers: t.headers });
     if (!(r.ok || r.status === 405)) return null;
@@ -79,7 +79,7 @@ async function nextcloudDrop(t: NcTarget, linkId: string): Promise<DropRecord | 
   const res = await t.fetch(`${t.server}${SHARES}?format=json`, {
     method: 'POST',
     headers: { ...t.headers, 'OCS-APIRequest': 'true', Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: `path=${encodeURIComponent(`${t.folderPath}/${inboxPrefix(linkId).replace(/\/$/, '')}`)}&shareType=${PUBLIC_LINK}&permissions=${CREATE_ONLY}`,
+    body: `path=${encodeURIComponent(`${t.folderPath}/${inboxPrefix(linkId).replace(/\/$/, '')}`)}&shareType=${PUBLIC_LINK}&permissions=${CREATE_ONLY}${expireDate ? `&expireDate=${expireDate}` : ''}`,
   });
   if (!res.ok) return null;
   const data = ((await res.json()) as { ocs?: { data?: Record<string, unknown> } }).ocs?.data;
@@ -98,10 +98,12 @@ export function s3BucketUrl(c: Extract<StorageConfig, { kind: 's3' }>): string {
 
 /**
  * A drop for a new personal link, or null (the page then offers the suggestion link). Never
- * throws: a storage that refuses only means no drop.
+ * throws: a storage that refuses only means no drop. `ttlDays`: a drop that ends by itself (an
+ * invitation's answers, a device transfer): the S3 policy and the Nextcloud share expire then.
  */
-export async function makeDrop(c: StorageConfig | null, linkId: string, opts: { fetch?: FetchLike; now?: Date } = {}): Promise<DropRecord | null> {
+export async function makeDrop(c: StorageConfig | null, linkId: string, opts: { fetch?: FetchLike; now?: Date; ttlDays?: number } = {}): Promise<DropRecord | null> {
   if (!c) return null;
+  const now = opts.now ?? new Date();
   try {
     if (c.kind === 's3') {
       return signS3Drop({
@@ -111,14 +113,15 @@ export async function makeDrop(c: StorageConfig | null, linkId: string, opts: { 
         region: c.region || 'us-east-1',
         accessKeyId: c.accessKeyId,
         secretAccessKey: c.secretAccessKey,
-        now: opts.now ?? new Date(),
-        ttlDays: S3_DROP_DAYS,
+        now,
+        ttlDays: opts.ttlDays ?? S3_DROP_DAYS,
         signingKey,
         hmacHex: (k, m) => hex(hmac(sha256, k, new TextEncoder().encode(m))),
       });
     }
     const t = nextcloudTarget(c, opts.fetch);
-    return t ? await nextcloudDrop(t, linkId) : null;
+    const expireDate = opts.ttlDays ? new Date(now.getTime() + opts.ttlDays * 86_400_000).toISOString().slice(0, 10) : undefined;
+    return t ? await nextcloudDrop(t, linkId, expireDate) : null;
   } catch {
     return null;
   }

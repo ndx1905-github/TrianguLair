@@ -159,10 +159,12 @@ async function answer(page: Page, link: string, inviter: string): Promise<string
 }
 
 async function accept(page: Page, returnLink: string): Promise<void> {
-  // Opening the answer accepts it (the only answer to a valid link): everything shared with friends, both ways.
+  // Opening the answer shows the friend request; Accept: everything shared with friends, both ways.
   await page.goto(autostart('/open'));
   await page.getByTestId('open-input').fill(returnLink);
   await page.getByTestId('open-open').click();
+  // From afar it is a friend request: one tap on Accept.
+  await page.getByTestId('answers-request-accept').click();
   await expect(page.getByTestId('answers-added')).toBeVisible({ timeout: 60_000 });
   await settle(page);
 }
@@ -220,7 +222,9 @@ test('a second device by link + code, then declared lost: wiped at its next sync
 
   // Anna creates the link and the code on her first device.
   await a.goto(autostart('/devices/add'));
-  await a.getByTestId('add-way').getByText('Link + code').click();
+  // One scan first; this storage makes no drop, so the screen offers to scan the new device's code.
+  await expect(a.getByTestId('add-qr-input')).toBeVisible({ timeout: 30_000 });
+  await a.getByTestId('add-way-link').click();
   await a.getByTestId('add-link-start').click();
   await expect(a.getByTestId('add-link-link')).toBeVisible({ timeout: 60_000 });
   const deviceLink = (await a.getByTestId('add-link-link').textContent())!;
@@ -244,7 +248,6 @@ test('a second device by link + code, then declared lost: wiped at its next sync
   await t2.getByTestId('welcome-invite-open').click();
   await expect(t2.getByTestId('device-link-form')).toBeVisible({ timeout: 30_000 });
   await expect(t2.getByTestId('device-link-input')).toHaveValue(deviceLink);
-  await t2.getByTestId('device-name').fill('Anna’s tablet');
   // A wrong code first: nothing is used up.
   await t2.getByTestId('device-code').fill('abandon ability able about above absent');
   await t2.getByTestId('device-link-open').click();
@@ -253,8 +256,9 @@ test('a second device by link + code, then declared lost: wiped at its next sync
   await t2.getByTestId('device-code').fill(code.split(' ').map((w, i) => `${i + 1}. ${i % 2 ? w.toUpperCase() : w}`).join('\n'));
   await expect(t2.getByTestId('device-code')).toHaveValue(code);
   await t2.getByTestId('device-link-open').click();
-  await expect(t2.getByTestId('device-fingerprint')).toBeVisible({ timeout: 60_000 });
-  const fingerprint = (await t2.getByTestId('device-fingerprint').textContent())!.trim();
+  await expect(t2.getByTestId('device-digits')).toBeVisible({ timeout: 60_000 });
+  const digits = (await t2.getByTestId('device-digits').textContent())!.trim();
+  expect(digits).toMatch(/^\d{4} \d{4}$/);
   const requestLink = (await t2.getByTestId('device-request-link').textContent())!;
   await shot(t2, 'phone-device-waiting.png');
 
@@ -271,16 +275,10 @@ test('a second device by link + code, then declared lost: wiped at its next sync
   await other.getByTestId('open-open').click();
   await expect(other.getByTestId('open-notice-device-request-sent')).toBeVisible({ timeout: 30_000 });
   await other.close();
-  // On the first device: the name and the number's first 8 digits.
+  // On the first device: "Add “<browser>”? Do the digits match?" with the same digits; Yes.
   await expect(a.getByTestId('add-confirm')).toBeVisible({ timeout: 30_000 });
-  await expect(a.getByTestId('add-confirm-name')).toHaveText('Add “Anna’s tablet”?');
-  await expect(a.getByTestId('add-fingerprint')).toHaveText(`${fingerprint.slice(0, 9)} ····`);
-  // Wrong last digits: nothing is certified.
-  const last = fingerprint.replace(/\D/g, '').slice(-4);
-  await a.getByTestId('add-digits').fill(last === '0000' ? '0001' : '0000');
-  await a.getByTestId('master-go').click();
-  await expect(a.getByTestId('add-digits-error')).toBeVisible();
-  await a.getByTestId('add-digits').fill(last);
+  await expect(a.getByTestId('add-confirm-name')).toContainText('Add “');
+  await expect(a.getByTestId('add-fingerprint')).toHaveText(digits);
   await shot(a, 'phone-add-confirm.png');
   await a.getByTestId('master-go').click();
   // Done once the new device has picked its keys up.
@@ -350,10 +348,13 @@ test('a second device by link + code, then declared lost: wiped at its next sync
 
   // Both list the two devices.
   await a.goto(autostart('/devices'));
-  await expect(a.getByTestId('device-other')).toContainText('Anna’s tablet', { timeout: 30_000 });
+  // Its automatic name: the browser and its system.
+  await expect(a.getByTestId('device-other')).toContainText('Chrome', { timeout: 30_000 });
+  // Automatic names name the browser ("Chrome sur …").
+  const tabletName = 'Chrome';
   await shot(a, 'phone-devices.png');
   await t2.goto('/devices');
-  await expect(t2.getByTestId('device-me')).toContainText('Anna’s tablet', { timeout: 30_000 });
+  await expect(t2.getByTestId('device-me')).toContainText(tabletName, { timeout: 30_000 });
   await expect(t2.getByTestId('device-other')).toBeVisible();
 
   // The tablet is stolen: Anna declares it lost from her first device (primary: one tap).
@@ -366,13 +367,13 @@ test('a second device by link + code, then declared lost: wiped at its next sync
     await a.emulateMedia({ colorScheme: 'light' });
   }
   await a.getByTestId('master-go').click();
-  await expect(a.getByTestId('lost-done')).toContainText('Anna’s tablet', { timeout: 120_000 });
+  await expect(a.getByTestId('lost-done')).toContainText(tabletName, { timeout: 120_000 });
   await expect(a.getByTestId('guide-current')).toBeVisible();
   await shot(a, 'phone-lost-done.png');
   await a.getByTestId('lost-changes').click();
   await expect(a.getByTestId('changes-screen')).toBeVisible();
   // The lost device is no longer listed, but the screen still names it (from the declaration).
-  await expect(a.getByTestId('changes-only-lost')).toContainText('Anna’s tablet');
+  await expect(a.getByTestId('changes-only-lost')).toContainText(tabletName);
   // The place added on the tablet came through this device's sync: listed, revertible.
   await expect(a.getByTestId('change-row').first()).toContainText(FROM_TABLET, { timeout: 30_000 });
   await shot(a, 'phone-changes.png');
@@ -381,7 +382,6 @@ test('a second device by link + code, then declared lost: wiped at its next sync
   await a.goto(autostart('/devices'));
   await expect(a.getByTestId('device-me')).toBeVisible({ timeout: 30_000 });
   await expect(a.getByTestId('device-other')).toHaveCount(0);
-  await expect(a.getByTestId('devices-screen')).not.toContainText('Anna’s tablet');
 
   // The lost device erases itself at its next sync.
   // (Its launch pass may already have wiped it: then there is no "Sync now" button to press.)
@@ -428,7 +428,7 @@ test('French tablet: QR code on both sides, dark welcome', async ({ browser }) =
   const anna = await person(browser, 'Anna', { viewport: tab, lang: 'fr' });
   // The new device shows its code; the old one reads it (pasted here: no camera in the test).
   const fresh = await context(browser, { viewport: tab, locale: 'fr-FR' });
-  await fresh.page.goto('/welcome/device?way=qr&lang=fr');
+  await fresh.page.goto('/welcome/device?lang=fr');
   await expect(fresh.page.getByTestId('device-qr-code')).toBeVisible({ timeout: 30_000 });
   const offer = await fresh.page.getByTestId('device-qr-code').getAttribute('data-qr-value');
   await shot(fresh.page, 'tablet-fr-device-qr.png');
@@ -436,8 +436,7 @@ test('French tablet: QR code on both sides, dark welcome', async ({ browser }) =
   await anna.page.getByTestId('add-qr-input').fill(offer!);
   await anna.page.getByTestId('add-qr-open').click();
   await expect(anna.page.getByTestId('add-confirm')).toBeVisible();
-  const fp = (await fresh.page.getByTestId('device-fingerprint').textContent())!;
-  await anna.page.getByTestId('add-digits').fill(fp.replace(/\D/g, '').slice(-4));
+  await expect(anna.page.getByTestId('add-fingerprint')).toHaveText((await fresh.page.getByTestId('device-digits').textContent())!);
   await anna.page.getByTestId('master-go').click();
   await expect(anna.page.getByTestId('add-qr-reply')).toBeVisible({ timeout: 60_000 });
   await shot(anna.page, 'tablet-fr-add-qr.png');

@@ -159,7 +159,8 @@ describe('share scope and local values', () => {
 describe('automatic acceptance (spec "Adding a friend")', () => {
   const base = { responder: 'sam', responders: ['sam'], accepted: undefined, openedAfterExpiry: false, expires: 10 * DAY_MS, now: DAY_MS, faceToFace: false };
   it('accepts the only answer to a valid link', () => {
-    expect(autoAcceptDecision(base)).toBe('accept');
+    expect(autoAcceptDecision(base)).toBe('confirm'); // from afar: a friend request
+    expect(autoAcceptDecision({ ...base, faceToFace: true })).toBe('accept');
   });
   it('asks when several people answered the same link', () => {
     expect(autoAcceptDecision({ ...base, responders: ['sam', 'eve'] })).toBe('choose');

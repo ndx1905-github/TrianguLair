@@ -156,7 +156,115 @@ type AppPart = {
   plinks?: Record<string, PersonalLinkEntry>;
   /** "Share my Ollama with my friends" (translate-share.ts): the endpoint and token, or removed. */
   tshare?: TranslateShareEntry;
+  /** Drops of my invitations (invite-inbox.ts), by invitation id. */
+  idrops?: Record<string, InviteDropEntry>;
+  /** Friend requests (answers to my invitations): name hint and my refusal, by `<invitation id> <owner>`. */
+  freq?: Record<string, FriendRequestEntry>;
 };
+
+/**
+ * The drop of one of my invitations (invite-inbox.ts): where its answers are uploaded, what removes
+ * it (the Nextcloud share id), until when it is read. Removed (accepted, cancelled, expired): only
+ * `{ at, removed }`. Unsigned like the other app entries, so never dated beyond the clock.
+ */
+export type InviteDropEntry = { drop: DropRecord; expires: number; at: number } | { at: number; removed: true };
+
+/**
+ * A friend request in my vault, so that all my devices show the same banner: the name hint that
+ * came with the answer (a label, never trusted), and `refused` once I refused it on any device.
+ * Accepting is the invitation record's `accepted` (crypto vault). Merged per key, latest wins.
+ */
+export interface FriendRequestEntry {
+  name?: string;
+  refused?: true;
+  at: number;
+}
+
+/** Longest name hint kept for a friend request. */
+export const MAX_REQUEST_NAME = 40;
+
+function checkedInviteDrop(e: unknown, maxAt: number): InviteDropEntry | undefined {
+  const x = e as Record<string, unknown> | undefined;
+  if (!x || typeof x !== 'object' || !Number.isSafeInteger(x['at']) || (x['at'] as number) < 0 || (x['at'] as number) > maxAt) return undefined;
+  const at = x['at'] as number;
+  if (x['removed'] === true) return { at, removed: true };
+  if (!Number.isSafeInteger(x['expires'])) return undefined;
+  const d = x['drop'] as Record<string, unknown> | undefined;
+  try {
+    const drop: DropRecord = { ...checkDrop(d), ...(typeof d?.['share'] === 'string' && /^[0-9]{1,20}$/.test(d['share']) && { share: d['share'] }) };
+    return { drop, expires: x['expires'] as number, at };
+  } catch {
+    return undefined;
+  }
+}
+
+function checkedRequest(e: unknown, maxAt: number): FriendRequestEntry | undefined {
+  const x = e as Record<string, unknown> | undefined;
+  if (!x || typeof x !== 'object' || !Number.isSafeInteger(x['at']) || (x['at'] as number) < 0 || (x['at'] as number) > maxAt) return undefined;
+  const name = typeof x['name'] === 'string' ? x['name'].slice(0, MAX_REQUEST_NAME) : undefined;
+  return { ...(name && { name }), ...(x['refused'] === true && { refused: true }), at: x['at'] as number };
+}
+
+/** The key of a friend request: the invitation and the person who answered it. */
+export const friendRequestKey = (invitationId: string, owner: string): string => `${invitationId} ${owner}`;
+
+/** My invitations' drops (checked; removed ones included). */
+export function inviteDropsOf(r: VaultRecords): Record<string, InviteDropEntry> {
+  const out: Record<string, InviteDropEntry> = {};
+  for (const [id, raw] of Object.entries(appPart(r).idrops ?? {})) {
+    const e = checkedInviteDrop(raw, Number.MAX_SAFE_INTEGER);
+    if (e) out[id] = e;
+  }
+  return out;
+}
+
+/** Records (or removes, with `null`) an invitation's drop. Entries of invitations no longer in the vault are pruned. */
+export function withInviteDrop(r: VaultRecords, id: string, e: { drop: DropRecord; expires: number } | null, now = Date.now()): VaultRecords {
+  const part = appPart(r);
+  const cur = inviteDropsOf(r)[id];
+  if (!e && (!cur || 'removed' in cur)) return r;
+  const at = Math.max(now, (cur?.at ?? 0) + 1);
+  const live = new Set(r.invitations.map((i) => i.id));
+  const idrops: Record<string, InviteDropEntry> = {};
+  for (const [k, v] of Object.entries(inviteDropsOf(r))) if (live.has(k) || ('removed' in v && v.at >= now - FOLLOWED_REMOVED_KEEP_MS)) idrops[k] = v;
+  idrops[id] = e ? { drop: e.drop, expires: e.expires, at } : { at, removed: true };
+  return withApp(r, { ...part, idrops });
+}
+
+/** Friend requests recorded in my vault (checked). */
+export function friendRequestsOf(r: VaultRecords): Record<string, FriendRequestEntry> {
+  const out: Record<string, FriendRequestEntry> = {};
+  for (const [k, raw] of Object.entries(appPart(r).freq ?? {})) {
+    const e = checkedRequest(raw, Number.MAX_SAFE_INTEGER);
+    if (e) out[k] = e;
+  }
+  return out;
+}
+
+/**
+ * Notes a friend request (its name hint) or my refusal. A refusal is never undone by a later
+ * hint. Entries of invitations no longer in the vault are pruned.
+ */
+export function withFriendRequest(r: VaultRecords, invitationId: string, owner: string, patch: { name?: string; refused?: true }, now = Date.now()): VaultRecords {
+  const key = friendRequestKey(invitationId, owner);
+  const all = friendRequestsOf(r);
+  const cur = all[key];
+  const name = (patch.name ?? cur?.name ?? '').trim().slice(0, MAX_REQUEST_NAME);
+  const refused = cur?.refused || patch.refused;
+  if (cur && (cur.name ?? '') === name && !!cur.refused === !!refused) return r;
+  const live = new Set(r.invitations.map((i) => i.id));
+  const freq: Record<string, FriendRequestEntry> = {};
+  for (const [k, v] of Object.entries(all)) if (live.has(k.slice(0, k.indexOf(' ')))) freq[k] = v;
+  freq[key] = { ...(name && { name }), ...(refused && { refused: true }), at: Math.max(now, (cur?.at ?? 0) + 1) };
+  return withApp(r, { ...appPart(r), freq });
+}
+
+/** A refusal wins a merge whatever the times (it is never undone); otherwise the later entry. */
+function laterRequest(a: FriendRequestEntry | undefined, b: FriendRequestEntry | undefined): FriendRequestEntry | undefined {
+  const l = laterEntry(a, b);
+  if (!l || l.refused || !(a?.refused || b?.refused)) return l;
+  return { ...l, refused: true };
+}
 
 /** The translation share in the vault: latest wins (unsigned, so never dated beyond the clock). */
 export type TranslateShareEntry = (TranslateShare & { at: number }) | { at: number; removed: true };
@@ -310,8 +418,32 @@ export function mergeBooks(a: VaultRecords, b: VaultRecords, ctx: TrustContext =
     if (e) plinks[k] = e;
   }
   const tshare = laterEntry(checkedTshare(appPart(a).tshare, maxAt), checkedTshare(appPart(b).tshare, maxAt));
+  const ia = appPart(a).idrops ?? {};
+  const ib = appPart(b).idrops ?? {};
+  const idrops: Record<string, InviteDropEntry> = {};
+  for (const k of [...new Set([...Object.keys(ia), ...Object.keys(ib)])].sort()) {
+    const e = laterEntry(checkedInviteDrop(ia[k], maxAt), checkedInviteDrop(ib[k], maxAt));
+    if (e) idrops[k] = e;
+  }
+  const qa = appPart(a).freq ?? {};
+  const qb = appPart(b).freq ?? {};
+  const freq: Record<string, FriendRequestEntry> = {};
+  for (const k of [...new Set([...Object.keys(qa), ...Object.keys(qb)])].sort()) {
+    const e = laterRequest(checkedRequest(qa[k], maxAt), checkedRequest(qb[k], maxAt));
+    if (e) freq[k] = e;
+  }
   return mergeDeviceParts(
-    withApp(merged, { version: 1, contacts, ...(own && { own }), ...(Object.keys(lists).length && { lists }), ...(publish && { publish }), ...(Object.keys(plinks).length && { plinks }), ...(tshare && { tshare }) }),
+    withApp(merged, {
+      version: 1,
+      contacts,
+      ...(own && { own }),
+      ...(Object.keys(lists).length && { lists }),
+      ...(publish && { publish }),
+      ...(Object.keys(plinks).length && { plinks }),
+      ...(tshare && { tshare }),
+      ...(Object.keys(idrops).length && { idrops }),
+      ...(Object.keys(freq).length && { freq }),
+    }),
     a,
     b,
     ctx,

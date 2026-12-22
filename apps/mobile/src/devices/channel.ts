@@ -31,15 +31,40 @@
  *     `transfer/<slot>.qr`, and shows `TLDB1:<b64url(slot | old ephemeral pk | read address)>`;
  *   - the new device scans it back, fetches and opens the file, reads the vault, deletes the file.
  *   Nothing travels in the clear: the storage sees an opaque blob for 15 minutes at most.
+ *
+ * One scan (spec "Adding a device", single scan): whichever device has a camera scans the other's
+ * code once; the other half goes through my storage, and the approver answers "Do the digits
+ * match? 1234 5678" with Yes or No (the new device shows the same digits, `confirmDigits`).
+ *   - **The new device shows its code** (a computer without a camera): `TLDA2:` is `TLDA1:` plus a
+ *     16-byte slot chosen by the new device and a flag "I find the answer myself". The old device
+ *     scans it, the user answers Yes, and the package goes to `transfer/<slot>.qr` as before, with
+ *     the old device's ephemeral public key in front (`QR_FILE_V2`). When the new device knows my
+ *     read address by itself (the web app on my Nextcloud: the folder's public link), it fetches the
+ *     file: no second scan. Otherwise the old device shows its answer code (`TLDB1:`, no secret) as
+ *     before.
+ *   - **The old device shows its code** (the new device has a camera): `TLDC1:` holds a slot, a
+ *     random channel key, my read address and a *drop* for that transfer only (personal-links.ts:
+ *     a Nextcloud upload-only share of `inbox/<slot>/`, or an S3 POST policy for that prefix,
+ *     size-capped). The new device scans it and uploads its request (its public keys and name,
+ *     sealed under the channel key, as the link + code request) to the drop; the old device reads
+ *     it, the user answers Yes, and the approval goes to `transfer/<slot>.ok` under the channel key,
+ *     as with link + code. Without a drop (another storage), the old device offers the other way.
+ *   Whoever sees the old device's code can also drop a request: the digits on both screens are what
+ *   tell them apart, and a second request in the same transfer stops it (`DropSender`).
  */
 import _sodium from 'libsodium-wrappers-sumo';
 import { checkLocation, formatKey, fromB64Url, parseKey, toB64Url, type DeviceCert } from '@triangulair/crypto';
+import { checkDrop, type DropTarget } from '@triangulair/sync';
 import { linkOrigin } from '../links/origin';
 
 export const deviceLinkBase = (): string => `${linkOrigin()}/d`;
 export const SLOT_BYTES = 16;
 export const OFFER_PREFIX = 'TLDA1:';
+export const OFFER2_PREFIX = 'TLDA2:';
 export const REPLY_PREFIX = 'TLDB1:';
+export const DROP_OFFER_PREFIX = 'TLDC1:';
+/** Flag of a `TLDA2:` offer: the new device fetches the package itself (no answer code to scan). */
+export const OFFER_FINDS = 1;
 /** A transfer (link + code, or QR) lasts 15 minutes at most (spec), then its files are deleted. */
 export const TRANSFER_WINDOW_MS = 15 * 60 * 1000;
 const MAX_NAME_BYTES = 120;
@@ -210,6 +235,10 @@ export interface DeviceOffer {
   /** Ephemeral X25519 public key of the new device (this transfer only). */
   ephemeral: Uint8Array;
   name: string;
+  /** `TLDA2:` only: the slot the new device chose (the package goes to `transfer/<slot>.qr`). */
+  slot?: string;
+  /** `TLDA2:` only: the new device fetches the package itself (it knows my read address). */
+  finds?: boolean;
 }
 
 export interface DeviceReply {
@@ -228,7 +257,9 @@ export function cleanDeviceName(name: unknown): string {
 
 export function encodeOffer(o: DeviceOffer): string {
   const name = enc.encode(cleanDeviceName(o.name));
-  return OFFER_PREFIX + toB64Url(concat(parseKey('ed25519', o.device), parseKey('x25519', o.box), o.ephemeral, name));
+  const keys = concat(parseKey('ed25519', o.device), parseKey('x25519', o.box), o.ephemeral);
+  if (o.slot === undefined) return OFFER_PREFIX + toB64Url(concat(keys, name));
+  return OFFER2_PREFIX + toB64Url(concat(keys, fromB64Url(o.slot, 'slot', SLOT_BYTES), Uint8Array.of(o.finds ? OFFER_FINDS : 0), name));
 }
 
 function payloadOf(text: string, prefix: string): Uint8Array {
@@ -241,14 +272,76 @@ function payloadOf(text: string, prefix: string): Uint8Array {
 
 export function parseOffer(text: string): DeviceOffer {
   try {
-    const b = payloadOf(text.trim(), OFFER_PREFIX);
-    if (b.length < 96) throw new Error('short');
+    const t = text.trim();
+    const v2 = t.includes(OFFER2_PREFIX);
+    const b = payloadOf(t, v2 ? OFFER2_PREFIX : OFFER_PREFIX);
+    if (b.length < (v2 ? 96 + SLOT_BYTES + 1 : 96)) throw new Error('short');
     const device = formatKey('ed25519', b.subarray(0, 32));
     const box = formatKey('x25519', b.subarray(32, 64));
     parseKey('x25519', box);
     const ephemeral = b.slice(64, 96);
     parseKey('x25519', formatKey('x25519', ephemeral));
-    return { device, box, ephemeral, name: cleanDeviceName(dec.decode(b.subarray(96))) };
+    if (!v2) return { device, box, ephemeral, name: cleanDeviceName(dec.decode(b.subarray(96))) };
+    const slot = toB64Url(b.subarray(96, 96 + SLOT_BYTES));
+    const flags = b[96 + SLOT_BYTES]!;
+    return { device, box, ephemeral, slot, finds: (flags & OFFER_FINDS) !== 0, name: cleanDeviceName(dec.decode(b.subarray(97 + SLOT_BYTES))) };
+  } catch {
+    throw new Error('bad-code');
+  }
+}
+
+/** `transfer/<slot>.qr` of a `TLDA2:` transfer: the old device's ephemeral public key, then the sealed package. */
+export function qrFileV2(oldEphemeral: Uint8Array, sealed: Uint8Array): Uint8Array {
+  return concat(oldEphemeral, sealed);
+}
+
+export function splitQrFileV2(bytes: Uint8Array): { ephemeral: Uint8Array; sealed: Uint8Array } {
+  if (bytes.length < 32 + 24 + 16) throw new Error('bad-file');
+  return { ephemeral: bytes.slice(0, 32), sealed: bytes.subarray(32) };
+}
+
+// ------------------------------------------------------------------ the old device's code (one scan, drop)
+
+/** Where the new device drops its request, as the drop format of personal links has it (checked by `checkDrop`). */
+export type TransferDrop = DropTarget;
+
+export interface DropOffer {
+  slot: string;
+  /** Channel key of the request and the approval. */
+  key: Uint8Array;
+  /** My certified read address (the approval is at `<location>transfer/<slot>.ok`). */
+  location: string;
+  drop: TransferDrop;
+}
+
+const MAX_DROP_JSON = 1200;
+
+export function encodeDropOffer(o: DropOffer): string {
+  checkLocation(o.location);
+  const loc = enc.encode(o.location);
+  const { share: _share, ...d } = o.drop as TransferDrop & { share?: string };
+  const drop = enc.encode(JSON.stringify(checkDrop(d)));
+  if (loc.length > 0xffff || drop.length > MAX_DROP_JSON) throw new Error('bad-code');
+  if (o.key.length !== CHANNEL_KEY_BYTES) throw new Error('bad-code');
+  return DROP_OFFER_PREFIX + toB64Url(concat(fromB64Url(o.slot, 'slot', SLOT_BYTES), o.key, Uint8Array.of(loc.length >> 8, loc.length & 255), loc, drop));
+}
+
+/** Throws `Error('bad-code')`. */
+export function parseDropOffer(text: string): DropOffer {
+  try {
+    const b = payloadOf(text.trim(), DROP_OFFER_PREFIX);
+    if (b.length < SLOT_BYTES + CHANNEL_KEY_BYTES + 2 + 8) throw new Error('short');
+    const slot = toB64Url(b.subarray(0, SLOT_BYTES));
+    const key = b.slice(SLOT_BYTES, SLOT_BYTES + CHANNEL_KEY_BYTES);
+    let o = SLOT_BYTES + CHANNEL_KEY_BYTES;
+    const n = (b[o]! << 8) | b[o + 1]!;
+    o += 2;
+    const location = dec.decode(b.subarray(o, o + n));
+    checkLocation(location);
+    const rest = b.subarray(o + n);
+    if (rest.length > MAX_DROP_JSON) throw new Error('drop');
+    const drop = checkDrop(JSON.parse(dec.decode(rest)));
+    return { slot, key, location, drop };
   } catch {
     throw new Error('bad-code');
   }
@@ -312,6 +405,16 @@ export function openQrPackage(bytes: Uint8Array, key: Uint8Array, slot: string):
 }
 
 // ------------------------------------------------------------------ confirmation
+
+/**
+ * What the approver compares with Yes or No: the last 8 digits of the number (2 groups of 4), the
+ * same on both screens. A request made to look alike would need a key whose number ends the same:
+ * about 10^8 tries within the 15 minutes of a transfer.
+ */
+export function confirmDigits(fingerprint: string): string {
+  const d = fingerprint.replace(/\D/g, '').slice(-8);
+  return `${d.slice(0, 4)} ${d.slice(4)}`;
+}
 
 /** 12 digits shown on both screens to confirm the new device (3 groups of 4). */
 export function deviceFingerprint(deviceId: string): string {

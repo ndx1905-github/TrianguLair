@@ -72,6 +72,8 @@ export function ContactsProvider({ children }: { children: ReactNode }) {
   const lastPass = sync?.snapshot?.lastPassAt ?? null;
   useEffect(() => {
     if (service && lastPass !== null) service.changed();
+    // Answers dropped in my storage become friend requests (the banner on the map).
+    if (service) void service.pollRequests().catch(() => undefined);
   }, [service, lastPass]);
 
   return <Ctx.Provider value={status}>{children}</Ctx.Provider>;

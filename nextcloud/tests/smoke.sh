@@ -284,6 +284,31 @@ if [ "${version:-0}" -ge 29 ]; then
     else
       ko "drop: could not be made"
     fi
+    # Friend requests and one-scan device pairing reuse the same drops: the inbox of an invitation
+    # or a transfer slot is named by its 22-character id, and a sealed answer (up to 8192 bytes)
+    # goes in from any origin; a GET of it from that origin gets nothing.
+    inv_id="AbCdEfGhIjKlMnOpQrStUv"
+    curl -fsS -u "$ADMIN:$PASS" -X MKCOL "$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox/$inv_id" >/dev/null || true
+    idrop=$(ocs_share "/TrianguLair/inbox/$inv_id" 4)
+    if [ -n "$idrop" ]; then
+      I="$BASE/public.php/dav/files/$idrop"
+      head -c 8192 /dev/urandom > "$TMP/answer.tls"
+      head -c 8193 /dev/urandom > "$TMP/answer-big.tls"
+      cors OPTIONS "$I/m4x9kq2a-BBBBBBBBBBBB.tls" -H 'Access-Control-Request-Method: PUT' -H 'Access-Control-Request-Headers: content-type'
+      check "invite drop: preflight of a PUT answered (2xx)" grep -Eq '^HTTP/[0-9.]+ 20[04]' "$TMP/c"
+      check "invite drop: preflight has ACAO * once, no credentials" acao_is_star
+      cors PUT "$I/m4x9kq2a-BBBBBBBBBBBB.tls" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/answer.tls"
+      check "invite drop: PUT of an answer at the size cap 2xx" grep -Eq '^HTTP/[0-9.]+ 20[1-4]' "$TMP/c"
+      check "invite drop: the answer is in the owner's inbox" sh -c "curl -fsS -u '$ADMIN:$PASS' -o /dev/null '$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox/$inv_id/m4x9kq2a-BBBBBBBBBBBB.tls'"
+      cors PUT "$I/m4x9kq2b-BBBBBBBBBBBB.tls" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/answer-big.tls"
+      check "invite drop: one byte over the cap is refused (413)" sh -c "grep -Eq '^HTTP/[0-9.]+ 413' $TMP/c"
+      cors PUT "$I/invites.bin" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/s.tls"
+      check "invite drop: another file name is refused (403)" sh -c "grep -Eq '^HTTP/[0-9.]+ 403' $TMP/c"
+      cors GET "$I/m4x9kq2a-BBBBBBBBBBBB.tls"
+      check "invite drop: a GET gets no CORS header" no_cors
+    else
+      ko "invite drop: could not be made"
+    fi
     # Not a TrianguLair drop: an upload-only link of another folder, an upload-only link of the
     # TrianguLair folder itself, and the read link: PUT gets no CORS header.
     curl -fsS -u "$ADMIN:$PASS" -X MKCOL "$BASE/remote.php/dav/files/$ADMIN/Drop" >/dev/null || true
