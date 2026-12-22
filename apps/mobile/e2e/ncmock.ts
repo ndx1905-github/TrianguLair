@@ -75,7 +75,9 @@ export async function mockNextcloud(
   const dav$ = async (route: Route, from: string, to: string) => {
     const req = route.request();
     const url = new URL(req.url());
-    const res = await route.fetch({ url: dav.url + to + url.pathname.slice(from.length), headers: { ...req.headers(), authorization: DAV_AUTH } });
+    // The in-memory server is closed after each test: late requests of the page get a 503.
+    const res = await route.fetch({ url: dav.url + to + url.pathname.slice(from.length), headers: { ...req.headers(), authorization: DAV_AUTH } }).catch(() => null);
+    if (!res) return route.fulfill({ status: 503, headers: CORS }).catch(() => undefined);
     let body = await res.body();
     if (req.method() === 'PROPFIND') body = Buffer.from(body.toString('utf8').split(`<d:href>${to}`).join(`<d:href>${from}`));
     const h = res.headers();
@@ -155,8 +157,8 @@ export async function mockNextcloud(
     if (p.startsWith('/remote.php/dav/files/alice/TrianguLair')) {
       const sub = p.slice('/remote.php/dav/files/alice/TrianguLair'.length) || '/';
       if (m === 'MKCOL' && sub === '/') {
-        const r = await route.fetch({ url: `${dav.url}/dav/TrianguLair/`, method: 'MKCOL', headers: { authorization: DAV_AUTH } });
-        return route.fulfill({ status: r.status(), headers: CORS });
+        const r = await route.fetch({ url: `${dav.url}/dav/TrianguLair/`, method: 'MKCOL', headers: { authorization: DAV_AUTH } }).catch(() => null);
+        return route.fulfill({ status: r ? r.status() : 503, headers: CORS });
       }
       return dav$(route, '/remote.php/dav/files/alice/TrianguLair/', '/dav/TrianguLair/');
     }
