@@ -22,7 +22,7 @@ import { useOpenLink } from '../../links/useOpenLink';
 import { Muted, Section, StorageScreen } from '../../storage/components';
 import { useSync } from '../../sync/SyncProvider';
 
-type Problem = 'not-map' | 'unreachable' | 'gone' | 'subscribe-failed';
+type Problem = 'not-map' | 'unreachable' | 'gone' | 'deleted' | 'subscribe-failed';
 type JoinResult = { kind: 'accepted' | 'already'; name: string } | { kind: 'problem'; code: 'unknownMap' | 'notAllowed' | 'oldLink' | 'self' | 'failed' };
 
 function OpenCommunityScreen() {
@@ -84,7 +84,7 @@ function OpenCommunityScreen() {
       }
       setText(value);
     } catch (e) {
-      setProblem(e instanceof CommunityLinkError ? 'not-map' : e instanceof CommunityError && e.code === 'gone' ? 'gone' : 'unreachable');
+      setProblem(e instanceof CommunityLinkError ? 'not-map' : e instanceof CommunityError && (e.code === 'gone' || e.code === 'deleted') ? e.code : 'unreachable');
     } finally {
       setBusy(false);
     }
@@ -115,7 +115,7 @@ function OpenCommunityScreen() {
     setBusy(true);
     try {
       const r = await ctl.subscribeCommunity(fragment);
-      if (r.status === 'gone') setProblem('gone');
+      if (r.status === 'gone' || r.status === 'deleted') setProblem(r.status);
       else if (r.status === 'error') setProblem('subscribe-failed');
       else router.replace(`/community/${encodeURIComponent(preview.id)}` as Href);
     } catch {
@@ -160,7 +160,7 @@ function OpenCommunityScreen() {
         )}
         {problem && (
           <Banner tone="warning" testID={`community-problem-${problem}`}>
-            {problem === 'not-map' ? t('community.open.notMap') : problem === 'gone' ? t('community.open.goneLink') : problem === 'subscribe-failed' ? t('community.subscribeFailed') : t('community.open.unreachable')}
+            {problem === 'not-map' ? t('community.open.notMap') : problem === 'gone' ? t('community.open.goneLink') : problem === 'deleted' ? t('viewer.community.deleted') : problem === 'subscribe-failed' ? t('community.subscribeFailed') : t('community.open.unreachable')}
           </Banner>
         )}
         {join && (

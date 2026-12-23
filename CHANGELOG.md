@@ -7,6 +7,8 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Delete a community map** (creator only, the map's screen): one confirmation with the map's name typed ("Delete the map “…”? It will disappear for everyone. Places that people copied into their own places stay theirs."). The creator's feed of the map becomes a small **tombstone** signed through their index like the manifest (kept published as long as their document keeps it), and their guest inbox (pending suggestions without an account, its Nextcloud upload-only share) leaves their storage. Followers, contributors and moderators: at their next sync a verified tombstone removes the map from their app, with a What's new item "The map “…” was deleted by its creator"; places they copied stay theirs, and their app deletes their own feed of the map and their guest inbox from their storage. A contributor's feed claiming a deletion, an index not signed by the creator, or a manifest that is missing or does not answer is never taken for a deletion. The map's public page says "This map has been deleted." and offers no suggestions.
+
 ## [0.9.0-beta.53] - 2026-12-23
 
 Zooming with one finger (or double-tap) inside a zone no longer opens it; links in comments are clickable.
