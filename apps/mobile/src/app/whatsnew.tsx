@@ -35,6 +35,7 @@ import { myPlaceIdFor } from '../places/myPlace';
 import { ProposedTranslations, useProposals } from '../translation/ProposedTranslations';
 import { useCommunities } from '../community/CommunityList';
 import type { Href } from 'expo-router';
+import { LinkifiedText } from '../components/LinkifiedText';
 
 const TYPES: WhatsNewType[] = ['all', 'places', 'comments', 'statuses', 'photos', 'people', 'closures'];
 
@@ -192,7 +193,7 @@ function WhatsNewScreen() {
           ) : null}
           {e.comment ? (
             <Text style={{ color: c.text, fontSize: 14, fontStyle: 'italic' }} maxFontSizeMultiplier={2} numberOfLines={3}>
-              “{e.comment}”
+              “<LinkifiedText text={e.comment} />”
             </Text>
           ) : null}
           {e.kind === 'photo' && e.mediaIds?.length ? <PhotoStrip mediaIds={e.mediaIds} /> : null}

@@ -8,6 +8,7 @@ import { PIN_VIEWBOX, pinLayout, pinScale, pinSvg } from '../../pins/pinSvg';
 import { dotsKey as dotsKeyOf } from '../../pins/dots';
 import { BADGE_VIEWBOX, badgeSvg } from '../../zones/badgeSvg';
 import { OUTLINE_LAYERS, PRESSABLE_LAYERS, SHAPE_LAYERS, SHAPES_SOURCE, shapeBeforeId, shapeLayers, shapesToGeoJSON } from '../../zones/shapes';
+import { TapDeferral } from './tapDeferral';
 import { EDGE_TAP_RADIUS, resolveTap } from './tapPriority';
 import { BaseMapFallback, specKey, type BaseMapStatus, type BaseMapStyle } from './baseMap';
 import { redactToken } from './baseMapChoice';
@@ -491,6 +492,13 @@ export default function Map({
           },
         ) ?? undefined;
       };
+      // A tap on a zone, or on an empty spot of a map with zones to select, waits out the double-tap
+      // window: it may be the first tap of a double-tap zoom, a one-finger zoom or a double-click
+      // (tapDeferral.ts). A drawing map (no zones to select) takes its taps at once.
+      const taps = new TapDeferral({ setTimeout: (fn, ms) => setTimeout(() => !cancelled && fn(), ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) });
+      // On the whole map, pins included: a pin tapped meanwhile wins over the waiting zone.
+      map.getContainer().addEventListener('pointerdown', (ev) => taps.down(ev.isPrimary), { passive: true });
+      map.on('movestart', (e: { originalEvent?: unknown }) => (e.originalEvent ? taps.moved() : taps.cancel()));
       map.on('click', (e) => {
         // The release of a long press is not also a tap.
         if (press.swallowClick()) return;
@@ -501,9 +509,11 @@ export default function Map({
         const onShapeEdge = shape !== null && onEdgeOf(e.point, shape);
         const poi = cb.current.onBasePoiPress && !onShapeEdge ? (poiAt(e.point) ?? null) : null;
         const target = resolveTap({ shape, onShapeEdge, poi });
-        if (target.kind === 'shape' && cb.current.onShapePress) return cb.current.onShapePress(target.id);
         if (target.kind === 'poi' && cb.current.onBasePoiPress) return cb.current.onBasePoiPress(target.poi);
-        cb.current.onMapPress?.({ lat: e.lngLat.lat, lon: e.lngLat.lng });
+        const at = { lat: e.lngLat.lat, lon: e.lngLat.lng };
+        if (target.kind === 'shape') return taps.click(() => cb.current.onShapePress?.(target.id));
+        if (cb.current.onShapePress) return taps.click(() => cb.current.onMapPress?.(at));
+        cb.current.onMapPress?.(at);
       });
       // A hand over what a click would take (a place of the base map, a pressable zone); the map's
       // own cursor (grab, grabbing while dragging) elsewhere. Our pins and bubbles are buttons with

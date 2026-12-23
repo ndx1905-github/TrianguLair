@@ -18,6 +18,7 @@ import { useData } from '../../data/DataProvider';
 import { useI18n } from '../../i18n';
 import { Field, Muted, Section, StorageScreen } from '../../storage/components';
 import { useSync } from '../../sync/SyncProvider';
+import { LinkifiedText } from '../../components/LinkifiedText';
 
 function SuggestionsScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -106,7 +107,7 @@ function Item({ s, onDone, onAddPlace, onAddComment }: { s: ReceivedSuggestion; 
         <>
           {g.where ? <Muted>{g.where}</Muted> : null}
           {g.url ? <Muted>{g.url}</Muted> : null}
-          {g.text ? <Muted>{g.text}</Muted> : null}
+          {g.text ? <Muted><LinkifiedText text={g.text} /></Muted> : null}
         </>
       )}
       {g.kind === 'comment' && <Field label={t('plinks.inbox.edit')} value={text} onChange={setText} testID="suggestion-text" />}

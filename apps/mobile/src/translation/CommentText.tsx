@@ -34,6 +34,7 @@ import { chooseProvider } from './providers';
 import { CancelledError, readerQueue } from './queue';
 import { autoTranslateComments } from './settings';
 import { myProposal, proposalEntry } from './suggestions';
+import { LinkifiedText } from '../components/LinkifiedText';
 
 /** Props that mark a text's language: `lang` (web, react-native-web forwards it) and the native one. */
 export function langProps(tag: string | null | undefined): Record<string, string> {
@@ -142,7 +143,6 @@ export function CommentText({
     }
   };
 
-  const q = (s: string) => (quoted ? `“${s}”` : s);
   const partial = state.kind === 'working' && state.partial ? state.partial : null;
   const showingTranslation = (state.kind === 'done' || !!partial) && !original;
   const translation = state.kind === 'done' ? state.text : (partial ?? '');
@@ -156,7 +156,9 @@ export function CommentText({
   return (
     <View style={styles.root} testID={testID}>
       <Text style={style} maxFontSizeMultiplier={2} numberOfLines={numberOfLines} {...langProps(bodyLang)} testID={testID ? `${testID}-text` : undefined}>
-        {q(body)}
+        {quoted ? '“' : ''}
+        <LinkifiedText text={body} />
+        {quoted ? '”' : ''}
       </Text>
       {showingVersion || showingTranslation ? (
         <View style={styles.row}>

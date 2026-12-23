@@ -15,6 +15,7 @@ import { Card, Strong } from '../contacts/ui';
 import { useI18n } from '../i18n';
 import { Field, Muted, Section } from '../storage/components';
 import { useSync } from '../sync/SyncProvider';
+import { LinkifiedText } from '../components/LinkifiedText';
 
 export function GuestSuggestions({ mapId, creator, on, hasDrop }: { mapId: string; creator: boolean; on: boolean; hasDrop: boolean | null }) {
   const { t } = useI18n();
@@ -93,7 +94,7 @@ function Item({ g, onAccept, onRefuse }: { g: GuestPending; onAccept: (s: Sugges
       <Strong>{s.kind === 'place' ? t('community.guest.place', { name: s.name }) : t('community.guest.comment', { name: s.placeName ?? '' })}</Strong>
       <Muted testID="community-guest-from">{`${t('community.guest.from', { from: s.from ?? '' })}${g.edited ? ` ${t('community.guest.edited')}` : ''}`}</Muted>
       {s.kind === 'place' && s.where ? <Muted>{s.where}</Muted> : null}
-      {s.text && !editing ? <Muted testID="community-guest-text">{s.text}</Muted> : null}
+      {s.text && !editing ? <Muted testID="community-guest-text"><LinkifiedText text={s.text} /></Muted> : null}
       {editing && (
         <>
           {s.kind === 'place' && <Field label={t('community.guest.name')} value={name} onChange={setName} testID="community-guest-edit-name" />}
