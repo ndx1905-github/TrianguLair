@@ -49,7 +49,8 @@ import { READ_MAJORS, prunePlaces } from '../reader.ts';
 import type { SyncStateStore } from '../state.ts';
 import { ByteBudget, LimitError, Semaphore, mapLimit, randomLogicalId } from '../util.ts';
 import type { DropTarget, Suggestion } from '../personal-links.ts';
-import { feedBody, parseFeed, checkGeometry, cleanLine, cleanText, MAX_COMMUNITY_COMMENT_CHARS, MAX_FEED_OPS, MAX_GUEST_DONE, MAX_MAP_NAME_CHARS, MAX_PSEUDONYM_CHARS, type CommunityFeed, type CommunityOp, type CommunityTag } from './feed.ts';
+import { feedBody, parseFeed, checkGeometry, cleanLine, cleanText, MAX_COMMUNITY_COMMENT_CHARS, MAX_FEED_OPS, MAX_GUEST_DONE, MAX_MAP_NAME_CHARS, MAX_PSEUDONYM_CHARS, communityUrl, type CommunityFav, type CommunityFeed, type CommunityOp, type CommunityStatus, type CommunityTag } from './feed.ts';
+import { guestTags, type GuestDetails } from './guest.ts';
 import {
   checkJoinProof,
   communityIdOf,
@@ -63,7 +64,7 @@ import {
   type JoinRequest,
 } from './link.ts';
 import { localFeed, openingKeys, publishesFeed, readLocal, type LocalCommunity } from './local.ts';
-import { findCommunityDuplicate, mergeCommunity, type CommunityPlace, type CommunityState, type DuplicateCandidate, type HistoryEntry, type MemberRole } from './merge.ts';
+import { communityTagsByUse, findCommunityDuplicate, mergeCommunity, type CommunityPlace, type CommunityState, type DuplicateCandidate, type HistoryEntry, type MemberRole } from './merge.ts';
 
 /** My role in a map: as in merge.ts, or a plain subscriber (no feed). */
 export type MyRole = MemberRole | 'subscriber';
@@ -116,7 +117,18 @@ export interface NewPlaceInput {
   osm?: string | null;
   kind?: 'place' | 'zone';
   tags?: CommunityTag[];
-  review?: { comment?: string; lang?: string | null };
+  /** A link to the place (website, Google Maps, OpenStreetMap…). */
+  url?: string | null;
+  /** Temporarily closed or closed for good. */
+  status?: CommunityStatus | null;
+  /** My review: a comment and / or my opinion (coup de cœur / to test). */
+  review?: ReviewInput;
+}
+
+export interface ReviewInput {
+  comment?: string;
+  lang?: string | null;
+  fav?: CommunityFav | null;
 }
 
 export interface PlacePatch {
@@ -124,6 +136,8 @@ export interface PlacePatch {
   geometry?: PlaceGeometry;
   category?: string | null;
   osm?: string | null;
+  url?: string | null;
+  status?: CommunityStatus | null;
 }
 
 /** One of my own places, also in a community map (`Communities.linksOf`). */
@@ -512,10 +526,11 @@ export class Communities {
     const name = cleanLine(input.name, 500).trim();
     if (!name) throw new CommunityError('bad-request', 'community: a place needs a name');
     const p = `local:${randomBytes(16).reduce((s, b) => s + (b % 36).toString(36), '')}`;
-    const ops: CommunityOp[] = [{ ...this.opBase(p), t: 'add', name, geom, ...(input.category && { cat: input.category }), ...(input.osm && { osm: input.osm }), ...(input.kind === 'zone' && { kind: 'zone' as const }) }];
+    const url = communityUrl(input.url);
+    const ops: CommunityOp[] = [{ ...this.opBase(p), t: 'add', name, geom, ...(input.category && { cat: input.category }), ...(input.osm && { osm: input.osm }), ...(input.kind === 'zone' && { kind: 'zone' as const }), ...(url && { url }), ...(input.status && { status: input.status }) }];
     for (const tag of input.tags ?? []) ops.push({ ...this.opBase(p), t: 'tag', tag, on: true });
     const r = input.review;
-    if (r && r.comment?.trim()) ops.push(this.reviewOp(p, r));
+    if (r && (r.comment?.trim() || r.fav)) ops.push(this.reviewOp(p, r));
     this.writeOps(id, ops);
     return p;
   }
@@ -534,6 +549,8 @@ export class Communities {
     if (patch.geometry !== undefined && JSON.stringify(patch.geometry) !== JSON.stringify(pl.geom)) ops.push({ ...this.opBase(p), t: 'set', f: 'geom', v: checkGeometry(patch.geometry) });
     if (patch.category !== undefined && (patch.category || null) !== pl.cat) ops.push({ ...this.opBase(p), t: 'set', f: 'cat', v: patch.category || null });
     if (patch.osm !== undefined && (patch.osm || null) !== pl.osm) ops.push({ ...this.opBase(p), t: 'set', f: 'osm', v: patch.osm || null });
+    if (patch.url !== undefined && communityUrl(patch.url) !== pl.url) ops.push({ ...this.opBase(p), t: 'info', f: 'url', v: communityUrl(patch.url) });
+    if (patch.status !== undefined && (patch.status || null) !== pl.status) ops.push({ ...this.opBase(p), t: 'info', f: 'status', v: patch.status || null });
     if (ops.length) this.writeOps(id, ops);
   }
 
@@ -544,17 +561,17 @@ export class Communities {
     this.writeOps(id, [{ ...this.opBase(p), t: 'tag', tag: { ...tag, name: cleanLine(tag.name, 100).trim() }, on }]);
   }
 
-  /** My review of a place (a comment); empty removes mine. */
-  review(id: string, p: string, r: { comment?: string; lang?: string | null }): void {
+  /** My review of a place (a comment and / or my opinion); empty removes mine. */
+  review(id: string, p: string, r: ReviewInput): void {
     const l = this.need(id);
     this.canWrite(l);
     if (!this.merge(l, this.st(id)).places.has(p)) throw new CommunityError('no-place', 'community: no such place');
     this.writeOps(id, [this.reviewOp(p, r)]);
   }
 
-  private reviewOp(p: string, r: { comment?: string; lang?: string | null }): CommunityOp {
+  private reviewOp(p: string, r: ReviewInput, g?: string): CommunityOp {
     const comment = r.comment ? cleanText(r.comment, 5000).trim() : '';
-    return { ...this.opBase(p), t: 'review', ...(comment && { comment }), ...(comment && r.lang && { lang: r.lang }) };
+    return { ...this.opBase(p), t: 'review', ...(comment && { comment }), ...(comment && r.lang && { lang: r.lang }), ...(g && { g }), ...(r.fav && { fav: r.fav }) };
   }
 
   /** "This place is already in the map": the duplicate of a place I am about to add, or null. */
@@ -796,7 +813,7 @@ export class Communities {
    * marked with the visitor's pseudonym. A place already in the map (the duplicate rule) gets the
    * visitor's note as their review instead of a second place. Returns the map's place id.
    */
-  acceptGuest(id: string, sid: string, s: Suggestion): { p: string; merged: boolean } {
+  acceptGuest(id: string, sid: string, s: Suggestion, x?: GuestDetails | null): { p: string; merged: boolean } {
     const a = this.authority(id);
     this.canWrite(a.l);
     const g = cleanLine(s.from ?? '', MAX_PSEUDONYM_CHARS).trim();
@@ -805,22 +822,40 @@ export class Communities {
     const ops: CommunityOp[] = [];
     let p: string;
     let merged = false;
+    const tags = guestTags(x, communityTagsByUse(a.s.places.values()));
     if (s.kind === 'place') {
       if (s.lat === undefined || s.lon === undefined) throw new CommunityError('bad-request', 'community: a place needs its position');
       const name = cleanLine(s.name, 500).trim();
-      const dup = findCommunityDuplicate(a.s.places.values(), { name, lat: s.lat, lon: s.lon });
+      const dup = findCommunityDuplicate(a.s.places.values(), { name, lat: s.lat, lon: s.lon, ...(x?.osm && { osm: x.osm }) });
       if (dup) {
         p = dup.place.p;
         merged = true;
+        const there = new Set(dup.place.tags.map((t) => t.name.toLowerCase()));
+        for (const tag of tags) if (!there.has(tag.name.toLowerCase())) ops.push({ ...this.opBase(p), t: 'tag', tag, on: true });
+        if (x?.status && x.status !== dup.place.status) ops.push({ ...this.opBase(p), t: 'info', f: 'status', v: x.status });
       } else {
-        p = `local:${randomBytes(16).reduce((x, b) => x + (b % 36).toString(36), '')}`;
-        ops.push({ ...this.opBase(p), t: 'add', name, geom: checkGeometry({ type: 'Point', coordinates: [s.lon, s.lat] }), g });
+        p = `local:${randomBytes(16).reduce((y, b) => y + (b % 36).toString(36), '')}`;
+        const url = communityUrl(s.url);
+        ops.push({
+          ...this.opBase(p),
+          t: 'add',
+          name,
+          geom: checkGeometry({ type: 'Point', coordinates: [s.lon, s.lat] }),
+          ...(x?.cat && { cat: x.cat }),
+          ...(x?.osm && { osm: x.osm }),
+          g,
+          ...(url && { url }),
+          ...(x?.status && { status: x.status }),
+        });
+        for (const tag of tags) ops.push({ ...this.opBase(p), t: 'tag', tag, on: true });
       }
     } else {
       p = s.place;
-      if (!a.s.places.has(p)) throw new CommunityError('no-place', 'community: no such place');
+      const pl = a.s.places.get(p);
+      if (!pl) throw new CommunityError('no-place', 'community: no such place');
+      if (x?.status && x.status !== pl.status) ops.push({ ...this.opBase(p), t: 'info', f: 'status', v: x.status });
     }
-    if (text) ops.push({ ...this.opBase(p), t: 'review', comment: text, g });
+    if (text || x?.fav) ops.push(this.reviewOp(p, { comment: text, ...(x?.fav && { fav: x.fav }) }, g));
     if (ops.length) this.writeOps(id, ops);
     this.guestDone(id, sid);
     return { p, merged };
@@ -1128,6 +1163,8 @@ export class Communities {
               ...(pl.kind === 'zone' && { kind: 'zone' as const }),
               ...(r.comment && { comment: r.comment, comment_visibility: 'friends' as const }),
               ...(r.comment && r.lang && { comment_lang: r.lang }),
+              // Their coup de cœur / to test: shown like a friend's ♥ / "not tested yet".
+              ...(r.fav && { status: r.fav === 'love' ? ('favorite' as const) : ('to_try' as const) }),
               created: r.at,
               updated: r.at,
             },

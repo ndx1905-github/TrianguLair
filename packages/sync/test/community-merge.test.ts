@@ -13,7 +13,7 @@ import {
   joinProof,
   parseCommunityFragment,
 } from '../src/community/link.ts';
-import { findCommunityDuplicate, mergeCommunity } from '../src/community/merge.ts';
+import { communityTagForCategory, communityTagsByUse, findCommunityDuplicate, mergeCommunity } from '../src/community/merge.ts';
 
 let C = '';
 let A = '';
@@ -63,7 +63,7 @@ describe('community feed format', () => {
     expect(() => parseFeed(new TextEncoder().encode(text.replace('[4.83,45.76]', '[400,45.76]')))).toThrow(/geometry/);
     expect(() => parseFeed(new TextEncoder().encode(text.replace(P1, 'osm:node/1')))).toThrow(/local place id/);
     // A newer minor: unknown fields and operations are ignored.
-    const newer = text.replace('"version":1,"minor":1}', '"version":1,"minor":3}').replace('"ops":[', '"future":true,"ops":[{"id":"zzzzzzzzzz","at":"2026-11-01T00:00:00.000Z","t":"photo","p":"local:p1aaaaaaaa"},');
+    const newer = text.replace('"version":1,"minor":2}', '"version":1,"minor":3}').replace('"ops":[', '"future":true,"ops":[{"id":"zzzzzzzzzz","at":"2026-11-01T00:00:00.000Z","t":"photo","p":"local:p1aaaaaaaa"},');
     expect(parseFeed(new TextEncoder().encode(newer)).ops).toHaveLength(4);
   });
 
@@ -236,5 +236,57 @@ describe('duplicates', () => {
     expect(findCommunityDuplicate(places, { name: 'Boulangerie Paul', lat: 45.7602, lon: 4.8302 })).toBeNull();
     expect(findCommunityDuplicate(places, { name: 'Café Comptoir', lat: 45.77, lon: 4.84 })).toBeNull(); // 1.3 km away
     expect(findCommunityDuplicate(places, { name: 'Le Bouchon des Filles', lat: 45.76, lon: 4.83, osm: 'osm:node/8' })).toBeNull(); // another OSM object
+  });
+});
+
+describe('category, coup de cœur / to test, link and status (minor 2)', () => {
+  const fav = (p: string, d: number, f: 'love' | 'try', comment?: string, g?: string): CommunityOp => ({ id: id(), at: at(d), t: 'review', p, fav: f, ...(comment && { comment }), ...(g && { g }) });
+  const info = (p: string, f: 'url' | 'status', v: string | null, d: number): CommunityOp => ({ id: id(), at: at(d), t: 'info', p, f, v } as CommunityOp);
+  const ctag = (p: string, name: string, d: number, color?: string, icon?: string): CommunityOp => ({ id: id(), at: at(d), t: 'tag', p, tag: { name, ...(color && { color }), ...(icon && { icon }) }, on: true });
+
+  it('round-trips the new fields; an earlier reader would skip them (lenient on a higher minor)', () => {
+    const f = feed(C, 'Admin', [add(P1, 'Lili', 2, { url: 'https://lili.example/', status: 'temp' }), fav(P1, 3, 'love'), info(P1, 'status', null, 4), info(P1, 'url', 'https://maps.google.com/?cid=1', 5)], admin());
+    const body = feedBody(f);
+    expect(new TextDecoder().decode(body)).toContain('"minor":2');
+    expect(parseFeed(body)).toEqual(f);
+    const text = new TextDecoder().decode(body);
+    expect(() => parseFeed(new TextEncoder().encode(text.replace('"fav":"love"', '"fav":"meh"')))).toThrow(/fav/);
+    expect(() => parseFeed(new TextEncoder().encode(text.replace('https://lili.example/', 'javascript:alert(1)')))).toThrow(/url/);
+    expect(() => parseFeed(new TextEncoder().encode(text.replace('"status":"temp"', '"status":"gone"')))).toThrow(/status/);
+    // A later minor: an unknown `info` field is skipped, not refused.
+    const newer = text.replace('"minor":2', '"minor":3').replace('"f":"url"', '"f":"phone"');
+    expect(parseFeed(new TextEncoder().encode(newer)).ops).toHaveLength(3);
+  });
+
+  it('merges opinions per contributor (counts), a review with only an opinion, link and status last writer wins', () => {
+    const feeds = new Map<string, CommunityFeed>([
+      [C, feed(C, 'Admin', [add(P1, 'Lili', 2, { url: 'https://a.example/' }), fav(P1, 3, 'love', 'Top'), fav(P1, 4, 'love', undefined, 'Zoé')], admin())],
+      [A, feed(A, 'Alice', [fav(P1, 3, 'try'), info(P1, 'status', 'closed', 5)])],
+      [B, feed(B, 'Bob', [fav(P1, 3, 'love'), review(P1, 6, 'Plus d’avis')])],
+    ]);
+    const pl = mergeCommunity({ creator: C, feeds, now: NOW }).places.get(P1)!;
+    expect(pl.favs).toEqual({ love: 2, try: 1 });
+    expect(pl.reviews.find((r) => r.name === 'Alice')).toMatchObject({ fav: 'try' });
+    expect(pl.reviews.find((r) => r.name === 'Bob')!.fav).toBeUndefined(); // his latest review has no opinion
+    expect(pl.reviews.find((r) => r.name === 'Zoé')).toMatchObject({ guest: true, fav: 'love' });
+    expect(pl.url).toBe('https://a.example/');
+    expect(pl.status).toBe('closed');
+  });
+
+  it("the map's categories, most used first, and the tag for an OSM category", () => {
+    const P3 = 'local:p3cccccccc';
+    const feeds = new Map<string, CommunityFeed>([
+      [C, feed(C, 'Admin', [
+        add(P1, 'A', 2, { cat: 'amenity=cafe' }), ctag(P1, 'Café', 2, '#AA0000', 'coffee'),
+        add(P2, 'B', 2, { cat: 'amenity=cafe' }), ctag(P2, 'café', 2), ctag(P2, 'Brunch', 2, '#00AA00'),
+        add(P3, 'C', 2, { cat: 'amenity=bar' }), ctag(P3, 'Bar', 2),
+      ], admin())],
+    ]);
+    const places = [...mergeCommunity({ creator: C, feeds, now: NOW }).places.values()];
+    const tags = communityTagsByUse(places);
+    expect(tags.map((t) => [t.name, t.count])).toEqual([['Café', 2], ['Bar', 1], ['Brunch', 1]]);
+    expect(tags[0]).toMatchObject({ color: '#AA0000', icon: 'coffee' });
+    expect(communityTagForCategory(places, 'amenity=cafe')).toEqual({ name: 'Café', color: '#AA0000', icon: 'coffee' });
+    expect(communityTagForCategory(places, 'shop=bakery')).toBeNull();
   });
 });

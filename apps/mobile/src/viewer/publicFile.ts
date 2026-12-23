@@ -14,7 +14,9 @@
  *
  * The `triangulair` member of a feature (later versions) gives the public comment's language and
  * the author's versions of it in other languages; it is a foreign member so that earlier readers
- * and uMap leave it aside.
+ * and uMap leave it aside. A community map's page (viewer/community.ts) also puts there its
+ * contributors' `reviews` (each with its `fav`, coup de cœur / to test), the counts `favs`, the
+ * place's `closure` (`temp` / `closed`) and its `link` (http or https).
  *
  * The file comes from a stranger's link, so it is read defensively and leniently (a display, not
  * an import): bounded sizes, every string cleaned (no control or bidirectional override
@@ -83,11 +85,20 @@ export interface ViewerPlace {
   hours?: string;
   /** The place's page on openstreetmap.org. */
   osmUrl?: string;
+  /** A community map's place: how many contributors said coup de cœur / to test. */
+  favs?: { love: number; try: number };
+  /** Temporarily closed, or closed for good (a community map's place). */
+  closure?: 'temp' | 'closed';
+  /** A link to the place (website, Google Maps…; a community map's place), http or https. */
+  link?: string;
 }
 
 export interface ViewerReview {
   name: string;
+  /** Empty for a review that is only an opinion (`fav`). */
   comment: string;
+  /** Their coup de cœur / to test. */
+  fav?: 'love' | 'try';
   lang?: string;
   /** A suggestion without an account accepted by a moderator: `name` is the visitor's pseudonym. */
   guest?: true;
@@ -215,8 +226,10 @@ function place(f: Record<string, unknown>, fallbackId: string): ViewerPlace | nu
     for (const r of extraAll.reviews.slice(0, 200)) {
       if (!isObj(r)) continue;
       const comment = text(r.comment, 5000, true);
-      if (!comment) continue;
-      const review: ViewerReview = { name: text(r.name, 60) ?? '', comment, at: typeof r.at === 'string' && ISO_DAY_RE.test(r.at) ? r.at.slice(0, 30) : '' };
+      const fav = r.fav === 'love' || r.fav === 'try' ? r.fav : undefined;
+      if (!comment && !fav) continue;
+      const review: ViewerReview = { name: text(r.name, 60) ?? '', comment: comment ?? '', at: typeof r.at === 'string' && ISO_DAY_RE.test(r.at) ? r.at.slice(0, 30) : '' };
+      if (fav) review.fav = fav;
       const lang = normalizeLangTag(r.lang);
       if (lang) review.lang = lang;
       if (r.guest === true) review.guest = true;
@@ -224,6 +237,11 @@ function place(f: Record<string, unknown>, fallbackId: string): ViewerPlace | nu
     }
     if (reviews.length) p.reviews = reviews;
   }
+  const count = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? Math.min(v, 1_000_000) : 0);
+  if (isObj(extraAll.favs) && (count(extraAll.favs.love) || count(extraAll.favs.try))) p.favs = { love: count(extraAll.favs.love), try: count(extraAll.favs.try) };
+  if (extraAll.closure === 'temp' || extraAll.closure === 'closed') p.closure = extraAll.closure;
+  const link = text(extraAll.link, 500);
+  if (link && /^https?:\/\/[^\s]+$/i.test(link)) p.link = link;
   const umap = isObj(props._umap_options) ? props._umap_options : null;
   if (umap && typeof umap.color === 'string' && COLOR_RE.test(umap.color)) p.color = umap.color.toUpperCase();
   if (props.status === 'to_try' || props.status === 'tried' || props.status === 'favorite') p.status = props.status;
