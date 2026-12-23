@@ -234,6 +234,26 @@ export async function dropGuestFiles(storage: StorageAdapter, inboxId: string, f
   }
 }
 
+/** Empties one of my guest inboxes (the map was deleted): every file under `inbox/<id>/` goes. */
+export async function clearGuestInbox(storage: StorageAdapter, inboxId: string): Promise<void> {
+  if (!/^[A-Za-z0-9_-]{8,32}$/.test(inboxId)) throw new Error('guest: bad inbox id');
+  if (!storage.capabilities.list) return;
+  let entries;
+  try {
+    entries = await storage.list(inboxPrefix(inboxId));
+  } catch (e) {
+    if (e instanceof NotFound) return;
+    throw e;
+  }
+  for (const e of entries) {
+    const name = nameOf(e.path);
+    if (!name || name.startsWith('.')) continue;
+    await storage.delete(inboxPrefix(inboxId) + name).catch((err) => {
+      if (!(err instanceof NotFound)) throw err;
+    });
+  }
+}
+
 /** A suggestion link opened on my device, for one of my guest inboxes: written there (like the drop would have). */
 export async function storeGuestMessage(storage: StorageAdapter, inbox: { id: string; secret: string }, uuid: string, sealed: Uint8Array, now = Date.now()): Promise<GuestMessage> {
   const m = openGuestMessage(sealed, guestKeyPair(inbox.secret), uuid);
