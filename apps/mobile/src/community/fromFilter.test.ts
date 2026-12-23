@@ -1,9 +1,14 @@
-/** Community maps made like lists (community/fromFilter.ts): the copy, the remembered filter, the delta. */
+/** Community maps made like lists, and what I contribute (community/fromFilter.ts): the copy, my contribution filter, the delta. */
+import initSqlJs from 'sql.js';
+import { DataStore } from '@triangulair/data';
 import { describe, expect, it } from 'vitest';
+
+import { setSetting, getSetting } from '../data/deviceSettings';
+import { SqlJsDriver } from '../data/sqljsDriver';
 
 import type { AppTag } from '../places/model';
 import { fakeCommunityService } from './fakeCommunity';
-import { communityDelta, rememberFilter, rememberedFilter } from './fromFilter';
+import { CONTRIBUTION_KEY, communityDelta, legacyKey, matchingMine, myContribution, setMyContribution } from './fromFilter';
 import { bulkAddToMap, type MinePlace } from './fromMine';
 
 const MAP = 'community:AAAAAAAAAAAAAAAAAAAAAA';
@@ -39,15 +44,69 @@ describe('copying the places of a list into a community map', () => {
   });
 });
 
-describe('the delta of a remembered filter', () => {
-  it('remembers the filter on this device, and forgets it', () => {
-    expect(rememberedFilter(MAP)).toBeNull();
-    rememberFilter(MAP, { tags: ['t1'] });
-    expect(rememberedFilter(MAP)).toEqual({ tags: ['t1'] });
-    rememberFilter(MAP, null);
-    expect(rememberedFilter(MAP)).toBeNull();
+const SQL = await initSqlJs();
+function store(actor = 'ab') {
+  let n = 0;
+  return DataStore.open({ driver: new SqlJsDriver(new SQL.Database()), meId: 'ed25519:me', actor: actor.repeat(16), newId: () => `id${actor}${String(++n).padStart(6, '0')}` });
+}
+
+describe('what I contribute to a community map', () => {
+  it('is kept in my document: the same on my other devices; by hand keeps the filter for later', () => {
+    const a = store('ab');
+    // The entry exists for a map I contribute to (the sync package writes it).
+    a.editCommunity({ [MAP]: { name: 'Bakeries' } });
+    expect(myContribution(a, MAP)).toBeNull();
+    setMyContribution(a, MAP, { mode: 'filter', filter: { tags: ['t1'] } });
+    expect(myContribution(a, MAP)).toEqual({ mode: 'filter', filter: { tags: ['t1'] } });
+    const b = store('cd');
+    b.merge(a.exportDoc());
+    expect(myContribution(b, MAP)).toEqual({ mode: 'filter', filter: { tags: ['t1'] } });
+    setMyContribution(b, MAP, { mode: 'manual', filter: { tags: ['t1'] } });
+    a.merge(b.exportDoc());
+    expect(myContribution(a, MAP)).toEqual({ mode: 'manual', filter: { tags: ['t1'] } });
+    // Never a key the map's feed reads (o:, am:, …): only mine.
+    expect(Object.keys(a.community(MAP)!)).toEqual(expect.arrayContaining([CONTRIBUTION_KEY]));
+    setMyContribution(a, MAP, null);
+    expect(myContribution(a, MAP)).toBeNull();
+    a.close();
+    b.close();
   });
 
+  it('reads the filter beta.46 kept on this device until I choose, then moves it into my document', () => {
+    const s = store();
+    s.editCommunity({ [MAP]: { name: 'Bakeries' } });
+    setSetting(legacyKey(MAP), JSON.stringify({ tags: ['t9'] }));
+    expect(myContribution(s, MAP)).toEqual({ mode: 'filter', filter: { tags: ['t9'] } });
+    setMyContribution(s, MAP, { mode: 'filter', filter: { tags: ['t9'] } });
+    expect(getSetting(legacyKey(MAP))).toBeNull();
+    expect(myContribution(s, MAP)).toEqual({ mode: 'filter', filter: { tags: ['t9'] } });
+    s.close();
+  });
+
+  it('the delta of my filter: my places matching it now and not in the map yet, never the trash or private ones', () => {
+    const s = store();
+    const bakery = s.createTag({ name: 'Bakery' });
+    const pt = (lat: number) => ({ type: 'Point' as const, coordinates: [2.35, lat] as [number, number] });
+    s.putSave({ place: { id: 'local:cont0001', name: 'Du Pain', geometry: pt(48.85) }, tagIds: [bakery] });
+    s.putSave({ place: { id: 'local:cont0002', name: 'Mamiche', geometry: pt(48.87) }, tagIds: [bakery] });
+    s.putSave({ place: { id: 'local:cont0003', name: 'Chez moi', geometry: pt(48.9) }, tagIds: [bakery], sharing: 'private' });
+    s.putSave({ place: { id: 'local:cont0004', name: 'Gone', geometry: pt(48.91) }, tagIds: [bakery] });
+    s.deleteSave('local:cont0004');
+    s.putSave({ place: { id: 'local:cont0005', name: 'Bar', geometry: pt(48.92) } });
+    s.editCommunity({ [MAP]: { name: 'Bakeries' } });
+    setMyContribution(s, MAP, { mode: 'filter', filter: { tags: [bakery] } });
+    const c = myContribution(s, MAP)!;
+    const svc = fakeCommunityService();
+    const matching = matchingMine(s.repo, c.filter!);
+    expect(matching.map((m) => m.place.name).sort()).toEqual(['Du Pain', 'Mamiche']);
+    expect(communityDelta(MAP, matching, svc.places, svc.linksOf).map((m) => m.place.name).sort()).toEqual(['Du Pain', 'Mamiche']);
+    bulkAddToMap(svc, MAP, matching.filter((m) => m.place.name === 'Du Pain'), TAGS, COPY, NOW);
+    expect(communityDelta(MAP, matching, svc.places, svc.linksOf).map((m) => m.place.name)).toEqual(['Mamiche']);
+    s.close();
+  });
+});
+
+describe('the delta of a contribution filter', () => {
   it('offers only the places matching now that are not in the map yet (link, OSM id, proximity)', () => {
     const svc = fakeCommunityService();
     const first = [mine('local:aaaaaaaa1', 'Du Pain', 48.85), mine('osm:node/7', 'Mamiche', 48.87, {}, { osmType: 'node', osmId: 7 })];

@@ -77,6 +77,20 @@ export function draftFromList(l: ListRecord): ListDraft {
   };
 }
 
+/** A draft holding a saved filter (my contribution filter for a community map). */
+export function draftFromFilter(f: ListFilter): ListDraft {
+  return {
+    ...EMPTY_DRAFT,
+    tags: [...(f.tags ?? [])],
+    categories: [...(f.categories ?? [])],
+    statuses: [...(f.statuses ?? [])],
+    priceLevels: [...(f.priceLevels ?? [])],
+    zones: [...(f.zones ?? [])],
+    include: [...(f.include ?? [])],
+    exclude: [...(f.exclude ?? [])],
+  };
+}
+
 /** The saved filter (canonical) of a draft. */
 export function draftToFilter(d: ListDraft): ListFilter {
   return normalizeFilter({

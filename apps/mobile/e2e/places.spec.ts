@@ -22,6 +22,15 @@ test('add a place from the nearby list, find it in the list, edit, trash and und
   await expect(form.getByTestId('tag-selected-Restaurant')).toBeVisible();
   // The simple form: "Not tested yet" (a place is tested by default).
   await form.getByTestId('not-tested-toggle').click();
+  // "⚠ Read first" (Read before going) between ♥ and "Not tested yet", in the same group; none under the comment.
+  const order = ['favorite-toggle', 'warning-toggle', 'not-tested-toggle'];
+  await expect(form.getByTestId('quick-toggles').locator('[data-testid$="-toggle"]')).toHaveCount(3);
+  for (const [i, id] of order.entries()) await expect(form.getByTestId('quick-toggles').locator('[data-testid$="-toggle"]').nth(i)).toHaveAttribute('data-testid', id);
+  await expect(form.getByTestId('warning-toggle')).toHaveCount(1);
+  await expect(form.getByTestId('warning-toggle')).toContainText('⚠ Read first');
+  await expect(form.getByTestId('warning-toggle')).toContainText('Read before going');
+  await form.getByTestId('warning-toggle').click();
+  await expect(form.getByTestId('warning-toggle')).toHaveAttribute('aria-checked', 'true');
   await form.getByTestId('comment').fill('Terrace in the courtyard, ask for the cider.');
   await page.getByTestId('save-place').click();
 
@@ -40,6 +49,7 @@ test('add a place from the nearby list, find it in the list, edit, trash and und
   await hit.click();
   const page2 = page.getByTestId('place-card').filter({ visible: true });
   await expect(page2.getByTestId('card-my-comment')).toContainText('Terrace in the courtyard, ask for the cider.');
+  await expect(page2.getByTestId('card-warning')).toHaveText('⚠ Read before going');
   await expect(page2).toBeVisible();
   await expect(page2.getByTestId('card-not-tested')).toHaveText('Not tested yet');
   // Read mode first: only this place's tags, no tag picker; "Edit" opens everything.
@@ -48,6 +58,11 @@ test('add a place from the nearby list, find it in the list, edit, trash and und
   await expect(page2.getByTestId('save-editor')).toHaveCount(0);
   await expect(page2.getByTestId('dir-directions')).toBeVisible();
   await manageCard(page2);
+  // The editor: the same switch, in the same place, on.
+  await expect(page2.getByTestId('quick-toggles').locator('[data-testid$="-toggle"]').nth(1)).toHaveAttribute('data-testid', 'warning-toggle');
+  await expect(page2.getByTestId('warning-toggle')).toHaveAttribute('aria-checked', 'true');
+  await page2.getByTestId('warning-toggle').click();
+  await expect(page2.getByTestId('warning-toggle')).toHaveAttribute('aria-checked', 'false');
   await page2.getByTestId('favorite-toggle').click();
   await expect(page2.getByTestId('favorite-toggle')).toHaveAttribute('aria-checked', 'true');
   await expect(page2.getByTestId('not-tested-toggle')).toHaveAttribute('aria-checked', 'false');

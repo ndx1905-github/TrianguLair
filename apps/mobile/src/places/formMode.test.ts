@@ -4,10 +4,26 @@ import { buildPin } from '../pins/build';
 import { ICON_HALO, STATUS_BADGE, pinLayout, pinSvg, statusBadgeColors, statusBadgeOf } from '../pins/pinSvg';
 import { scopeIds } from '../sheet/scope';
 import { officialStars } from './card';
-import { hasHiddenFields, visibleOptionalFields, type OptionalValues } from './formMode';
+import { hasHiddenFields, quickToggles, visibleOptionalFields, type OptionalValues } from './formMode';
+import { defaultForm, manualCandidate, toSaveInput } from './add';
 
 const empty: OptionalValues = { rating: null, priceLevel: null, status: null, commentVisibility: 'friends' };
 const simple = { detailed: false, expanded: false };
+
+describe('simple form: the "⚠ Read first" switch', () => {
+  it('sits between ♥ "Favourite" and "Not tested yet", in the same group; not offered on zones', () => {
+    expect(quickToggles({ warning: true })).toEqual(['favorite', 'warning', 'notTested']);
+    expect(quickToggles({ warning: false })).toEqual(['favorite', 'notTested']);
+  });
+
+  it('the add form starts without it and saves it when switched on', () => {
+    const c = manualCandidate({ lat: 48.85, lon: 2.35 }, 'Chez Léa');
+    const form = defaultForm(c, []);
+    expect(form.warning).toBe(false);
+    expect(toSaveInput(c, form, () => 'abcdefgh').warning).toBeUndefined();
+    expect(toSaveInput(c, { ...form, warning: true }, () => 'abcdefgh').warning).toBe(true);
+  });
+});
 
 describe('simple form: which optional fields show', () => {
   it('hides the empty ones, shows the filled ones', () => {

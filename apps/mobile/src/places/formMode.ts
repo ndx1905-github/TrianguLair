@@ -2,7 +2,7 @@
  * The simple place form (the default) and the detailed one (Settings › My places, "Detailed
  * form"; docs/SPEC.md "Simple and detailed form").
  *
- * Simple: name, tags, comment, ♥ "Favourite", "Not tested yet", sharing and "Add a photo" are
+ * Simple: name, tags, comment, ♥ "Favourite", "⚠ Read first", "Not tested yet", sharing and "Add a photo" are
  * always there; the star rating, price level, status, comment visibility, lists and community
  * maps only when they hold something. "More details" on a card shows them all for that place;
  * the detailed form shows them all everywhere. Pure rules here; the setting is per device.
@@ -26,6 +26,17 @@ export interface OptionalValues {
   inLists?: boolean;
   /** Is the place in at least one community map? (unknown: false) */
   inCommunity?: boolean;
+}
+
+/** The switches under the tags, in this order (simple and detailed form alike). */
+export type QuickToggle = 'favorite' | 'warning' | 'notTested';
+
+/**
+ * ♥ "Favourite", "⚠ Read first" ("Read before going": the comment is a warning) and "Not tested
+ * yet", one group; the warning only where it is offered (my places, not zones).
+ */
+export function quickToggles(opts: { warning: boolean }): QuickToggle[] {
+  return opts.warning ? ['favorite', 'warning', 'notTested'] : ['favorite', 'notTested'];
 }
 
 /** The comment visibility a new save gets (docs/SPEC.md): not worth showing in the simple form. */

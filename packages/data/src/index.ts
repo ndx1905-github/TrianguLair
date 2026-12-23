@@ -84,6 +84,7 @@ export {
   type CommunityEntry,
   type CommunityValue,
 } from './crdt/community.ts';
+export { planWarningRevert, applyWarningRevert, revertWarningMigration, type WarningRevertPlan, type WarningRevertResult, type WarningRevertStore } from './crdt/warningRevert.ts';
 export { MAX_TR_SUGGESTIONS, TR_SUGGESTIONS_ROOT, readTrSuggestions, writeTrSuggestions } from './crdt/trSuggestions.ts';
 export { applyBulkEdit, type BulkEdit, type BulkResult } from './bulk.ts';
 export { DataStore, DOC_FORMAT, PROJECTION_VERSION, snapshotOfUpdates } from './store.ts';
