@@ -76,6 +76,7 @@ const RULES: [RegExp, IconName, PaletteName][] = [
   [/\b(ski\b|skis\b|snowboard|station de ski)/, 'ski', 'sky'],
   [/\b(gym|fitness|muscu)/, 'dumbbell', 'turquoise'],
   [/\b(sport|foot|stade|stadium|tennis|golf|escalade|climb)/, 'sport', 'turquoise'],
+  [/\b(activite|activit(y|ies)|loisir|leisure)/, 'activity', 'turquoise'],
   [/\b(marche|market|halle)/, 'storefront', 'pink'],
   [/\b(vetement|clothes|fringue|mode\b|fashion|friperie|vintage)/, 'tshirt', 'pink'],
   [/\b(meuble|furniture|deco\b|decoration|design|brocante|antiquaire)/, 'sofa', 'rose'],
