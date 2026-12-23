@@ -26,13 +26,13 @@ const tick = (h = 1) => (clock += h * 3600_000);
 
 const POINT = (lon: number, lat: number) => ({ type: 'Point' as const, coordinates: [lon, lat] });
 
-/** Saves of an owner in a device's cache: place id → { name, comment, rating }. */
-function cached(d: Device, owner: string): Map<string, { name: string; comment: string; rating: number | null }> {
-  const rows = d.store.repo.db.all<{ place_id: string; snap: string | null; comment: string; rating: number | null }>(
-    `SELECT place_id, place_snapshot AS snap, comment, rating FROM saves WHERE owner_id = ? ORDER BY place_id`,
+/** Saves of an owner in a device's cache: place id → { name, comment }. */
+function cached(d: Device, owner: string): Map<string, { name: string; comment: string }> {
+  const rows = d.store.repo.db.all<{ place_id: string; snap: string | null; comment: string }>(
+    `SELECT place_id, place_snapshot AS snap, comment FROM saves WHERE owner_id = ? ORDER BY place_id`,
     [owner],
   );
-  return new Map(rows.map((r) => [r.place_id, { name: r.snap ? (JSON.parse(r.snap) as { name: string }).name : '', comment: r.comment, rating: r.rating }]));
+  return new Map(rows.map((r) => [r.place_id, { name: r.snap ? (JSON.parse(r.snap) as { name: string }).name : '', comment: r.comment }]));
 }
 
 async function sync(...ds: Device[]) {
@@ -87,13 +87,13 @@ describe('community maps between several identities', () => {
 
     // Contributions.
     tick();
-    a.engine.communities.review(mapId, p1, { comment: 'Le meilleur tablier de sapeur', rating: 5 });
+    a.engine.communities.review(mapId, p1, { comment: 'Le meilleur tablier de sapeur' });
     const p2 = a.engine.communities.addPlace(mapId, { name: 'Café Comptoir Abel', geometry: POINT(4.8301, 45.7545), osm: 'osm:node/1001' });
     a.engine.communities.editPlace(mapId, p1, { name: 'Daniel & Denise' });
     tick();
     const p3 = b.engine.communities.addPlace(mapId, { name: 'SPAM', geometry: POINT(4.85, 45.76) });
     b.engine.communities.editPlace(mapId, p1, { name: 'Vandalized' });
-    b.engine.communities.review(mapId, p1, { comment: 'bad', rating: 1 });
+    b.engine.communities.review(mapId, p1, { comment: 'bad' });
     await sync(a, b);
     // Pending contributions show for their author right away.
     expect(cached(b, mapId).get(p3)?.name).toBe('SPAM');
@@ -103,7 +103,7 @@ describe('community maps between several identities', () => {
     expect(seen.get('osm:node/1001')?.name).toBe('Café Comptoir Abel'); // linked to OSM: shows on the OSM place
     expect(seen.get(p3)?.name).toBe('SPAM');
     const alice = communityMemberOwner(mapId, a.user.owner);
-    expect(cached(s, alice).get(p1)).toMatchObject({ comment: 'Le meilleur tablier de sapeur', rating: 5 });
+    expect(cached(s, alice).get(p1)).toMatchObject({ comment: 'Le meilleur tablier de sapeur' });
     expect(s.store.repo.getPerson(alice)?.displayName).toBe('Alice');
     const hist = s.engine.communities.history(mapId, p1).map((e) => `${e.name}:${e.action}`);
     expect(hist).toEqual(['Admin:add', 'Admin:tag-on', 'Alice:review', 'Alice:name', 'Bob:name', 'Bob:review']);
@@ -136,7 +136,7 @@ describe('community maps between several identities', () => {
     const rule = c.engine.communities.revert(mapId, a.user.owner, cut);
     await sync(c, s);
     expect(cached(s, mapId).get(p1)?.name).toBe('Daniel & Denise');
-    expect(cached(s, alice).get(p1)?.rating).toBe(5);
+    expect(cached(s, alice).get(p1)?.comment).toBe('Le meilleur tablier de sapeur');
     c.engine.communities.restore(mapId, rule);
     await sync(c, s);
     expect(cached(s, mapId).get(p1)?.name).toBe('Alice was here');
@@ -156,7 +156,7 @@ describe('community maps between several identities', () => {
     await expect(late.engine.communities.preview(link)).rejects.toThrow(/no longer works/);
     await late.engine.communities.subscribe(newLink);
     expect(cached(late, mapId).get(p1)?.name).toBe('Alice was here');
-    expect(cached(late, communityMemberOwner(mapId, a.user.owner)).get(p1)?.rating).toBe(5);
+    expect(cached(late, communityMemberOwner(mapId, a.user.owner)).get(p1)?.comment).toBe('Le meilleur tablier de sapeur');
     // A join request made with the old link is refused.
     const d = addDevice(world, makeUser(world, 'dave'), { now });
     await sync(d);
@@ -184,11 +184,11 @@ describe('community maps between several identities', () => {
     await sync(c, a);
 
     // Alice adds two of her places; the links stay in her document (every device of hers).
-    const p1 = a.engine.communities.addPlace(mapId, { name: 'Alone', geometry: POINT(4.8, 45.7), tags: [{ name: 'Bar' }], review: { comment: 'mine', rating: 4 } });
+    const p1 = a.engine.communities.addPlace(mapId, { name: 'Alone', geometry: POINT(4.8, 45.7), tags: [{ name: 'Bar' }], review: { comment: 'mine' } });
     const p2 = a.engine.communities.addPlace(mapId, { name: 'Shared', geometry: POINT(4.81, 45.71), tags: [{ name: 'Bar' }], review: { comment: 'mine too' } });
-    a.engine.communities.setLink(mapId, 'local:myplace01', { p: p1, via: 'added', at: new Date(clock).toISOString(), tags: ['Bar'], review: { comment: 'mine', rating: 4 } });
+    a.engine.communities.setLink(mapId, 'local:myplace01', { p: p1, via: 'added', at: new Date(clock).toISOString(), tags: ['Bar'], review: { comment: 'mine' } });
     a.engine.communities.setLink(mapId, 'local:myplace02', { p: p2, via: 'added', at: new Date(clock).toISOString(), tags: ['Bar'] });
-    expect(a.engine.communities.linksOf('local:myplace01')).toEqual([{ map: mapId, p: p1, via: 'added', at: expect.any(String), tags: ['Bar'], review: { comment: 'mine', rating: 4 } }]);
+    expect(a.engine.communities.linksOf('local:myplace01')).toEqual([{ map: mapId, p: p1, via: 'added', at: expect.any(String), tags: ['Bar'], review: { comment: 'mine' } }]);
     expect([...a.engine.communities.linksIn(mapId).keys()].sort()).toEqual(['local:myplace01', 'local:myplace02']);
     a.store.editCommunity({ [mapId]: { 'ln:local:broken01': '{not json' } });
     expect(a.engine.communities.linksOf('local:broken01')).toEqual([]);
@@ -216,7 +216,7 @@ describe('community maps between several identities', () => {
     // A personal map with private and shared places, comments, tags and a list, some at the very
     // place the community map has (same OSM object) and some next to it.
     const tag = c.store.createTag({ name: 'SECRET-TAG', color: '#123456' });
-    c.store.putSave({ place: { osm: { type: 'node', id: 4242 }, name: 'Shared Bistro', geometry: POINT(4.8326, 45.7578) }, comment: 'SECRET-SHARED-COMMENT', commentVisibility: 'friends', rating: 2, tagIds: [tag] });
+    c.store.putSave({ place: { osm: { type: 'node', id: 4242 }, name: 'Shared Bistro', geometry: POINT(4.8326, 45.7578) }, comment: 'SECRET-SHARED-COMMENT', commentVisibility: 'friends', tagIds: [tag] });
     c.store.putSave({ place: { id: 'local:secrethome01', name: 'SECRET-HOME', geometry: POINT(4.8327, 45.7579) }, comment: 'SECRET-PRIVATE-COMMENT', commentVisibility: 'private', sharing: 'private', customName: 'SECRET-NAME' });
     c.store.createList({ name: 'SECRET-LIST', kind: 'manual', items: ['local:secrethome01'] });
     const mapId = await c.engine.communities.create('Lyon', 'Admin');
@@ -331,5 +331,46 @@ describe('community maps between several identities', () => {
     // A new subscriber (no cached copy) cannot read it.
     const t = addDevice(world, makeUser(world, 'tom'), { now, storage: undefined as never });
     await expect(t.engine.communities.preview(link)).rejects.toThrow();
+  });
+});
+
+describe('the public page of a community map (no identity, no local state)', () => {
+  it('reads the map, its places and reviews with the key of its link only', async () => {
+    clock = Date.UTC(2026, 10, 1, 9);
+    const world = new World();
+    const c = addDevice(world, makeUser(world, 'creator'), { now });
+    await sync(c);
+    const mapId = await c.engine.communities.create('Bouchons de Lyon', 'Admin');
+    const p1 = c.engine.communities.addPlace(mapId, { name: 'Daniel et Denise', geometry: POINT(4.8326, 45.7578) });
+    c.engine.communities.review(mapId, p1, { comment: 'Tablier de sapeur' });
+    await sync(c);
+    const { readCommunityByLink } = await import('../src/index.ts');
+    const r = await readCommunityByLink(c.engine.communities.linkOf(mapId), { readAdapter: (l) => world.readAdapter(l), now });
+    expect(r.id).toBe(mapId);
+    expect(r.state.name).toBe('Bouchons de Lyon');
+    const place = r.state.places.get(p1)!;
+    expect(place.name).toBe('Daniel et Denise');
+    expect(place.reviews.map((x) => [x.name, x.comment])).toEqual([['Admin', 'Tablier de sapeur']]);
+    expect(r.recent.map((e) => e.action)).toContain('add');
+    // A join request is not a map link.
+    await expect(readCommunityByLink('AQ', { readAdapter: (l) => world.readAdapter(l) })).rejects.toThrow();
+  });
+});
+
+describe('a place of the map that is one of mine', () => {
+  it('shows on my own place: one place, no second copy', async () => {
+    clock = Date.UTC(2026, 10, 1, 9);
+    const world = new World();
+    const c = addDevice(world, makeUser(world, 'creator'), { now });
+    await sync(c);
+    const mapId = await c.engine.communities.create('Lyon', 'Admin');
+    c.store.putSave({ place: { id: 'local:myplace01', name: 'My bistro', geometry: POINT(4.8, 45.7) }, comment: 'my comment' });
+    const p = c.engine.communities.addPlace(mapId, { name: 'My bistro', geometry: POINT(4.8, 45.7), review: { comment: 'my comment' } });
+    c.engine.communities.setLink(mapId, 'local:myplace01', { p, via: 'added', at: new Date(clock).toISOString(), tags: [] });
+    c.engine.communities.project(mapId);
+    expect(cached(c, mapId).has('local:myplace01')).toBe(true);
+    expect(cached(c, mapId).has(p)).toBe(false);
+    expect(c.store.repo.getPlace(p)).toBeNull();
+    expect(c.engine.communities.placeIdOf(mapId, p)).toBe('local:myplace01');
   });
 });

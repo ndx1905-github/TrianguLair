@@ -18,7 +18,6 @@ const save = (ownerId: string, over: Partial<SaveRecord> = {}): SaveRecord => ({
   commentVisibility: 'friends',
   status: null,
   priceLevel: null,
-  rating: null,
   sharing: 'friends',
   mainTagId: null,
   tagIds: [],
@@ -52,9 +51,9 @@ describe('labels of a friend’s place', () => {
 describe('"Add to my places" from friends', () => {
   const MY = [tag('r', 'Restaurant'), tag('bar', 'Bar')];
 
-  it('copies one friend’s comment (quoted, signed, only me), tags with their path, rating and price', () => {
+  it('copies one friend’s comment (quoted, signed, only me), tags with their path and price', () => {
     const alex: FriendSaveInput = {
-      save: save('alex', { comment: 'Ask for the green curry.', commentLang: 'en', rating: 4, priceLevel: 2, status: 'favorite' }),
+      save: save('alex', { comment: 'Ask for the green curry.', commentLang: 'en', priceLevel: 2, status: 'favorite' }),
       name: 'Alex',
       tags: [
         { name: 'Thaï', color: PALETTE.green, icon: 'restaurant', parent: 'Restaurant' },
@@ -63,7 +62,7 @@ describe('"Add to my places" from friends', () => {
       ],
     };
     const plan = planAddFromFriends([alex], MY, [], ['r']);
-    expect(plan).toMatchObject({ comment: '“Ask for the green curry.” — Alex', commentVisibility: 'private', commentLang: 'en', rating: 4, priceLevel: 2 });
+    expect(plan).toMatchObject({ comment: '“Ask for the green curry.” — Alex', commentVisibility: 'private', commentLang: 'en', priceLevel: 2 });
     // Thaï is created under my Restaurant, in Alex's colour; "bars" is my Bar; a bad colour/icon is dropped.
     expect(plan.create).toEqual([
       { ref: 'new1', name: 'Thaï', parent: { tagId: 'r' }, color: PALETTE.green, icon: 'restaurant' },
@@ -77,14 +76,13 @@ describe('"Add to my places" from friends', () => {
   });
 
   it('several friends: each comment signed, the same new tag once, the missing parent created first', () => {
-    const lea: FriendSaveInput = { save: save('lea', { comment: 'Rooftop!', updatedAt: 5, rating: 5 }), name: 'Léa', tags: [{ name: 'Concerts', color: PALETTE.pink, icon: 'music', parent: 'Sorties' }] };
+    const lea: FriendSaveInput = { save: save('lea', { comment: 'Rooftop!', updatedAt: 5 }), name: 'Léa', tags: [{ name: 'Concerts', color: PALETTE.pink, icon: 'music', parent: 'Sorties' }] };
     const sam: FriendSaveInput = { save: save('sam', { comment: 'Private note', commentVisibility: 'private', updatedAt: 9 }), name: 'Sam', tags: [{ name: 'concert', color: null, icon: null, parent: 'sorties' }] };
-    const max: FriendSaveInput = { save: save('max', { comment: 'Loud.', updatedAt: 7, rating: 2 }), name: 'Max', tags: [] };
+    const max: FriendSaveInput = { save: save('max', { comment: 'Loud.', updatedAt: 7 }), name: 'Max', tags: [] };
     const plan = planAddFromFriends([lea, sam, max], [], []);
-    // Most recent first; a comment marked private is never copied; the latest rating wins.
+    // Most recent first; a comment marked private is never copied; the latest price wins.
     expect(plan.comment).toBe('“Loud.” — Max\n\n“Rooftop!” — Léa');
     expect(plan.commentLang).toBeNull();
-    expect(plan.rating).toBe(2);
     // Sam's spelling (most recent), Léa's colour (Sam gave none).
     expect(plan.create.map((c) => [c.name, c.parent, c.color])).toEqual([
       ['sorties', null, PALETTE.pink],
@@ -95,9 +93,9 @@ describe('"Add to my places" from friends', () => {
     expect(ids).toEqual(['id-concert-id-sorties-top']);
   });
 
-  it('a friend’s place with nothing shared: no comment, no rating, the category’s tags', () => {
+  it('a friend’s place with nothing shared: no comment, the category’s tags', () => {
     const plan = planAddFromFriends([{ save: save('alex'), name: 'Alex', tags: [] }], MY, [], ['bar']);
-    expect(plan).toMatchObject({ comment: '', rating: null, priceLevel: null, tags: [{ tagId: 'bar' }], create: [] });
+    expect(plan).toMatchObject({ comment: '', priceLevel: null, tags: [{ tagId: 'bar' }], create: [] });
   });
 
   it('copies shared photos as mine, only me; a photo that cannot be downloaded is counted', async () => {

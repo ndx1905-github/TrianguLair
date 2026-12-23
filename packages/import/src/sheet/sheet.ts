@@ -2,13 +2,13 @@
 /**
  * My places as a spreadsheet, and back (docs/SPEC.md, "Spreadsheet export and re-import").
  *
- * - `sheetRows`: one row per place of mine, columns `SHEET_COLUMNS` (rating, price and status
- *   only in the detailed form). `sheetXlsx` / `sheetCsv` write the file.
+ * - `sheetRows`: one row per place of mine, columns `SHEET_COLUMNS` (price and status only in the
+ *   detailed form; no star ratings since 0.9.0-beta.48: a `rating` column of an older file is ignored). `sheetXlsx` / `sheetCsv` write the file.
  * - `readSheet`: a picked .xlsx or .csv as a table, columns found by their header (any order,
  *   removed or extra columns, a few French aliases).
  * - `diffSheet`: rows matched to my places by `id`; for each, only the fields that changed
  *   (comment, its language, its versions in other languages, tags, name, favourite, not tested,
- *   rating, price, status, position). A version left as it was while the comment changed is marked
+ *   price, status, position). A version left as it was while the comment changed is marked
  *   possibly outdated. Rows whose id is not one of my places can be created as new places.
  * - Languages: `comment_lang` holds the comment's BCP-47 code (fr, en…); one `comment (xx)`
  *   column per version in another language. Invalid codes are ignored with a warning.
@@ -30,7 +30,6 @@ import {
   type PaletteTag,
   type PlaceRecord,
   type PriceLevel,
-  type Rating,
   type Repository,
   type SavePatch,
   type SaveRecord,
@@ -54,7 +53,6 @@ export const SHEET_COLUMNS = [
   'comment_lang',
   'favorite',
   'not_tested',
-  'rating',
   'price',
   'status',
   'address',
@@ -67,7 +65,7 @@ export const SHEET_COLUMNS = [
 ] as const;
 export type SheetColumn = (typeof SHEET_COLUMNS)[number];
 /** Columns of the detailed form only. */
-export const DETAILED_COLUMNS: readonly SheetColumn[] = ['rating', 'price', 'status'];
+export const DETAILED_COLUMNS: readonly SheetColumn[] = ['price', 'status'];
 
 /** Between two tags of a cell. */
 export const TAG_SEPARATOR = '; ';
@@ -85,7 +83,6 @@ const ALIASES: Record<SheetColumn, readonly string[]> = {
   comment_lang: ['comment lang', 'comment language', 'langue du commentaire', 'langue commentaire', 'lang', 'language', 'langue'],
   favorite: ['favorite', 'favourite', 'coup de coeur', 'favori'],
   not_tested: ['not tested', 'not tried', 'pas encore teste', 'a tester', 'to try'],
-  rating: ['rating', 'note', 'stars', 'etoiles'],
   price: ['price', 'price level', 'prix', 'niveau de prix'],
   status: ['status', 'statut'],
   address: ['address', 'adresse'],
@@ -107,7 +104,7 @@ export const SHEET_APP_LANGS: readonly string[] = ['en', 'fr'];
 export interface SheetOptions {
   /** Only these places (of mine); default: all of them. */
   placeIds?: readonly string[];
-  /** The detailed form: rating, price and status columns too. */
+  /** The detailed form: price and status columns too. */
   detailed?: boolean;
   /** Languages whose version column is always written, even empty (default `SHEET_APP_LANGS`). */
   langs?: readonly string[];
@@ -181,7 +178,6 @@ export function sheetRows(repo: Repository, opts: SheetOptions = {}): { columns:
       comment_lang: save.commentLang ?? '',
       favorite: simple.favorite ? 'yes' : '',
       not_tested: simple.notTested ? 'yes' : '',
-      rating: save.rating,
       price: save.priceLevel,
       status: save.status ?? '',
       address: place.address ?? '',
@@ -290,7 +286,7 @@ export function readSheet(bytes: Uint8Array): SheetTable {
 
 // ------------------------------------------------------------------ diff
 
-export type SheetField = 'name' | 'comment' | 'commentLang' | 'translation' | 'tags' | 'favorite' | 'notTested' | 'status' | 'rating' | 'price' | 'position';
+export type SheetField = 'name' | 'comment' | 'commentLang' | 'translation' | 'tags' | 'favorite' | 'notTested' | 'status' | 'price' | 'position';
 
 export interface SheetChange {
   field: SheetField;
@@ -332,7 +328,6 @@ export interface SheetNewRow {
   commentLang: string | null;
   commentTr: Record<string, string>;
   status: SaveStatus | null;
-  rating: Rating | null;
   priceLevel: PriceLevel | null;
   customName: string | null;
   tags?: TagTarget;
@@ -356,16 +351,6 @@ const YES = new Set(['yes', 'y', 'true', '1', 'x', 'oui', 'o', 'vrai', '✓', '�
 
 export function parseBool(cell: string): boolean {
   return YES.has(cell.trim().toLowerCase());
-}
-
-function parseRating(cell: string): Rating | null | undefined {
-  const s = cell.trim();
-  if (!s) return null;
-  const stars = [...s].filter((c) => c === '★').length;
-  const n = stars || Number(s.replace(',', '.'));
-  if (!Number.isFinite(n)) return undefined;
-  const r = Math.round(n);
-  return r >= 1 && r <= 5 ? (r as Rating) : undefined;
 }
 
 function parsePrice(cell: string): PriceLevel | null | undefined {
@@ -553,7 +538,6 @@ export function diffSheet(repo: Repository, table: SheetTable): SheetDiff {
         commentLang: newComment.trim() ? (langCell(row, rowNo) ?? null) : null,
         commentTr,
         status,
-        rating: parseRating(cell(row, 'rating') ?? '') ?? null,
         priceLevel: parsePrice(cell(row, 'price') ?? '') ?? null,
         customName: cell(row, 'custom_name')?.trim() || null,
         ...(tagTarget && { tags: tagTarget }),
@@ -660,12 +644,6 @@ export function diffSheet(repo: Repository, table: SheetTable): SheetDiff {
       if (before.favorite === after.favorite && before.notTested === after.notTested) changes.push({ field: 'status', before: statusLabel(save.status), after: statusLabel(status) });
     }
 
-    const rating = cell(row, 'rating');
-    const r = rating !== undefined ? parseRating(rating) : undefined;
-    if (r !== undefined && r !== save.rating) {
-      patch.rating = r;
-      changes.push({ field: 'rating', before: save.rating ? String(save.rating) : '', after: r ? String(r) : '' });
-    }
     const price = cell(row, 'price');
     const p = price !== undefined ? parsePrice(price) : undefined;
     if (p !== undefined && p !== save.priceLevel) {
@@ -729,7 +707,6 @@ function beforeOf(save: SaveRecord, place: PlaceRecord, patch: SavePatch): SaveP
     b.commentTrOutdated = outdated;
   }
   if ('status' in patch) b.status = save.status;
-  if ('rating' in patch) b.rating = save.rating;
   if ('priceLevel' in patch) b.priceLevel = save.priceLevel;
   if ('customName' in patch) b.customName = save.customName ?? null;
   if ('name' in patch) b.name = place.name;
@@ -797,7 +774,6 @@ export function applySheet(store: DataStore, diff: SheetDiff, opts: ApplySheetOp
         ...(n.commentLang && { commentLang: n.commentLang }),
         ...(Object.keys(n.commentTr ?? {}).length > 0 && { commentTr: n.commentTr }),
         status: n.status,
-        rating: n.rating,
         priceLevel: n.priceLevel,
         ...(n.osm && n.customName && n.customName !== n.name && { customName: n.customName }),
         tagIds: ids,

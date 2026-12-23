@@ -12,8 +12,9 @@
  *   mapping, name or path) and their OSM category, and their unmapped tags in
  *   their author's colour and icon. Drawn in full colour like mine (not faded):
  *   the friends' dots tell them apart.
- * - Every pin saved by friends shown carries their coloured dots (`colorOf`),
- *   mine included ("Whose map").
+ * - A pin of a place saved by friends shown (or in a community map) carries their
+ *   coloured dots (`colorOf`), but not my own places' pins (0.9.0-beta.48): mine
+ *   stay clean, even when a friend or a community map has them too.
  */
 import type { MapCluster, MapPin } from '../components/map/types';
 import type { Cluster } from '../places/clustering';
@@ -72,7 +73,7 @@ export function buildPin(
     ...(facts.warning ? { warning: true } : {}),
     ...(facts.mine && facts.saveStatus === 'to_try' ? { notTested: true } : {}),
     ...(facts.mine && facts.saveStatus === 'favorite' ? { favorite: true } : {}),
-    ...(colorOf && facts.friendIds?.length ? { dots: pinDots(facts.friendIds, colorOf) } : {}),
+    ...(colorOf && !facts.mine && facts.friendIds?.length ? { dots: pinDots(facts.friendIds, colorOf) } : {}),
   };
 }
 

@@ -38,7 +38,8 @@ function feed(member: string, name: string, ops: CommunityOp[], admin?: Communit
 const add = (p: string, name: string, d: number, extra: Partial<Extract<CommunityOp, { t: 'add' }>> = {}): CommunityOp => ({ id: id(), at: at(d), t: 'add', p, name, geom: pt(4.83, 45.76), ...extra });
 const set = (p: string, f: 'name' | 'cat' | 'osm', v: string | null, d: number): CommunityOp => ({ id: id(), at: at(d), t: 'set', p, f, v } as CommunityOp);
 const move = (p: string, lon: number, lat: number, d: number): CommunityOp => ({ id: id(), at: at(d), t: 'set', p, f: 'geom', v: pt(lon, lat) });
-const review = (p: string, d: number, comment?: string, rating?: 1 | 2 | 3 | 4 | 5): CommunityOp => ({ id: id(), at: at(d), t: 'review', p, ...(comment && { comment }), ...(rating && { rating }) });
+/** A review; `rating`: what an earlier version wrote (ignored since 0.9.0-beta.48). */
+const review = (p: string, d: number, comment?: string, rating?: 1 | 2 | 3 | 4 | 5): CommunityOp => ({ id: id(), at: at(d), t: 'review', p, ...(comment && { comment }), ...(rating && { rating }) }) as CommunityOp;
 const tag = (p: string, name: string, on: boolean, d: number): CommunityOp => ({ id: id(), at: at(d), t: 'tag', p, tag: { name }, on });
 
 function admin(over: Partial<NonNullable<CommunityFeed['admin']>> = {}): NonNullable<CommunityFeed['admin']> {
@@ -49,9 +50,13 @@ const P2 = 'local:p2bbbbbbbb';
 
 describe('community feed format', () => {
   it('round-trips in its written form, strictly', () => {
-    const f = feed(C, 'Admin', [add(P1, 'Daniel et Denise', 2, { cat: 'amenity=restaurant', osm: 'osm:node/42' }), tag(P1, 'Bouchon', true, 2), review(P1, 3, 'Superbe', 5), set(P1, 'osm', null, 4)], admin());
+    const f = feed(C, 'Admin', [add(P1, 'Daniel et Denise', 2, { cat: 'amenity=restaurant', osm: 'osm:node/42' }), tag(P1, 'Bouchon', true, 2), review(P1, 3, 'Superbe'), set(P1, 'osm', null, 4)], admin());
     const body = feedBody(f);
     expect(parseFeed(body)).toEqual(f);
+    // A rating of an earlier version: read, ignored, never written back.
+    const old = new TextDecoder().decode(body).replace('"comment":"Superbe"', '"comment":"Superbe","rating":5');
+    expect(JSON.stringify(parseFeed(new TextEncoder().encode(old)))).not.toContain('rating');
+    expect(new TextDecoder().decode(feedBody(feed(C, 'Admin', [review(P1, 3, 'Superbe', 5)])))).not.toContain('rating');
     const text = new TextDecoder().decode(body);
     expect(() => parseFeed(new TextEncoder().encode(text.replace('"Admin"', '"Ad\u202emin"')))).toThrow(/control/);
     expect(() => parseFeed(new TextEncoder().encode(text.replace('"ops":', '"extra":1,"ops":')))).toThrow(/unknown field/);
@@ -113,15 +118,17 @@ describe('merge with attribution', () => {
     expect(p.tags.map((t) => t.name)).toEqual(['Terrasse']);
     expect(p.created).toEqual({ at: at(2), by: C });
     expect(p.updated).toEqual({ at: at(6), by: B });
-    expect(p.reviews.map((r) => [r.name, r.comment, r.rating])).toEqual([['Bob', undefined, 2], ['Alice', 'Très bon', 4]]);
+    // Bob's rating alone (an earlier version) is no review; ratings are ignored.
+    expect(p.reviews.map((r) => [r.name, r.comment])).toEqual([['Alice', 'Très bon']]);
+    expect(p.reviews[0]).not.toHaveProperty('rating');
     const h = s.history.get(P1)!;
     expect(h.map((e) => [e.name, e.action, e.detail])).toEqual([
       ['Admin', 'add', 'Chez Lili'],
       ['Admin', 'tag-on', 'Bouchon'],
       ['Alice', 'name', 'Chez Lily'],
-      ['Alice', 'review', '4'],
+      ['Alice', 'review', undefined],
       ['Bob', 'name', 'Chez Lili & Co'],
-      ['Bob', 'review', '2'],
+      ['Bob', 'review', undefined],
       ['Alice', 'geom', undefined],
       ['Bob', 'tag-off', 'bouchon'],
       ['Bob', 'tag-on', 'Terrasse'],

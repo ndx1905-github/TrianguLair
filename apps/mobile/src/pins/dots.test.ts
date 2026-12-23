@@ -76,14 +76,17 @@ function facts(p: Partial<PlaceFacts>): PlaceFacts {
 }
 
 describe('pins of friends\' places', () => {
-  it('carry the dots of the friends shown, mine included; clusters keep the tag colour', () => {
+  it('carry the dots of the friends shown, never on my own pins; clusters keep the tag colour', () => {
     const pin = buildPin({ facts: facts({ friendIds: ['ben', 'lea'] }), match: 'match' }, { tagIds: [], criteria: [] }, [], new Map(), false, colorOf);
     expect(pin.dots).toEqual({ colors: ['#3B82F6', '#EF4444'], more: 0 });
     expect(pinClusterColor(pin)).toBe(pin.colors[0]);
     // A friend's place is drawn like mine, in full colour (not faded): its dots tell it apart.
     expect(pin.faded).toBe(false);
-    const mine = buildPin({ facts: facts({ mine: true, friendIds: ['lea'] }), match: 'match' }, { tagIds: [], criteria: [] }, [], new Map(), false, colorOf);
-    expect(mine.dots?.colors).toEqual(['#EF4444']);
+    // My own place, also a friend's or in a community map (0.9.0-beta.48): a clean pin, no dot.
+    const mine = buildPin({ facts: facts({ mine: true, friendIds: ['lea', 'community:AAAAAAAAAAAAAAAAAAAAAA'] }), match: 'match' }, { tagIds: [], criteria: [] }, [], new Map(), false, colorOf);
+    expect(mine.dots).toBeUndefined();
+    // A community map's place that is not mine keeps its mark.
+    expect(buildPin({ facts: facts({ friendIds: ['community:AAAAAAAAAAAAAAAAAAAAAA'] }), match: 'match' }, { tagIds: [], criteria: [] }, [], new Map(), false, colorOf).dots?.community).toEqual([true]);
     expect(mine.faded).toBe(false);
     // Only mine: no dot; without colours (other callers): none either.
     expect(buildPin({ facts: facts({ mine: true }), match: 'match' }, { tagIds: [], criteria: [] }, [], new Map(), false, colorOf).dots).toBeUndefined();

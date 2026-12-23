@@ -79,7 +79,7 @@ describe('place rows and per-save descriptions', () => {
   it('migration 2 keeps the old "OSM wins" rule for rows synced before it', () => {
     const db = new NodeSqliteDriver();
     migrate(db);
-    expect(SCHEMA_VERSION).toBe(13);
+    expect(SCHEMA_VERSION).toBe(14);
     // Back to a version-1 database with one OSM-synced row and one that is not.
     db.exec(`ALTER TABLE saves DROP COLUMN place_snapshot; ALTER TABLE places DROP COLUMN osm_fields;
       ALTER TABLE media DROP COLUMN thumb; ALTER TABLE media DROP COLUMN mime; ALTER TABLE media DROP COLUMN bytes;

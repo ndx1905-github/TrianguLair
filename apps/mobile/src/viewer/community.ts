@@ -1,0 +1,104 @@
+/**
+ * The public, read-only page of a community map: `https://<app>/v#c.<map link>` (0.9.0-beta.48).
+ * The visitor has no account: the page reads the map's feeds anonymously at its contributors' read
+ * addresses and opens them with the map key of the link (after the `#`, never sent to a server),
+ * like the preview before "Subscribe" (@triangulair/sync `readCommunityByLink`). It shows the map's
+ * places with their contributors' reviews (pseudonym and comment) and its recent changes, through
+ * the public page's own defensive parser (viewer/publicFile.ts). Nothing is written anywhere.
+ *
+ * Pure apart from `fetch` (injected), unit-tested.
+ */
+import { ready } from '@triangulair/crypto';
+import { HttpsReadOnlyAdapter, type FetchLike } from '@triangulair/storage';
+import { CommunityError, communityReady, readCommunityByLink, type CommunityState } from '@triangulair/sync';
+
+import { parseViewerFile, type ViewerFile } from './publicFile';
+
+/** The page's fragment prefix for a community map (`/v#c.<map link fragment>`). */
+export const COMMUNITY_PAGE_PREFIX = 'c.';
+
+export function isCommunityPageFragment(fragment: string | null | undefined): boolean {
+  return (fragment ?? '').replace(/^#/, '').startsWith(COMMUNITY_PAGE_PREFIX);
+}
+
+/** The map link fragment of a page fragment, or null. */
+export function communityOfPageFragment(fragment: string): string | null {
+  const f = fragment.replace(/^#/, '');
+  if (!f.startsWith(COMMUNITY_PAGE_PREFIX)) return null;
+  const rest = f.slice(COMMUNITY_PAGE_PREFIX.length);
+  return /^[A-Za-z0-9_-]{1,1024}$/.test(rest) ? rest : null;
+}
+
+/** `https://<app>/v#c.<map link>`. */
+export function communityPageLink(mapFragment: string, appOrigin: string): string {
+  return `${appOrigin.replace(/\/+$/, '')}/v#${COMMUNITY_PAGE_PREFIX}${mapFragment}`;
+}
+
+/**
+ * Whether a community link fragment is a map link (kind 1), not a join request: its second byte,
+ * read from the first base64url characters (no libsodium needed).
+ */
+export function isMapLinkFragment(fragment: string): boolean {
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  if (!/^[A-Za-z0-9_-]{4,1024}$/.test(fragment)) return false;
+  const n = (A.indexOf(fragment[0]!) << 18) | (A.indexOf(fragment[1]!) << 12) | (A.indexOf(fragment[2]!) << 6) | A.indexOf(fragment[3]!);
+  return ((n >> 16) & 255) === 1 && ((n >> 8) & 255) === 1;
+}
+
+export interface CommunityRecent {
+  place: string;
+  name: string;
+  action: string;
+  detail?: string;
+  at: string;
+}
+
+export type CommunityLoad =
+  | { kind: 'ok'; id: string; file: ViewerFile; location: string; recent: CommunityRecent[] }
+  | { kind: 'gone' }
+  | { kind: 'badLink' }
+  | { kind: 'unreachable' };
+
+/** The merged map as a public file (one list: the map), read by the page's own parser (bounded, cleaned). */
+export function communityAsFile(id: string, s: CommunityState): ViewerFile {
+  const features = [...s.places.values()].map((pl) => ({
+    type: 'Feature',
+    id: `${id}/${pl.p}`,
+    geometry: pl.geom,
+    properties: {
+      name: pl.name,
+      ...(pl.cat && { category: pl.cat }),
+      ...(pl.kind === 'zone' && { kind: 'zone' }),
+      ...(pl.tags.length && { tags: pl.tags.map((x) => ({ name: x.name, ...(x.color && { color: x.color }), ...(x.icon && { icon: x.icon }) })) }),
+      ...(pl.osm?.startsWith('osm:') && { url: `https://www.openstreetmap.org/${pl.osm.slice(4)}` }),
+      list: id,
+    },
+    // Comments only: no ratings on these pages (0.9.0-beta.48).
+    triangulair: { reviews: [...pl.reviews].filter((r) => r.comment).sort((a, b) => (a.at > b.at ? -1 : 1)).map((r) => ({ name: r.name, comment: r.comment, ...(r.lang && { lang: r.lang }), at: r.at })) },
+  }));
+  const doc = { type: 'FeatureCollection', triangulair: { kind: 'public-lists', lists: [{ id, name: s.name }] }, features };
+  return parseViewerFile(JSON.stringify(doc));
+}
+
+export async function loadCommunity(mapFragment: string, opts: { fetch?: FetchLike } = {}): Promise<CommunityLoad> {
+  // This page mounts nothing of the app: libsodium is readied here.
+  await ready();
+  await communityReady();
+  if (!isMapLinkFragment(mapFragment)) return { kind: 'badLink' };
+  try {
+    const r = await readCommunityByLink(mapFragment, {
+      readAdapter: (location) => new HttpsReadOnlyAdapter({ baseUrl: location, ...(opts.fetch && { fetch: opts.fetch }) }),
+    });
+    return {
+      kind: 'ok',
+      id: r.id,
+      file: communityAsFile(r.id, r.state),
+      location: r.link.location,
+      recent: r.recent.map((e) => ({ place: e.place, name: e.name, action: e.action, ...(e.detail && e.action !== 'review' && { detail: e.detail }), at: e.at })),
+    };
+  } catch (e) {
+    if (e instanceof CommunityError) return e.code === 'gone' ? { kind: 'gone' } : { kind: 'badLink' };
+    if (e instanceof Error && /community link/.test(e.message)) return { kind: 'badLink' };
+    return { kind: 'unreachable' };
+  }
+}

@@ -53,7 +53,7 @@ export {
   readTombstones,
   readDeletedAt,
   readSharing,
-  readRating,
+  LEGACY_RATING,
   readCustomName,
   readCommentLang,
   readCommentTr,

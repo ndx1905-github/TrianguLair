@@ -121,7 +121,7 @@ describe('bulk matching summary', () => {
     const s = await store();
     const tag = s.createTag({ name: 'Food' });
     const list = s.createList({ name: 'Tour', kind: 'manual' });
-    s.putSave({ place: { id: 'local:aaaa0001', name: 'chez lucia', geometry: pt(48.85, 2.35) }, tagIds: [tag], comment: 'Great', status: 'tried', rating: 4 });
+    s.putSave({ place: { id: 'local:aaaa0001', name: 'chez lucia', geometry: pt(48.85, 2.35) }, tagIds: [tag], comment: 'Great', status: 'tried' });
     s.putSave({ place: { id: 'local:aaaa0002', name: 'Spot', geometry: pt(48.86, 2.36) } });
     s.addToList(list, 'local:aaaa0001');
     const places = placesInScope(s.repo, null);
@@ -137,14 +137,14 @@ describe('bulk matching summary', () => {
     const batch = applyLinks(s, choices, 1000);
     expect(batch.links).toEqual([expect.objectContaining({ to: 'osm:node/7', name: 'Chez Lucia' })]);
     const save = s.repo.getMySaveForPlace('osm:node/7')!;
-    expect(save).toMatchObject({ comment: 'Great', status: 'tried', rating: 4, tagIds: [tag] });
+    expect(save).toMatchObject({ comment: 'Great', status: 'tried', tagIds: [tag] });
     expect(s.repo.getPlace('osm:node/7')).toMatchObject({ name: 'Chez Lucia', lat: 48.8501, openingHours: 'Mo-Su 12:00-14:00', osmTags: { cuisine: 'italian' } });
     expect(s.repo.getMySaveForPlace('local:aaaa0001')).toBeNull();
     expect(s.repo.listItems(list)).toEqual([s.saveId('osm:node/7')]);
     expect(s.heads()).not.toEqual(heads);
     // Undo: back to my own point, as it was.
     expect(undoLinks(s, batch)).toBe(1);
-    expect(s.repo.getMySaveForPlace('local:aaaa0001')).toMatchObject({ comment: 'Great', status: 'tried', rating: 4 });
+    expect(s.repo.getMySaveForPlace('local:aaaa0001')).toMatchObject({ comment: 'Great', status: 'tried' });
     expect(s.repo.getPlace('local:aaaa0001')).toMatchObject({ name: 'chez lucia', lat: 48.85 });
     expect(s.repo.listItems(list)).toEqual([s.saveId('local:aaaa0001')]);
     // A place linked meanwhile is skipped.
@@ -193,7 +193,7 @@ describe('unlinking after the fact, and checking the links', () => {
   it('a link remembered on the device: unlinked back to my former point and name, my tags and comment kept; undone', async () => {
     const s = await store();
     const tag = s.createTag({ name: 'Food' });
-    s.putSave({ place: { id: 'local:aaaa0001', name: 'Red Heron Lisbon', geometry: pt(38.7101, -9.1402) }, tagIds: [tag], comment: 'Great', rating: 5 });
+    s.putSave({ place: { id: 'local:aaaa0001', name: 'Red Heron Lisbon', geometry: pt(38.7101, -9.1402) }, tagIds: [tag], comment: 'Great' });
     const from = s.repo.getPlace('local:aaaa0001')!;
     const wrong = { ref: { type: 'node' as const, id: 9 }, name: 'Lisbon Burger', lat: 38.7101, lon: -9.13905, category: 'amenity=fast_food', tags: { name: 'Lisbon Burger', 'addr:city': 'Lisbon' }, similarity: 0.92, distanceM: 100 };
     const batch = applyLinks(s, [{ from, to: wrong }], 1000);
@@ -212,7 +212,7 @@ describe('unlinking after the fact, and checking the links', () => {
     r = forgetLinks(r, ['osm:node/9']);
     expect(r.links).toEqual({});
     expect(s.repo.getPlace('local:aaaa0001')).toMatchObject({ name: 'Red Heron Lisbon', lat: 38.7101, lon: -9.1402, osmType: null });
-    expect(s.repo.getMySaveForPlace('local:aaaa0001')).toMatchObject({ comment: 'Great', rating: 5, tagIds: [tag] });
+    expect(s.repo.getMySaveForPlace('local:aaaa0001')).toMatchObject({ comment: 'Great', tagIds: [tag] });
     expect(s.repo.getMySaveForPlace('osm:node/9')).toBeNull();
     expect(undoUnlinks(s, u)).toBe(1);
     expect(s.repo.getMySaveForPlace('osm:node/9')).toMatchObject({ comment: 'Great' });

@@ -67,7 +67,6 @@ function richStore(): DataStore {
     commentVisibility: 'public',
     status: 'favorite',
     priceLevel: 2,
-    rating: 5,
     commentLang: 'it',
     commentTr: { en: 'Carbonara!\nSecond line, in English' },
   });
@@ -147,7 +146,7 @@ describe('full GeoJSON export and lossless re-import (T-115)', () => {
     expect(doc.triangulair).toMatchObject({ format: 'triangulair-export', version: 1, minor: 6, exported_at: '2026-11-02T00:00:00.000Z' });
     const t = doc.features.find((f) => f.id === 'osm:node/9123456702')!;
     expect(t.geometry).toEqual({ type: 'Point', coordinates: [2.3621507, 48.8591004] });
-    expect(t.properties).toMatchObject({ name: 'Trattoria Da Lucia', osm: 'node/9123456702', osm_url: 'https://www.openstreetmap.org/node/9123456702', tags: ['Pizza', 'Food'], status: 'favorite', price_level: 2, rating: 5, comment_lang: 'it', comment_tr: { en: 'Carbonara!\nSecond line, in English' } });
+    expect(t.properties).toMatchObject({ name: 'Trattoria Da Lucia', osm: 'node/9123456702', osm_url: 'https://www.openstreetmap.org/node/9123456702', tags: ['Pizza', 'Food'], status: 'favorite', price_level: 2, comment_lang: 'it', comment_tr: { en: 'Carbonara!\nSecond line, in English' } });
     // My name for an OSM place: `name` for other tools, the OSM name kept beside it (minor 4).
     expect(doc.features.find((f) => f.id === 'way/412345678' || f.id === 'osm:way/412345678')!.properties).toMatchObject({
       name: 'The map museum',

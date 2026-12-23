@@ -393,7 +393,9 @@ export function parsePublicList(bytes: Uint8Array, owner: string, listId: string
   if (!isObj(doc) || doc.type !== 'FeatureCollection' || !isObj(doc.triangulair)) fail('public file: not a TrianguLair FeatureCollection');
   const meta = (doc as Record<string, unknown>).triangulair as Record<string, unknown>;
   if (meta.kind !== 'public-lists') fail('public file: wrong kind');
-  if (meta.version !== 1) throw new PayloadError('public file: unsupported version', true);
+  // 1: one list's file (or, before 0.9.0-beta.48, every list); 2: the manifest (public-lists.ts),
+  // which carries a list only when it is the author's one public list.
+  if (meta.version !== 1 && meta.version !== 2) throw new PayloadError('public file: unsupported version', true);
   if (meta.owner !== owner) fail('public file: another owner');
   const author = typeof meta.author === 'string' ? str(meta.author, 100, 'author') : undefined;
   if (!Array.isArray(meta.lists) || meta.lists.length > MAX_LISTS_PER_PACK * 4) fail('public file: bad lists');
@@ -421,6 +423,27 @@ export function parsePublicList(bytes: Uint8Array, owner: string, listId: string
   for (let i = 0; i < mine.length; i += 1000) features.push(...parseFeatureArray(mine.slice(i, i + 1000), false));
   def.items = features.map((f) => f.feature.id);
   return { def, ...(author !== undefined && { author }), features };
+}
+
+/**
+ * The index-listed public file of an author: `{ version: 1 }` (an earlier app: every list in it)
+ * or `{ version: 2, files }` (the manifest: the hashes of the per-list files, padded).
+ */
+export function parsePublicManifest(bytes: Uint8Array, owner: string): { version: 1 } | { version: 2; files: Set<string> } {
+  let doc: unknown;
+  try {
+    doc = JSON.parse(dec.decode(bytes));
+  } catch {
+    fail('public file: invalid JSON');
+  }
+  const meta = isObj(doc) && isObj((doc as Record<string, unknown>).triangulair) ? ((doc as Record<string, unknown>).triangulair as Record<string, unknown>) : null;
+  if (!meta || meta.kind !== 'public-lists') fail('public file: not a TrianguLair public file');
+  if (meta!.owner !== owner) fail('public file: another owner');
+  if (meta!.version === 1) return { version: 1 };
+  if (meta!.version !== 2) throw new PayloadError('public file: unsupported version', true);
+  const files = meta!.files;
+  if (!Array.isArray(files) || files.length > 4096 || !files.every((h) => typeof h === 'string' && /^b2b256:[A-Za-z0-9_-]{43}$/.test(h))) fail('public file: bad files');
+  return { version: 2, files: new Set(files as string[]) };
 }
 
 // ------------------------------------------------------------------ links for uMap

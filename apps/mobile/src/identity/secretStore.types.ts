@@ -19,6 +19,7 @@ export interface SecretStore {
  * `sync-keys`: earlier sharing key pairs and vault data keys kept by the sync engine, T-210;
  * `invitations-received`: invitation links I answered, whose key reads the inviter's places until they accept;
  * `pending-invitation`: a link opened before my identity existed, finished after the first launch; T-208;
+ * `pending-community`: a community map link opened with "Contribute" before my identity existed, opened after the first launch;
  * `recovery-copy`: my current sharing key sealed with the phrase-derived key (TLSK mode 2), uploaded by the sync
  * controller to `keys/<owner>.bin` for a restore with the 12 words; T-206; `pending-move`: an identity move under way,
  * finished at the next launch if interrupted, devices review F-08; `db-key`: the local database's SQLCipher key,
@@ -35,6 +36,7 @@ export type SecretKey =
   | 'sync-keys'
   | 'invitations-received'
   | 'pending-invitation'
+  | 'pending-community'
   | 'recovery-copy'
   | 'pending-move'
   | 'hosted-pending'
@@ -51,6 +53,7 @@ export const SECRET_KEYS: readonly SecretKey[] = [
   'sync-keys',
   'invitations-received',
   'pending-invitation',
+  'pending-community',
   'recovery-copy',
   'pending-move',
   'hosted-pending',

@@ -28,8 +28,6 @@ import {
   applyTagSuggestions,
   maybeClosedItems,
   pendingTagSuggestions,
-  ratedCount,
-  ratingsToFill,
   setMaybeClosedSkipped,
   setMergeExisting,
   setDownloadRemotePhotos,
@@ -380,7 +378,6 @@ function ImportScreen() {
                 ['alreadySaved', n.alreadySaved ?? 0],
                 ['unchanged', n.unchanged ?? 0],
                 ['maybeClosed', n.maybeClosed ?? 0],
-                ['ratingsAdded', n.ratingsAdded ?? 0],
                 ['photos', n.photos ?? 0],
                 ['photosSkipped', n.photosSkipped ?? 0],
                 ['remotePhotos', n.remotePhotos ?? 0],
@@ -388,7 +385,7 @@ function ImportScreen() {
                 ['skipped', n.skipped + n.duplicates],
               ] as const
             )
-              .filter(([k, count]) => count > 0 || !['photos', 'photosSkipped', 'remotePhotos', 'remotePhotosFailed', 'alreadySaved', 'unchanged', 'maybeClosed', 'ratingsAdded'].includes(k))
+              .filter(([k, count]) => count > 0 || !['photos', 'photosSkipped', 'remotePhotos', 'remotePhotosFailed', 'alreadySaved', 'unchanged', 'maybeClosed'].includes(k))
               .map(([k, count]) => (
               <Text key={k} style={[k === 'imported' ? styles.big : styles.p, { color: c.text }]} maxFontSizeMultiplier={2} testID={`import-done-${k}`}>
                 {t(`import.done.${k}`, { count })}
@@ -455,10 +452,9 @@ function Preview({
   const warnings = useMemo(() => previewWarnings(plan), [plan]);
   const closed = useMemo(() => maybeClosedItems(plan), [plan]);
   const closedSkipped = closed.length > 0 && closed.every((it) => it.resolution.kind === 'skip');
-  const rated = ratedCount(plan);
   const remote = remotePhotoCount(plan);
   const app = t(plan.format === 'pindrop' ? 'import.app.pindrop' : 'import.app.mapstr');
-  const count = toWrite(plan) + ratingsToFill(plan, repo);
+  const count = toWrite(plan);
   const shown = groups[step.group];
   const confirmPlan = () => onConfirm(plan);
   return (
@@ -476,7 +472,7 @@ function Preview({
       </Text>
       {step.offline ? <Banner tone="warning">{t('import.offline')}</Banner> : null}
       {warnings.map((w) => (
-        <Banner key={w.code} tone={w.code === 'remote-photos' || w.code === 'secret-places' || w.code === 'ratings-out-of-10' ? 'info' : 'warning'} testID={`preview-warning-${w.code}`}>
+        <Banner key={w.code} tone={w.code === 'remote-photos' || w.code === 'secret-places' ? 'info' : 'warning'} testID={`preview-warning-${w.code}`}>
           {t(`import.warning.${w.code}`, { count: w.count, app })}
         </Banner>
       ))}
@@ -518,16 +514,6 @@ function Preview({
             <Pill label={t('import.closure.keep')} selected={!closedSkipped} onPress={() => setStep({ ...step, plan: setMaybeClosedSkipped(plan, false, repo) })} testID="preview-closure-keep" />
             <Pill label={t('import.closure.skip')} selected={closedSkipped} onPress={() => setStep({ ...step, plan: setMaybeClosedSkipped(plan, true, repo) })} testID="preview-closure-skip" />
           </View>
-        </View>
-      ) : null}
-      {rated > 0 ? (
-        <View style={{ gap: 6 }}>
-          <Text style={[styles.p, { color: c.text }]} maxFontSizeMultiplier={2} testID="preview-ratings">
-            ★ {t('import.rating.count', { count: rated })}
-          </Text>
-          <Text style={[styles.small, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
-            {t('import.rating.hint')}
-          </Text>
         </View>
       ) : null}
       <Segmented

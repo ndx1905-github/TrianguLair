@@ -331,6 +331,11 @@ export interface PersonalLinkInfo {
 /** Shared by all my devices (they must publish the same packs and public file). */
 export interface PublishPrefs {
   tagNames: boolean;
+  /**
+   * Public lists whose file shows my name ("Show my first name", per list, off by default; 0.9.0-beta.48).
+   * Older apps drop it when they rewrite the entry: the name then disappears (the safe side).
+   */
+  authorLists?: string[];
   at: number;
 }
 
@@ -367,7 +372,9 @@ export function laterAnchor(a: IndexAnchor | undefined, b: IndexAnchor | undefin
 
 function checkedPrefs(p: unknown, maxAt = Number.MAX_SAFE_INTEGER): PublishPrefs | undefined {
   const x = p as PublishPrefs | undefined;
-  return x && typeof x === 'object' && typeof x.tagNames === 'boolean' && Number.isSafeInteger(x.at) && x.at <= maxAt ? { tagNames: x.tagNames, at: x.at } : undefined;
+  if (!(x && typeof x === 'object' && typeof x.tagNames === 'boolean' && Number.isSafeInteger(x.at) && x.at <= maxAt)) return undefined;
+  const lists = Array.isArray(x.authorLists) ? [...new Set(x.authorLists.filter((id): id is string => typeof id === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(id)))].sort().slice(0, 1000) : [];
+  return { tagNames: x.tagNames, ...(lists.length && { authorLists: lists }), at: x.at };
 }
 
 function withApp(r: VaultRecords, part: AppPart): VaultRecords {
@@ -632,7 +639,27 @@ export class ContactBook {
   setPublicTagNames(on: boolean, now = Date.now()): void {
     const part = appPart(this.r);
     const cur = checkedPrefs(part.publish);
-    this.r = withApp(this.r, { ...part, publish: { tagNames: on, at: Math.max(now, (cur?.at ?? 0) + 1) } });
+    this.r = withApp(this.r, { ...part, publish: { ...cur, tagNames: on, at: Math.max(now, (cur?.at ?? 0) + 1) } });
+  }
+
+  /** The public lists whose file shows my name. */
+  publicAuthorLists(): string[] {
+    return checkedPrefs(appPart(this.r).publish)?.authorLists ?? [];
+  }
+
+  /** Whether this public list's file shows my name (off unless I opted in for this list). */
+  publicAuthorShown(listId: string): boolean {
+    return checkedPrefs(appPart(this.r).publish)?.authorLists?.includes(listId) ?? false;
+  }
+
+  setPublicAuthorShown(listId: string, on: boolean, now = Date.now()): void {
+    const part = appPart(this.r);
+    const cur = checkedPrefs(part.publish);
+    const set = new Set(cur?.authorLists ?? []);
+    if (on) set.add(listId);
+    else set.delete(listId);
+    const authorLists = [...set].sort();
+    this.r = withApp(this.r, { ...part, publish: { tagNames: cur?.tagNames ?? false, ...(authorLists.length && { authorLists }), at: Math.max(now, (cur?.at ?? 0) + 1) } });
   }
 
   /** "Share my Ollama with my friends": the endpoint and token my devices publish, or null. */

@@ -40,6 +40,9 @@ import { CommentText } from '../translation/CommentText';
 import { isPersonalFragment } from '@triangulair/sync';
 import { loadPersonal, type PersonalLoad } from '../viewer/personal';
 import { SuggestPanel } from '../viewer/SuggestPanel';
+import { communityOfPageFragment, isCommunityPageFragment, loadCommunity, type CommunityLoad } from '../viewer/community';
+import { CONTRIBUTE_FLAG } from '../community/contributeFlag';
+import { currentInstallWay } from '../nextcloud/install';
 
 const WEB = Platform.OS === 'web';
 
@@ -138,7 +141,117 @@ function useRawFragment(): string {
 /** `/v#p.…`: a personal link of a link-only list (viewer/personal.ts); anything else: a public file. */
 export default function ViewerRoute() {
   const raw = useRawFragment();
+  if (isCommunityPageFragment(raw)) return <CommunityViewer fragment={communityOfPageFragment(raw) ?? ''} />;
   return isPersonalFragment(raw) ? <PersonalViewer fragment={raw.replace(/^#/, '')} /> : <PublicViewerRoute />;
+}
+
+/**
+ * `/v#c.<map link>`: a community map, read-only, for anyone without the app (viewer/community.ts):
+ * its places with the contributors' comments, its recent changes, and "Contribute", which explains
+ * the three steps (install, identity, recovery kit) before opening the app with the map's link.
+ */
+function CommunityViewer({ fragment }: { fragment: string }) {
+  const c = useUiColors();
+  const { t, locale } = useI18n();
+  const insets = useSafeAreaInsets();
+  const [attempt, setAttempt] = useState(0);
+  const [load, setLoad] = useState<CommunityLoad | null>(null);
+  const [panel, setPanel] = useState<'none' | 'recent' | 'contribute'>('none');
+  useEffect(() => {
+    let cancelled = false;
+    setLoad(null);
+    void loadCommunity(fragment).then((r) => {
+      if (!cancelled) setLoad(r);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [fragment, attempt]);
+  const list = load?.kind === 'ok' ? (load.file.lists[0] ?? null) : null;
+  useWebHead(list?.name ? `${list.name} · TrianguLair` : `${t('viewer.community.title')} · TrianguLair`);
+  const contribute = () => {
+    try {
+      globalThis.sessionStorage?.setItem(CONTRIBUTE_FLAG, '1');
+    } catch {
+      // no session storage: the app opens the map's preview after the first launch anyway
+    }
+    globalThis.location.assign(`${linkOrigin()}/c#${fragment}`);
+  };
+  const date = (iso: string) => {
+    try {
+      return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).format(new Date(iso));
+    } catch {
+      return iso.slice(0, 10);
+    }
+  };
+  return (
+    <View style={[styles.root, { backgroundColor: c.background, paddingTop: insets.top }]} testID="viewer" data-community="1">
+      {!load ? (
+        <Centered>
+          <Text style={{ color: c.textMuted, fontSize: 15 }} maxFontSizeMultiplier={2} testID="viewer-loading">
+            {t('viewer.loading')}
+          </Text>
+        </Centered>
+      ) : load.kind !== 'ok' ? (
+        <Centered>
+          <Banner tone="warning" testID={`viewer-community-${load.kind}`}>
+            {t(`viewer.community.${load.kind}`)}
+          </Banner>
+          {load.kind === 'unreachable' && (
+            <View style={styles.row}>
+              <Button label={t('viewer.retry')} onPress={() => setAttempt((n) => n + 1)} testID="viewer-retry" />
+            </View>
+          )}
+          <GetApp />
+        </Centered>
+      ) : (
+        <Lists
+          file={load.file}
+          list={list}
+          fileUrl={load.location}
+          onPickList={() => undefined}
+          extra={
+            <View style={{ gap: 8 }}>
+              <View style={styles.row}>
+                <Button label={t('viewer.community.contribute')} onPress={() => setPanel(panel === 'contribute' ? 'none' : 'contribute')} testID="viewer-community-contribute" />
+                <Button kind="secondary" label={t('viewer.community.recent')} onPress={() => setPanel(panel === 'recent' ? 'none' : 'recent')} testID="viewer-community-recent" />
+              </View>
+              {panel === 'recent' && (
+                <ScrollView style={{ maxHeight: 220 }} testID="viewer-community-recent-list">
+                  {load.recent.length === 0 ? (
+                    <Text style={{ color: c.textMuted, fontSize: 13 }}>{t('community.screen.recentNone')}</Text>
+                  ) : (
+                    load.recent.map((e, i) => (
+                      <Text key={i} style={{ color: c.text, fontSize: 13, paddingVertical: 2 }} maxFontSizeMultiplier={2}>
+                        {`${date(e.at)} · ${e.place} · ${t(`community.history.${e.action}`, { name: e.name || t('community.member.noName'), detail: e.detail ?? '' })}`}
+                      </Text>
+                    ))
+                  )}
+                </ScrollView>
+              )}
+              {panel === 'contribute' && (
+                <View style={[styles.contribute, { borderColor: c.border, backgroundColor: c.surfaceAlt }]} testID="viewer-community-steps">
+                  <Text style={{ color: c.text, fontSize: 15, fontWeight: '700' }} maxFontSizeMultiplier={2}>
+                    {t('viewer.community.stepsTitle')}
+                  </Text>
+                  <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2} testID="viewer-community-step-install">
+                    {`1. ${t('viewer.community.stepInstall')} ${t(`viewer.community.install.${WEB ? currentInstallWay() : 'installed'}`)}`}
+                  </Text>
+                  <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2}>
+                    {`2. ${t('viewer.community.stepIdentity')}`}
+                  </Text>
+                  <Text style={{ color: c.text, fontSize: 14, fontWeight: '600' }} maxFontSizeMultiplier={2} testID="viewer-community-step-kit">
+                    {`3. ${t('viewer.community.stepKit')}`}
+                  </Text>
+                  <Button label={t('viewer.community.start')} onPress={contribute} testID="viewer-community-start" />
+                </View>
+              )}
+            </View>
+          }
+        />
+      )}
+    </View>
+  );
 }
 
 function PersonalViewer({ fragment }: { fragment: string }) {
@@ -403,7 +516,7 @@ function Lists({ file, list, fileUrl, onPickList, extra }: { file: ViewerFile; l
 
       {file.lists.length === 0 ? (
         <Centered>
-          <Banner testID="viewer-no-lists">{t('viewer.noLists')}</Banner>
+          {file.outdated ? <Banner tone="warning" testID="viewer-outdated">{t('viewer.outdated')}</Banner> : <Banner testID="viewer-no-lists">{t('viewer.noLists')}</Banner>}
         </Centered>
       ) : mode === 'map' ? (
         <View style={styles.root}>
@@ -547,6 +660,14 @@ function PlaceCard({ place, onClose }: { place: ViewerPlace; onClose: () => void
         {place.comment ? (
           <CommentText text={place.comment} lang={place.commentLang} versions={place.commentTr} style={{ color: c.text, fontSize: 15 }} testID="viewer-card-comment" />
         ) : null}
+        {place.reviews?.map((r, i) => (
+          <View key={i} style={{ gap: 2 }} testID="viewer-card-review">
+            <Text style={{ color: c.textMuted, fontSize: 12, fontWeight: '600' }} maxFontSizeMultiplier={2}>
+              {r.name || t('community.member.noName')}
+            </Text>
+            <CommentText text={r.comment} lang={r.lang} style={{ color: c.text, fontSize: 15 }} testID="viewer-card-review-comment" />
+          </View>
+        ))}
         {place.address ? (
           <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2} testID="viewer-card-address">
             {`${t('viewer.address')}: ${place.address}`}
@@ -595,4 +716,5 @@ const styles = StyleSheet.create({
   },
   cardHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  contribute: { gap: 6, padding: 10, borderRadius: 12, borderWidth: 1 },
 });

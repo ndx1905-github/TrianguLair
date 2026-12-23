@@ -6,6 +6,11 @@
  * date: "cut a branch"), restore, exclude, let back in, name moderators; adding a contributor from
  * their request. Its places show on the map like friends' places; "Show only this map" picks it in
  * "Whose places". "What I contribute": my places matching a filter, or by hand (community/Contribution.tsx).
+ *
+ * Only what belongs to the map (0.9.0-beta.48): its places with the contributors' comments (no
+ * ratings), its recent changes, what I contribute, contributing, its link, and moderation for the
+ * creator and moderators; nothing of my own places, filters or lists. Contributing needs the
+ * recovery kit saved first ("without your kit, your contributions are lost if you change devices").
  */
 import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -28,6 +33,9 @@ import { StorageNeededIfMissing, useStorageForSharing } from '../../storage/useS
 import { onlyFriend, setSelection } from '../../sync/friendsSelection';
 import { useSync } from '../../sync/SyncProvider';
 import { useAppState } from '../../state/AppState';
+import { useIdentity } from '../../identity/IdentityProvider';
+import { CommentText } from '../../translation/CommentText';
+import { CommunityPlaceDetails } from '../../components/CommunitySection';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -113,7 +121,7 @@ function CommunityMapScreen() {
   const sync = useSync();
   const ctl = sync.controller();
   const { version } = useData();
-  const params = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{ id: string; p?: string }>();
   const id = typeof params.id === 'string' ? params.id : '';
   const maps = useCommunities();
   const info = maps.find((m) => m.id === id) ?? null;
@@ -156,6 +164,12 @@ function CommunityMapScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [svc, info, id, version, sync.snapshot]);
   const { focusPlace } = useAppState();
+  const identity = useIdentity();
+  // Contributing needs the recovery kit saved first: without it, contributions are lost with the device.
+  const kitPending = identity.state.kind === 'ready' && identity.state.kitPending;
+  const places = useMemo(() => [...(state?.places.values() ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [state]);
+  // Opened on one place ("Open the map" on a place card): that place unfolded.
+  const [openPlace, setOpenPlace] = useState<string | null>(typeof params.p === 'string' ? params.p : null);
   const me = ctl?.owner() ?? '';
   const role = info?.role ?? 'subscriber';
   const authority = role === 'creator' || role === 'moderator';
@@ -178,7 +192,7 @@ function CommunityMapScreen() {
   const shownRequest = myRequest();
 
   const join = async () => {
-    if (!ctl) return;
+    if (!ctl || kitPending) return;
     if (!storage.ensure('community', `/community/${encodeURIComponent(id)}`)) return;
     setBusy(true);
     setFailed(false);
@@ -244,6 +258,58 @@ function CommunityMapScreen() {
       </View>
       {WRITER_ROLES.has(role) && !info.gone && <MyContribution mapId={id} places={state?.places ?? null} />}
 
+      <Section title={t('community.screen.places', { count: places.length })}>
+        <View testID="community-map-places">
+          {places.length === 0 ? (
+            <Muted>{t('community.screen.placesNone')}</Muted>
+          ) : (
+            places.map((pl) => {
+              const comments = pl.reviews.filter((r) => r.comment);
+              const open = openPlace === pl.p;
+              return (
+                <View key={pl.p} style={{ paddingVertical: 6, gap: 4 }} testID="community-map-place">
+                  <Pressable accessibilityRole="button" onPress={() => setOpenPlace(open ? null : pl.p)} testID={`community-map-place-${pl.p}`}>
+                    <Text style={{ color: c.text, fontSize: 15, fontWeight: '600' }} maxFontSizeMultiplier={2}>
+                      {pl.kind === 'zone' ? `◱ ${pl.name}` : pl.name}
+                    </Text>
+                    <Text style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={2}>
+                      {t('community.screen.comments', { count: comments.length })}
+                    </Text>
+                  </Pressable>
+                  {open && (
+                    <View style={{ gap: 6, paddingLeft: 8 }}>
+                      {comments.map((r) => (
+                        <View key={r.member} testID="community-map-review">
+                          <Text style={{ color: c.textMuted, fontSize: 12, fontWeight: '600' }} maxFontSizeMultiplier={2}>
+                            {r.name || t('community.member.noName')}
+                          </Text>
+                          <CommentText text={r.comment!} lang={r.lang} author={id} style={{ color: c.text, fontSize: 14 }} />
+                        </View>
+                      ))}
+                      <CommunityPlaceDetails id={id} p={pl.p} />
+                      {!info.hidden && (
+                        <Button
+                          kind="secondary"
+                          label={t('community.screen.placeOnMap')}
+                          onPress={() => {
+                            const placeId = svc.placeIdOf(id, pl.p);
+                            if (!placeId) return;
+                            setSelection(onlyFriend(id));
+                            focusPlace(placeId);
+                            router.replace('/');
+                          }}
+                          testID="community-map-place-show"
+                        />
+                      )}
+                    </View>
+                  )}
+                </View>
+              );
+            })
+          )}
+        </View>
+      </Section>
+
       <Section title={t('community.screen.recent')}>
         <View testID="community-map-recent">
           {recent.length === 0 ? (
@@ -298,8 +364,15 @@ function CommunityMapScreen() {
           <Card testID="community-map-contribute">
             <Muted>{t('community.screen.contributeLead')}</Muted>
             <StorageNeededIfMissing reason="community" returnTo={`/community/${encodeURIComponent(id)}`} />
+            {kitPending && (
+              <Card testID="community-map-kit">
+                <Strong>{t('community.screen.kitTitle')}</Strong>
+                <Muted>{t('community.screen.kitLead')}</Muted>
+                <Button label={t('community.screen.kitSave')} onPress={() => router.push('/kit')} testID="community-map-kit-save" />
+              </Card>
+            )}
             <Field label={t('community.myPseudo')} value={pseudo ?? profile} onChange={setPseudo} help={t('community.pseudoHelp')} testID="community-map-pseudo" />
-            <Button label={t('community.screen.join')} disabled={busy || !(pseudo ?? profile).trim()} onPress={() => void join()} testID="community-map-join" />
+            <Button label={t('community.screen.join')} disabled={busy || kitPending || !(pseudo ?? profile).trim()} onPress={() => void join()} testID="community-map-join" />
           </Card>
         ) : (
           <Muted testID="community-map-contributing">{info.pseudo ? t('community.screen.contributing', { pseudo: info.pseudo }) : t(`community.role.${role}`)}</Muted>

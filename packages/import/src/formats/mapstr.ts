@@ -10,12 +10,7 @@
  *   - `date`: US style without seconds, `6/17/23 18:36` (month/day/2-digit
  *     year, local time);
  *   - `icon`: Mapstr's category key (`restaurant`…);
- *   - `rating`: often empty; its scale is not documented. It becomes my
- *     rating (1 to 5 stars) by `normalizeRatings`, decided for the whole
- *     file: stars when every rating is at most 5 (decimals rounded), out of
- *     10 when some go above 5 but none above 10 (halved, then rounded;
- *     `ratings-out-of-10` warning); `0` is "not rated"; anything else is
- *     left out and counted (`unreadable-ratings` warning);
+ *   - `rating`: left out (TrianguLair has no star ratings since 0.9.0-beta.48);
  *   - `tags`: tag names separated by `#` (`Bar#Salon de thé / café#Restaurant`);
  *     names hold spaces, accents and `/`, so only `#` separates them. The
  *     first one is the main tag;
@@ -26,7 +21,7 @@
  *   array of `{ name, color }` (`#ff5161`). No date, rating or photos.
  *
  * With the ZIP both are used: position, tag colors, icon and comment from the
- * GeoJSON; date, rating and photos from the CSV. Rows are joined by order when
+ * GeoJSON; date and photos from the CSV. Rows are joined by order when
  * both files have as many places and every name + address agrees, otherwise
  * by normalized name + address. A CSV row with no feature keeps no position
  * (the matching step searches it by name and address); a feature with no row
@@ -46,7 +41,7 @@ import { strFromU8 } from 'fflate';
 
 import { parseCsv, stripBom, type CsvTable } from '../csv.ts';
 import type { ImportedPlace, ParseResult, ParseWarning, SourceTag } from '../model.ts';
-import { normalizeColor, normalizeRatings, str, uniq, validLatLon } from '../util.ts';
+import { normalizeColor, str, uniq, validLatLon } from '../util.ts';
 import { BoundedZip, enforceImportLimit, inspectZip, IMPORT_LIMITS, validateJsonText, type ImportLimits } from '../budgets.ts';
 
 export const MAPSTR_CSV_HEADER = ['date', 'name', 'address', 'icon', 'userComment', 'rating', 'tags', 'photos'] as const;
@@ -231,7 +226,6 @@ interface CsvRow {
   createdAt?: number;
   icon?: string;
   comment?: string;
-  rating?: string;
   tags: string[];
   photos: string[];
 }
@@ -263,7 +257,6 @@ function readCsvRows(text: string, warnings: ParseWarning[], limits: ImportLimit
       ...(createdAt !== undefined && { createdAt }),
       ...(cell('icon') && { icon: cell('icon')! }),
       ...(cell('userComment') && { comment: cell('userComment')! }),
-      ...(cell('rating') && { rating: cell('rating')! }),
       tags: splitMapstrTags(cell('tags')),
       photos: splitPhotos(cell('photos')),
     });
@@ -365,7 +358,6 @@ export function parseMapstr(files: MapstrFiles, limits: ImportLimits = IMPORT_LI
     if (color && !colors.has(k)) colors.set(k, color);
   };
   const places: ImportedPlace[] = [];
-  const rawRatings: (string | undefined)[] = [];
   const build = (c: CsvRow | null, g: GeoRow | null) => {
     enforceImportLimit('records', places.length + 1 + tagOrder.length, limits);
     const key = `m${places.length}`;
@@ -391,7 +383,6 @@ export function parseMapstr(files: MapstrFiles, limits: ImportLimits = IMPORT_LI
       ...(category && { category }),
       ...(c && c.photos.length > 0 && { remotePhotos: c.photos.map((url) => ({ urls: [url], key: url.replace(/[?#].*$/, '') })) }),
     });
-    rawRatings.push(c?.rating);
   };
 
   if (csv && geo) {
@@ -412,12 +403,6 @@ export function parseMapstr(files: MapstrFiles, limits: ImportLimits = IMPORT_LI
     for (const g of geo) build(null, g);
   }
 
-  const { ratings, outOf10, unreadable } = normalizeRatings(rawRatings);
-  ratings.forEach((r, i) => {
-    if (r !== undefined) places[i]!.rating = r;
-  });
-  if (outOf10) warnings.push({ code: 'ratings-out-of-10' });
-  if (unreadable > 0) warnings.push({ code: 'unreadable-ratings', detail: String(unreadable) });
   const unlocated = places.filter((p) => p.lat === undefined).length;
   if (csv && unlocated > 0) warnings.push({ code: 'positions-from-address', detail: String(unlocated) });
   const photos = places.reduce((n, p) => n + (p.remotePhotos?.length ?? 0), 0);

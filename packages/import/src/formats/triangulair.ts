@@ -10,7 +10,7 @@
  * `id` is the place id (`osm:node/1`, `local:…`), the geometry is the saved
  * snapshot's, and the properties hold name, category, OSM reference, tags
  * (names for other tools, ids for re-import), comment and its visibility,
- * status, price, my rating, sharing, dates and my photos' metadata (place,
+ * status, price, sharing, dates and my photos' metadata (place,
  * author, date).
  *
  * With photos, the export is a ZIP archive (`exportArchive`): this GeoJSON as
@@ -33,7 +33,6 @@ import {
   type ListFilter,
   type PlaceGeometry,
   type PriceLevel,
-  type Rating,
   type Repository,
   type SaveStatus,
   type Sharing,
@@ -50,7 +49,8 @@ export const EXPORT_FORMAT = 'triangulair-export';
 export const EXPORT_VERSION = 1;
 /**
  * 1: photos carry their thumbnail, format, date and author, and the archive holds their images.
- * 2: `rating` (my rating, 1 to 5 stars, or null). An earlier version reads such a file without it.
+ * 2: `rating` (a star rating, or null). No longer written since 0.9.0-beta.48 (ratings are gone);
+ *    read and ignored.
  * 3: `comment_lang` and `comment_tr` (the comment's language and my versions of it in other
  *    languages), present only when set. An earlier version reads such a file without them.
  * 4: `custom_name` (my name for an OSM place) with `osm_name`, present only when set; `name` is
@@ -144,8 +144,6 @@ export interface ExportProperties {
   comment_visibility: CommentVisibility;
   status: SaveStatus | null;
   price_level: PriceLevel | null;
-  /** My rating, 1 to 5 stars (minor 2). */
-  rating: Rating | null;
   /** The comment's language, BCP-47 (minor 3, only when known). */
   comment_lang?: string;
   /** My versions of the comment in other languages (minor 3, only when there are some). */
@@ -205,7 +203,6 @@ export function buildExport(source: DataStore | Repository, opts: ExportOptions 
       comment_visibility: s.commentVisibility,
       status: s.status,
       price_level: s.priceLevel,
-      rating: s.rating,
       ...(s.commentLang && { comment_lang: s.commentLang }),
       ...(s.commentTr && Object.keys(s.commentTr).length > 0 && { comment_tr: { ...s.commentTr } }),
       ...(s.customName && { custom_name: s.customName, osm_name: place.name }),
@@ -464,7 +461,6 @@ export function parseTriangulairExport(json: unknown, opts: { images?: Readonly<
       ...(createdAt && { createdAt }),
       ...(p.category && { category: p.category }),
       ...(p.price_level && [1, 2, 3, 4].includes(p.price_level) && { priceLevel: p.price_level }),
-      ...(p.rating && [1, 2, 3, 4, 5].includes(p.rating) && { rating: p.rating }),
       ...(normalizeLangTag(p.comment_lang) && { commentLang: normalizeLangTag(p.comment_lang)! }),
       ...(Object.keys(cleanCommentTr(p.comment_tr)).length > 0 && { commentTr: cleanCommentTr(p.comment_tr) }),
       ...(p.sharing && (p.sharing === 'private' || p.sharing === 'friends') && { sharing: p.sharing }),

@@ -104,8 +104,7 @@ export interface ImportPlan {
   /**
    * Places already in my saves: false (default) leaves them as they are ("already in my places");
    * true adds the file's tags, completes the comment, sets an empty status or price, restores
-   * one from the trash. Either way, a save without a rating gets the file's (a fill-in, never an
-   * overwrite).
+   * one from the trash.
    */
   mergeExisting: boolean;
   /**
@@ -447,23 +446,6 @@ export function setMaybeClosedSkipped(plan: ImportPlan, skip: boolean, repo: Rep
 /** Whether the places already in my saves get the file's tags and comment ("merge"), or are left as they are. */
 export function setMergeExisting(plan: ImportPlan, mergeExisting: boolean): ImportPlan {
   return { ...plan, mergeExisting };
-}
-
-/** Places that will be written with a rating (left-out places and duplicates not counted). */
-export function ratedCount(plan: ImportPlan): number {
-  return plan.items.filter((it) => it.place.rating !== undefined && it.resolution.kind !== 'skip' && !it.duplicateOf).length;
-}
-
-/**
- * Places already in my saves that will only get the file's rating (merge off, the save has no rating
- * yet): the import still has something to write for them.
- */
-export function ratingsToFill(plan: ImportPlan, repo: Repository | null): number {
-  if (plan.mergeExisting || !repo) return 0;
-  return plan.items.filter((it) => {
-    if (it.resolution.kind === 'skip' || it.duplicateOf || !it.existing || it.place.rating === undefined) return false;
-    return repo.getMySaveForPlace(it.existing.placeId)?.rating === null;
-  }).length;
 }
 
 /** Whether the photos the source keeps on its server are downloaded (the preview's choice). */

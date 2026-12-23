@@ -3,22 +3,21 @@
  * form"; docs/SPEC.md "Simple and detailed form").
  *
  * Simple: name, tags, comment, ♥ "Favourite", "⚠ Read first", "Not tested yet", sharing and "Add a photo" are
- * always there; the star rating, price level, status, comment visibility, lists and community
+ * always there; the price level, status, comment visibility, lists and community
  * maps only when they hold something. "More details" on a card shows them all for that place;
  * the detailed form shows them all everywhere. Pure rules here; the setting is per device.
  */
 import { useSyncExternalStore } from 'react';
-import type { CommentVisibility, PriceLevel, Rating, SaveStatus } from '@triangulair/data';
+import type { CommentVisibility, PriceLevel, SaveStatus } from '@triangulair/data';
 
 import { getSetting, setSetting } from '../data/deviceSettings';
 
 export const DETAILED_FORM_KEY = 'form-detailed';
 
 /** Fields that the simple form hides while they are empty. */
-export type OptionalField = 'rating' | 'price' | 'status' | 'commentVisibility' | 'lists' | 'community';
+export type OptionalField = 'price' | 'status' | 'commentVisibility' | 'lists' | 'community';
 
 export interface OptionalValues {
-  rating?: Rating | null;
   priceLevel: PriceLevel | null;
   status: SaveStatus | null;
   commentVisibility: CommentVisibility;
@@ -48,10 +47,9 @@ export const DEFAULT_COMMENT_VISIBILITY: CommentVisibility = 'friends';
  * reading) — nothing to show — so it shows in the detailed form only.
  */
 export function visibleOptionalFields(v: OptionalValues, opts: { detailed: boolean; expanded: boolean }): Set<OptionalField> {
-  const all: OptionalField[] = ['rating', 'price', 'status', 'commentVisibility', 'lists', 'community'];
+  const all: OptionalField[] = ['price', 'status', 'commentVisibility', 'lists', 'community'];
   if (opts.detailed || opts.expanded) return new Set(all);
   const out = new Set<OptionalField>();
-  if (v.rating != null) out.add('rating');
   if (v.priceLevel != null) out.add('price');
   if (v.commentVisibility !== DEFAULT_COMMENT_VISIBILITY) out.add('commentVisibility');
   if (v.inLists) out.add('lists');

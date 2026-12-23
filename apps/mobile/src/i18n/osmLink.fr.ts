@@ -23,7 +23,7 @@ export const osmLinkFr: Messages = {
   'osmLink.netGaveUp': 'Les serveurs d’OpenStreetMap étaient occupés : certains lieux n’ont pas pu être vérifiés. Relancez dans un moment.',
   'osmLink.matchRow': '{mine} → {osm} ({distance})',
   'osmLink.again': 'Tout revérifier',
-  'osmLink.keeps': 'Vos tags, commentaire, statut, note, photos et listes restent ; la position et le nom deviennent ceux d’OpenStreetMap.',
+  'osmLink.keeps': 'Vos tags, commentaire, statut, photos et listes restent ; la position et le nom deviennent ceux d’OpenStreetMap.',
   'osmLink.linked': { one: '{count} lieu relié à OpenStreetMap.', other: '{count} lieux reliés à OpenStreetMap.' },
   'osmLink.undone': { one: 'Annulé : {count} lieu redevient votre point.', other: 'Annulé : {count} lieux redeviennent vos points.' },
   'osmLink.review': 'Revoir les lieux non reliés',
@@ -127,7 +127,7 @@ export const osmLinkFr: Messages = {
   'osmAudit.empty': 'Aucun de vos lieux n’est relié à OpenStreetMap.',
 
   'card.unlink': 'Délier d’OpenStreetMap',
-  'card.unlinkHelp': 'Mauvais lieu ? Votre lieu redevient votre propre point ; ses tags, commentaire, statut, note, photos et listes restent.',
+  'card.unlinkHelp': 'Mauvais lieu ? Votre lieu redevient votre propre point ; ses tags, commentaire, statut, photos et listes restent.',
 
   'osmLink.seeList': 'Voir la liste',
   'osmLink.openListHint': 'Ouvre ces lieux dans la revue',

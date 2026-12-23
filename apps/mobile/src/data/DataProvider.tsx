@@ -117,6 +117,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
         // Items in the trash for more than 30 days leave for good (spec "Editing and deleting"; the launch pass
         // publishes the purge to my other devices).
         purgeExpired(app.store);
+        // Star ratings are gone (0.9.0-beta.48): those of earlier versions leave my document (a synced key
+        // deletion, so my other devices get it too; an older device writing one again is cleaned next time).
+        try {
+          app.store.dropRatings();
+        } catch (e) {
+          console.warn('Could not remove old ratings', e);
+        }
         // Saves whose place cannot be read (no valid geometry): restored from their last known place,
         // else hidden (never deleted) and counted in Sync ("N unreadable places ignored").
         try {

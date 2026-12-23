@@ -23,7 +23,7 @@ export const osmLinkEn: Messages = {
   'osmLink.netGaveUp': 'OpenStreetMap servers were busy: some places could not be checked. Search again in a moment.',
   'osmLink.matchRow': '{mine} → {osm} ({distance})',
   'osmLink.again': 'Re-check everything',
-  'osmLink.keeps': 'Your tags, comment, status, rating, photos and lists stay; the position and the name become the OpenStreetMap ones.',
+  'osmLink.keeps': 'Your tags, comment, status, photos and lists stay; the position and the name become the OpenStreetMap ones.',
   'osmLink.linked': { one: '{count} place linked to OpenStreetMap.', other: '{count} places linked to OpenStreetMap.' },
   'osmLink.undone': { one: 'Undone: {count} place is back to your own point.', other: 'Undone: {count} places are back to your own points.' },
   'osmLink.review': 'Review the places not linked',
@@ -127,7 +127,7 @@ export const osmLinkEn: Messages = {
   'osmAudit.empty': 'None of your places is linked to OpenStreetMap.',
 
   'card.unlink': 'Unlink from OpenStreetMap',
-  'card.unlinkHelp': 'Wrong place? Your place goes back to its own point; its tags, comment, status, rating, photos and lists stay.',
+  'card.unlinkHelp': 'Wrong place? Your place goes back to its own point; its tags, comment, status, photos and lists stay.',
 
   'osmLink.seeList': 'See the list',
   'osmLink.openListHint': 'Opens these places in the review',

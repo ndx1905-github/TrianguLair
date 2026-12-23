@@ -60,22 +60,24 @@ test('whose places: me, a friend, everyone; dots on the pins; remembered', async
   await expect(page.getByTestId('filter-visibility-friendsOnly')).toHaveCount(0);
   await shot(page, 'phone-whose-row.png');
 
-  // Her place: one dot, her name in its label; mine only: no dot; ours: her dot too.
+  // Her place: one dot, her name in its label; mine only: no dot; ours is mine: a clean pin too
+  // (0.9.0-beta.48: my own pins never carry a dot).
   expect(await shown(page, HERS)).toBe(true);
   await expect(pin(page, HERS.id)).toHaveAttribute('data-dots', '1');
   await expect(pin(page, HERS.id)).toHaveAttribute('aria-label', `Le Perchoir, on ${NAME}’s map`);
   expect(await shown(page, MINE)).toBe(true);
   await expect(pin(page, MINE.id)).not.toHaveAttribute('data-dots');
   expect(await shown(page, BOTH)).toBe(true);
-  await expect(pin(page, BOTH.id)).toHaveAttribute('data-dots', '1');
-  await expect(pin(page, BOTH.id).locator('.tl-dots circle')).toHaveCount(1);
+  await expect(pin(page, BOTH.id)).not.toHaveAttribute('data-dots');
 
-  // "Me" off: my own places leave the map, ours stays (it is on Léa's map).
+  // "Me" off: my own places leave the map, ours stays (it is on Léa's map), now with her dot.
   await page.getByTestId('whose-me').click();
   await expect(page.getByTestId('whose-label')).toHaveText(`Only ${NAME}`);
   expect(await shown(page, MINE)).toBe(false);
   expect(await shown(page, HERS)).toBe(true);
   expect(await shown(page, BOTH)).toBe(true);
+  await expect(pin(page, BOTH.id)).toHaveAttribute('data-dots', '1');
+  await expect(pin(page, BOTH.id).locator('.tl-dots circle')).toHaveCount(1);
   // The last one shown cannot be unticked: never an empty map.
   await page.getByTestId(`whose-friend-${NAME}`).click();
   await expect(page.getByTestId(`whose-friend-${NAME}`)).toHaveAttribute('aria-checked', 'true');
@@ -132,10 +134,8 @@ test('the card says whose maps a place is on; a name shows only theirs', async (
   const card = page.getByTestId('place-card');
   await expect(card).toBeVisible();
   await expect(card.getByTestId('card-on-maps')).toContainText('On the maps of:');
-  // Léa's rating, compact, with her name at the top of the card (she wrote no comment there).
-  const rating = card.getByTestId('card-friend-rating');
-  await expect(rating).toHaveText('★ 4');
-  await expect(rating).toHaveAccessibleName('4 stars');
+  // No star ratings on cards any more (0.9.0-beta.48).
+  await expect(card.getByTestId('card-friend-rating')).toHaveCount(0);
   await expect(card.getByTestId(`card-on-map-${NAME}`)).toHaveAccessibleName(`Show only ${NAME}’s places`);
   if (SHOTS) {
     await card.getByTestId('card-friends-toggle').click();

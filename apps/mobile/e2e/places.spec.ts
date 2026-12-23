@@ -71,28 +71,17 @@ test('add a place from the nearby list, find it in the list, edit, trash and und
   await page2.getByTestId('favorite-toggle').click();
   await expect(page2.getByTestId('favorite-toggle')).toHaveAttribute('aria-checked', 'true');
   await expect(page2.getByTestId('not-tested-toggle')).toHaveAttribute('aria-checked', 'false');
-  // No rating yet: hidden in the simple form until "More details".
-  await expect(page2.getByTestId('rating')).toHaveCount(0);
+  // No star rating, even after "More details" (removed in 0.9.0-beta.48).
   await page2.getByTestId('more-details').click();
-  // My rating: five stars; the same star again removes it.
-  const stars = page2.getByTestId('rating');
-  const star = (n: number) => stars.getByRole('radio', { name: n === 1 ? '1 star' : `${n} stars`, exact: true });
-  await expect(stars.getByRole('radio')).toHaveCount(5);
-  await star(4).click();
-  await expect(star(4)).toBeChecked();
-  await star(4).click();
-  await expect(star(4)).not.toBeChecked();
-  for (let n = 1; n <= 5; n++) await expect(star(n)).not.toBeChecked();
-  await star(3).click();
-  await expect(star(3)).toBeChecked();
+  await expect(page2.getByTestId('rating')).toHaveCount(0);
   await page.getByTestId('card-close').filter({ visible: true }).click();
   await expect(page.getByTestId('place-card').filter({ visible: true })).toHaveCount(0);
 
   // Move to trash, then undo.
   const card2 = await openCardBySearch(page, NAME, 'cider', null);
-  // Read mode: my status and rating on one line.
+  // Read mode: my status on one line, no stars.
   await expect(card2.getByTestId('card-summary')).toContainText('Favorite');
-  await expect(card2.getByTestId('card-my-rating')).toContainText('3');
+  await expect(card2.getByTestId('card-my-rating')).toHaveCount(0);
   await manageCard(card2);
   await card2.getByTestId('delete').click();
   await card2.getByTestId('confirm-delete').click();
@@ -107,7 +96,6 @@ test('add a place from the nearby list, find it in the list, edit, trash and und
   await page.reload();
   const card3 = await openCardBySearch(page, NAME, 'cider');
   await expect(card3.getByTestId('card-summary')).toContainText('Favorite');
-  await expect(card3.getByTestId('card-my-rating')).toContainText('3');
 });
 
 test('a place of mine that may no longer exist shows up in What\'s new; its card asks', async ({ page }) => {

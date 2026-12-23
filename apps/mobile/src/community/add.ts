@@ -1,8 +1,8 @@
 /**
  * Adding a place "In the map …" (spec "Community maps"): what the add screen's form becomes in the
  * community map (pure, unit-tested). My tags go with it by name, colour, icon and parent name (the
- * map's tags are names: each reader maps them to their own tags like a friend's); my comment and
- * rating become my review in the map; status, price, visibility and sharing are mine only and stay
+ * map's tags are names: each reader maps them to their own tags like a friend's); my comment
+ * becomes my review in the map; status, price, visibility and sharing are mine only and stay
  * out.
  */
 import type { NewPlaceInput } from '@triangulair/sync';
@@ -27,6 +27,6 @@ export function communityPlaceInput(c: Candidate, form: SaveForm, tags: readonly
     ...(c.osmCategory && { category: c.osmCategory }),
     ...(osm && { osm }),
     tags: communityTags(form.tagIds, tags),
-    ...((comment || form.rating) && { review: { ...(comment && { comment }), ...(lang && { lang }), ...(form.rating && { rating: form.rating }) } }),
+    ...(comment && { review: { comment, ...(lang && { lang }) } }),
   };
 }

@@ -275,7 +275,7 @@ function AddScreen() {
     const svc = ctl?.communityService();
     if (!svc || !form) return;
     const comment = form.comment.trim();
-    if (comment || form.rating) ctl!.communityEdit((c) => c.review(map, d.p, { comment, rating: form.rating }));
+    if (comment) ctl!.communityEdit((c) => c.review(map, d.p, { comment }));
     leaveTo(svc.placeIdOf(map, d.p));
   };
   const save = () => {

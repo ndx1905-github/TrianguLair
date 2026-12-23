@@ -5,6 +5,7 @@
 import { communityPrefix, invitePrefix, linkName, listPrefix, returnPrefix, withName } from '../contacts/links';
 import { classifyLink, type ClassifiedLink } from './classify';
 import type { OpenNotice } from './notice';
+import { isMapLinkFragment } from '../viewer/community';
 
 /** Where my identity is: none yet (first launch), made but the first launch is not over, or ready. */
 export type Setup = { kind: 'none' } | { kind: 'onboarding'; step: string } | { kind: 'ready' };
@@ -20,6 +21,10 @@ export type OpenPlan =
   | { do: 'device-request'; text: string }
   /** Show the public page of this file. */
   | { do: 'viewer'; fileUrl: string }
+  /** Web, no identity yet: the community map's public, read-only page (`/v#c.…`). */
+  | { do: 'community-page'; fragment: string }
+  /** First launch to contribute to a community map: keep its link in the secret store, then open `href`. */
+  | { do: 'keep-community'; link: string; href: string }
   | { do: 'notice'; notice: OpenNotice };
 
 /** The canonical link at this device's address (the crypto package reads the fragment). */
@@ -28,7 +33,14 @@ export function canonicalLink(c: Extract<ClassifiedLink, { fragment: string }>):
   return prefix + c.fragment;
 }
 
-export function planOpen(text: string, setup: Setup): OpenPlan {
+export interface PlanOptions {
+  /** A browser tab (the public page of a community map is a web page). */
+  web?: boolean;
+  /** "Contribute" was chosen on the community map's public page (community/contributeFlag.ts). */
+  contribute?: boolean;
+}
+
+export function planOpen(text: string, setup: Setup, o: PlanOptions = {}): OpenPlan {
   const c = classifyLink(text);
   if (!c) return { do: 'notice', notice: { kind: 'no-link' } };
   const ready = setup.kind === 'ready';
@@ -50,7 +62,14 @@ export function planOpen(text: string, setup: Setup): OpenPlan {
       return ready ? { do: 'go', href: '/lists/follow', pending: canonicalLink(c) } : setupFirst();
     case 'community':
       // A map link shows its preview after a tap; a join request opens on the creator's screen.
-      return ready ? { do: 'go', href: '/community/open', pending: canonicalLink(c) } : setupFirst();
+      if (ready) return { do: 'go', href: '/community/open', pending: canonicalLink(c) };
+      // Without an identity (0.9.0-beta.48): a map link opens its public page in a browser, or, to
+      // contribute, starts the first launch with the link kept for afterwards.
+      if (isMapLinkFragment(c.fragment)) {
+        if (o.contribute) return { do: 'keep-community', link: canonicalLink(c), href: setup.kind === 'onboarding' ? `/welcome/${setup.step}` : '/welcome' };
+        if (o.web) return { do: 'community-page', fragment: c.fragment };
+      }
+      return setupFirst();
     case 'device':
       // Only a device without an identity can join; this one already has it.
       return setup.kind === 'none' ? { do: 'go', href: '/welcome/device?way=link', pending: c.text } : { do: 'notice', notice: { kind: 'device-here' } };

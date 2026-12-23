@@ -7,7 +7,12 @@
  * Anna creates a map and adds a place to it from the add screen ("In the map …"); Ben opens the
  * map's link, follows it and sees the place like a friend's (her comment on the card, the
  * community mark on the pin); he asks to contribute, Anna opens his request (he is added), Ben
- * leaves his review on the place and Anna sees it on her card, under his pseudonym.
+ * leaves his review on the place (from the map's screen, after saving his recovery kit, which
+ * contributing requires) and Anna sees it on her card, under his pseudonym.
+ *
+ * Without an account: the map's link opens its public, read-only page (`/v#c.…`) with its places
+ * and their comments; "Contribute" explains the three steps (install, identity, recovery kit) and
+ * starts the app's first launch with the map kept for afterwards.
  *
  * Community maps are made like lists: from the places the filters show (the list editor's output
  * "Community map"), the places copied once. "What I contribute" on the map's screen: by hand, or my
@@ -15,7 +20,7 @@
  */
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { autostart, expect, jump, openCardBySearch, preparePage, test } from './helpers';
+import { autostart, expect, jump, openCardBySearch, preparePage, saveKitQuick, test } from './helpers';
 import { startMiniDav, type MiniDav } from './minidav';
 
 const FRIENDS = 'https://friends.triangulair.test';
@@ -112,6 +117,34 @@ test('community map: create, add a place, follow by link, join, review', async (
   await settle(a);
   await syncNow(anna);
 
+  // Someone without the app or an account opens the link: the map's public, read-only page.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-US', timezoneId: 'Europe/Paris' });
+    const s = await ctx.newPage();
+    await preparePage(s);
+    await s.route(`${FRIENDS}/**`, async (route) => {
+      const r = await route.fetch({ url: route.request().url().replace(FRIENDS, dav!.url), headers: {} });
+      await route.fulfill({ response: r });
+    });
+    await s.goto(`/c#${link.split('#')[1]!}`);
+    await s.waitForURL(/\/v#c\./, { timeout: 30_000 });
+    await expect(s.getByTestId('viewer-list-name')).toHaveText(MAP, { timeout: 60_000 });
+    // Its place, and Anna's comment on a tap (under her pseudonym).
+    await s.getByTestId('viewer-mode').getByText('List', { exact: true }).click();
+    await s.getByTestId('viewer-place-list').getByText(PLACE).click();
+    await expect(s.getByTestId('viewer-card-review')).toContainText('Anna');
+    await expect(s.getByTestId('viewer-card-review-comment')).toHaveText('The cider on the terrace.');
+    // Nothing was created in this browser.
+    expect(await s.evaluate(() => Object.keys(localStorage).filter((k) => /identity|onboarding|profile/.test(k)))).toEqual([]);
+    // "Contribute": install, identity, and the recovery kit, explained; then the app's first launch.
+    await s.getByTestId('viewer-community-contribute').click();
+    await expect(s.getByTestId('viewer-community-step-kit')).toContainText('Without your kit, your contributions will be lost if you change devices.');
+    await s.getByTestId('viewer-community-start').click();
+    await s.waitForURL(/\/welcome/, { timeout: 30_000 });
+    expect(new URL(s.url()).hash).toBe('');
+    await ctx.close();
+  }
+
   // Ben opens the link: a tap for the preview, then follows the map.
   await b.goto(`${autostart('/c')}#${link.split('#')[1]!}`);
   await b.getByTestId('community-show-preview').click();
@@ -134,17 +167,24 @@ test('community map: create, add a place, follow by link, join, review', async (
   await expect(card.getByTestId('card-friend-comment-top').first()).toContainText(`Map “${MAP}”`);
   const hers = card.getByTestId('card-friend-comment-top').filter({ hasText: 'The cider on the terrace.' });
   await expect(hers.getByTestId('card-friend-comment-label')).toContainText(`Anna · ${MAP}`);
+  // On the main map's card, only one line about the map (its tags and history are on its screen).
   await expect(card.getByTestId('card-community-title')).toContainText(MAP);
-  await card.getByTestId('card-community-history-toggle').click();
-  await expect(card.getByTestId('card-community-history-entry').first()).toContainText('Anna added it');
+  await expect(card.getByTestId('card-community-history-toggle')).toHaveCount(0);
+  await expect(card.getByTestId('card-friend-rating')).toHaveCount(0);
   // The pin carries the map's mark.
   await b.goto(autostart('/'));
   await expect(b.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
   await jump(b, 48.8594, 2.3624, 16);
   await expect(b.locator('[data-pin-id][data-community="1"]').first()).toBeAttached({ timeout: 30_000 });
 
-  // Ben asks to contribute; Anna opens his request and adds him.
+  // Ben asks to contribute: first his recovery kit (mandatory), then the request; Anna adds him.
   await b.goto(autostart(benMapPath));
+  await b.getByTestId('community-map-pseudo').fill('Ben');
+  await expect(b.getByTestId('community-map-kit')).toContainText('your contributions will be lost if you change devices');
+  await expect(b.getByTestId('community-map-join')).toBeDisabled();
+  await saveKitQuick(b);
+  await b.goto(autostart(benMapPath));
+  await expect(b.getByTestId('community-map-kit')).toHaveCount(0);
   await b.getByTestId('community-map-pseudo').fill('Ben');
   await b.getByTestId('community-map-join').click();
   await expect(b.getByTestId('community-map-request')).toBeVisible({ timeout: 60_000 });
@@ -153,10 +193,16 @@ test('community map: create, add a place, follow by link, join, review', async (
   await expect(a.getByTestId('community-join-accepted')).toBeVisible({ timeout: 60_000 });
   await settle(a);
 
-  // Ben leaves his review on the place; it goes out with his next pass.
+  // Ben leaves his review on the place, from the map's screen ("Open the map" on its card).
   card = await openCard(b, PLACE);
-  await card.getByTestId('card-community-comment').fill('Great for breakfast too.');
-  await card.getByTestId('card-community-save-review').click();
+  await card.getByTestId('card-community-open').click();
+  const details = b.getByTestId('community-place-details');
+  await expect(details).toBeVisible({ timeout: 30_000 });
+  await details.getByTestId('card-community-history-toggle').click();
+  await expect(details.getByTestId('card-community-history-entry').first()).toContainText('Anna added it');
+  await expect(details.getByTestId('card-community-rating')).toHaveCount(0);
+  await details.getByTestId('card-community-comment').fill('Great for breakfast too.');
+  await details.getByTestId('card-community-save-review').click();
   await settle(b);
   await syncNow(ben);
 

@@ -79,7 +79,7 @@ describe('revert of the "Lire commentaire" migration', () => {
     s.updateSave('local:rev0000f', { warning: false });
     s.updateSave('local:rev0000f', { warning: true });
     s.updateSave('local:rev0000c', { warning: true });
-    s.updateSave('local:rev0000d', { rating: 4 });
+    s.updateSave('local:rev0000d', { priceLevel: 2 });
     s.close();
     // Next start (the document read back from SQLite: the history is kept).
     const again = DataStore.open({ driver: new NodeSqliteDriver(file), meId: ME, actor: hexActor(1), newId: seqIds('x'), now: fakeClock(SINCE + 50_000_000).now });

@@ -23,6 +23,11 @@
  * code: the page shows text only. Another GeoJSON FeatureCollection (not written by TrianguLair)
  * is shown as one list of its features with a name.
  *
+ * Since 0.9.0-beta.48 each public list has its own file (the same shape, one list, no author name
+ * unless the author switched it on for that list), and `public/lists.geojson` is a manifest
+ * (`"version":2`, the hashes of the per-list files in `files`): it carries a list only when the
+ * author has one public list; otherwise the page says that the link is out of date (`outdated`).
+ *
  * Pure, unit-tested.
  */
 import { assertValidGeometry, cleanCommentTr, normalizeLangTag, representativePoint, type PlaceGeometry } from '@triangulair/data';
@@ -59,8 +64,10 @@ export interface ViewerPlace {
   geometry: PlaceGeometry;
   lat: number;
   lon: number;
-  /** The author's public comment. */
+  /** The author's public comment (never a friends-only or "Only me" one: the file has none). */
   comment?: string;
+  /** Contributors' reviews (a community map's public page: their pseudonym, comment, date), newest first. */
+  reviews?: ViewerReview[];
   /** Its language (BCP-47), when the file says. */
   commentLang?: string;
   /** The author's versions of the comment in other languages. */
@@ -76,6 +83,14 @@ export interface ViewerPlace {
   hours?: string;
   /** The place's page on openstreetmap.org. */
   osmUrl?: string;
+}
+
+export interface ViewerReview {
+  name: string;
+  comment: string;
+  lang?: string;
+  /** ISO date. */
+  at: string;
 }
 
 export interface ViewerList {
@@ -96,6 +111,11 @@ export interface ViewerFile {
   lists: ViewerList[];
   /** Features left out because they could not be read. */
   skipped: number;
+  /**
+   * The author's index-listed manifest (0.9.0-beta.48: one file per list) without a list: a link of
+   * an earlier version, which names no list, to someone with several public lists.
+   */
+  outdated?: boolean;
 }
 
 export type ViewerFileProblem = 'tooLarge' | 'notJson' | 'notGeojson';
@@ -186,6 +206,21 @@ function place(f: Record<string, unknown>, fallbackId: string): ViewerPlace | nu
     }
     if (Object.keys(tr).length) p.commentTr = tr;
   }
+  // Contributors' reviews (a community map's page, viewer/community.ts): a foreign member, text only.
+  const extraAll = isObj(f.triangulair) ? f.triangulair : {};
+  if (Array.isArray(extraAll.reviews)) {
+    const reviews: ViewerReview[] = [];
+    for (const r of extraAll.reviews.slice(0, 200)) {
+      if (!isObj(r)) continue;
+      const comment = text(r.comment, 5000, true);
+      if (!comment) continue;
+      const review: ViewerReview = { name: text(r.name, 60) ?? '', comment, at: typeof r.at === 'string' && ISO_DAY_RE.test(r.at) ? r.at.slice(0, 30) : '' };
+      const lang = normalizeLangTag(r.lang);
+      if (lang) review.lang = lang;
+      reviews.push(review);
+    }
+    if (reviews.length) p.reviews = reviews;
+  }
   const umap = isObj(props._umap_options) ? props._umap_options : null;
   if (umap && typeof umap.color === 'string' && COLOR_RE.test(umap.color)) p.color = umap.color.toUpperCase();
   if (props.status === 'to_try' || props.status === 'tried' || props.status === 'favorite') p.status = props.status;
@@ -214,6 +249,7 @@ export function parseViewerFile(body: string): ViewerFile {
   const out: ViewerFile = { triangulair: !!meta, lists: [], skipped: 0 };
   const author = meta ? text(meta.author, 100) : undefined;
   if (author) out.author = author;
+  if (meta && meta.version === 2 && Array.isArray(meta.files) && doc.features.length === 0 && !(Array.isArray(meta.lists) && meta.lists.length)) out.outdated = true;
 
   const byId = new Map<string, ViewerList>();
   const seen = new Map<string, Set<string>>();

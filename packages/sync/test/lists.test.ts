@@ -327,7 +327,7 @@ describe('public lists', () => {
     const ben = addDevice(w, makeUser(w, 'ben'));
     const s = a.store;
     const tag = s.createTag({ name: 'Brunch', color: '#16A34A' });
-    s.putSave({ place: point(1, 'Open'), comment: 'public note', commentVisibility: 'public', rating: 4 });
+    s.putSave({ place: point(1, 'Open'), comment: 'public note', commentVisibility: 'public' });
     s.putSave({ place: point(2, 'Friends note'), comment: 'friends only' });
     s.putSave({ place: point(3, 'Private'), sharing: 'private' });
     s.putSave({ place: { id: 'local:marketzone1', name: 'Market zone', category: null, kind: 'zone', geometry: { type: 'Polygon', coordinates: [[[2.34, 48.85], [2.35, 48.85], [2.35, 48.86], [2.34, 48.85]]] } } });
@@ -346,11 +346,13 @@ describe('public lists', () => {
       expect(typeof f.properties.name).toBe('string');
       expect(f.properties.list).toBe(list);
       expect(f.properties.list_name).toBe('Brunch spots');
-      expect(f.properties.rating).toBeUndefined(); // ratings go to friends only
     }
     expect(geo.attribution).toBe('Contains data © OpenStreetMap contributors, available under the Open Database License (ODbL) 1.0');
     expect(geo.license).toEqual({ name: 'ODbL-1.0', url: 'https://opendatacommons.org/licenses/odbl/1-0/' });
-    expect(geo.triangulair).toMatchObject({ kind: 'public-lists', owner: a.user.owner, author: 'Anna', lists: [{ id: list, name: 'Brunch spots', description: 'Weekends', count: 3 }] });
+    // One public list: the manifest carries it (links of earlier versions), never my name.
+    expect(geo.triangulair).toMatchObject({ kind: 'public-lists', version: 2, owner: a.user.owner, lists: [{ id: list, name: 'Brunch spots', description: 'Weekends', count: 3 }] });
+    expect(geo.triangulair.author).toBeUndefined();
+    expect(new TextDecoder().decode(bytes)).not.toContain('Anna');
     const open = geo.features.find((f: { properties: { name: string } }) => f.properties.name === 'Open');
     expect(open.properties).toMatchObject({ description: 'public note', url: 'https://www.openstreetmap.org/node/1', _umap_options: { color: '#16A34A', iconClass: 'Drop' } });
     const z = geo.features.find((f: { properties: { name: string } }) => f.properties.name === 'Market zone');
@@ -360,10 +362,11 @@ describe('public lists', () => {
     // Followed by its public link (no key at all).
     const link = listLinkFragment({ kind: 'public', owner: a.user.owner, location: a.user.location, listId: list });
     const p = await ben.engine.previewList(link);
-    expect(p).toMatchObject({ kind: 'public', name: 'Brunch spots', author: 'Anna', count: 3 });
+    expect(p).toMatchObject({ kind: 'public', name: 'Brunch spots', count: 3 });
+    expect(p.author).toBeUndefined();
     await ben.engine.followList(link);
     const id = followIdOf(parseListLinkFragment(link));
-    expect(friendSaves(ben, id).get('osm:node/1')).toEqual({ comment: 'public note', status: null, rating: null });
+    expect(friendSaves(ben, id).get('osm:node/1')).toEqual({ comment: 'public note', status: null });
     s.deleteList(list);
     await a.engine.sync();
     expect((await ben.engine.sync()).lists![0]).toMatchObject({ status: 'gone', gone: 'deleted' });

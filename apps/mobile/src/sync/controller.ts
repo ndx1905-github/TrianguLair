@@ -77,7 +77,7 @@ import {
   listSecretOf,
   readOwnItems,
   newListKey,
-  publicListsUrl,
+  publicListUrl,
   SqliteMediaCache,
   type MediaCache,
   type Photos,
@@ -1115,12 +1115,29 @@ export class SyncController implements StorageMoveHooks {
     return listLinkFragment({ kind: 'link', owner, location, secret });
   }
 
-  /** The fragment of a public list's link (followed in the app), and its file for uMap. */
+  /**
+   * The fragment of a public list's link (followed in the app), and the list's own file (its public
+   * page and uMap): one file per list, so a link shows that list only (0.9.0-beta.48).
+   */
   publicList(listId: string): { fragment: string; file: string } | null {
     const owner = this.owner();
     const location = this.readAddress();
     if (!owner || !location) return null;
-    return { fragment: listLinkFragment({ kind: 'public', owner, location, listId }), file: publicListsUrl(location) };
+    return { fragment: listLinkFragment({ kind: 'public', owner, location, listId }), file: publicListUrl(location, owner, listId) };
+  }
+
+  /** Whether this public list's file shows my name ("Show my first name", off by default). */
+  publicAuthorShown(listId: string): boolean {
+    return this.engine && !this.wiped ? this.engine.book.publicAuthorShown(listId) : false;
+  }
+
+  /** "Show my first name" on one public list, then publishes (best effort). */
+  setPublicAuthorShown(listId: string, on: boolean): Promise<void> {
+    return this.exclusive(async () => {
+      const engine = await this.engineReady();
+      engine.setPublicAuthorShown(listId, on);
+      this.d.onChange();
+    }).then(() => this.publishNow().catch(() => this.localChange()));
   }
 
   /** Publishes now (vault, packs, index), without reading friends; throws when my storage failed. */

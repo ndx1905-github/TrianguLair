@@ -26,7 +26,7 @@ test('simple form: the essentials, "More details", "Not tested yet" on the card,
   const card = await openRow(page, MUSEUM);
   await expect(card.getByTestId('card-not-tested')).toHaveText('Not tested yet');
   await manageCard(card);
-  // Always there: tags, ♥, "Not tested yet", comment, sharing. Empty rating, price and status: hidden.
+  // Always there: tags, ♥, "Not tested yet", comment, sharing. Empty price and status: hidden; no star rating at all.
   await expect(card.getByTestId('favorite-toggle')).toHaveAttribute('aria-checked', 'false');
   await expect(card.getByTestId('not-tested-toggle')).toHaveAttribute('aria-checked', 'true');
   await expect(card.getByTestId('comment')).toBeVisible();
@@ -35,7 +35,7 @@ test('simple form: the essentials, "More details", "Not tested yet" on the card,
   await expect(card.getByTestId('price')).toHaveCount(0);
   await expect(card.getByTestId('status')).toHaveCount(0);
   await card.getByTestId('more-details').click();
-  await expect(card.getByTestId('rating')).toBeVisible();
+  await expect(card.getByTestId('rating')).toHaveCount(0);
   await expect(card.getByTestId('price')).toBeVisible();
   await expect(card.getByTestId('status')).toBeVisible();
   await expect(card.getByTestId('more-details')).toHaveCount(0);

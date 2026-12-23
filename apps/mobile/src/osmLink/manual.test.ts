@@ -178,7 +178,7 @@ describe('linking by hand', () => {
   it('links my place, keeps my tags, comment, rating and my name; remembered as made by hand; unlink back to my point', async () => {
     const s = await store();
     const tag = s.createTag({ name: 'Bars', color: '#E53935' });
-    s.putSave({ place: { id: 'local:baaa0010', name: 'BAR 10 Odéon', geometry: pt(AT.lat, AT.lon) }, tagIds: [tag], comment: 'Nice terrace', status: 'tried', rating: 4 });
+    s.putSave({ place: { id: 'local:baaa0010', name: 'BAR 10 Odéon', geometry: pt(AT.lat, AT.lon) }, tagIds: [tag], comment: 'Nice terrace', status: 'tried' });
     const from = s.repo.getPlace('local:baaa0010')!;
     const place = from;
     const pick = pickOf(place, candidate(2, 'Le 10', 0.0004, { tags: { name: 'Le 10', amenity: 'bar', opening_hours: 'Mo-Su 18:00-02:00' } }))!;
@@ -186,7 +186,7 @@ describe('linking by hand', () => {
     expect(to).toBe('osm:node/2');
     const linked = s.repo.getPlace(to)!;
     expect(linked).toMatchObject({ name: 'Le 10', myName: 'BAR 10 Odéon', lat: AT.lat + 0.0004, openingHours: 'Mo-Su 18:00-02:00' });
-    expect(s.repo.getMySaveForPlace(to)).toMatchObject({ comment: 'Nice terrace', status: 'tried', rating: 4, customName: 'BAR 10 Odéon' });
+    expect(s.repo.getMySaveForPlace(to)).toMatchObject({ comment: 'Nice terrace', status: 'tried', customName: 'BAR 10 Odéon' });
     expect(s.repo.getMySaveForPlace('local:baaa0010')).toBeNull();
 
     // Remembered: my place before the link, made by hand, kept; it survives the device value's round trip.

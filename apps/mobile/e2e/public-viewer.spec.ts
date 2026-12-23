@@ -169,3 +169,37 @@ test('an incomplete link says so', async ({ page }) => {
   await page.goto(`/v#${Buffer.from('javascript:alert(1)').toString('base64url')}`);
   await expect(page.getByTestId('viewer-bad-link')).toBeVisible();
 });
+
+/** The file of one list as 0.9.0-beta.48 publishes it: that list only, no name (fixture's L1). */
+function oneListFile(): string {
+  const doc = JSON.parse(BODY) as { triangulair: { author?: string; lists: { id: string }[] }; features: { properties: { list: string } }[] };
+  delete doc.triangulair.author;
+  doc.triangulair.lists = doc.triangulair.lists.filter((l) => l.id === 'L1brunch00000000');
+  doc.features = doc.features.filter((f) => f.properties.list === 'L1brunch00000000');
+  return JSON.stringify(doc);
+}
+
+test('a public list’s own link: that list only, no owner name; tapping a place shows its comment', async ({ page }) => {
+  const file = 'https://cloud.example.org/public.php/dav/files/AbCdEf123/public/2O9WImpZQEJK3rt_LX_i6mHacHYtfTukZBxk3jb7xaI.geojson';
+  await storage(page, { body: oneListFile() });
+  await page.goto(pageUrl(file));
+  await expect(page.getByTestId('viewer-list-name')).toHaveText('Brunch', { timeout: 30_000 });
+  // No name anywhere: the header, the page title, the page's text.
+  await expect(page.getByTestId('viewer-meta')).toHaveText('3 places · Updated October 20, 2026');
+  await expect(page).toHaveTitle('Brunch · TrianguLair');
+  await expect(page.locator('body')).not.toContainText('Anna');
+  // No other list: no switcher, no "Bookshops".
+  await expect(page.getByTestId('viewer-lists')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('Bookshops');
+  // The comment of a place, on a tap.
+  await page.locator('[data-pin-id="osm:node/1001"]').click();
+  await expect(page.getByTestId('viewer-card-comment')).toHaveText('Great pancakes, go early.');
+});
+
+test('an old link to the folder’s file, for someone with several public lists: out of date, no list shown', async ({ page }) => {
+  const manifest = JSON.stringify({ type: 'FeatureCollection', triangulair: { kind: 'public-lists', version: 2, owner: 'x', files: ['b2b256:' + 'A'.repeat(43), 'b2b256:' + 'B'.repeat(43), 'b2b256:' + 'C'.repeat(43), 'b2b256:' + 'D'.repeat(43)], lists: [] }, features: [] });
+  await storage(page, { body: manifest });
+  await page.goto(pageUrl());
+  await expect(page.getByTestId('viewer-outdated')).toContainText('does not say which list', { timeout: 30_000 });
+  await expect(page.getByTestId('viewer-lists')).toHaveCount(0);
+});

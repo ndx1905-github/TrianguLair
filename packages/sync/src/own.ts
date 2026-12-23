@@ -83,7 +83,7 @@ import { desiredListPacks, type DesiredListPack } from './list-packs.ts';
 import { desiredSuggestionPacks } from './tr-suggestions.ts';
 import type { DesiredCommunityPack } from './community/service.ts';
 import { isTombstone, listsReady, parseLists } from './lists.ts';
-import { PUBLIC_LISTS_NAME, buildPublicLists } from './public-lists.ts';
+import { PUBLIC_LISTS_NAME, buildPublicFiles } from './public-lists.ts';
 import type { SyncStateStore } from './state.ts';
 import { b64, bytesEqual, mapLimit, randomLogicalId, unb64, LimitError } from './util.ts';
 
@@ -128,7 +128,7 @@ export type SpaceKind = Exclude<keyof SpaceUsed, 'total' | 'files'>;
 
 function spaceKind(path: string, byFile: ReadonlyMap<string, string>, cache: Record<string, PackInfo>): SpaceKind {
   if (path === VAULT_PATH || path.startsWith('keys/') || /^index(\.v[0-9]+)?\.json$/.test(path)) return 'keys';
-  if (path === PUBLIC_LISTS_PATH) return 'public';
+  if (path === PUBLIC_LISTS_PATH || /^public\/[A-Za-z0-9_-]{1,64}\.geojson$/.test(path)) return 'public';
   const hash = byFile.get(path);
   const k = hash !== undefined ? cache[hash]?.k : undefined;
   if (k === 'places' || k === 'manifest' || k === 'tshare') return 'places';
@@ -305,6 +305,8 @@ export interface PublishReport {
 const MANIFEST = 'manifest';
 /** The place ids of my saves at my last publication (the mass-deletion check). */
 const PUBLISHED_SAVES_KEY = 'own:saves';
+/** The per-list public files of my last publication (deleted when their list stops being public). */
+const PUBLIC_FILES_KEY = 'own:public-files';
 /** A publication is refused when at least this many places, and this share of them, left without a tombstone. */
 export const MASS_DELETION_MIN = 3;
 export const MASS_DELETION_SHARE = 0.2;
@@ -873,9 +875,14 @@ export class OwnSync {
           if (!(e instanceof PreconditionFailed)) throw e; // content-addressed: same name, same bytes
         }
       });
-      if (b.publicFile) {
-        report.bytesUploaded += b.publicFile.length;
-        await this.storage.put(PUBLIC_LISTS_PATH, b.publicFile, { contentType: 'application/geo+json' });
+      if (b.publicFiles) {
+        // One file per public list first, then the manifest that the index lists.
+        for (const [path, bytes] of b.publicFiles.files) {
+          report.bytesUploaded += bytes.length;
+          await this.storage.put(path, bytes, { contentType: 'application/geo+json' });
+        }
+        report.bytesUploaded += b.publicFiles.manifest.length;
+        await this.storage.put(PUBLIC_LISTS_PATH, b.publicFiles.manifest, { contentType: 'application/geo+json' });
       }
       const text = serialize(b.index);
       const bytes = utf8(text);
@@ -961,6 +968,21 @@ export class OwnSync {
       // Files of a stale index (a rolled-back copy, a fork, a revoked device's) are superseded too.
       const garbage = [...new Set([...b.drop, ...last, ...orphans, ...pull.staleFiles])].filter((f) => !listed.has(f));
       if (!b.index.public && pull.index?.public) garbage.push(PUBLIC_LISTS_PATH);
+      // Files of lists that are no longer public (or deleted): gone at once.
+      if (b.publicFiles || !b.index.public) {
+        const keep = new Set(b.publicFiles ? b.publicFiles.files.keys() : []);
+        const known = new Set(this.st.get<string[]>(PUBLIC_FILES_KEY) ?? []);
+        // Another device of mine may have published lists this one never did: the listing finds them.
+        if (this.storage.capabilities.list) {
+          try {
+            for (const e of await this.storage.list('public/')) if (e.path !== PUBLIC_LISTS_PATH && /^public\/[A-Za-z0-9_-]{1,64}\.geojson$/.test(e.path)) known.add(e.path);
+          } catch {
+            // the tracked files only
+          }
+        }
+        for (const f of known) if (!keep.has(f)) garbage.push(f);
+        this.st.set(PUBLIC_FILES_KEY, [...keep]);
+      }
       // Files of my document that this publication supersedes are deleted by the next one, not now:
       // on a server without atomic compare-and-swap another device's index built on the same base can
       // still replace ours after every check we can make, and it lists them (the storage alone must
@@ -1405,8 +1427,16 @@ export class OwnSync {
 
 
     // Public lists (plaintext).
-    const publicFile = withStage('public lists', () => buildPublicLists(repo, items, { owner: this.owner, tagNames: this.book.publicTagNames(), ...(this.o.author && { author: this.o.author }) }));
-    const pub = publicFile ? publicEntry(publicFile, PUBLIC_LISTS_NAME) : undefined;
+    const publicFiles = withStage('public lists', () =>
+      buildPublicFiles(repo, items, {
+        owner: this.owner,
+        tagNames: this.book.publicTagNames(),
+        authorLists: this.book.publicAuthorLists(),
+        padSeed: this.sharing.vaultDataKey,
+        ...(this.o.author && { author: this.o.author }),
+      }),
+    );
+    const pub = publicFiles ? publicEntry(publicFiles.manifest, PUBLIC_LISTS_NAME) : undefined;
     const publicChanged = (pub?.hash ?? null) !== (prev?.public?.hash ?? null);
 
     entries.sort((a, b) => (a.hash < b.hash ? -1 : 1));
@@ -1432,7 +1462,7 @@ export class OwnSync {
       JSON.stringify(prev.invitations ?? []) !== JSON.stringify(index.invitations ?? []);
     return {
       index, writes, drop, cache, docBytes, snapshot, ownDoc, changed,
-      kept: plan.keep.length, publicFile: publicChanged ? publicFile : null,
+      kept: plan.keep.length, publicFiles: publicChanged ? publicFiles : null,
     };
   }
 }

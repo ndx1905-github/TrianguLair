@@ -1,13 +1,18 @@
 /**
- * A place of a community map on its card (spec "Community maps"): which map, who added it and
- * when; for contributors, my review in the map (comment and rating, shown at the top of the card
- * with everyone's under their pseudonyms), editing the place in the map (name, position, OSM link),
- * its tags in the map, and its history ("added by X on…, renamed by Y on…"), undone changes marked.
+ * Community maps and a place (spec "Community maps").
+ *
+ * - `CommunitySection`, on the place card of the main map: one discreet line per map the place is
+ *   in ("In the map …", and "Open in the map"). Nothing else of the map there (0.9.0-beta.48): its
+ *   contributors' comments are with the other comments at the top of the card (CommentsSection),
+ *   and its tags, history and editing are on the map's own screen.
+ * - `CommunityPlaceDetails`, on the community map's screen (app/community/[id].tsx), when a place
+ *   is opened: who added it and when; for contributors, my review in the map (a comment: no star
+ *   ratings since 0.9.0-beta.48), editing the place in the map (name, position, OSM link), its tags
+ *   in the map, and its history ("added by X on…, renamed by Y on…"), undone changes marked.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import type { Rating } from '@triangulair/data';
 import type { CommunityPlace, HistoryEntry } from '@triangulair/sync';
 
 import { osmIdFrom } from '../community/osmId';
@@ -15,19 +20,28 @@ import { useData } from '../data/DataProvider';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { useSync } from '../sync/SyncProvider';
-import { RatingStars } from './RatingStars';
 import { Banner, Button, Pill, SectionTitle } from './ui';
 
 const WRITERS = new Set(['creator', 'moderator', 'member', 'pending']);
 
+/** The community map screen, opened on one of its places. */
+export function communityPlaceHref(id: string, p: string): Href {
+  return `/community/${encodeURIComponent(id)}?p=${encodeURIComponent(p)}` as Href;
+}
+
 export function CommunitySection({ placeId }: { placeId: string }) {
+  const c = useUiColors();
+  const { t } = useI18n();
+  const router = useRouter();
   const sync = useSync();
   const { version } = useData();
   const ctl = sync.controller();
   const svc = ctl?.communityService() ?? null;
   const at = useMemo(() => {
     try {
-      return svc ? svc.placesAt(placeId) : [];
+      if (!svc) return [];
+      const names = new Map(svc.list().map((m) => [m.id, m.name]));
+      return svc.placesAt(placeId).map((x) => ({ ...x, name: names.get(x.id) || '' }));
     } catch {
       return [];
     }
@@ -37,16 +51,20 @@ export function CommunitySection({ placeId }: { placeId: string }) {
   return (
     <>
       {at.map((x) => (
-        <OneMap key={`${x.id}|${x.p}`} id={x.id} p={x.p} />
+        <View key={`${x.id}|${x.p}`} style={[styles.line, { borderColor: c.border }]} testID="card-community">
+          <Text style={{ color: c.textMuted, fontSize: 13, flexShrink: 1 }} maxFontSizeMultiplier={2} testID="card-community-title">
+            {t('community.card.title', { name: x.name || t('community.unnamed') })}
+          </Text>
+          <Button kind="secondary" label={t('community.card.openMap')} onPress={() => router.push(communityPlaceHref(x.id, x.p))} testID="card-community-open" />
+        </View>
       ))}
     </>
   );
 }
 
-function OneMap({ id, p }: { id: string; p: string }) {
+export function CommunityPlaceDetails({ id, p }: { id: string; p: string }) {
   const c = useUiColors();
   const { t, locale } = useI18n();
-  const router = useRouter();
   const sync = useSync();
   const { version } = useData();
   const ctl = sync.controller();
@@ -65,11 +83,9 @@ function OneMap({ id, p }: { id: string; p: string }) {
   }, [svc, id, p, version, sync.snapshot]);
   const mine = data?.place?.reviews.find((r) => r.member === me) ?? null;
   const [comment, setComment] = useState(mine?.comment ?? '');
-  const [rating, setRating] = useState<Rating | null>(mine?.rating ?? null);
   useEffect(() => {
     setComment(mine?.comment ?? '');
-    setRating(mine?.rating ?? null);
-  }, [mine?.comment, mine?.rating]);
+  }, [mine?.comment]);
   const [editing, setEditing] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [tag, setTag] = useState('');
@@ -81,10 +97,7 @@ function OneMap({ id, p }: { id: string; p: string }) {
   const edit = (fn: Parameters<NonNullable<typeof ctl>['communityEdit']>[0]) => ctl?.communityEdit(fn);
 
   return (
-    <View style={[styles.box, { borderColor: c.border, backgroundColor: c.surfaceAlt }]} testID="card-community">
-      <Text style={{ color: c.text, fontSize: 15, fontWeight: '700' }} maxFontSizeMultiplier={2} testID="card-community-title">
-        {t('community.card.title', { name: data.name || t('community.unnamed') })}
-      </Text>
+    <View style={[styles.box, { borderColor: c.border, backgroundColor: c.surfaceAlt }]} testID="community-place-details">
       <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2} testID="card-community-added">
         {t('community.card.addedBy', { name: nameOf(pl.created.by), date: date(pl.created.at) })}
       </Text>
@@ -105,9 +118,8 @@ function OneMap({ id, p }: { id: string; p: string }) {
             accessibilityLabel={t('community.card.myReview')}
             testID="card-community-comment"
           />
-          <RatingStars value={rating} onChange={setRating} testID="card-community-rating" />
           <View style={styles.row}>
-            <Button label={t('community.card.saveReview')} disabled={!comment.trim() && !rating} onPress={() => edit((s) => s.review(id, p, { comment, rating }))} testID="card-community-save-review" />
+            <Button label={t('community.card.saveReview')} disabled={!comment.trim()} onPress={() => edit((s) => s.review(id, p, { comment }))} testID="card-community-save-review" />
             {mine && <Button kind="secondary" label={t('community.card.removeReview')} onPress={() => edit((s) => s.review(id, p, {}))} testID="card-community-remove-review" />}
           </View>
           {editing ? (
@@ -131,7 +143,6 @@ function OneMap({ id, p }: { id: string; p: string }) {
 
       <Button kind="secondary" label={showHistory ? t('community.card.historyHide') : t('community.card.historyShow')} onPress={() => setShowHistory(!showHistory)} testID="card-community-history-toggle" />
       {showHistory && <History entries={data.history} date={date} />}
-      <Button kind="secondary" label={t('community.card.openMap')} onPress={() => router.push(`/community/${encodeURIComponent(id)}` as Href)} testID="card-community-open" />
     </View>
   );
 }
@@ -248,6 +259,7 @@ function History({ entries, date }: { entries: readonly HistoryEntry[]; date: (i
 }
 
 const styles = StyleSheet.create({
+  line: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 12, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth },
   box: { borderWidth: 1, borderRadius: 14, padding: 12, gap: 8, marginTop: 12 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },

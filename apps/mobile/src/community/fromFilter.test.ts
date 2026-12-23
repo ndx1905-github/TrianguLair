@@ -20,7 +20,7 @@ const COPY = { withComments: true, includePrivate: false };
 function mine(id: string, name: string, lat: number, over: Partial<MinePlace['save']> = {}, place: Partial<MinePlace['place']> = {}): MinePlace {
   return {
     place: { id, name, osmType: null, osmId: null, category: 'shop=bakery', kind: 'place', geometry: { type: 'Point', coordinates: [2.35, lat] }, lat, lon: 2.35, ...place },
-    save: { customName: null, comment: `About ${name}`, commentVisibility: 'friends', sharing: 'friends', rating: null, tagIds: ['t1'], ...over },
+    save: { customName: null, comment: `About ${name}`, commentVisibility: 'friends', sharing: 'friends', tagIds: ['t1'], ...over },
   };
 }
 
@@ -28,7 +28,7 @@ describe('copying the places of a list into a community map', () => {
   it('copies name, shape, category, OSM link and tags, my comment as my review; never an "Only me" one', () => {
     const svc = fakeCommunityService();
     const items = [
-      mine('osm:node/1', 'Du Pain', 48.85, { rating: 5 }, { osmType: 'node', osmId: 1 }),
+      mine('osm:node/1', 'Du Pain', 48.85, {}, { osmType: 'node', osmId: 1 }),
       mine('local:aaaaaaaa2', 'Secret Crumbs', 48.86, { comment: 'only for me', commentVisibility: 'private' }),
     ];
     const s = bulkAddToMap(svc, MAP, items, TAGS, COPY, NOW);
@@ -36,7 +36,7 @@ describe('copying the places of a list into a community map', () => {
     const [a, b] = [...svc.places.values()];
     expect(a).toMatchObject({ name: 'Du Pain', cat: 'shop=bakery', osm: 'osm:node/1', geom: { type: 'Point', coordinates: [2.35, 48.85] } });
     expect(a!.tags).toEqual([{ name: 'Bakery', color: '#B45309' }]);
-    expect(a!.reviews[0]).toMatchObject({ comment: 'About Du Pain', rating: 5 });
+    expect(a!.reviews[0]).toMatchObject({ comment: 'About Du Pain' });
     expect(b!.reviews).toEqual([]);
     expect(JSON.stringify([...svc.places.values()])).not.toContain('only for me');
     // Each copy is linked to my place (what the delta and "Also in the map …" use).

@@ -17,7 +17,7 @@ export const searchEn: Messages = {
 
   'link.offer': 'Link to {name} (OpenStreetMap)',
   'link.explain': 'This place seems to be on OpenStreetMap, {distance} away: linking it brings its opening hours, address and closure checks.',
-  'link.confirm': 'Link my place to “{name}” on OpenStreetMap? My tags, comment, status, rating and photos stay; its position becomes the OpenStreetMap one.',
+  'link.confirm': 'Link my place to “{name}” on OpenStreetMap? My tags, comment, status and photos stay; its position becomes the OpenStreetMap one.',
   'link.do': 'Link',
   'link.done': 'Linked to “{name}” (OpenStreetMap).',
 };

@@ -63,6 +63,7 @@ export {
   listsCollection,
   parseLists,
   parsePublicList,
+  parsePublicManifest,
   publicListsUrl,
   umapUrl,
   umapCanReach,
@@ -155,7 +156,7 @@ export {
 } from './features.ts';
 export { encodePayload, decodePayload, inflateBounded, PAYLOAD_VERSION, MAX_PAYLOAD_BYTES, PAYLOAD_LIMITS, PAYLOAD_PAD_FLOOR, type PayloadKind } from './payload.ts';
 export { looksLikeHome, itemLooksLikeHome, heldPublicPlaces, RESIDENTIAL_CATEGORIES, type HomeLikeSubject } from './home.ts';
-export { buildPublicLists, ODBL_ATTRIBUTION, ODBL_URL, PUBLIC_LISTS_NAME } from './public-lists.ts';
+export { buildPublicFiles, publicFilesOf, publicListPath, publicListUrl, ODBL_ATTRIBUTION, ODBL_URL, PUBLIC_LISTS_NAME, PUBLIC_MANIFEST_VERSION, type PublicFiles } from './public-lists.ts';
 export { MemoryStateStore, SqliteStateStore, type SyncStateStore } from './state.ts';
 export {
   PHOTO_TYPES,
@@ -204,6 +205,8 @@ export {
   type PlacePatch,
   type CommunitiesOptions,
   type MyPlaceLink,
+  readCommunityByLink,
+  recentChanges,
 } from './community/service.ts';
 export {
   mergeCommunity,
@@ -250,6 +253,7 @@ export {
   joinProof,
   checkJoinProof,
   CommunityLinkError,
+  communityReady,
   type CommunityLink,
   type JoinRequest,
 } from './community/link.ts';

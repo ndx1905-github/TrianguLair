@@ -250,3 +250,31 @@ describe('public page pins', () => {
     expect(shapes).toEqual([expect.objectContaining({ id: 'local:zone0001', color: '#8B5CF6', style: 'zone', selected: true, pressable: true })]);
   });
 });
+
+describe('one public file per list (0.9.0-beta.48)', () => {
+  const manifest = (lists: unknown[], features: unknown[] = []) =>
+    JSON.stringify({ type: 'FeatureCollection', triangulair: { kind: 'public-lists', version: 2, owner: 'x', files: ['b2b256:' + 'A'.repeat(43)], lists }, features });
+  it('an old link to the manifest of someone with several lists: out of date, no list shown', () => {
+    const f = parseViewerFile(manifest([]));
+    expect(f.lists).toEqual([]);
+    expect(f.outdated).toBe(true);
+    expect(f.author).toBeUndefined();
+  });
+  it('the manifest of someone with one public list still shows it (old links keep working)', () => {
+    const f = parseViewerFile(manifest([{ id: 'L1', name: 'Brunch', updated: '2026-10-20' }], [
+      { type: 'Feature', id: 'L1/osm:node/1', geometry: { type: 'Point', coordinates: [2.35, 48.85] }, properties: { name: 'Café', list: 'L1', comment: 'Go early', comment_visibility: 'public' } },
+    ]));
+    expect(f.outdated).toBeUndefined();
+    expect(f.lists.map((l) => l.name)).toEqual(['Brunch']);
+    expect(f.lists[0]!.places[0]!.comment).toBe('Go early');
+  });
+  it('contributors’ reviews (community page) are read as text, never a friends-only comment', () => {
+    const f = parseViewerFile(JSON.stringify({ type: 'FeatureCollection', features: [
+      { type: 'Feature', id: 'm/p1', geometry: { type: 'Point', coordinates: [4.83, 45.75] }, properties: { name: 'Bouchon', list: 'm', comment: 'secret', comment_visibility: 'friends' },
+        triangulair: { reviews: [{ name: 'Alice', comment: 'Tablier <b>de</b> sapeur', at: '2026-11-01T09:00:00.000Z', rating: 5 }, { name: 'Bob', comment: '' }] } },
+    ] }));
+    const p = f.lists[0]!.places[0]!;
+    expect(p.comment).toBeUndefined();
+    expect(p.reviews).toEqual([{ name: 'Alice', comment: 'Tablier <b>de</b> sapeur', at: '2026-11-01T09:00:00.000Z' }]);
+  });
+});

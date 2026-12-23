@@ -88,3 +88,20 @@ describe('planOpen: wrong kind in a field routes instead of failing', () => {
     expect(planOpen(`https://example.org/i#${INVITATION}~Sam`, NONE)).toMatchObject({ do: 'keep-invitation', link: `https://example.org/i#${INVITATION}~Sam` });
   });
 });
+
+describe('planOpen: a community map link without an identity (0.9.0-beta.48)', () => {
+  const MAP = b64([1, 1, ...fill(100)]);
+  const JOIN = b64([1, 2, ...fill(100)]);
+  it('a browser shows the public, read-only page of the map', () => {
+    expect(planOpen(`https://example.org/c#${MAP}`, NONE, { web: true })).toEqual({ do: 'community-page', fragment: MAP });
+  });
+  it('"Contribute" starts the first launch and keeps the link for afterwards', () => {
+    expect(planOpen(`https://example.org/c#${MAP}`, NONE, { web: true, contribute: true })).toEqual({ do: 'keep-community', link: `https://example.org/c#${MAP}`, href: '/welcome' });
+    expect(planOpen(`https://example.org/c#${MAP}`, ONBOARDING, { web: true, contribute: true })).toEqual({ do: 'keep-community', link: `https://example.org/c#${MAP}`, href: '/welcome/kit' });
+  });
+  it('a join request, or a phone, still asks to set up first; with an identity, the preview', () => {
+    expect(planOpen(`https://example.org/c#${JOIN}`, NONE, { web: true })).toEqual({ do: 'notice', notice: { kind: 'setup-first', link: 'community' } });
+    expect(planOpen(`https://example.org/c#${MAP}`, NONE)).toEqual({ do: 'notice', notice: { kind: 'setup-first', link: 'community' } });
+    expect(planOpen(`https://example.org/c#${MAP}`, READY, { web: true })).toEqual({ do: 'go', href: '/community/open', pending: `https://example.org/c#${MAP}` });
+  });
+});

@@ -317,14 +317,18 @@ in the phone apps.
 
 ### Public lists (uMap and other websites)
 
-A **public** list is published as one plain GeoJSON file, `public/lists.geojson`, in the folder of
-your read address. With a Nextcloud share link as read address, the app reads it at
-`https://cloud.example.org/public.php/dav/files/<token>/public/lists.geojson` (Nextcloud 29 and
-later serve this address **without a password** when the share link has none). Three kinds of
+Each **public** list is published as its own plain GeoJSON file, `public/<name>.geojson`, in the
+folder of your read address (since 0.9.0-beta.48; `<name>` is 43 characters derived from the list,
+so the file of one list cannot be found from another's). The file holds that list only, without
+your name unless you switch on "Show my first name" for it. `public/lists.geojson` is the index of
+these files (hashes only). With a Nextcloud share link as read address, the app reads a list at
+`https://cloud.example.org/public.php/dav/files/<token>/public/<name>.geojson` (Nextcloud 29 and
+later serve this address **without a password** when the share link has none); the share screen
+shows each list's own address. The CORS rule below covers the whole `public/` path. Three kinds of
 readers:
 
 - **The public page** (share screen › *Public page*, the first choice):
-  `https://<your web app>/v#<file>`, a read-only page of this web app that shows the lists of the
+  `https://<your web app>/v#<file>`, a read-only page of this web app that shows the list of the
   file on the app's own map, with your pins, a card per place (tags if you publish their names,
   public comment, Directions) and "Get TrianguLair". Anyone can open it in a browser, without the
   app or an account; it creates nothing in their browser (no identity, no database). The file's

@@ -88,8 +88,8 @@ function OneLink({ link, m, name, placeId, onNotice, onFail, onOpen }: { link: M
   const pl = svc.view(link.map).places.get(link.p);
   const mineThere = pl?.reviews.find((r) => r.member === me) ?? null;
   const edited = reviewEditedInMap(link, mineThere);
-  const mineNow: ReviewChoice = { comment: m.save.comment.trim(), rating: m.save.rating };
-  const differs = (mineThere?.comment ?? '') !== mineNow.comment || (mineThere?.rating ?? null) !== mineNow.rating;
+  const mineNow: ReviewChoice = { comment: m.save.comment.trim() };
+  const differs = (mineThere?.comment ?? '') !== mineNow.comment;
   const edit = (fn: () => string) => {
     try {
       onNotice(ctl.communityEdit(fn));
