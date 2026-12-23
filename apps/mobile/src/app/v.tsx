@@ -40,7 +40,8 @@ import { CommentText } from '../translation/CommentText';
 import { isPersonalFragment } from '@triangulair/sync';
 import { loadPersonal, type PersonalLoad } from '../viewer/personal';
 import { SuggestPanel } from '../viewer/SuggestPanel';
-import { AddHereSheet, CardGuestSection, PendingPlaceCard, RefusedNotice, useGuest, type GuestTarget } from '../viewer/GuestPanel';
+import { AddHereSheet, CardGuestSection, PendingPlaceCard, RefusedNotice, useGuest, type AddAt, type GuestTarget } from '../viewer/GuestPanel';
+import { FavBubble, FavCounts } from '../community/ContribFields';
 import type { KeptSuggestion } from '../viewer/guest';
 import type { Suggestion } from '@triangulair/sync';
 import type { LatLon, MapPin } from '../components/map/types';
@@ -204,11 +205,11 @@ const GUEST_PIN = 'guest:';
 function CommunityMap({ load, fragment, list }: { load: Extract<CommunityLoad, { kind: 'ok' }>; fragment: string; list: ViewerList | null }) {
   const c = useUiColors();
   const { t, locale } = useI18n();
-  const target = useMemo<GuestTarget>(() => ({ mapId: load.id, uuid: load.uuid, guests: load.guests, published: load.published }), [load]);
+  const target = useMemo<GuestTarget>(() => ({ mapId: load.id, uuid: load.uuid, guests: load.guests, published: load.published, tags: load.tags, catTags: load.catTags }), [load]);
   const guest = useGuest(target);
   const [recentOpen, setRecentOpen] = useState(false);
   // "Add a place here": a new one at a spot, or one of this browser's to change.
-  const [adding, setAdding] = useState<{ at: { lat: number; lon: number; name?: string }; editing?: KeptSuggestion } | null>(null);
+  const [adding, setAdding] = useState<{ at: AddAt; editing?: KeptSuggestion } | null>(null);
   const [sent, setSent] = useState(false);
   const pendingPlaces = useMemo(() => guest.kept.filter((k) => k.s.kind === 'place' && k.s.lat !== undefined && k.s.lon !== undefined), [guest.kept]);
   const extraPins = useMemo(
@@ -237,7 +238,7 @@ function CommunityMap({ load, fragment, list }: { load: Extract<CommunityLoad, {
     }
   };
   const press = guest.on
-    ? (at: { lat: number; lon: number; name?: string }) => {
+    ? (at: AddAt) => {
         setSent(false);
         setAdding({ at });
       }
@@ -637,7 +638,7 @@ function Lists({ file, list, onPickList, extra, mapOnly, extraPins, renderExtraC
               },
               onBasePoiPress: (poi: BasePoi) => {
                 setSelected(null);
-                onMapLongPress({ lat: poi.lat, lon: poi.lon, ...(poi.name && { name: poi.name }) });
+                onMapLongPress({ lat: poi.lat, lon: poi.lon, ...(poi.name && { name: poi.name }), ...(poi.osmCategory && { cat: poi.osmCategory }), ...(poi.ref && { osm: `osm:${poi.ref.type}/${poi.ref.id}` }) });
               },
             })}
           />
@@ -731,7 +732,8 @@ function ViewerMap({
   const dark = useIsDark();
   const baseMap = useBaseMap(dark);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const pins = useMemo(() => viewerPins(places), [places]);
+  // A place closed for good is not on the map (the app's rule); its card stays reachable from the list.
+  const pins = useMemo(() => viewerPins(places.filter((p) => p.closure !== 'closed')), [places]);
   const shown = useMemo(() => (extraPins?.length ? [...pins, ...extraPins] : pins), [pins, extraPins]);
   const shapes = useMemo(() => viewerShapes(places, pins, selectedId), [places, pins, selectedId]);
   const camera = useMemo<CameraTarget | null>(() => {
@@ -791,6 +793,12 @@ function PlaceCard({ place, onClose, extra }: { place: ViewerPlace; onClose: () 
           </Pressable>
         </View>
         <PlaceLine place={place} />
+        {place.closure ? (
+          <Text style={{ color: c.text, fontSize: 14, fontWeight: '600' }} maxFontSizeMultiplier={2} testID="viewer-card-closure">
+            {`× ${t(`contrib.status.${place.closure}`)}`}
+          </Text>
+        ) : null}
+        {place.favs ? <FavCounts favs={place.favs} testID="viewer-card-favs" /> : null}
         {place.tags.length > 0 && (
           <View style={styles.tagRow} testID="viewer-card-tags">
             {place.tags.map((tag, i) => (
@@ -805,12 +813,17 @@ function PlaceCard({ place, onClose, extra }: { place: ViewerPlace; onClose: () 
           const author = publicAuthor(r, t);
           return (
             <View key={i} style={{ gap: 2 }} testID="viewer-card-review">
-              {author ? (
-                <Text style={{ color: c.textMuted, fontSize: 12, fontWeight: '600' }} maxFontSizeMultiplier={2} testID="viewer-card-review-author">
-                  {author}
-                </Text>
+              {author || r.fav ? (
+                <View style={[styles.row, { alignItems: 'center', gap: 6 }]}>
+                  {r.fav ? <FavBubble fav={r.fav} /> : null}
+                  {author ? (
+                    <Text style={{ color: c.textMuted, fontSize: 12, fontWeight: '600' }} maxFontSizeMultiplier={2} testID="viewer-card-review-author">
+                      {author}
+                    </Text>
+                  ) : null}
+                </View>
               ) : null}
-              <CommentText text={r.comment} lang={r.lang} style={{ color: c.text, fontSize: 15 }} testID="viewer-card-review-comment" />
+              {r.comment ? <CommentText text={r.comment} lang={r.lang} style={{ color: c.text, fontSize: 15 }} testID="viewer-card-review-comment" /> : null}
             </View>
           );
         })}
@@ -828,6 +841,7 @@ function PlaceCard({ place, onClose, extra }: { place: ViewerPlace; onClose: () 
         <View style={styles.row}>
           <Button label={`➜ ${t('dir.directions')}`} onPress={onDirections} accessibilityLabel={t('dir.directionsA11y', { name: place.name })} testID="viewer-directions" />
           {place.osmUrl && <Button kind="secondary" label={t('viewer.osm')} onPress={() => openExternal(place.osmUrl!)} testID="viewer-osm" />}
+          {place.link && <Button kind="secondary" label={t('viewer.link')} onPress={() => openExternal(place.link!)} testID="viewer-link" />}
         </View>
       </ScrollView>
     </View>

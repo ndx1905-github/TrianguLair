@@ -14,6 +14,9 @@
  * and their comments. A visitor comments from a place's card and adds a place with a long press,
  * under a pseudonym: what they sent shows to them only (a dashed pin, "Awaiting approval"), not in
  * another browser, until the creator accepts it (a normal pin) or refuses it (said once, then gone).
+ * A place suggested without an account needs a category (one of the map's tags, with its colour
+ * and icon, or « Other »), and may say coup de cœur / to test: the creator sees both before
+ * accepting, and the accepted place has the tag's colour and the heart bubble.
  * "Contribute with the app", in the footer, explains the three steps (install, identity, recovery
  * kit) and starts the app's first launch with the map kept for afterwards.
  *
@@ -116,6 +119,9 @@ test('community map: create, add a place, follow by link, join, review', async (
   // Only what goes into the map: no status, price or sharing.
   await expect(a.getByTestId('add-form').getByTestId('sharing')).toHaveCount(0);
   await a.getByTestId('add-form').getByTestId('comment').fill('The cider on the terrace.');
+  // A new place in a map needs a category: one of my tags (the map has none yet).
+  if (await a.getByTestId('add-form').getByTestId('tag-selected-Bar').count() === 0) await a.getByTestId('add-form').getByTestId('tag-option-Bar').click();
+  await expect(a.getByTestId('add-map-need-category')).toHaveCount(0);
   await a.getByTestId('save-place').click();
   await settle(a);
   // Her map's screen makes her inbox for suggestions without an account (no drop on this WebDAV:
@@ -175,7 +181,20 @@ test('community map: create, add a place, follow by link, join, review', async (
     await expect(s.getByTestId('guest-pseudo')).toHaveValue('Zoé');
     expect(await s.evaluate(() => localStorage.getItem('tl-guest-pseudo'))).toBe('Zoé');
     await s.getByTestId('guest-name').fill('Chez Zoé');
+    // A category is required: the map's tags (Anna's "Bar", with its colour and icon), or « Other ».
+    await expect(s.getByTestId('guest-send')).toBeDisabled();
+    await expect(s.getByTestId('guest-need-category')).toBeVisible();
+    await s.getByTestId('guest-tags-Bar').click();
+    // Coup de cœur and to test exclude each other.
+    await s.getByTestId('guest-fav-try').click();
+    await s.getByTestId('guest-fav-love').click();
+    await expect(s.getByTestId('guest-fav-try')).toHaveAttribute('aria-checked', 'false');
+    await expect(s.getByTestId('guest-fav-love')).toHaveAttribute('aria-checked', 'true');
+    // The comment, link and status are under "More details".
+    await expect(s.getByTestId('guest-text')).toHaveCount(0);
+    await s.getByTestId('guest-more').click();
     await s.getByTestId('guest-text').fill('Tiny bakery, great croissants.');
+    await s.getByTestId('guest-url').fill('https://chez-zoe.example/');
     await s.getByTestId('guest-send').click();
     await expect(s.getByTestId('guest-link')).toBeVisible({ timeout: 30_000 });
     const suggestion = (await s.getByTestId('guest-link-link').textContent())!;
@@ -211,6 +230,13 @@ test('community map: create, add a place, follow by link, join, review', async (
     const item = a.getByTestId('community-guest-Chez Zoé');
     await expect(item).toBeVisible({ timeout: 60_000 });
     await expect(item.getByTestId('community-guest-from')).toContainText('From “Zoé” (no account)');
+    // What the visitor said: the category and the coup de cœur, shown and editable.
+    await expect(item.getByTestId('community-guest-category')).toHaveText('Category: Bar');
+    await expect(item.getByTestId('community-guest-fav-love')).toBeVisible();
+    await expect(item.getByTestId('community-guest-link')).toContainText('https://chez-zoe.example/');
+    await item.getByTestId('community-guest-edit').click();
+    await expect(item.getByTestId('community-guest-edit-tags-Bar')).toHaveAttribute('aria-checked', 'true');
+    await expect(item.getByTestId('community-guest-edit-fav-love')).toHaveAttribute('aria-checked', 'true');
     await item.getByTestId('community-guest-accept').click();
     await expect(a.getByTestId('community-guest-notice')).toContainText('Accepted', { timeout: 30_000 });
     await settle(a);
@@ -229,7 +255,16 @@ test('community map: create, add a place, follow by link, join, review', async (
     await expect(pin('Chez Zoé')).toBeAttached({ timeout: 30_000 });
     await expect(s.locator('[data-pending="1"]')).toHaveCount(0);
     await expect(s.getByTestId('guest-refused')).toContainText('Not accepted');
+    // Its category's colour (Bar, like Anna's place) and the heart bubble.
+    const zoeColor = (await pin('Chez Zoé').getAttribute('data-colors'))!;
+    expect(zoeColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
+    expect((await pin(PLACE).getAttribute('data-colors'))!.split(',')).toContain(zoeColor);
+    await expect(pin('Chez Zoé')).toHaveAttribute('data-favorite', '1');
     await pin('Chez Zoé').click();
+    await expect(s.getByTestId('viewer-card-tags')).toContainText('Bar');
+    await expect(s.getByTestId('viewer-card-favs-love')).toContainText('1 coup de cœur');
+    await expect(s.getByTestId('viewer-card-review').getByTestId('fav-bubble-love')).toBeVisible();
+    await expect(s.getByTestId('viewer-link')).toBeVisible();
     await expect(s.getByTestId('viewer-card-review-author')).toHaveText('Zoé (no account)');
     await expect(s.getByTestId('viewer-card-review-comment')).toHaveText('Tiny bakery, great croissants.');
     await s.getByTestId('viewer-card-close').click();

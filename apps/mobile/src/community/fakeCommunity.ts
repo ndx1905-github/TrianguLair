@@ -18,7 +18,7 @@ export function fakeCommunityService(me = 'me', map = 'community:AAAAAAAAAAAAAAA
     addPlace: (_m: string, i: NewPlaceInput) => {
       const p = `local:p${++n}`;
       const [lon, lat] = (i.geometry as unknown as { coordinates: [number, number] }).coordinates;
-      places.set(p, { p, name: i.name, geom: i.geometry, cat: i.category ?? null, osm: i.osm ?? null, kind: i.kind ?? 'place', tags: [...(i.tags ?? [])], created: { at: '', by: me }, updated: { at: '', by: me }, reviews: i.review ? [{ member: me, name: 'Me', at: '', ...i.review } as never] : [], lat, lon });
+      places.set(p, { p, name: i.name, geom: i.geometry, cat: i.category ?? null, osm: i.osm ?? null, kind: i.kind ?? 'place', tags: [...(i.tags ?? [])], url: i.url ?? null, status: i.status ?? null, favs: { love: i.review?.fav === 'love' ? 1 : 0, try: i.review?.fav === 'try' ? 1 : 0 }, created: { at: '', by: me }, updated: { at: '', by: me }, reviews: i.review ? [{ member: me, name: 'Me', at: '', ...i.review } as never] : [], lat, lon });
       return p;
     },
     review: (_m: string, p: string, r: { comment?: string }) => {

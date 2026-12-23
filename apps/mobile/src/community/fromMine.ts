@@ -6,23 +6,31 @@
  *
  * What goes: my name for it, its shape, category and OpenStreetMap link, my tags by name (and
  * colour, icon, parent), and the review chosen in the dialog (prefilled with my comment,
- * editable: my comment in the map may differ). An "Only me" comment, or any comment of a private
- * place, is never prefilled: it goes only when I ask for it. Status, price, sharing, lists and photos
- * stay mine (community maps have no photos yet).
+ * editable: my comment in the map may differ), with my ♥ / "not tested yet" as my opinion there
+ * (coup de cœur / to test). An "Only me" comment, or any comment of a private place, is never
+ * prefilled: it goes only when I ask for it. Price, sharing, lists and photos stay mine (community
+ * maps have no photos yet).
  */
-import type { PlaceRecord, SaveRecord } from '@triangulair/data';
-import { findCommunityDuplicate, type CommunityPlace, type CommunityTag, type Communities, type MyPlaceLink, type NewPlaceInput } from '@triangulair/sync';
+import type { PlaceRecord, SaveRecord, SaveStatus } from '@triangulair/data';
+import { findCommunityDuplicate, type CommunityFav, type CommunityPlace, type CommunityTag, type Communities, type MyPlaceLink, type NewPlaceInput } from '@triangulair/sync';
 
 import type { AppTag } from '../places/model';
 import { detectLanguageLocally } from '../translation/detect';
 
+/** My ♥ / "not tested yet" as my opinion in a community map: coup de cœur / to test. */
+export function favOfStatus(status: SaveStatus | null | undefined): CommunityFav | null {
+  return status === 'favorite' ? 'love' : status === 'to_try' ? 'try' : null;
+}
+
 export type MinePlace = {
   place: Pick<PlaceRecord, 'id' | 'name' | 'osmType' | 'osmId' | 'category' | 'kind' | 'geometry' | 'lat' | 'lon'>;
-  save: Pick<SaveRecord, 'customName' | 'comment' | 'commentVisibility' | 'sharing' | 'tagIds'>;
+  save: Pick<SaveRecord, 'customName' | 'comment' | 'commentVisibility' | 'sharing' | 'tagIds'> & Partial<Pick<SaveRecord, 'status'>>;
 };
 
 export interface ReviewChoice {
   comment: string;
+  /** My opinion (coup de cœur / to test). */
+  fav?: CommunityFav | null;
 }
 
 type Svc = Pick<Communities, 'view' | 'addPlace' | 'review' | 'setTag' | 'editPlace' | 'setLink' | 'linksOf' | 'withdraw'>;
@@ -48,9 +56,9 @@ export function osmOf(place: MinePlace['place']): string | null {
 
 function reviewOf(r: ReviewChoice): NewPlaceInput['review'] | undefined {
   const comment = r.comment.trim();
-  if (!comment) return undefined;
+  if (!comment && !r.fav) return undefined;
   const lang = comment ? detectLanguageLocally(comment) : null;
-  return { comment, ...(lang && { lang }) };
+  return { ...(comment && { comment }), ...(lang && { lang }), ...(r.fav && { fav: r.fav }) };
 }
 
 export function mineInput(m: MinePlace, tags: readonly AppTag[], review: ReviewChoice): NewPlaceInput {
@@ -166,7 +174,7 @@ export function bulkAddToMap(svc: Svc, map: string, items: readonly MinePlace[],
     }
     const comment = opts.withComments && !commentOnlyMe(m.save) ? m.save.comment : '';
     try {
-      const r = addMineToMap(svc, map, m, tags, { comment }, now);
+      const r = addMineToMap(svc, map, m, tags, { comment, fav: favOfStatus(m.save.status) }, now);
       (r.result === 'added' ? out.added : out.merged).push(name);
     } catch {
       out.skipped.push({ name, reason: 'failed' });

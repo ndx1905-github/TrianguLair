@@ -11,7 +11,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { GuestInboxes, Suggestion } from '@triangulair/sync';
+import { communityUrl, type CommunityFav, type CommunityStatus, type CommunityTag, type GuestDetails, type GuestInboxes, type Suggestion } from '@triangulair/sync';
 
 import { Banner, Button } from '../components/ui';
 import { LinkActions } from '../contacts/ui';
@@ -21,24 +21,31 @@ import { linkOrigin } from '../links/origin';
 import { Field } from '../storage/components';
 import { changeGuestSuggestion, keptSuggestions, reconcileKept, rememberedPseudo, sendGuestSuggestion, type GuestPublished, type GuestSendResult, type KeptSuggestion } from './guest';
 import { LinkifiedText } from '../components/LinkifiedText';
+import { FavBubble, FavToggles, MapTagPicker, MoreDetails, StatusPicker, detailsOf, tagLabel, type TagRef } from '../community/ContribFields';
 
 export interface GuestTarget {
   mapId: string;
   uuid: string;
   guests: GuestInboxes;
   published: GuestPublished[];
+  /** The map's categories, most used first (with their looks). */
+  tags: CommunityTag[];
+  /** The map's tag for an OpenStreetMap category, when its contributors already use one. */
+  catTags: Record<string, CommunityTag>;
 }
 
 export interface Guest {
   /** Whether this map takes suggestions without an account (on, with at least one inbox). */
   on: boolean;
+  tags: CommunityTag[];
+  catTags: Record<string, CommunityTag>;
   /** This browser's suggestions still waiting for the moderators. */
   kept: KeptSuggestion[];
   /** Refused since this browser last looked: said once. */
   refused: KeptSuggestion[];
   dismissRefused: () => void;
   /** A new suggestion, or a change of one of this browser's (`sid`). */
-  send: (s: Suggestion, sid?: string) => Promise<GuestSendResult>;
+  send: (s: Suggestion, sid?: string, x?: GuestDetails | null) => Promise<GuestSendResult>;
   withdraw: (sid: string) => Promise<GuestSendResult>;
 }
 
@@ -60,11 +67,13 @@ export function useGuest(target: GuestTarget): Guest {
   );
   return {
     on: target.guests.on && target.guests.inboxes.length > 0,
+    tags: target.tags,
+    catTags: target.catTags,
     kept,
     refused,
     dismissRefused: () => setRefused([]),
-    send: (s, sid) =>
-      (sid ? changeGuestSuggestion(target.mapId, target.uuid, target.guests, sid, s, linkOrigin()) : sendGuestSuggestion(target.mapId, target.uuid, target.guests, s, linkOrigin())).then(after),
+    send: (s, sid, x) =>
+      (sid ? changeGuestSuggestion(target.mapId, target.uuid, target.guests, sid, s, linkOrigin(), { x: x ?? null }) : sendGuestSuggestion(target.mapId, target.uuid, target.guests, s, linkOrigin(), { x: x ?? null })).then(after),
     withdraw: (sid) => changeGuestSuggestion(target.mapId, target.uuid, target.guests, sid, null, linkOrigin()).then(after),
   };
 }
@@ -104,23 +113,48 @@ function Lead() {
  * "Add a place here": at the spot pressed on the map (or a base map place, its name filled in), or
  * a change of one of this browser's place suggestions. A sheet over the map, like a place's card.
  */
-export function AddHereSheet({ guest, at, editing, onClose }: { guest: Guest; at: { lat: number; lon: number; name?: string }; editing?: KeptSuggestion | null; onClose: (sent: boolean) => void }) {
+export interface AddAt {
+  lat: number;
+  lon: number;
+  name?: string;
+  /** A place of the base map: its OpenStreetMap category and id. */
+  cat?: string;
+  osm?: string;
+}
+
+export function AddHereSheet({ guest, at, editing, onClose }: { guest: Guest; at: AddAt; editing?: KeptSuggestion | null; onClose: (sent: boolean) => void }) {
   const c = useUiColors();
   const { t } = useI18n();
   const prev = editing?.s.kind === 'place' ? editing.s : null;
+  const px = editing?.x;
   const [from, setFrom] = useState(() => prev?.from ?? rememberedPseudo());
   const [name, setName] = useState(prev?.name ?? at.name ?? '');
   const [where, setWhere] = useState(prev?.where ?? '');
   const [text, setText] = useState(prev?.text ?? '');
+  const [url, setUrl] = useState(prev?.url ?? '');
+  // A place of the base map: its category prefilled with the map's tag for it, when there is one.
+  const [tags, setTags] = useState<TagRef[]>(() => {
+    if (px) return px.tags ?? [];
+    const m = at.cat ? guest.catTags[at.cat] : undefined;
+    return m ? [{ name: m.name, ...(m.parent && { parent: m.parent }) }] : [];
+  });
+  const [other, setOther] = useState<string | null>(px?.other ?? null);
+  const [fav, setFav] = useState<CommunityFav | null>(px?.fav ?? null);
+  const [status, setStatus] = useState<CommunityStatus | null>(px?.status ?? null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<GuestSendResult | null>(null);
   const pos = prev?.lat !== undefined && prev.lon !== undefined ? { lat: prev.lat, lon: prev.lon } : at;
-  const ready = !!from.trim() && !!name.trim() && result?.kind !== 'link';
+  const osm = px?.osm ?? at.osm;
+  const cat = px?.cat ?? at.cat;
+  const hasCategory = tags.length > 0 || !!other?.trim();
+  const badUrl = !!url.trim() && !communityUrl(url);
+  const ready = !!from.trim() && !!name.trim() && hasCategory && !badUrl && result?.kind !== 'link';
   const send = async () => {
     setBusy(true);
     try {
-      const s: Suggestion = { v: 1, kind: 'place', name, ...(where && { where }), lat: Number(pos.lat.toFixed(6)), lon: Number(pos.lon.toFixed(6)), ...(text && { text }), from, at: today() };
-      const r = await guest.send(s, editing?.sid);
+      const link = communityUrl(url);
+      const s: Suggestion = { v: 1, kind: 'place', name, ...(where && { where }), ...(link && { url: link }), lat: Number(pos.lat.toFixed(6)), lon: Number(pos.lon.toFixed(6)), ...(text && { text }), from, at: today() };
+      const r = await guest.send(s, editing?.sid, detailsOf({ tags, other, fav, status, osm, cat }));
       setResult(r);
       if (r.kind === 'sent') onClose(true);
     } finally {
@@ -143,8 +177,19 @@ export function AddHereSheet({ guest, at, editing, onClose }: { guest: Guest; at
         <Lead />
         <Field label={t('viewer.guest.pseudo')} value={from} onChange={setFrom} help={t('viewer.guest.pseudoHelp')} testID="guest-pseudo" />
         <Field label={t('viewer.guest.name')} value={name} onChange={setName} testID="guest-name" />
-        <Field label={t('viewer.guest.where')} value={where} onChange={setWhere} testID="guest-where" />
-        <Field label={t('viewer.guest.note')} value={text} onChange={setText} testID="guest-text" />
+        <MapTagPicker tags={guest.tags} selected={tags} onChange={setTags} other={other} onOther={setOther} required testID="guest-tags" />
+        <FavToggles value={fav} onChange={setFav} testID="guest-fav" />
+        <MoreDetails open={!!(prev?.text || prev?.where || prev?.url || px?.status)} testID="guest-more">
+          <Field label={t('viewer.guest.note')} value={text} onChange={setText} help={t('contrib.public')} testID="guest-text" />
+          <Field label={t('viewer.guest.where')} value={where} onChange={setWhere} testID="guest-where" />
+          <Field label={t('contrib.link')} value={url} onChange={setUrl} {...(badUrl && { help: t('contrib.badLink') })} testID="guest-url" />
+          <StatusPicker value={status} onChange={setStatus} testID="guest-status" />
+        </MoreDetails>
+        {!hasCategory && !!name.trim() && (
+          <Text style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={2} testID="guest-need-category">
+            {t('contrib.needCategory')}
+          </Text>
+        )}
         <Text style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={2} testID="guest-position">
           {t('viewer.guest.positionHere', { lat: pos.lat.toFixed(5), lon: pos.lon.toFixed(5) })}
         </Text>
@@ -164,13 +209,15 @@ export function CommentBox({ guest, place, editing, onDone }: { guest: Guest; pl
   const prev = editing?.s.kind === 'comment' ? editing.s : null;
   const [from, setFrom] = useState(() => prev?.from ?? rememberedPseudo());
   const [text, setText] = useState(prev?.text ?? '');
+  const [fav, setFav] = useState<CommunityFav | null>(editing?.x?.fav ?? null);
+  const [status, setStatus] = useState<CommunityStatus | null>(editing?.x?.status ?? null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<GuestSendResult | null>(null);
   const ready = !!from.trim() && !!text.trim() && result?.kind !== 'link';
   const send = async () => {
     setBusy(true);
     try {
-      const r = await guest.send({ v: 1, kind: 'comment', place: place.p, placeName: place.name, text, from, at: today() }, editing?.sid);
+      const r = await guest.send({ v: 1, kind: 'comment', place: place.p, placeName: place.name, text, from, at: today() }, editing?.sid, detailsOf({ tags: [], other: null, fav, status }));
       setResult(r);
       if (r.kind === 'sent') onDone();
     } finally {
@@ -181,7 +228,11 @@ export function CommentBox({ guest, place, editing, onDone }: { guest: Guest; pl
     <View style={{ gap: 8 }} testID="guest-comment-box">
       <Lead />
       <Field label={t('viewer.guest.pseudo')} value={from} onChange={setFrom} help={t('viewer.guest.pseudoHelp')} testID="guest-pseudo" />
-      <Field label={t('viewer.guest.commentField')} value={text} onChange={setText} testID="guest-text" />
+      <Field label={t('viewer.guest.commentField')} value={text} onChange={setText} help={t('contrib.public')} testID="guest-text" />
+      <FavToggles value={fav} onChange={setFav} testID="guest-fav" />
+      <MoreDetails open={!!editing?.x?.status} testID="guest-more">
+        <StatusPicker value={status} onChange={setStatus} testID="guest-status" />
+      </MoreDetails>
       <SendResult result={result} />
       <View style={styles.row}>
         <Button label={busy ? t('viewer.guest.sending') : editing ? t('viewer.guest.save') : t('viewer.guest.send')} disabled={!ready || busy} onPress={() => void send()} testID="guest-send" />
@@ -231,9 +282,12 @@ export function CardGuestSection({ guest, place }: { guest: Guest; place: { p: s
       {mine.map((k) =>
         writing !== 'new' && writing?.sid === k.sid ? null : (
           <View key={k.sid} style={[styles.pending, { borderColor: c.textMuted }]} testID="guest-pending-comment">
-            <Text style={{ color: c.textMuted, fontSize: 12, fontWeight: '600' }} maxFontSizeMultiplier={2}>
-              {t('viewer.guest.by', { name: k.s.from ?? '' })}
-            </Text>
+            <View style={styles.row}>
+              {k.x?.fav ? <FavBubble fav={k.x.fav} /> : null}
+              <Text style={{ color: c.textMuted, fontSize: 12, fontWeight: '600' }} maxFontSizeMultiplier={2}>
+                {t('viewer.guest.by', { name: k.s.from ?? '' })}
+              </Text>
+            </View>
             <Text style={{ color: c.text, fontSize: 15 }} maxFontSizeMultiplier={2}>
               <LinkifiedText text={k.s.text ?? ''} />
             </Text>
@@ -273,10 +327,18 @@ export function PendingPlaceCard({ guest, k, onEdit, onClose }: { guest: Guest; 
           </Text>
         </Pressable>
       </View>
+      {k.x?.tags?.length || k.x?.other ? (
+        <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2} testID="guest-pending-category">
+          {[...(k.x.tags ?? []).map(tagLabel), ...(k.x.other ? [k.x.other] : [])].join(', ')}
+        </Text>
+      ) : null}
       {k.s.where ? <Text style={{ color: c.textMuted, fontSize: 13 }}>{k.s.where}</Text> : null}
-      <Text style={{ color: c.textMuted, fontSize: 12, fontWeight: '600' }} maxFontSizeMultiplier={2}>
-        {t('viewer.guest.by', { name: k.s.from ?? '' })}
-      </Text>
+      <View style={styles.row}>
+        {k.x?.fav ? <FavBubble fav={k.x.fav} /> : null}
+        <Text style={{ color: c.textMuted, fontSize: 12, fontWeight: '600' }} maxFontSizeMultiplier={2}>
+          {t('viewer.guest.by', { name: k.s.from ?? '' })}
+        </Text>
+      </View>
       {k.s.text ? <Text style={{ color: c.text, fontSize: 15 }}>{k.s.text}</Text> : null}
       <PendingActions guest={guest} k={k} onEdit={onEdit} />
     </View>

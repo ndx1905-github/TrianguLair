@@ -50,8 +50,10 @@ import { categoryLabel, formatDistance } from '../places/card';
 import { categoryCounts } from '../places/nearbyCategories';
 import { useAppState } from '../state/AppState';
 import { haversineM } from '@triangulair/data';
-import type { CommunityPlace } from '@triangulair/sync';
-import { candidateOsmId, communityPlaceInput } from '../community/add';
+import { communityTagForCategory, communityTagsByUse, communityUrl, type CommunityPlace, type CommunityStatus, type CommunityTag } from '@triangulair/sync';
+import { candidateOsmId, communityPlaceInput, favOfStatus } from '../community/add';
+import { MapTagPicker, MoreDetails, StatusPicker, type TagRef } from '../community/ContribFields';
+import { Field } from '../storage/components';
 import { useMaybeSync } from '../sync/SyncProvider';
 import { knownState } from '../places/myPlace';
 
@@ -128,6 +130,33 @@ function AddScreen() {
   const writable = (ctl?.communities() ?? []).filter((m) => !m.hidden && !m.gone && ['creator', 'moderator', 'member', 'pending'].includes(m.role));
   const [target, setTarget] = useState<string | null>(null);
   const [dup, setDup] = useState<CommunityPlace | null>(null);
+  // In a community map: the map's categories I pick (prefilled from the OSM category when the map
+  // already maps it to a tag), a link and the place's status.
+  const [mapTagsPicked, setMapTagsPicked] = useState<TagRef[]>([]);
+  const [mapUrl, setMapUrl] = useState('');
+  const [mapStatus, setMapStatus] = useState<CommunityStatus | null>(null);
+  const mapTags = useMemo<CommunityTag[]>(() => {
+    try {
+      const svc = ctl?.communityService();
+      return target && svc ? communityTagsByUse(svc.view(target).places.values()).map(({ count: _c, ...tg }) => tg) : [];
+    } catch {
+      return [];
+    }
+  }, [ctl, target]);
+  const chooseTarget = (id: string | null) => {
+    setTarget(id);
+    setDup(null);
+    const svc = ctl?.communityService();
+    const pre = id && svc && picked ? communityTagForCategory(svc.view(id).places.values(), picked.osmCategory) : null;
+    setMapTagsPicked(pre ? [{ name: pre.name, ...(pre.parent && { parent: pre.parent }) }] : []);
+  };
+  const extra = () => {
+    const by = new Map(mapTags.map((tg) => [tg.name.toLowerCase(), tg]));
+    return { tags: mapTagsPicked.map((r) => by.get(r.name.toLowerCase()) ?? r), url: communityUrl(mapUrl), status: mapStatus };
+  };
+  const mapBadUrl = !!mapUrl.trim() && !communityUrl(mapUrl);
+  // A new place in a community map needs a category: one of my tags or one of the map's.
+  const mapNeedsCategory = !!target && !!form && form.tagIds.length === 0 && mapTagsPicked.length === 0;
   // The base map's places already loaded on this device (instant, offline): around the spot and by name.
   const [tileFeatures, setTileFeatures] = useState<readonly TileFeatureLike[]>([]);
 
@@ -260,7 +289,7 @@ function AddScreen() {
   const saveToMap = (map: string, anyway = false) => {
     const svc = ctl?.communityService();
     if (!picked || !form || !svc || !canSave(picked, form)) return;
-    const input = communityPlaceInput(picked, form, tags);
+    const input = communityPlaceInput(picked, form, tags, extra());
     if (!anyway) {
       const d = svc.duplicate(map, { name: input.name, lat: picked.lat, lon: picked.lon, osm: candidateOsmId(picked) });
       if (d) {
@@ -275,7 +304,8 @@ function AddScreen() {
     const svc = ctl?.communityService();
     if (!svc || !form) return;
     const comment = form.comment.trim();
-    if (comment) ctl!.communityEdit((c) => c.review(map, d.p, { comment }));
+    const fav = favOfStatus(form.status);
+    if (comment || fav) ctl!.communityEdit((c) => c.review(map, d.p, { comment, ...(fav && { fav }) }));
     leaveTo(svc.placeIdOf(map, d.p));
   };
   const save = () => {
@@ -403,9 +433,9 @@ function AddScreen() {
             <View testID="add-where">
               <SectionTitle>{t('community.add.where')}</SectionTitle>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                <Pill label={t('community.add.mine')} selected={target === null} onPress={() => { setTarget(null); setDup(null); }} testID="add-where-mine" />
+                <Pill label={t('community.add.mine')} selected={target === null} onPress={() => chooseTarget(null)} testID="add-where-mine" />
                 {writable.map((m) => (
-                  <Pill key={m.id} label={t('community.add.inMap', { name: m.name || t('community.unnamed') })} selected={target === m.id} onPress={() => { setTarget(m.id); setDup(null); }} testID={`add-where-${m.name}`} />
+                  <Pill key={m.id} label={t('community.add.inMap', { name: m.name || t('community.unnamed') })} selected={target === m.id} onPress={() => chooseTarget(m.id)} testID={`add-where-${m.name}`} />
                 ))}
               </View>
               {target && (
@@ -416,6 +446,20 @@ function AddScreen() {
             </View>
           )}
           <SaveEditor value={form} tags={tags} community={!!target} onChange={(patch) => setForm({ ...form, ...patch })} />
+          {target && (
+            <View style={{ marginTop: 14, gap: 10 }} testID="add-map-extra">
+              {mapTags.length > 0 && <MapTagPicker tags={mapTags} selected={mapTagsPicked} onChange={setMapTagsPicked} required={form.tagIds.length === 0} testID="add-map-tags" />}
+              <MoreDetails testID="add-map-more">
+                <Field label={t('contrib.link')} value={mapUrl} onChange={setMapUrl} {...(mapBadUrl && { help: t('contrib.badLink') })} testID="add-map-url" />
+                <StatusPicker value={mapStatus} onChange={setMapStatus} testID="add-map-status" />
+              </MoreDetails>
+              {mapNeedsCategory && (
+                <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="add-map-need-category">
+                  {t('contrib.needCategoryApp')}
+                </Text>
+              )}
+            </View>
+          )}
           {target && dup ? (
             <View style={{ marginTop: 24, gap: 8 }} testID="add-duplicate">
               <Banner tone="warning">{t('community.add.duplicate', { name: dup.name, map: writable.find((m) => m.id === target)?.name ?? '' })}</Banner>
@@ -424,7 +468,7 @@ function AddScreen() {
             </View>
           ) : (
             <View style={{ marginTop: 24 }}>
-              <Button label={t('add.save')} onPress={save} disabled={!canSave(picked, form)} testID="save-place" />
+              <Button label={t('add.save')} onPress={save} disabled={!canSave(picked, form) || (!!target && (mapNeedsCategory || mapBadUrl))} testID="save-place" />
             </View>
           )}
         </ScrollView>

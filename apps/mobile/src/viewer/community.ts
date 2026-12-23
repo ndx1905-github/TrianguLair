@@ -10,7 +10,7 @@
  */
 import { ready } from '@triangulair/crypto';
 import { HttpsReadOnlyAdapter, type FetchLike } from '@triangulair/storage';
-import { CommunityError, communityReady, readCommunityByLink, type CommunityState, type GuestInboxes } from '@triangulair/sync';
+import { CommunityError, communityReady, communityTagForCategory, communityTagsByUse, readCommunityByLink, type CommunityState, type CommunityTag, type GuestInboxes } from '@triangulair/sync';
 
 import type { GuestPublished } from './guest';
 import { parseViewerFile, type ViewerFile } from './publicFile';
@@ -57,7 +57,20 @@ export interface CommunityRecent {
 }
 
 export type CommunityLoad =
-  | { kind: 'ok'; id: string; uuid: string; file: ViewerFile; location: string; recent: CommunityRecent[]; guests: GuestInboxes; places: { p: string; name: string }[]; published: GuestPublished[] }
+  | {
+      kind: 'ok';
+      id: string;
+      uuid: string;
+      file: ViewerFile;
+      location: string;
+      recent: CommunityRecent[];
+      guests: GuestInboxes;
+      places: { p: string; name: string }[];
+      published: GuestPublished[];
+      /** The map's categories, most used first, and its tag per OpenStreetMap category. */
+      tags: CommunityTag[];
+      catTags: Record<string, CommunityTag>;
+    }
   | { kind: 'gone' }
   /** A tombstone signed by the creator: "This map has been deleted." (nothing else, no suggestions). */
   | { kind: 'deleted' }
@@ -90,10 +103,30 @@ export function communityAsFile(id: string, s: CommunityState): ViewerFile {
       list: id,
     },
     // Comments only: no ratings on these pages (0.9.0-beta.49).
-    triangulair: { reviews: [...pl.reviews].filter((r) => r.comment).sort((a, b) => (a.at > b.at ? -1 : 1)).map((r) => ({ name: r.name, comment: r.comment, ...(r.lang && { lang: r.lang }), ...(r.guest && { guest: true }), at: r.at })) },
+    triangulair: {
+      reviews: [...pl.reviews]
+        .filter((r) => r.comment || r.fav)
+        .sort((a, b) => (a.at > b.at ? -1 : 1))
+        .map((r) => ({ name: r.name, ...(r.comment && { comment: r.comment }), ...(r.lang && { lang: r.lang }), ...(r.guest && { guest: true }), ...(r.fav && { fav: r.fav }), at: r.at })),
+      ...(pl.favs.love + pl.favs.try > 0 && { favs: pl.favs }),
+      ...(pl.status && { closure: pl.status }),
+      ...(pl.url && { link: pl.url }),
+    },
   }));
   const doc = { type: 'FeatureCollection', triangulair: { kind: 'public-lists', lists: [{ id, name: s.name }] }, features };
   return parseViewerFile(JSON.stringify(doc));
+}
+
+/** The map's categories (most used first) and, per OpenStreetMap category of its places, the tag they carry most. */
+export function mapCategories(s: CommunityState): { tags: CommunityTag[]; catTags: Record<string, CommunityTag> } {
+  const places = [...s.places.values()];
+  const tags = communityTagsByUse(places).map(({ count: _count, ...t }) => t);
+  const catTags: Record<string, CommunityTag> = {};
+  for (const cat of new Set(places.map((pl) => pl.cat).filter((c): c is string => !!c))) {
+    const t = communityTagForCategory(places, cat);
+    if (t) catTags[cat] = t;
+  }
+  return { tags, catTags };
 }
 
 export async function loadCommunity(mapFragment: string, opts: { fetch?: FetchLike } = {}): Promise<CommunityLoad> {
@@ -113,6 +146,7 @@ export async function loadCommunity(mapFragment: string, opts: { fetch?: FetchLi
       guests: r.state.guests,
       places: [...r.state.places.values()].map((pl) => ({ p: pl.p, name: pl.name })).sort((a, b) => a.name.localeCompare(b.name)),
       published: guestPublished(r.state),
+      ...mapCategories(r.state),
       location: r.link.location,
       recent: r.recent.map((e) => ({ place: e.place, name: e.name, action: e.action, ...(e.guest && { guest: true }), ...(e.detail && e.action !== 'review' && { detail: e.detail }), at: e.at })),
     };
