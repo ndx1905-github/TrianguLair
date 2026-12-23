@@ -246,16 +246,15 @@ export async function openCardBySearch(page: Page, name: string, query = name, p
 }
 
 /**
- * What's new: the map's bell while something is unread, else Settings › My account › What's new
+ * What's new: the map's bell while something is unread, else its row at the top of Friends & lists
  * (its full history).
  */
 export async function openWhatsNew(page: Page): Promise<void> {
   const bell = page.getByTestId('whatsnew-bell').filter({ visible: true });
   if (await bell.isVisible()) await bell.click();
   else {
-    await page.getByTestId('tab-settings').click();
-    await page.getByTestId('settings-section-account').click();
-    await page.getByTestId('settings-whatsnew').click();
+    await page.getByTestId('tab-friends').click();
+    await page.getByTestId('friends-whatsnew').click();
   }
   await expect(page.getByTestId('whatsnew')).toBeVisible();
 }

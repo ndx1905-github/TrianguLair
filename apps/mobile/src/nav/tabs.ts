@@ -3,7 +3,8 @@
  * and where the dock sits. The tabs are ordinary routes of the root stack (their addresses and deep
  * links are unchanged): the map stays at the bottom of the stack, another tab sits on top of it, and
  * moving between two other tabs replaces the top one. The map is the only view of my places (/list
- * redirects to it); What's new opens from the map's bell (/whatsnew is a plain screen).
+ * redirects to it); What's new (/whatsnew, a plain screen) opens from the map's bell while something
+ * is unread, and always from its row at the top of Friends & lists.
  * Pure, unit-tested.
  */
 export type TabKey = 'map' | 'friends' | 'settings';
@@ -87,8 +88,16 @@ export function dockLayout(wide: boolean): 'stacked' | 'inline' {
 
 /**
  * The map's What's new bell: shown only with unread items, with their count (null: no bell). The
- * full history stays in Settings › My account › What's new.
+ * full history stays reachable from the What's new row of Friends & lists (`whatsNewRow`).
  */
 export function bellBadge(unseen: number | null | undefined): string | null {
   return badgeText(unseen ?? 0);
+}
+
+/**
+ * The What's new row at the top of Friends & lists: always there (the history, read items too),
+ * with the unread count as a badge when there is something unread (null: no badge).
+ */
+export function whatsNewRow(unseen: number | null | undefined): { href: '/whatsnew'; badge: string | null } {
+  return { href: '/whatsnew', badge: badgeText(unseen ?? 0) };
 }

@@ -9,6 +9,11 @@
  * are listed with them, and those not on OpenStreetMap that the weekly re-check may now find there
  * (osmLink/recheck.ts): they come from their own log (`closure/events.ts`, same local database).
  *
+ * Seen is not handled: entries that ask me for something (`isActionable`: my places that may be
+ * closed, those that may now be on OpenStreetMap) stay "to handle" (`toHandle`), and counted,
+ * until I answer them (`answered`) or dismiss them ("Ignore", `dismiss`), whether or not I opened
+ * What's new. Informational entries (friends' news) count only until What's new is left.
+ *
  * Pure apart from the small key-value store it is given; unit-tested.
  */
 import type { ClosureSignal } from '@triangulair/osm';
@@ -54,6 +59,26 @@ export function isOwnEntry(e: Pick<WhatsNewEntry, 'kind'>): boolean {
   return e.kind === 'closure' || e.kind === 'closureImport' || e.kind === 'osmFound';
 }
 
+/** Entries that ask me for an action (answer a closure flag, review possible OpenStreetMap links). */
+export function isActionable(e: Pick<WhatsNewEntry, 'kind'>): boolean {
+  return e.kind === 'closure' || e.kind === 'closureImport' || e.kind === 'osmFound';
+}
+
+/** Still to handle: actionable, neither answered nor dismissed (seen or not). */
+export function needsAction(e: Pick<WhatsNewEntry, 'kind' | 'id' | 'answered'>, dismissed: ReadonlySet<string>): boolean {
+  return isActionable(e) && !e.answered && !dismissed.has(e.id);
+}
+
+/**
+ * The count on the map's bell and on the What's new row: the log's (entries to handle, unseen
+ * informational ones) plus what waits for me elsewhere in What's new's "To handle" section (friend
+ * requests, proposed translations, suggestions without an account on maps I moderate).
+ */
+export function attentionCount(o: { log: number; friendRequests?: number; proposals?: number; guestSuggestions?: number }): number {
+  const n = (x: number | undefined) => (Number.isFinite(x) && x! > 0 ? Math.floor(x!) : 0);
+  return n(o.log) + n(o.friendRequests) + n(o.proposals) + n(o.guestSuggestions);
+}
+
 export interface RecordContext {
   now: number;
   /** People with nothing in my cache before this pass (their first places are grouped). */
@@ -65,6 +90,8 @@ export interface RecordContext {
 
 const LOG_KEY = 'app:whatsnew';
 const VISIT_KEY = 'app:whatsnew:visit';
+const DISMISSED_KEY = 'app:whatsnew:dismissed';
+const MAX_DISMISSED = 1000;
 const MAX_ENTRIES = 400;
 const MAX_IDS = 500;
 const MEANINGFUL_STATUS = new Set(['tried', 'favorite']);
@@ -100,9 +127,31 @@ export class WhatsNewLog {
     this.kv.set(VISIT_KEY, at);
   }
 
+  /** Entries dismissed with "Ignore" (kept in the history, no longer to handle). */
+  dismissed(): Set<string> {
+    const v = this.kv.get<string[]>(DISMISSED_KEY);
+    return new Set(Array.isArray(v) ? v : []);
+  }
+
+  dismiss(id: string): void {
+    const v = [...this.dismissed()].filter((x) => x !== id);
+    this.kv.set(DISMISSED_KEY, [id, ...v].slice(0, MAX_DISMISSED));
+  }
+
+  /** Entries still asking for an action, newest first: they stay until handled, even once seen. */
+  toHandle(): WhatsNewEntry[] {
+    const d = this.dismissed();
+    return this.entries().filter((e) => needsAction(e, d));
+  }
+
+  /**
+   * What the bell and the badges count: entries to handle (seen or not), plus informational entries
+   * newer than the last visit.
+   */
   unseen(): number {
     const v = this.lastVisit();
-    return this.entries().filter((e) => e.at > v && !e.answered).length;
+    const d = this.dismissed();
+    return this.entries().filter((e) => needsAction(e, d) || (!isActionable(e) && e.at > v)).length;
   }
 
   /** Adds what a pass brought; returns the new entries. */

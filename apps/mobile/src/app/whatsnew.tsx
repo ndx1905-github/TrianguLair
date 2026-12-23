@@ -2,6 +2,10 @@
  * What's new (spec "Interface", T-210): friends' activity since my last visit, grouped by day,
  * filterable by type and by friend; unseen items have a dot. "See on the map" shows only their
  * places on the map (like a filter). Pull to refresh runs a sync pass. Leaving the screen counts as the visit.
+ * Seen is not handled: "To handle" at the top keeps what asks me for something (friend requests,
+ * proposed translations, suggestions without an account on my maps, my places that may be closed
+ * or may now be on OpenStreetMap) until I handle it or tap "Ignore"; below, the history (read
+ * items too, newest first), with « Rien de nouveau pour l’instant » when empty.
  * My own places that may no longer exist according to OpenStreetMap (closed-place check, import) are
  * listed too, with their own icon and type: tapping one opens its card, where I can answer.
  */
@@ -25,10 +29,12 @@ import { useAppState } from '../state/AppState';
 import { Avatar } from '../sync/FriendsPicker';
 import { usePullToRefresh } from '../sync/usePullToRefresh';
 import { useSync } from '../sync/SyncProvider';
-import { filterEntries, groupByDay, isOwnEntry, placesOf, type WhatsNewEntry, type WhatsNewType } from '../sync/whatsNew';
+import { filterEntries, groupByDay, isOwnEntry, needsAction, placesOf, type WhatsNewEntry, type WhatsNewType } from '../sync/whatsNew';
 import { PhotoStrip } from '../photos/PhotoStrip';
 import { myPlaceIdFor } from '../places/myPlace';
-import { ProposedTranslations } from '../translation/ProposedTranslations';
+import { ProposedTranslations, useProposals } from '../translation/ProposedTranslations';
+import { useCommunities } from '../community/CommunityList';
+import type { Href } from 'expo-router';
 
 const TYPES: WhatsNewType[] = ['all', 'places', 'comments', 'statuses', 'photos', 'people', 'closures'];
 
@@ -62,6 +68,13 @@ function FriendRequests() {
   );
 }
 
+/** Suggestions without an account waiting on maps I moderate: one row per map, to its screen. */
+function useGuestWaiting(): { id: string; name: string; count: number }[] {
+  const ctl = useSync().controller();
+  const maps = useCommunities();
+  return ctl ? maps.map((m) => ({ id: m.id, name: m.name, count: ctl.pendingGuestSuggestions(m.id).length })).filter((m) => m.count > 0) : [];
+}
+
 function WhatsNewScreen() {
   const c = useUiColors();
   const tr = useI18n();
@@ -79,7 +92,15 @@ function WhatsNewScreen() {
   const [owner, setOwner] = useState<string | null>(null);
   useEffect(() => () => sync.markVisited(), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const entries = useMemo(() => sync.whatsNew(), [sync.snapshot]); // eslint-disable-line react-hooks/exhaustive-deps
+  const all = useMemo(() => sync.whatsNew(), [sync.snapshot]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dismissed = useMemo(() => sync.whatsNewDismissed(), [sync.snapshot]); // eslint-disable-line react-hooks/exhaustive-deps
+  // To handle (seen or not) at the top; everything else is the history, newest first.
+  const todo = useMemo(() => all.filter((e) => needsAction(e, dismissed)), [all, dismissed]);
+  const entries = useMemo(() => all.filter((e) => !needsAction(e, dismissed)), [all, dismissed]);
+  const requests = useContacts()?.friendRequests().length ?? 0;
+  const proposals = useProposals().length;
+  const guest = useGuestWaiting();
+  const todoCount = todo.length + requests + proposals + guest.length;
   const owners = useMemo(() => [...new Set(entries.filter((e) => !isOwnEntry(e)).map((e) => e.owner))], [entries]);
   const shown = useMemo(() => filterEntries(entries, { type, owner }), [entries, type, owner]);
   const now = Date.now();
@@ -148,6 +169,49 @@ function WhatsNewScreen() {
 
   const mapIds = placesOf(shown).filter((id) => !!repo.getPlace(id));
 
+  const item = (e: WhatsNewEntry, toHandle: boolean) => {
+    const unseen = e.at > since && !e.answered;
+    const body = (
+      <Pressable
+        key={toHandle ? undefined : e.id}
+        onPress={() => open(e)}
+        style={({ pressed }) => [styles.item, toHandle && { flex: 1 }, { borderColor: c.border, backgroundColor: pressed ? c.surfaceAlt : c.surface }]}
+        accessibilityRole="button"
+        accessibilityLabel={`${unseen ? `${t('wn.new')}. ` : ''}${text(e)}${e.comment ? `. ${e.comment}` : ''}${detail(e) ? `. ${detail(e)}` : ''}`}
+        testID={`whatsnew-item-${e.kind}`}
+      >
+        {isOwnEntry(e) ? <ClosureIcon /> : <Avatar name={nameOf(e.owner)} uri={repo.getPerson(e.owner)?.avatar ?? null} size={36} />}
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ color: c.text, fontSize: 15, fontWeight: '600' }} maxFontSizeMultiplier={2}>
+            {text(e)}
+          </Text>
+          {detail(e) ? (
+            <Text style={{ color: c.textMuted, fontSize: 14 }} maxFontSizeMultiplier={2} numberOfLines={2} testID="whatsnew-reason">
+              {detail(e)}
+            </Text>
+          ) : null}
+          {e.comment ? (
+            <Text style={{ color: c.text, fontSize: 14, fontStyle: 'italic' }} maxFontSizeMultiplier={2} numberOfLines={3}>
+              “{e.comment}”
+            </Text>
+          ) : null}
+          {e.kind === 'photo' && e.mediaIds?.length ? <PhotoStrip mediaIds={e.mediaIds} /> : null}
+          <Text style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={2}>
+            {time(e.at)}
+          </Text>
+        </View>
+        {unseen && <View style={[styles.dot, { backgroundColor: c.accent }]} testID="whatsnew-unseen" />}
+      </Pressable>
+    );
+    if (!toHandle) return body;
+    return (
+      <View key={e.id} style={styles.todoRow} testID="whatsnew-todo-item">
+        {body}
+        <Button kind="secondary" label={t('wn.ignore')} accessibilityLabel={t('wn.ignoreHint', { what: text(e) })} onPress={() => sync.dismissWhatsNew(e.id)} testID="whatsnew-ignore" />
+      </View>
+    );
+  };
+
   return (
     <View style={[styles.root, { backgroundColor: c.background }]}>
       <ScreenHeader
@@ -166,8 +230,34 @@ function WhatsNewScreen() {
             <Pill key={x} label={t(`wn.type.${x}`)} selected={type === x} onPress={() => setType(x)} testID={`whatsnew-type-${x}`} />
           ))}
         </ScrollView>
-        <FriendRequests />
-        <ProposedTranslations showPlace />
+        {todoCount > 0 && (
+          <View style={{ gap: 10 }} testID="whatsnew-todo">
+            <Text style={[styles.day, { color: c.textMuted }]} accessibilityRole="header" maxFontSizeMultiplier={2}>
+              {t('wn.todo', { count: todoCount })}
+            </Text>
+            <FriendRequests />
+            <ProposedTranslations showPlace />
+            {guest.map((m) => (
+              <Pressable
+                key={m.id}
+                onPress={() => router.push(`/community/${encodeURIComponent(m.id)}` as Href)}
+                style={({ pressed }) => [styles.item, { borderColor: c.border, backgroundColor: pressed ? c.surfaceAlt : c.surface }]}
+                accessibilityRole="button"
+                testID="whatsnew-todo-guest"
+              >
+                <Text style={{ flex: 1, color: c.text, fontSize: 15, fontWeight: '600' }} maxFontSizeMultiplier={2}>
+                  {t('wn.guestWaiting', { count: m.count, map: m.name || t('community.unnamed') })}
+                </Text>
+              </Pressable>
+            ))}
+            {todo.map((e) => item(e, true))}
+          </View>
+        )}
+        {entries.length > 0 && todoCount > 0 && (
+          <Text style={[styles.day, { color: c.textMuted }]} accessibilityRole="header" maxFontSizeMultiplier={2} testID="whatsnew-history">
+            {t('wn.history')}
+          </Text>
+        )}
         {owners.length > 1 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
             <Pill label={t('wn.friend.all')} selected={owner === null} onPress={() => setOwner(null)} testID="whatsnew-friend-all" />
@@ -186,41 +276,7 @@ function WhatsNewScreen() {
             <Text style={[styles.day, { color: c.textMuted }]} accessibilityRole="header" maxFontSizeMultiplier={2}>
               {dayLabel(g.daysAgo, g.day)}
             </Text>
-            {g.entries.map((e) => {
-              const unseen = e.at > since && !e.answered;
-              return (
-                <Pressable
-                  key={e.id}
-                  onPress={() => open(e)}
-                  style={({ pressed }) => [styles.item, { borderColor: c.border, backgroundColor: pressed ? c.surfaceAlt : c.surface }]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${unseen ? `${t('wn.new')}. ` : ''}${text(e)}${e.comment ? `. ${e.comment}` : ''}${detail(e) ? `. ${detail(e)}` : ''}`}
-                  testID={`whatsnew-item-${e.kind}`}
-                >
-                  {isOwnEntry(e) ? <ClosureIcon /> : <Avatar name={nameOf(e.owner)} uri={repo.getPerson(e.owner)?.avatar ?? null} size={36} />}
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={{ color: c.text, fontSize: 15, fontWeight: '600' }} maxFontSizeMultiplier={2}>
-                      {text(e)}
-                    </Text>
-                    {detail(e) ? (
-                      <Text style={{ color: c.textMuted, fontSize: 14 }} maxFontSizeMultiplier={2} numberOfLines={2} testID="whatsnew-reason">
-                        {detail(e)}
-                      </Text>
-                    ) : null}
-                    {e.comment ? (
-                      <Text style={{ color: c.text, fontSize: 14, fontStyle: 'italic' }} maxFontSizeMultiplier={2} numberOfLines={3}>
-                        “{e.comment}”
-                      </Text>
-                    ) : null}
-                    {e.kind === 'photo' && e.mediaIds?.length ? <PhotoStrip mediaIds={e.mediaIds} /> : null}
-                    <Text style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={2}>
-                      {time(e.at)}
-                    </Text>
-                  </View>
-                  {unseen && <View style={[styles.dot, { backgroundColor: c.accent }]} testID="whatsnew-unseen" />}
-                </Pressable>
-              );
-            })}
+            {g.entries.map((e) => item(e, false))}
           </View>
         ))}
       </ScrollView>
@@ -242,5 +298,6 @@ const styles = StyleSheet.create({
   day: { fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5, marginTop: 4 },
   item: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
   dot: { width: 10, height: 10, borderRadius: 5 },
+  todoRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   empty: { textAlign: 'center', marginTop: 32, fontSize: 15 },
 });

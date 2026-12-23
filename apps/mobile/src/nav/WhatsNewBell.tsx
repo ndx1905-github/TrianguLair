@@ -1,14 +1,15 @@
 /**
- * The map's What's new bell, next to the search field: shown only while there are unread items,
- * with their count (nav/tabs.ts `bellBadge`); a tap opens What's new. Friend requests stay as
- * banners on the map until answered (contacts/FriendRequestBanner.tsx).
+ * The map's What's new bell, next to the search field: shown only while something waits for me
+ * (entries to handle, seen or not, and unseen news: sync/useWhatsNewCount.ts), with their count
+ * (nav/tabs.ts `bellBadge`); a tap opens What's new. Friend requests also stay as banners on the
+ * map until answered (contacts/FriendRequestBanner.tsx).
  */
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
-import { useMaybeSync } from '../sync/SyncProvider';
+import { useWhatsNewCount } from '../sync/useWhatsNewCount';
 import { NavIcon } from './icons';
 import { bellBadge } from './tabs';
 
@@ -16,7 +17,7 @@ export function WhatsNewBell() {
   const c = useUiColors();
   const { t } = useI18n();
   const router = useRouter();
-  const unseen = useMaybeSync()?.snapshot?.unseen ?? 0;
+  const unseen = useWhatsNewCount();
   const badge = bellBadge(unseen);
   if (!badge) return null;
   return (
