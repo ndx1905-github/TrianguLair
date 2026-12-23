@@ -20,7 +20,7 @@ describe('account requests', () => {
     expect(() => openAccountRequest(sealed, newRequestKeys().secret)).toThrow(AccountRequestError);
     const token = 'A'.repeat(43);
     const answer = sealAccountAnswer(token, eph.public);
-    expect(openAccountAnswer(answer, eph.secret)).toBe(token);
+    expect(openAccountAnswer(answer, eph.secret)).toEqual({ token });
     expect(() => openAccountAnswer(answer, admin.secret)).toThrow(/notForMe/);
   });
 
@@ -35,5 +35,21 @@ describe('account requests', () => {
     expect(r.pseudo).toHaveLength(60);
     expect(r.message).toHaveLength(500);
     expect(() => sealAccountAnswer('short', eph.public)).toThrow(/invalid/);
+  });
+
+  it('a request from a community map names it (sealed); the answer can carry an admission ticket of that map', () => {
+    const admin = newRequestKeys();
+    const eph = newRequestKeys();
+    const map = `community:${'M'.repeat(22)}`;
+    const sealed = sealAccountRequest({ v: 1, pseudo: 'Zoé', eph: eph.public, at: '2026-12-23', map }, admin.public);
+    expect(openAccountRequest(sealed, admin.secret).map).toBe(map);
+    expect(() => sealAccountRequest({ v: 1, pseudo: 'Zoé', eph: eph.public, at: '2026-12-23', map: 'elsewhere' }, admin.public)).toThrow(/invalid/);
+    const token = 'B'.repeat(40);
+    const adm = 'T'.repeat(43);
+    const answer = sealAccountAnswer(token, eph.public, { map, adm });
+    // The server's size cap of a stored answer (AccountRequestService::MAX_ANSWER).
+    expect(answer.length).toBeLessThanOrEqual(700);
+    expect(openAccountAnswer(answer, eph.secret)).toEqual({ token, map, adm });
+    expect(() => sealAccountAnswer(token, eph.public, { map, adm: 'short' })).toThrow(/invalid/);
   });
 });

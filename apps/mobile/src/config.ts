@@ -114,5 +114,8 @@ export const WEB_HOSTING_GUIDE_URL: string =
 /** The guide's section on public lists: what uMap and other websites need to read the public file. */
 export const PUBLIC_LISTS_GUIDE_URL: string = `${WEB_HOSTING_GUIDE_URL.replace(/#.*$/, '')}#public-lists-umap-and-other-websites`;
 
+/** The guide's section on hosting TrianguLair yourself and moving a hosted space's data there. */
+export const MOVE_DATA_GUIDE_URL: string = `${WEB_HOSTING_GUIDE_URL.replace(/#.*$/, '')}#move-your-data-from-a-hosted-space`;
+
 /** Force the UI language ("en" or "fr"); default: the device language. */
 export const FORCED_LOCALE: string | undefined = process.env.EXPO_PUBLIC_LOCALE || undefined;

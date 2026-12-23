@@ -9,7 +9,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ready } from '@triangulair/crypto';
 import { communityReady, parseCommunityFragment } from '../src/community/link.ts';
-import { checkGuestDetails, guestHasCategory, guestTags, mapGuestOther, newGuestInbox, newGuestTicket, openGuestMessage, guestKeyPair, sealGuestMessage, type GuestMessage } from '../src/community/guest.ts';
+import { checkGuestDetails, guestClaimKey, guestHasCategory, guestTags, mapGuestOther, newGuestInbox, newGuestTicket, openGuestMessage, guestKeyPair, sealGuestMessage, signGuestClaim, verifyGuestClaim, type GuestMessage } from '../src/community/guest.ts';
 import { inboxPrefix, newInboxFile, SuggestionError, type Suggestion } from '../src/personal-links.ts';
 import { readCommunityByLink } from '../src/community/service.ts';
 import { parseFeed } from '../src/community/feed.ts';
@@ -230,5 +230,96 @@ describe('suggestions without an account', () => {
     await a.engine.communities.subscribe(link);
     expect(() => a.engine.communities.acceptGuest(mapId, newGuestTicket().sid, place('X'))).toThrow(/only the creator or a moderator/);
     expect(a.engine.communities.needsGuestInbox(mapId)).toBe(false);
+  });
+
+  it('an accepted suggestion claimed by the visitor\'s new account counts as theirs; a forged or copied claim does not', async () => {
+    const inbox = (await inboxesOf()).inboxes[0]!.inbox;
+    const t = newGuestTicket();
+    await drop(c, inbox, { v: 1, map: uuid, ...t, op: 'new', s: place('Chez Zoé', 'Zoé', { text: 'Croissants' }) });
+    const [r] = await c.engine.readGuestSuggestions(mapId);
+    const pend = r!.pending[0]!;
+    // The moderator's app has the token of the first message: the operations carry its claim key.
+    expect(pend.tok).toBe(t.tok);
+    const { p } = c.engine.communities.acceptGuest(mapId, pend.sid, pend.suggestion, null, pend.tok);
+    await sync(c);
+    const own = parseFeed(c.engine.communities.packs().find((x) => x.map === mapId)!.body);
+    expect(own.ops.filter((o) => o.p === p).map((o) => (o as { gk?: string }).gk)).toEqual([guestClaimKey(t.tok), guestClaimKey(t.tok)]);
+
+    // Zoé makes an account in the same browser: she contributes under her pseudonym and claims it.
+    const z = addDevice(world, makeUser(world, 'zoe'), { now });
+    await sync(z);
+    await z.engine.communities.subscribe(link);
+    const req = await z.engine.communities.join(mapId, 'Zoé B.');
+    expect(z.engine.communities.claimGuest(mapId, [t.tok, 'not a token'])).toBe(1);
+    expect(z.engine.communities.claimGuest(mapId, [t.tok])).toBe(0);
+    // Her own app shows it as hers at once (her feed counts for herself).
+    expect(z.engine.communities.history(mapId, p).map((e) => [e.name, e.claimedBy])).toEqual([
+      ['Zoé B.', z.user.owner],
+      ['Zoé B.', z.user.owner],
+    ]);
+    expect(z.engine.communities.view(mapId).places.get(p)!.reviews[0]).toMatchObject({ claimedBy: z.user.owner, comment: 'Croissants' });
+    // Until she is admitted, nobody else counts her claim.
+    await sync(z);
+    await c.engine.communities.read(mapId);
+    expect(c.engine.communities.history(mapId, p)[0]!.claimedBy).toBeUndefined();
+    await c.engine.communities.acceptJoin(req);
+    await sync(c);
+    await c.engine.communities.read(mapId);
+    expect(c.engine.communities.history(mapId, p)[0]).toMatchObject({ claimedBy: z.user.owner, name: 'Zoé B.', by: c.user.owner, guest: true });
+
+    // Alice, an admitted contributor, copies Zoé's claim into her feed, and claims with a guessed token: neither counts.
+    await a.engine.communities.subscribe(link);
+    const ra = await a.engine.communities.join(mapId, 'Alice');
+    await c.engine.communities.acceptJoin(ra);
+    const zc = z.engine.communities.local(mapId)!.claims[0]!;
+    expect(verifyGuestClaim(zc, uuid, z.user.owner)).toBe(true);
+    expect(verifyGuestClaim(zc, uuid, a.user.owner)).toBe(false);
+    expect(verifyGuestClaim(signGuestClaim(newGuestTicket().tok, uuid, a.user.owner), uuid, a.user.owner)).toBe(true);
+    a.store.editCommunity({ [mapId]: { [`cl:${zc.k}`]: zc.s } });
+    a.engine.communities.claimGuest(mapId, [newGuestTicket().tok]);
+    await sync(c, a, z);
+    await c.engine.communities.read(mapId);
+    expect(c.engine.communities.history(mapId, p).map((e) => e.claimedBy)).toEqual([z.user.owner, z.user.owner]);
+    const pub = await readCommunityByLink(link, { readAdapter: (l) => world.readAdapter(l), now });
+    expect(pub.state.places.get(p)!.reviews[0]).toMatchObject({ claimedBy: z.user.owner, name: 'Zoé B.' });
+  });
+
+  it('a join request carrying an admission ticket is admitted at once, once; without the ticket it waits', async () => {
+    const inbox = (await inboxesOf()).inboxes[0]!.inbox;
+    // The creator accepted Zoé's account request "also as contributor of this map".
+    const ticket = c.engine.communities.issueTicket(mapId, 'Zoé');
+    expect(c.engine.communities.ticketMaps()).toEqual([mapId]);
+    expect(c.engine.communities.hasTicket(mapId, ticket)).toBe(true);
+    expect(() => a.engine.communities.issueTicket(mapId, 'X')).toThrow(/unknown map|only the creator/);
+
+    const z = addDevice(world, makeUser(world, 'zoe'), { now });
+    await sync(z);
+    await z.engine.communities.subscribe(link);
+    const req = await z.engine.communities.join(mapId, 'Zoé');
+    await sync(z);
+    await drop(c, inbox, { v: 1, map: uuid, ...newGuestTicket(), op: 'join', j: req, adm: ticket, n: 'Zoé' });
+    // Alice sends hers without a ticket, then with a made-up one.
+    await a.engine.communities.subscribe(link);
+    const reqA = await a.engine.communities.join(mapId, 'Alice');
+    await sync(a);
+    await drop(c, inbox, { v: 1, map: uuid, ...newGuestTicket(), op: 'join', j: reqA, n: 'Alice' });
+
+    const [r] = await c.engine.readGuestSuggestions(mapId);
+    expect(r!.pending).toEqual([]);
+    expect(r!.joins.map((j) => [j.name, !!j.adm])).toEqual([
+      ['Zoé', true],
+      ['Alice', false],
+    ]);
+    const jz = r!.joins[0]!;
+    expect(await c.engine.communities.admitWithTicket(mapId, jz.fragment, jz.adm!)).toMatchObject({ member: z.user.owner, already: false });
+    // Used up: the same ticket admits nobody else.
+    expect(c.engine.communities.hasTicket(mapId, ticket)).toBe(false);
+    await expect(c.engine.communities.admitWithTicket(mapId, reqA, ticket)).rejects.toThrow(/ticket/);
+    await expect(c.engine.communities.admitWithTicket(mapId, reqA, 'T'.repeat(43))).rejects.toThrow(/ticket/);
+    const roles = Object.fromEntries(c.engine.communities.view(mapId).members.map((m) => [m.key, m.role]));
+    expect(roles[z.user.owner]).toBe('member');
+    expect(roles[a.user.owner]).toBeUndefined();
+    // A malformed join message is refused when sealing.
+    expect(() => sealGuestMessage({ v: 1, map: uuid, ...newGuestTicket(), op: 'join', j: '' }, inbox)).toThrow(/invalid/);
   });
 });

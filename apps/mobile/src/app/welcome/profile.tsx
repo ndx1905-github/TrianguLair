@@ -9,6 +9,7 @@ import { stepOf } from '../../firstLaunch/steps';
 import { useUiColors } from '../../hooks/useUiColors';
 import { useI18n } from '../../i18n';
 import { useIdentity, type Profile } from '../../identity/IdentityProvider';
+import { rememberedPseudo } from '../../viewer/guest';
 
 /**
  * First name and photo (optional). The keys are created in the background
@@ -19,7 +20,8 @@ export default function ProfileStep() {
   const { t } = useI18n();
   const c = useUiColors();
   const router = useRouter();
-  const [profile, setProfile] = useState<Profile>({ name: '', avatar: null });
+  // The pseudonym this browser used for suggestions without an account (viewer/guest.ts), if any.
+  const [profile, setProfile] = useState<Profile>(() => ({ name: rememberedPseudo(), avatar: null }));
   const [keys, setKeys] = useState<'making' | 'ready' | 'failed'>('making');
   const [saving, setSaving] = useState(false);
 

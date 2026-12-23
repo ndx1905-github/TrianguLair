@@ -6,11 +6,14 @@
  * of my feed, signed by me, shown under the visitor's pseudonym), "Edit then accept" (everything
  * editable: name, comment, categories with « Autre » mapped to a category of the map or kept as a
  * new one, the opinion, link and status), "Refuse". The creator turns the feature on or off (on by
- * default). Opening this section makes my guest inbox (key and drop) when I have none.
+ * default). Opening this section makes my guest inbox (key and drop) when I have none. A visitor
+ * who then made an account in their browser sends their join request here too: "Admit as
+ * contributor" or "Ignore" (one carrying the admission ticket of an account request I accepted with
+ * the map is admitted without showing here).
  */
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
-import { communityUrl, type CommunityFav, type CommunityStatus, type CommunityTag, type GuestDetails, type GuestPending, type Suggestion } from '@triangulair/sync';
+import { communityUrl, type CommunityFav, type CommunityStatus, type CommunityTag, type GuestDetails, type GuestJoin, type GuestPending, type Suggestion } from '@triangulair/sync';
 
 import { Banner, Button } from '../components/ui';
 import { Card, Strong } from '../contacts/ui';
@@ -24,6 +27,7 @@ export function GuestSuggestions({ mapId, creator, on, hasDrop, tags = [] }: { m
   const { t } = useI18n();
   const ctl = useSync().controller();
   const [items, setItems] = useState<GuestPending[]>(() => ctl?.pendingGuestSuggestions(mapId) ?? []);
+  const [joins, setJoins] = useState<GuestJoin[]>(() => ctl?.pendingGuestJoins(mapId) ?? []);
   const [failed, setFailed] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -34,7 +38,25 @@ export function GuestSuggestions({ mapId, creator, on, hasDrop, tags = [] }: { m
       .ensureGuestInbox(mapId)
       .catch(() => false)
       .then(() => ctl.refreshGuestSuggestions(mapId))
-      .then(setItems, () => setFailed(true));
+      .then(
+        (x) => {
+          setItems(x);
+          setJoins(ctl.pendingGuestJoins(mapId));
+        },
+        () => setFailed(true),
+      );
+  };
+
+  const join = (j: GuestJoin, admit: boolean) => {
+    if (!ctl) return;
+    setNotice(null);
+    void ctl.processGuestJoin(mapId, j, admit).then(
+      () => {
+        setJoins(ctl.pendingGuestJoins(mapId));
+        if (admit) setNotice(t('community.guest.joinAdmitted', { name: j.name }));
+      },
+      () => setFailed(true),
+    );
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(refresh, [ctl, mapId, on]);
@@ -64,6 +86,15 @@ export function GuestSuggestions({ mapId, creator, on, hasDrop, tags = [] }: { m
           </Banner>
         )}
         {notice && <Banner testID="community-guest-notice">{notice}</Banner>}
+        {joins.map((j) => (
+          <Card key={j.sid} testID={`community-guest-join-${j.name}`}>
+            <Strong>{t('community.guest.join', { name: j.name || t('community.member.noName') })}</Strong>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <Button label={t('community.guest.joinAdmit')} onPress={() => join(j, true)} testID="community-guest-join-admit" />
+              <Button kind="secondary" label={t('community.guest.joinIgnore')} onPress={() => join(j, false)} testID="community-guest-join-ignore" />
+            </View>
+          </Card>
+        ))}
         {items.length === 0 ? (
           <Muted testID="community-guest-none">{t('community.guest.none')}</Muted>
         ) : (

@@ -17,6 +17,11 @@
  * position, or a comment on that place) means approved, and the kept copy is dropped (it now shows
  * like any community content); none means refused: dropped too, and the page says so once.
  *
+ * **Keeping them with an account** (0.9.0-beta.54): this browser also remembers the map's link
+ * (`tl-guest-link:<map>`, listed in `tl-guest-maps`) and the tokens of its approved suggestions
+ * (`tl-guest-ok:<map>`), so that an account made later in this same browser (the hosted guest's
+ * invitation, or a first launch of the app on this origin) takes them over: community/carryOver.ts.
+ *
  * Pure apart from `fetch` and the storage (both injectable), unit-tested.
  */
 import {
@@ -40,6 +45,13 @@ import { suggestionLink } from './personal';
 
 export const GUEST_PSEUDO_KEY = 'tl-guest-pseudo';
 const GUEST_KEY = (mapId: string) => `tl-guest:${mapId}`;
+/** The maps this browser sent suggestions to (their ids), and each one's link, approved tokens, admission ticket. */
+export const GUEST_MAPS_KEY = 'tl-guest-maps';
+const LINK_KEY = (mapId: string) => `tl-guest-link:${mapId}`;
+const OK_KEY = (mapId: string) => `tl-guest-ok:${mapId}`;
+const ADM_KEY = (mapId: string) => `tl-guest-adm:${mapId}`;
+/** Approved suggestions whose tokens this browser keeps (for an account made later). */
+export const MAX_GUEST_APPROVED = 50;
 /** A suggestion this browser keeps is forgotten after this long (it can no longer be edited). */
 export const GUEST_KEEP_MS = 90 * 86400_000;
 
@@ -53,7 +65,7 @@ export interface KeptSuggestion {
   edits: number;
 }
 
-interface KV {
+export interface KV {
   getItem(k: string): string | null;
   setItem(k: string, v: string): void;
   removeItem(k: string): void;
@@ -164,7 +176,115 @@ export function reconcileKept(mapId: string, done: readonly string[], published:
     else out.refused.push(k);
   }
   if (out.approved.length || out.refused.length) saveKept(mapId, out.pending, kv);
+  if (out.approved.length) {
+    // Their tokens stay: an account made later in this browser claims them as its own.
+    const ok = approvedTokens(mapId, kv);
+    const add = out.approved.filter((k) => !ok.some((x) => x.sid === k.sid)).map((k) => ({ sid: k.sid, tok: k.tok, sent: k.sent }));
+    if (add.length) setJson(OK_KEY(mapId), [...add, ...ok].slice(0, MAX_GUEST_APPROVED), kv);
+  }
   return out;
+}
+
+// ------------------------------------------------------------------ what an account takes over (community/carryOver.ts)
+
+function getJson(key: string, kv?: KV): unknown {
+  try {
+    const raw = store(kv)?.getItem(key);
+    return raw ? (JSON.parse(raw) as unknown) : null;
+  } catch {
+    return null;
+  }
+}
+
+function setJson(key: string, v: unknown, kv?: KV): void {
+  try {
+    store(kv)?.setItem(key, JSON.stringify(v));
+  } catch {
+    // storage refused
+  }
+}
+
+function remove(key: string, kv?: KV): void {
+  try {
+    store(kv)?.removeItem(key);
+  } catch {
+    // fine
+  }
+}
+
+/** Tokens of this browser's approved suggestions to a map. */
+export function approvedTokens(mapId: string, kv?: KV, now = Date.now()): { sid: string; tok: string; sent: number }[] {
+  const v = getJson(OK_KEY(mapId), kv);
+  if (!Array.isArray(v)) return [];
+  return v.filter((x): x is { sid: string; tok: string; sent: number } => !!x && typeof x.sid === 'string' && typeof x.tok === 'string' && typeof x.sent === 'number' && now - x.sent < GUEST_KEEP_MS).slice(0, MAX_GUEST_APPROVED);
+}
+
+/** Remembers a map this browser sends suggestions to (its link: an account made here later subscribes to it). */
+export function rememberGuestMap(mapId: string, mapFragment: string, kv?: KV): void {
+  if (!/^community:[A-Za-z0-9_-]{22}$/.test(mapId) || !/^[A-Za-z0-9_-]{1,1024}$/.test(mapFragment)) return;
+  const maps = guestMaps(kv);
+  if (!maps.includes(mapId)) setJson(GUEST_MAPS_KEY, [mapId, ...maps].slice(0, 20), kv);
+  try {
+    store(kv)?.setItem(LINK_KEY(mapId), mapFragment);
+  } catch {
+    // storage refused
+  }
+}
+
+export function guestMaps(kv?: KV): string[] {
+  const v = getJson(GUEST_MAPS_KEY, kv);
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && /^community:[A-Za-z0-9_-]{22}$/.test(x)) : [];
+}
+
+/** The admission ticket an accepted account request carried for this map (hosted/requests.ts). */
+export function rememberAdmission(mapId: string, adm: string, kv?: KV): void {
+  try {
+    store(kv)?.setItem(ADM_KEY(mapId), adm);
+  } catch {
+    // storage refused: the join request then waits for the moderator
+  }
+}
+
+export interface GuestMapState {
+  mapId: string;
+  /** The map link fragment (`/c#…`). */
+  fragment: string;
+  pending: KeptSuggestion[];
+  approved: { sid: string; tok: string }[];
+  adm: string | null;
+}
+
+/** What this browser keeps of its suggestions without an account, per map (null: nothing). */
+export function guestState(kv?: KV, now = Date.now()): { pseudo: string; maps: GuestMapState[] } | null {
+  const maps: GuestMapState[] = [];
+  for (const mapId of guestMaps(kv)) {
+    let fragment: string | null = null;
+    let adm: string | null = null;
+    try {
+      fragment = store(kv)?.getItem(LINK_KEY(mapId)) ?? null;
+      adm = store(kv)?.getItem(ADM_KEY(mapId)) ?? null;
+    } catch {
+      fragment = null;
+    }
+    if (!fragment) continue;
+    const pending = keptSuggestions(mapId, kv, now);
+    const approved = approvedTokens(mapId, kv, now).map(({ sid, tok }) => ({ sid, tok }));
+    if (!pending.length && !approved.length && !adm) continue;
+    maps.push({ mapId, fragment, pending, approved, adm: adm && /^[A-Za-z0-9_-]{43}$/.test(adm) ? adm : null });
+  }
+  return maps.length ? { pseudo: rememberedPseudo(kv), maps } : null;
+}
+
+/** Taken over by an account: the approved tokens and the ticket go; pending ones kept only when `keep` lists them. */
+export function forgetGuestMap(mapId: string, keep: readonly KeptSuggestion[] = [], kv?: KV): void {
+  remove(OK_KEY(mapId), kv);
+  remove(ADM_KEY(mapId), kv);
+  saveKept(mapId, [...keep], kv);
+  if (keep.length) return;
+  remove(LINK_KEY(mapId), kv);
+  const maps = guestMaps(kv).filter((x) => x !== mapId);
+  if (maps.length) setJson(GUEST_MAPS_KEY, maps, kv);
+  else remove(GUEST_MAPS_KEY, kv);
 }
 
 export type GuestSendResult =
@@ -200,7 +320,7 @@ async function upload(f: FetchLike, d: NonNullable<GuestInboxes['inboxes'][numbe
  * to each drop. Sent when at least one drop took it; else a suggestion link sealed to the creator's
  * inbox (the first one).
  */
-async function deliver(guests: GuestInboxes, m: GuestMessage, appOrigin: string, opts: { fetch?: FetchLike; now?: number }): Promise<GuestSendResult> {
+export async function deliver(guests: GuestInboxes, m: GuestMessage, appOrigin: string, opts: { fetch?: FetchLike; now?: number }): Promise<GuestSendResult> {
   if (!guests.on || guests.inboxes.length === 0) return { kind: 'off' };
   const targets = guests.inboxes.slice(0, MAX_GUEST_INBOXES);
   let sealed: Uint8Array[];
@@ -223,7 +343,7 @@ export async function sendGuestSuggestion(
   guests: GuestInboxes,
   s: Suggestion,
   appOrigin: string,
-  opts: { fetch?: FetchLike; now?: number; kv?: KV; x?: GuestDetails | null } = {},
+  opts: { fetch?: FetchLike; now?: number; kv?: KV; x?: GuestDetails | null; mapFragment?: string } = {},
 ): Promise<GuestSendResult> {
   const kept = keptSuggestions(mapId, opts.kv, opts.now).filter((k) => !guests.done.includes(k.sid));
   if (kept.length >= MAX_GUEST_PENDING) return { kind: 'tooMany' };
@@ -232,6 +352,7 @@ export async function sendGuestSuggestion(
   const r = await deliver(guests, { v: 1, map: uuid, ...t, op: 'new', s, ...(x && { x }) }, appOrigin, opts);
   if (r.kind === 'sent' || r.kind === 'link') {
     if (s.from) rememberPseudo(s.from, opts.kv);
+    if (opts.mapFragment) rememberGuestMap(mapId, opts.mapFragment, opts.kv);
     saveKept(mapId, [{ ...t, s, ...(x && { x }), sent: opts.now ?? Date.now(), edits: 0 }, ...kept], opts.kv);
   }
   return r;

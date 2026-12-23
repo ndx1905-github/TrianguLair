@@ -26,6 +26,7 @@
  */
 import { haversineM, nameSimilarity, representativePoint, type PlaceGeometry } from '@triangulair/data';
 import type { DropTarget } from '../personal-links.ts';
+import { verifyGuestClaim } from './guest.ts';
 import { FUTURE_OP_MS, type CommunityFav, type CommunityStatus, type AdminDoc, type CommunityFeed, type CommunityOp, type CommunityTag, type MemberRef, type RevertRule } from './feed.ts';
 
 export type MemberRole = 'creator' | 'moderator' | 'member' | 'pending' | 'excluded';
@@ -57,6 +58,8 @@ export interface CommunityReview {
   name: string;
   /** A suggestion without an account accepted by `member`: `name` is the visitor's pseudonym. */
   guest?: true;
+  /** That suggestion claimed by the visitor's account (guest.ts claims): `name` is its pseudonym. */
+  claimedBy?: string;
   comment?: string;
   lang?: string;
   /** Their own opinion (minor 2): coup de cœur (`love`) or to test (`try`). */
@@ -100,6 +103,9 @@ export interface HistoryEntry {
   ignored?: IgnoredBecause;
   /** Accepted from a suggestion without an account: `name` is the visitor's pseudonym, `by` the moderator. */
   guest?: true;
+  /** That suggestion claimed by the visitor's account (`name` is then its pseudonym, `g` the one it was sent under). */
+  claimedBy?: string;
+  g?: string;
 }
 
 /** Suggestions without an account (module guest.ts): where visitors send them, from the creator's and moderators' feeds. */
@@ -230,6 +236,22 @@ export function mergeCommunity(input: MergeInput): CommunityState {
   }
   all.sort(order);
 
+  // Claims of accepted suggestions (guest.ts): a claim key → the account that proved it holds the
+  // suggestion's token. Only from feeds that count (and mine), like operations; a key two accounts
+  // proved (they shared the token) is nobody's.
+  const claimed = new Map<string, string | null>();
+  for (const [by, f] of feeds) {
+    const role = member(by).role;
+    if (!f.member.claims?.length || role === 'excluded' || (role === 'pending' && by !== input.me)) continue;
+    const uuid = f.map;
+    for (const c of f.member.claims) {
+      if (!verifyGuestClaim(c, uuid, by)) continue;
+      const cur = claimed.get(c.k);
+      claimed.set(c.k, cur === undefined || cur === by ? by : null);
+    }
+  }
+  const claimOf = (op: CommunityOp): string | undefined => ((op.t === 'add' || op.t === 'review') && op.g && op.gk ? (claimed.get(op.gk) ?? undefined) : undefined);
+
   // Places: the earliest counted `add` of each id.
   const places = new Map<string, CommunityPlace>();
   const history = new Map<string, HistoryEntry[]>();
@@ -242,7 +264,17 @@ export function mergeCommunity(input: MergeInput): CommunityState {
     let h = history.get(op.p);
     if (!h) history.set(op.p, (h = []));
     const g = op.t === 'add' || op.t === 'review' ? op.g : undefined;
-    const entry: HistoryEntry = { opId: op.id, at: op.at, by, name: g ?? nameOf(by), action: actionOf(op), ...(detailOf(op) !== undefined && { detail: detailOf(op)! }), ...(g && { guest: true as const }) };
+    const cl = claimOf(op);
+    const entry: HistoryEntry = {
+      opId: op.id,
+      at: op.at,
+      by,
+      name: (cl && nameOf(cl)) || (g ?? nameOf(by)),
+      action: actionOf(op),
+      ...(detailOf(op) !== undefined && { detail: detailOf(op)! }),
+      ...(g && { guest: true as const }),
+      ...(cl && { claimedBy: cl, g: g! }),
+    };
     if (x.ignored) entry.ignored = x.ignored;
     if (!x.ignored && op.t === 'add') {
       if (places.has(op.p)) entry.ignored = 'duplicate';
@@ -319,10 +351,12 @@ export function mergeCommunity(input: MergeInput): CommunityState {
     const pl = places.get(k.slice(0, k.indexOf('\n')));
     if (!pl) continue;
     if (op.fav) pl.favs[op.fav]++;
+    const cl = claimOf(op);
     pl.reviews.push({
       member: x.by,
-      name: op.g ?? nameOf(x.by),
+      name: (cl && nameOf(cl)) || (op.g ?? nameOf(x.by)),
       ...(op.g && { guest: true as const }),
+      ...(cl && { claimedBy: cl }),
       ...(op.comment !== undefined && { comment: op.comment }),
       ...(op.lang !== undefined && { lang: op.lang }),
       ...(op.fav !== undefined && { fav: op.fav }),

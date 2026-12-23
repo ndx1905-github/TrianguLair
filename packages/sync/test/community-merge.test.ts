@@ -2,7 +2,7 @@
 /** Community maps: the pure parts (feed format, links, merge with attribution, moderation, duplicates). */
 import { describe, expect, it, beforeAll } from 'vitest';
 import { formatKey, generateRecoveryPhrase, identityFromPhrase, ready } from '@triangulair/crypto';
-import { feedBody, parseFeed, type CommunityFeed, type CommunityOp } from '../src/community/feed.ts';
+import { COMMUNITY_MINOR, feedBody, parseFeed, type CommunityFeed, type CommunityOp } from '../src/community/feed.ts';
 import {
   checkJoinProof,
   communityIdOf,
@@ -63,7 +63,7 @@ describe('community feed format', () => {
     expect(() => parseFeed(new TextEncoder().encode(text.replace('[4.83,45.76]', '[400,45.76]')))).toThrow(/geometry/);
     expect(() => parseFeed(new TextEncoder().encode(text.replace(P1, 'osm:node/1')))).toThrow(/local place id/);
     // A newer minor: unknown fields and operations are ignored.
-    const newer = text.replace('"version":1,"minor":2}', '"version":1,"minor":3}').replace('"ops":[', '"future":true,"ops":[{"id":"zzzzzzzzzz","at":"2026-11-01T00:00:00.000Z","t":"photo","p":"local:p1aaaaaaaa"},');
+    const newer = text.replace(`"version":1,"minor":${COMMUNITY_MINOR}}`, `"version":1,"minor":${COMMUNITY_MINOR + 1}}`).replace('"ops":[', '"future":true,"ops":[{"id":"zzzzzzzzzz","at":"2026-11-01T00:00:00.000Z","t":"photo","p":"local:p1aaaaaaaa"},');
     expect(parseFeed(new TextEncoder().encode(newer)).ops).toHaveLength(4);
   });
 
@@ -247,14 +247,14 @@ describe('category, coup de cœur / to test, link and status (minor 2)', () => {
   it('round-trips the new fields; an earlier reader would skip them (lenient on a higher minor)', () => {
     const f = feed(C, 'Admin', [add(P1, 'Lili', 2, { url: 'https://lili.example/', status: 'temp' }), fav(P1, 3, 'love'), info(P1, 'status', null, 4), info(P1, 'url', 'https://maps.google.com/?cid=1', 5)], admin());
     const body = feedBody(f);
-    expect(new TextDecoder().decode(body)).toContain('"minor":2');
+    expect(new TextDecoder().decode(body)).toContain(`"minor":${COMMUNITY_MINOR}`);
     expect(parseFeed(body)).toEqual(f);
     const text = new TextDecoder().decode(body);
     expect(() => parseFeed(new TextEncoder().encode(text.replace('"fav":"love"', '"fav":"meh"')))).toThrow(/fav/);
     expect(() => parseFeed(new TextEncoder().encode(text.replace('https://lili.example/', 'javascript:alert(1)')))).toThrow(/url/);
     expect(() => parseFeed(new TextEncoder().encode(text.replace('"status":"temp"', '"status":"gone"')))).toThrow(/status/);
     // A later minor: an unknown `info` field is skipped, not refused.
-    const newer = text.replace('"minor":2', '"minor":3').replace('"f":"url"', '"f":"phone"');
+    const newer = text.replace(`"minor":${COMMUNITY_MINOR}`, `"minor":${COMMUNITY_MINOR + 1}`).replace('"f":"url"', '"f":"phone"');
     expect(parseFeed(new TextEncoder().encode(newer)).ops).toHaveLength(3);
   });
 

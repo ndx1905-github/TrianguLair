@@ -57,6 +57,11 @@
  * removes it). Earlier readers ignore the new fields and skip `info` (a higher minor is read
  * leniently), so they see the map as before.
  *
+ * **Claims** (minor 3, 0.9.0-beta.54): such an operation also carries `gk`, a claim key derived from
+ * the suggestion's token; the visitor, once they have an account, publishes `member.claims` =
+ * [{"k": gk, "s": signature}] in their own feed, and readers attribute those operations to them
+ * (guest.ts `signGuestClaim`, merge.ts).
+ *
  * **Tombstone** (minor 2): when the creator deletes the map, their feed for it is replaced by
  *
  *   {"triangulair":{"kind":"community","version":1,"minor":2},"map":"<uuid>","creator":"ed25519:…",
@@ -82,11 +87,16 @@ import { checkDrop, type DropTarget } from '../personal-links.ts';
 export const COMMUNITY_VERSION = 1;
 /**
  * 1 (0.9.0-beta.50): `member.guest`, `admin.guests` and the `g` of accepted suggestions without an account.
- * 2 (the release after 0.9.0-beta.53): `url` and `status` of `add`, the `info` operation, `fav` of `review`.
+ * 2 (the release after 0.9.0-beta.53): `url` and `status` of `add`, the `info` operation, `fav` of `review`; a tombstone.
+ * 3 (same release): the `gk` of accepted suggestions and `member.claims` (guest.ts, claims).
  */
-export const COMMUNITY_MINOR = 2;
+export const COMMUNITY_MINOR = 3;
 /** Minor of a tombstone (`deleted`, the map was deleted by its creator; same release as minor 2). */
 export const COMMUNITY_TOMBSTONE_MINOR = 2;
+/** Claims of accepted suggestions in one feed (`member.claims`, minor 3). */
+export const MAX_GUEST_CLAIMS = 200;
+const B64_43 = /^[A-Za-z0-9_-]{43}$/;
+const B64_86 = /^[A-Za-z0-9_-]{86}$/;
 export const COMMUNITY_FAVS = ['love', 'try'] as const;
 export type CommunityFav = (typeof COMMUNITY_FAVS)[number];
 export const COMMUNITY_STATUSES = ['temp', 'closed'] as const;
@@ -124,14 +134,20 @@ interface OpBase {
   p: string;
 }
 export type CommunityOp =
-  | (OpBase & { t: 'add'; name: string; geom: PlaceGeometry; cat?: string; osm?: string; kind?: 'zone'; g?: string; url?: string; status?: CommunityStatus })
+  | (OpBase & { t: 'add'; name: string; geom: PlaceGeometry; cat?: string; osm?: string; kind?: 'zone'; g?: string; gk?: string; url?: string; status?: CommunityStatus })
   | (OpBase & { t: 'set'; f: 'name'; v: string })
   | (OpBase & { t: 'set'; f: 'geom'; v: PlaceGeometry })
   | (OpBase & { t: 'set'; f: 'cat' | 'osm'; v: string | null })
   | (OpBase & { t: 'tag'; tag: CommunityTag; on: boolean })
   | (OpBase & { t: 'info'; f: 'url'; v: string | null })
   | (OpBase & { t: 'info'; f: 'status'; v: CommunityStatus | null })
-  | (OpBase & { t: 'review'; comment?: string; lang?: string; g?: string; fav?: CommunityFav });
+  | (OpBase & { t: 'review'; comment?: string; lang?: string; g?: string; gk?: string; fav?: CommunityFav });
+
+/** A claim of an accepted suggestion (guest.ts). */
+export interface GuestClaim {
+  k: string;
+  s: string;
+}
 
 export interface MemberRef {
   key: string;
@@ -172,7 +188,7 @@ export interface GuestInbox {
 export interface CommunityFeed {
   map: string;
   creator: string;
-  member: { name?: string; box?: string; guest?: GuestInbox };
+  member: { name?: string; box?: string; guest?: GuestInbox; claims?: GuestClaim[] };
   ops: CommunityOp[];
   admin?: AdminDoc;
   /** Tombstone: the creator deleted the map (ISO date). Only counts in the creator's own feed. */
@@ -193,6 +209,7 @@ export function feedBody(f: CommunityFeed): Uint8Array {
     const g = f.member.guest;
     member.guest = { inbox: g.inbox, ...(g.drop && { drop: g.drop }), ...(g.done?.length && { done: g.done.slice(-MAX_GUEST_DONE) }) };
   }
+  if (f.member.claims?.length) member.claims = f.member.claims.slice(0, MAX_GUEST_CLAIMS).map((c) => ({ k: c.k, s: c.s }));
   const doc: Record<string, unknown> = {
     triangulair: { kind: 'community', version: COMMUNITY_VERSION, minor: COMMUNITY_MINOR },
     map: f.map,
@@ -208,7 +225,7 @@ function opOut(o: CommunityOp): Record<string, unknown> {
   const base = { id: o.id, at: o.at, t: o.t, p: o.p };
   switch (o.t) {
     case 'add':
-      return { ...base, name: cleanLine(o.name, 500), geom: o.geom, ...(o.cat && { cat: cleanLine(o.cat, 200) }), ...(o.osm && { osm: o.osm }), ...(o.kind === 'zone' && { kind: 'zone' }), ...(o.g && { g: cleanLine(o.g, MAX_PSEUDONYM_CHARS) }), ...(communityUrl(o.url) && { url: communityUrl(o.url) }), ...(o.status && COMMUNITY_STATUSES.includes(o.status) && { status: o.status }) };
+      return { ...base, name: cleanLine(o.name, 500), geom: o.geom, ...(o.cat && { cat: cleanLine(o.cat, 200) }), ...(o.osm && { osm: o.osm }), ...(o.kind === 'zone' && { kind: 'zone' }), ...(o.g && { g: cleanLine(o.g, MAX_PSEUDONYM_CHARS) }), ...(o.g && o.gk && { gk: o.gk }), ...(communityUrl(o.url) && { url: communityUrl(o.url) }), ...(o.status && COMMUNITY_STATUSES.includes(o.status) && { status: o.status }) };
     case 'info':
       return { ...base, f: o.f, v: o.v === null ? null : o.f === 'url' ? communityUrl(o.v) : o.v };
     case 'set':
@@ -221,6 +238,7 @@ function opOut(o: CommunityOp): Record<string, unknown> {
         ...(o.comment && { comment: cleanText(o.comment, MAX_COMMUNITY_COMMENT_CHARS) }),
         ...(o.comment && o.lang && { lang: o.lang }),
         ...(o.g && { g: cleanLine(o.g, MAX_PSEUDONYM_CHARS) }),
+        ...(o.g && o.gk && { gk: o.gk }),
         ...(o.fav && COMMUNITY_FAVS.includes(o.fav) && { fav: o.fav }),
       };
   }
@@ -354,7 +372,7 @@ function parseOp(v: unknown, lenient: boolean): CommunityOp {
   const base = { id: v.id, at: date(v.at, 'at'), p: placeId(v.p) };
   switch (v.t) {
     case 'add': {
-      keys(v, ['id', 'at', 't', 'p', 'name', 'geom', 'cat', 'osm', 'kind', 'g', 'url', 'status'], lenient, 'add.');
+      keys(v, ['id', 'at', 't', 'p', 'name', 'geom', 'cat', 'osm', 'kind', 'g', 'gk', 'url', 'status'], lenient, 'add.');
       const name = str(v.name, 500, 'name');
       if (!name.trim()) fail('empty name');
       const o: CommunityOp = { ...base, t: 'add', name, geom: checkGeometry(v.geom) };
@@ -365,6 +383,7 @@ function parseOp(v: unknown, lenient: boolean): CommunityOp {
         o.kind = 'zone';
       }
       if (v.g !== undefined) o.g = guestName(v.g);
+      if (v.gk !== undefined) o.gk = claimKey(v.gk, o.g);
       if (v.url !== undefined) o.url = urlOf(v.url);
       if (v.status !== undefined) o.status = statusOf(v.status);
       return o;
@@ -394,7 +413,7 @@ function parseOp(v: unknown, lenient: boolean): CommunityOp {
       return { ...base, t: 'tag', tag: tagOf(v.tag, lenient), on: v.on };
     }
     case 'review': {
-      keys(v, ['id', 'at', 't', 'p', 'comment', 'lang', 'rating', 'g', 'fav'], lenient, 'review.');
+      keys(v, ['id', 'at', 't', 'p', 'comment', 'lang', 'rating', 'g', 'gk', 'fav'], lenient, 'review.');
       const o: CommunityOp = { ...base, t: 'review' };
       if (v.comment !== undefined) {
         o.comment = str(v.comment, MAX_COMMUNITY_COMMENT_CHARS, 'comment', true);
@@ -405,6 +424,7 @@ function parseOp(v: unknown, lenient: boolean): CommunityOp {
         o.lang = v.lang;
       }
       if (v.g !== undefined) o.g = guestName(v.g);
+      if (v.gk !== undefined) o.gk = claimKey(v.gk, o.g);
       if (v.fav !== undefined) {
         if (typeof v.fav !== 'string' || !(COMMUNITY_FAVS as readonly string[]).includes(v.fav)) fail('bad fav');
         o.fav = v.fav as CommunityFav;
@@ -434,6 +454,21 @@ function guestName(v: unknown): string {
   const s = str(v, MAX_PSEUDONYM_CHARS, 'g');
   if (!s.trim()) fail('empty g');
   return s;
+}
+
+function claimKey(v: unknown, g: string | undefined): string {
+  if (g === undefined || typeof v !== 'string' || !B64_43.test(v)) fail('bad gk');
+  return v;
+}
+
+function claimsOf(v: unknown, lenient: boolean): GuestClaim[] {
+  if (!Array.isArray(v) || v.length > MAX_GUEST_CLAIMS) fail('bad claims');
+  return v.map((c) => {
+    if (!isObj(c)) fail('bad claim');
+    keys(c, ['k', 's'], lenient, 'claims.');
+    if (typeof c.k !== 'string' || !B64_43.test(c.k) || typeof c.s !== 'string' || !B64_86.test(c.s)) fail('bad claim');
+    return { k: c.k, s: c.s };
+  });
 }
 
 function guestOf(v: unknown, lenient: boolean): GuestInbox {
@@ -518,13 +553,13 @@ export function parseFeed(body: Uint8Array): CommunityFeed {
   if (meta.version !== COMMUNITY_VERSION) throw new PayloadError('community: unsupported version', true);
   const minor = meta.minor === undefined ? 0 : meta.minor;
   if (typeof minor !== 'number' || !Number.isSafeInteger(minor) || minor < 0) fail('bad minor');
-  const lenient = minor > Math.max(COMMUNITY_MINOR, COMMUNITY_TOMBSTONE_MINOR);
+  const lenient = minor > COMMUNITY_MINOR;
   keys(doc, ['triangulair', 'map', 'creator', 'member', 'ops', 'admin', 'deleted'], lenient, '');
   keys(meta, ['kind', 'version', 'minor'], lenient, 'triangulair.');
   if (typeof doc.map !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(doc.map)) fail('bad map');
   const creator = keyOf(doc.creator, 'creator');
   if (!isObj(doc.member)) fail('bad member');
-  keys(doc.member, ['name', 'box', 'guest'], lenient, 'member.');
+  keys(doc.member, ['name', 'box', 'guest', 'claims'], lenient, 'member.');
   const member: CommunityFeed['member'] = {};
   if (doc.member.name !== undefined) member.name = str(doc.member.name, MAX_PSEUDONYM_CHARS, 'pseudonym');
   if (doc.member.box !== undefined) {
@@ -537,6 +572,7 @@ export function parseFeed(body: Uint8Array): CommunityFeed {
     member.box = doc.member.box;
   }
   if (doc.member.guest !== undefined) member.guest = guestOf(doc.member.guest, lenient);
+  if (doc.member.claims !== undefined) member.claims = claimsOf(doc.member.claims, lenient);
   if (!Array.isArray(doc.ops) || doc.ops.length > MAX_FEED_OPS) fail('ops must be an array (bounded)');
   const ops: CommunityOp[] = [];
   const seen = new Set<string>();

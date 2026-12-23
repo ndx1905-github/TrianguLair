@@ -208,6 +208,7 @@ export {
   type MyPlaceLink,
   readCommunityByLink,
   recentChanges,
+  TICKET_KEEP_MS,
 } from './community/service.ts';
 export {
   mergeCommunity,
@@ -244,6 +245,12 @@ export {
   clearGuestInbox,
   dropGuestFiles,
   storeGuestMessage,
+  guestClaimKey,
+  signGuestClaim,
+  verifyGuestClaim,
+  newAdmissionTicket,
+  admissionHash,
+  type GuestJoin,
   checkGuestDetails,
   guestHasCategory,
   mapGuestOther,
@@ -264,7 +271,9 @@ export {
   MAX_MAP_NAME_CHARS,
   MAX_COMMUNITY_COMMENT_CHARS,
   MAX_GUEST_DONE,
+  MAX_GUEST_CLAIMS,
   COMMUNITY_MINOR,
+  type GuestClaim,
   COMMUNITY_FAVS,
   COMMUNITY_STATUSES,
   communityUrl,
@@ -310,5 +319,6 @@ export {
   openAccountRequest,
   sealAccountAnswer,
   openAccountAnswer,
+  type AccountAnswer,
   type AccountRequest,
 } from './account-requests.ts';

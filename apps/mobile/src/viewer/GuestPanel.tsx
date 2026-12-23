@@ -22,6 +22,7 @@ import { Field } from '../storage/components';
 import { changeGuestSuggestion, keptSuggestions, reconcileKept, rememberedPseudo, sendGuestSuggestion, type GuestPublished, type GuestSendResult, type KeptSuggestion } from './guest';
 import { LinkifiedText } from '../components/LinkifiedText';
 import { FavBubble, FavToggles, MapTagPicker, MoreDetails, StatusPicker, detailsOf, tagLabel, type TagRef } from '../community/ContribFields';
+import { KeepPrompt } from './AccountRequest';
 
 export interface GuestTarget {
   mapId: string;
@@ -32,6 +33,8 @@ export interface GuestTarget {
   tags: CommunityTag[];
   /** The map's tag for an OpenStreetMap category, when its contributors already use one. */
   catTags: Record<string, CommunityTag>;
+  /** The map link fragment (remembered with the suggestions: an account made here later takes them over). */
+  link?: string;
 }
 
 export interface Guest {
@@ -73,7 +76,7 @@ export function useGuest(target: GuestTarget): Guest {
     refused,
     dismissRefused: () => setRefused([]),
     send: (s, sid, x) =>
-      (sid ? changeGuestSuggestion(target.mapId, target.uuid, target.guests, sid, s, linkOrigin(), { x: x ?? null }) : sendGuestSuggestion(target.mapId, target.uuid, target.guests, s, linkOrigin(), { x: x ?? null })).then(after),
+      (sid ? changeGuestSuggestion(target.mapId, target.uuid, target.guests, sid, s, linkOrigin(), { x: x ?? null }) : sendGuestSuggestion(target.mapId, target.uuid, target.guests, s, linkOrigin(), { x: x ?? null, ...(target.link && { mapFragment: target.link }) })).then(after),
     withdraw: (sid) => changeGuestSuggestion(target.mapId, target.uuid, target.guests, sid, null, linkOrigin()).then(after),
   };
 }
@@ -266,6 +269,7 @@ function PendingActions({ guest, k, onEdit }: { guest: Guest; k: KeptSuggestion;
         <Button kind="secondary" label={t('viewer.guest.edit')} disabled={busy} onPress={onEdit} testID="guest-pending-edit" />
         <Button kind="secondary" label={t('viewer.guest.withdraw')} disabled={busy} onPress={() => void withdraw()} testID="guest-pending-withdraw" />
       </View>
+      <KeepPrompt />
     </View>
   );
 }

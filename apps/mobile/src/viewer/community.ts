@@ -83,7 +83,7 @@ export function guestPublished(s: CommunityState): GuestPublished[] {
   for (const [p, entries] of s.history) {
     const pl = s.places.get(p);
     if (!pl) continue;
-    for (const e of entries) if (e.guest && !e.ignored && (e.action === 'add' || e.action === 'review')) out.push({ kind: e.action, p, name: e.name, lat: pl.lat, lon: pl.lon });
+    for (const e of entries) if (e.guest && !e.ignored && (e.action === 'add' || e.action === 'review')) out.push({ kind: e.action, p, name: e.g ?? e.name, lat: pl.lat, lon: pl.lon });
   }
   return out;
 }
@@ -107,7 +107,7 @@ export function communityAsFile(id: string, s: CommunityState): ViewerFile {
       reviews: [...pl.reviews]
         .filter((r) => r.comment || r.fav)
         .sort((a, b) => (a.at > b.at ? -1 : 1))
-        .map((r) => ({ name: r.name, ...(r.comment && { comment: r.comment }), ...(r.lang && { lang: r.lang }), ...(r.guest && { guest: true }), ...(r.fav && { fav: r.fav }), at: r.at })),
+        .map((r) => ({ name: r.name, ...(r.comment && { comment: r.comment }), ...(r.lang && { lang: r.lang }), ...(r.guest && !r.claimedBy && { guest: true }), ...(r.fav && { fav: r.fav }), at: r.at })),
       ...(pl.favs.love + pl.favs.try > 0 && { favs: pl.favs }),
       ...(pl.status && { closure: pl.status }),
       ...(pl.url && { link: pl.url }),
@@ -148,7 +148,7 @@ export async function loadCommunity(mapFragment: string, opts: { fetch?: FetchLi
       published: guestPublished(r.state),
       ...mapCategories(r.state),
       location: r.link.location,
-      recent: r.recent.map((e) => ({ place: e.place, name: e.name, action: e.action, ...(e.guest && { guest: true }), ...(e.detail && e.action !== 'review' && { detail: e.detail }), at: e.at })),
+      recent: r.recent.map((e) => ({ place: e.place, name: e.name, action: e.action, ...(e.guest && !e.claimedBy && { guest: true }), ...(e.detail && e.action !== 'review' && { detail: e.detail }), at: e.at })),
     };
   } catch (e) {
     if (e instanceof CommunityError) return e.code === 'gone' ? { kind: 'gone' } : e.code === 'deleted' ? { kind: 'deleted' } : { kind: 'badLink' };

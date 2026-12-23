@@ -49,7 +49,8 @@ import { READ_MAJORS, prunePlaces } from '../reader.ts';
 import type { SyncStateStore } from '../state.ts';
 import { ByteBudget, LimitError, Semaphore, mapLimit, randomLogicalId } from '../util.ts';
 import type { DropTarget, Suggestion } from '../personal-links.ts';
-import { feedBody, parseFeed, checkGeometry, cleanLine, cleanText, MAX_COMMUNITY_COMMENT_CHARS, MAX_FEED_OPS, MAX_GUEST_DONE, MAX_MAP_NAME_CHARS, MAX_PSEUDONYM_CHARS, communityUrl, type CommunityFav, type CommunityFeed, type CommunityOp, type CommunityStatus, type CommunityTag } from './feed.ts';
+import { admissionHash, guestClaimKey, newAdmissionTicket, signGuestClaim } from './guest.ts';
+import { feedBody, parseFeed, checkGeometry, cleanLine, cleanText, MAX_COMMUNITY_COMMENT_CHARS, MAX_FEED_OPS, MAX_GUEST_CLAIMS, MAX_GUEST_DONE, MAX_MAP_NAME_CHARS, MAX_PSEUDONYM_CHARS, communityUrl, type CommunityFav, type CommunityFeed, type CommunityOp, type CommunityStatus, type CommunityTag } from './feed.ts';
 import { guestTags, type GuestDetails } from './guest.ts';
 import {
   checkJoinProof,
@@ -65,6 +66,9 @@ import {
 } from './link.ts';
 import { localFeed, openingKeys, publishesFeed, readLocal, type LocalCommunity } from './local.ts';
 import { communityTagsByUse, findCommunityDuplicate, mergeCommunity, type CommunityPlace, type CommunityState, type DuplicateCandidate, type HistoryEntry, type MemberRole } from './merge.ts';
+
+/** An admission ticket waits this long for its join request. */
+export const TICKET_KEEP_MS = 30 * 86400_000;
 
 /** My role in a map: as in merge.ts, or a plain subscriber (no feed). */
 export type MyRole = MemberRole | 'subscriber';
@@ -414,7 +418,7 @@ export class Communities {
   }
 
   private temporary(id: string, link: CommunityLink): LocalCommunity {
-    return { id, creator: link.creator, uuid: link.uuid, loc: link.location, secret: link.secret, keys: [link.secret], name: '', pseudo: null, box: null, hidden: false, joined: null, ops: [], admitted: [], excluded: [], reverts: [], moderators: [], guest: null, guestsOff: false, guestDone: [], deleted: null };
+    return { id, creator: link.creator, uuid: link.uuid, loc: link.location, secret: link.secret, keys: [link.secret], name: '', pseudo: null, box: null, hidden: false, joined: null, ops: [], admitted: [], excluded: [], reverts: [], moderators: [], guest: null, guestsOff: false, guestDone: [], deleted: null, claims: [], tickets: [] };
   }
 
   /** Subscribes (read only, no account, nothing written anywhere but my document); read now. */
@@ -575,9 +579,9 @@ export class Communities {
     this.writeOps(id, [this.reviewOp(p, r)]);
   }
 
-  private reviewOp(p: string, r: ReviewInput, g?: string): CommunityOp {
+  private reviewOp(p: string, r: ReviewInput, g?: string, gk?: string): CommunityOp {
     const comment = r.comment ? cleanText(r.comment, 5000).trim() : '';
-    return { ...this.opBase(p), t: 'review', ...(comment && { comment }), ...(comment && r.lang && { lang: r.lang }), ...(g && { g }), ...(r.fav && { fav: r.fav }) };
+    return { ...this.opBase(p), t: 'review', ...(comment && { comment }), ...(comment && r.lang && { lang: r.lang }), ...(g && { g }), ...(g && gk && { gk }), ...(r.fav && { fav: r.fav }) };
   }
 
   /** "This place is already in the map": the duplicate of a place I am about to add, or null. */
@@ -855,12 +859,14 @@ export class Communities {
    * marked with the visitor's pseudonym. A place already in the map (the duplicate rule) gets the
    * visitor's note as their review instead of a second place. Returns the map's place id.
    */
-  acceptGuest(id: string, sid: string, s: Suggestion, x?: GuestDetails | null): { p: string; merged: boolean } {
+  acceptGuest(id: string, sid: string, s: Suggestion, x?: GuestDetails | null, tok?: string): { p: string; merged: boolean } {
     const a = this.authority(id);
     this.canWrite(a.l);
     const g = cleanLine(s.from ?? '', MAX_PSEUDONYM_CHARS).trim();
     if (!g) throw new CommunityError('bad-request', 'community: a suggestion needs a pseudonym');
     const text = s.text ? cleanText(s.text, MAX_COMMUNITY_COMMENT_CHARS).trim() : '';
+    // The claim key of its token: the visitor's account can later prove these are theirs (guest.ts).
+    const gk = tok ? guestClaimKey(tok) : undefined;
     const ops: CommunityOp[] = [];
     let p: string;
     let merged = false;
@@ -886,6 +892,7 @@ export class Communities {
           ...(x?.cat && { cat: x.cat }),
           ...(x?.osm && { osm: x.osm }),
           g,
+          ...(gk && { gk }),
           ...(url && { url }),
           ...(x?.status && { status: x.status }),
         });
@@ -897,10 +904,77 @@ export class Communities {
       if (!pl) throw new CommunityError('no-place', 'community: no such place');
       if (x?.status && x.status !== pl.status) ops.push({ ...this.opBase(p), t: 'info', f: 'status', v: x.status });
     }
-    if (text || x?.fav) ops.push(this.reviewOp(p, { comment: text, ...(x?.fav && { fav: x.fav }) }, g));
+    if (text || x?.fav) ops.push(this.reviewOp(p, { comment: text, ...(x?.fav && { fav: x.fav }) }, g, gk));
     if (ops.length) this.writeOps(id, ops);
     this.guestDone(id, sid);
     return { p, merged };
+  }
+
+  /**
+   * My claims of suggestions I sent without an account from this browser (their tokens): published
+   * in my feed, so that the ones a moderator accepted count as mine (guest.ts claims). Needs my
+   * pseudonym in the map (`join`). Returns how many claims are new.
+   */
+  claimGuest(id: string, toks: readonly string[]): number {
+    const l = this.need(id);
+    if (l.pseudo === null && l.creator !== this.o.me()) throw new CommunityError('not-allowed', 'community: choose a pseudonym first');
+    const have = new Set(l.claims.map((c) => c.k));
+    const patch: Record<string, string> = {};
+    for (const tok of toks) {
+      if (have.size >= MAX_GUEST_CLAIMS) break;
+      let c: { k: string; s: string };
+      try {
+        c = signGuestClaim(tok, l.uuid, this.o.me());
+      } catch {
+        continue;
+      }
+      if (have.has(c.k)) continue;
+      have.add(c.k);
+      patch[`cl:${c.k}`] = c.s;
+    }
+    if (Object.keys(patch).length) {
+      this.o.store.editCommunity({ [id]: patch });
+      this.project(id);
+    }
+    return Object.keys(patch).length;
+  }
+
+  /**
+   * An account request accepted "also as contributor of this map" (creator or moderator): a new
+   * admission ticket, sealed into the answer to the visitor; I keep its hash. The join request that
+   * the new account's app sends with it to my guest inbox is admitted without another question.
+   */
+  issueTicket(id: string, name: string): string {
+    const a = this.authority(id);
+    const ticket = newAdmissionTicket();
+    const patch: Record<string, string | null> = { [`pa:${admissionHash(ticket)}`]: JSON.stringify({ at: iso(this.nowMs()), name: cleanLine(name, MAX_PSEUDONYM_CHARS).trim() }) };
+    const old = this.nowMs() - TICKET_KEEP_MS;
+    for (const t of a.l.tickets) if (!(Date.parse(t.at) > old)) patch[`pa:${t.h}`] = null;
+    this.o.store.editCommunity({ [id]: patch });
+    return ticket;
+  }
+
+  /** Whether a ticket is one I gave for this map (not used, not expired). */
+  hasTicket(id: string, ticket: string): boolean {
+    const l = this.local(id);
+    if (!l) return false;
+    const h = admissionHash(ticket);
+    const t = l.tickets.find((x) => x.h === h);
+    return !!t && Date.parse(t.at) > this.nowMs() - TICKET_KEEP_MS;
+  }
+
+  /** Maps where I gave admission tickets still waiting (their join requests come to my guest inbox). */
+  ticketMaps(): string[] {
+    return this.locals().filter((l) => l.tickets.length > 0 && l.guest).map((l) => l.id);
+  }
+
+  /** A join request that carries one of my tickets: admitted (acceptJoin's checks), the ticket used up. */
+  async admitWithTicket(id: string, fragment: string, ticket: string): Promise<{ id: string; member: string; already: boolean }> {
+    if (!this.hasTicket(id, ticket)) throw new CommunityError('not-allowed', 'community: unknown admission ticket');
+    const r = await this.acceptJoin(fragment);
+    if (r.id !== id) throw new CommunityError('bad-request', 'community: a ticket of another map');
+    this.o.store.editCommunity({ [id]: { [`pa:${admissionHash(ticket)}`]: null } as Record<string, string | null> });
+    return r;
   }
 
   /**
@@ -1212,7 +1286,8 @@ export class Communities {
       want.set(saveIdFor(id, placeId), { owner: id, feature: { type: 'Feature', id: placeId, geometry: pl.geom, properties: props } });
       for (const r of pl.reviews) {
         // A visitor's review accepted by a moderator: a person of its own (their pseudonym), not the moderator.
-        const owner = communityMemberOwner(id, r.guest ? `${r.member}\nguest\n${r.name}` : r.member);
+        // Claimed by the visitor's account (guest.ts claims): that contributor's, like their own reviews.
+        const owner = communityMemberOwner(id, r.claimedBy ?? (r.guest ? `${r.member}\nguest\n${r.name}` : r.member));
         names.set(owner, r.name);
         want.set(saveIdFor(owner, placeId), {
           owner,

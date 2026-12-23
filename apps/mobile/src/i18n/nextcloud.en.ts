@@ -126,5 +126,6 @@ export const nextcloudEn: Messages = {
   'hosting.requests.refuse': 'Refuse',
   'hosting.requests.refresh': 'Refresh',
   'hosting.requests.accepted': 'Accepted: “{name}” continues to their space as soon as their page checks the answer.',
+  'hosting.requests.alsoMap': 'Also accept as contributor of the map “{name}”',
   'hosting.requests.refused': 'Refused.',
 };

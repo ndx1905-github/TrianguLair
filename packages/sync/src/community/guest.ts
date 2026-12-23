@@ -52,7 +52,7 @@ const ID_RE = /^[A-Za-z0-9_-]{16,32}$/;
 const PAD = 256;
 const dec = new TextDecoder('utf-8', { fatal: true });
 
-export type GuestOp = 'new' | 'edit' | 'withdraw';
+export type GuestOp = 'new' | 'edit' | 'withdraw' | 'join';
 
 /** Tags a visitor may pick for one place. */
 export const MAX_GUEST_TAGS = 8;
@@ -140,10 +140,27 @@ export interface GuestMessage {
   op: GuestOp;
   s?: Suggestion;
   x?: GuestDetails;
+  /** `join` only: the new contributor's join request (link.ts, its fragment). */
+  j?: string;
+  /** `join` only: the admission ticket the account request's answer carried (pre-admitted by its holder). */
+  adm?: string;
+  /** `join` only: the contributor's pseudonym (shown to the moderator). */
+  n?: string;
+}
+
+/** A join request received in my guest inbox (a visitor who made an account in the same browser). */
+export interface GuestJoin {
+  sid: string;
+  fragment: string;
+  adm?: string;
+  name: string;
+  files: string[];
 }
 
 export interface GuestPending {
   sid: string;
+  /** Its token (from the first message): what a later claim of the accepted contribution proves. */
+  tok: string;
   /** The suggestion as last edited. */
   suggestion: Suggestion;
   /** Its details (category, coup de cœur / to test, status…), as last edited. */
@@ -181,8 +198,16 @@ export function checkGuestMessage(raw: unknown): GuestMessage {
   const { map, sid, tok, op } = o;
   if (typeof map !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(map)) throw new SuggestionError('invalid');
   if (typeof sid !== 'string' || !ID_RE.test(sid) || typeof tok !== 'string' || !ID_RE.test(tok)) throw new SuggestionError('invalid');
-  if (op !== 'new' && op !== 'edit' && op !== 'withdraw') throw new SuggestionError('invalid');
+  if (op !== 'new' && op !== 'edit' && op !== 'withdraw' && op !== 'join') throw new SuggestionError('invalid');
   if (op === 'withdraw') return { v: 1, map, sid, tok, op };
+  if (op === 'join') {
+    const { j, adm, n } = o;
+    if (typeof j !== 'string' || !/^[A-Za-z0-9_-]{16,1500}$/.test(j)) throw new SuggestionError('invalid');
+    if (adm !== undefined && (typeof adm !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(adm))) throw new SuggestionError('invalid');
+    // eslint-disable-next-line no-control-regex
+    const name = typeof n === 'string' ? n.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 60) : '';
+    return { v: 1, map, sid, tok, op, j, ...(adm !== undefined && { adm: adm as string }), ...(name && { n: name }) };
+  }
   const s = checkSuggestion(o['s']);
   // A pseudonym is required; a place needs its position (it goes into the map as is).
   if (!s.from || (s.kind === 'place' && (s.lat === undefined || s.lon === undefined))) throw new SuggestionError('invalid');
@@ -231,7 +256,7 @@ const timeOf = (file: string): number | null => {
  * sealed to this key, another map, too big, malformed), withdrawn suggestions, suggestions already
  * processed (`done`: mine and the other moderators'), and edits whose token does not match.
  */
-export async function readGuestInbox(storage: StorageAdapter, inbox: { id: string; secret: string }, uuid: string, done: ReadonlySet<string>): Promise<GuestPending[]> {
+export async function readGuestInbox(storage: StorageAdapter, inbox: { id: string; secret: string }, uuid: string, done: ReadonlySet<string>, joins?: GuestJoin[]): Promise<GuestPending[]> {
   if (!storage.capabilities.list) return [];
   const prefix = inboxPrefix(inbox.id);
   let entries;
@@ -280,6 +305,13 @@ export async function readGuestInbox(storage: StorageAdapter, inbox: { id: strin
       await del(f.name);
       continue;
     }
+    if (m.op === 'join') {
+      // A join request (an account made in the visitor's browser): the caller admits or drops it.
+      const known = joins?.find((x) => x.sid === m.sid);
+      if (!joins || known) await del(f.name);
+      else joins.push({ sid: m.sid, fragment: m.j!, ...(m.adm && { adm: m.adm }), name: m.n ?? '', files: [f.name] });
+      continue;
+    }
     const cur = bySid.get(m.sid);
     if (m.op === 'new') {
       if (cur) await del(f.name); // a second "new" for the same id: ignored
@@ -311,7 +343,7 @@ export async function readGuestInbox(storage: StorageAdapter, inbox: { id: strin
       for (const f of x.files) await del(f);
       continue;
     }
-    out.push({ sid, suggestion: x.s, ...(x.x && { details: x.x }), files: x.files, received: x.received, edited: x.edited });
+    out.push({ sid, tok: x.tok, suggestion: x.s, ...(x.x && { details: x.x }), files: x.files, received: x.received, edited: x.edited });
   }
   return out;
 }
@@ -353,4 +385,63 @@ export async function storeGuestMessage(storage: StorageAdapter, inbox: { id: st
   if (files.length >= MAX_INBOX_FILES) throw new SuggestionError('tooLarge');
   await storage.put(inboxPrefix(inbox.id) + newInboxFile(now), sealed);
   return m;
+}
+
+// ------------------------------------------------------------------ claims and admission tickets
+
+/**
+ * **Claiming an accepted suggestion** (0.9.0-beta.54). When a moderator accepts a suggestion, the
+ * operations of their feed carry `gk`: an Ed25519 public key derived from the suggestion's token
+ * (`seed = BLAKE2b("TLGC1\n" + tok)`), which only the visitor's browser and the inboxes' holders
+ * know. The visitor, once they have an identity (an account made in that browser), publishes in
+ * their own feed `member.claims`: `{k: gk, s}` with `s` the signature, by the derived key, of
+ * `"TLGC1\n<map uuid>\n<their identity key>"`. Readers attribute the accepted operations to them
+ * (merge.ts). Without the token nobody can sign; a claim copied into another feed names another
+ * identity key, so its signature does not verify.
+ */
+const CLAIM_CTX = 'TLGC1';
+
+function claimPair(tok: string): { publicKey: Uint8Array; privateKey: Uint8Array } {
+  if (!ID_RE.test(tok)) throw new SuggestionError('invalid');
+  const so = sodium();
+  const seed = so.crypto_generichash(32, utf8(`${CLAIM_CTX}\n${tok}`), null);
+  return so.crypto_sign_seed_keypair(seed);
+}
+
+/** The claim key (`gk`) of a suggestion's token, base64url. */
+export function guestClaimKey(tok: string): string {
+  return toB64Url(claimPair(tok).publicKey);
+}
+
+/** My claim of an accepted suggestion of map `uuid` (I hold its token). */
+export function signGuestClaim(tok: string, uuid: string, member: string): { k: string; s: string } {
+  const kp = claimPair(tok);
+  return { k: toB64Url(kp.publicKey), s: toB64Url(sodium().crypto_sign_detached(utf8(`${CLAIM_CTX}\n${uuid}\n${member}`), kp.privateKey)) };
+}
+
+const verified = new Map<string, boolean>();
+/** Whether a claim found in `member`'s feed of map `uuid` is theirs. */
+export function verifyGuestClaim(c: { k: string; s: string }, uuid: string, member: string): boolean {
+  const memo = `${c.k}\n${c.s}\n${uuid}\n${member}`;
+  const hit = verified.get(memo);
+  if (hit !== undefined) return hit;
+  let ok = false;
+  try {
+    ok = sodium().crypto_sign_verify_detached(fromB64Url(c.s, 'claim', 64), utf8(`${CLAIM_CTX}\n${uuid}\n${member}`), fromB64Url(c.k, 'claim key', 32));
+  } catch {
+    ok = false;
+  }
+  if (verified.size > 5000) verified.clear();
+  verified.set(memo, ok);
+  return ok;
+}
+
+/** A new admission ticket (account request accepted with "also as contributor"), base64url. */
+export function newAdmissionTicket(): string {
+  return toB64Url(sodium().randombytes_buf(32));
+}
+
+/** What the moderator keeps of a ticket (never the ticket itself). */
+export function admissionHash(ticket: string): string {
+  return toB64Url(sodium().crypto_generichash(16, utf8(`TLGA1\n${ticket}`), null));
 }

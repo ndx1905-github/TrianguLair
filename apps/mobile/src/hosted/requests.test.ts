@@ -106,4 +106,20 @@ describe('account requests', () => {
     await refuseAccountRequest(API, 'csrf', v.requests[0]!.id, f);
     expect(await pollAccountRequest(API, keptRequest(kv)!, f)).toEqual({ kind: 'refused' });
   });
+
+  it('from a community map: the map is named inside the sealed request; accepted with it, the answer carries the admission ticket, kept for the new account', async () => {
+    const { s, f } = server();
+    const secret = await registerRequestsKey(API, 'csrf', f);
+    const key = (await requestsOpen(API, f))!;
+    const map = `community:${'M'.repeat(22)}`;
+    const kv = memory();
+    await sendAccountRequest(API, key, 'Zoé', '', { fetch: f, kv, map });
+    expect([...s.rows.values()][0]!.sealed).not.toContain('community');
+    const v = (await listAccountRequests(API, 'csrf', secret, f))!;
+    expect(v.requests[0]!.request?.map).toBe(map);
+    const ticket = 'T'.repeat(43);
+    await acceptAccountRequest(API, 'csrf', v.requests[0] as never, f, ticket);
+    const r = await pollAccountRequest(API, keptRequest(kv)!, f);
+    expect(r).toEqual({ kind: 'invited', token: INVITE, map, adm: ticket });
+  });
 });

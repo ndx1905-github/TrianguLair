@@ -316,7 +316,7 @@ function CommunityMapScreen() {
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                             {r.fav ? <FavBubble fav={r.fav} /> : null}
                             <Text style={{ color: c.textMuted, fontSize: 12, fontWeight: '600' }} maxFontSizeMultiplier={2}>
-                              {r.guest ? t('viewer.guest.by', { name: r.name }) : r.name || t('community.member.noName')}
+                              {r.guest && !r.claimedBy ? t('viewer.guest.by', { name: r.name }) : r.name || t('community.member.noName')}
                             </Text>
                           </View>
                           {r.comment ? <CommentText text={r.comment} lang={r.lang} author={id} style={{ color: c.text, fontSize: 14 }} /> : null}
@@ -363,10 +363,14 @@ function CommunityMapScreen() {
                   router.replace('/');
                 }}
                 style={{ paddingVertical: 6 }}
-                testID="community-map-recent-entry"
+                testID={e.claimedBy && e.claimedBy === me ? 'community-map-recent-mine' : 'community-map-recent-entry'}
               >
                 <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2}>
-                  {`${e.place} · ${t(`community.history.${e.action}`, { name: e.guest ? t('viewer.guest.by', { name: e.name }) : e.name || t('community.member.noName'), detail: e.detail ?? '' })}`}
+                  {(() => {
+                    const line = `${e.place} · ${t(`community.history.${e.action}`, { name: e.guest && !e.claimedBy ? t('viewer.guest.by', { name: e.name }) : e.name || t('community.member.noName'), detail: e.detail ?? '' })}`;
+                    // Sent without an account from this browser, then claimed by my account (guest.ts claims).
+                    return e.claimedBy && e.claimedBy === me ? t('community.screen.claimed', { entry: line }) : line;
+                  })()}
                 </Text>
                 <Text style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={2}>
                   {new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(e.at))}

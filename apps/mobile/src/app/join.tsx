@@ -17,6 +17,8 @@ import { useIdentity, type Profile } from '../identity/IdentityProvider';
 import { acceptInvite, fetchInviteInfo, joinTokenOf, JoinError, type InviteInfo, type JoinProblem } from '../hosted/api';
 import { PENDING_KEY, pendingChanged, setJoining } from '../hosted/HostedStorage';
 import { useNextcloud } from '../nextcloud/state';
+import { E2eNote } from '../viewer/AccountRequest';
+import { rememberedPseudo } from '../viewer/guest';
 
 type Phase = { k: 'loading' } | { k: 'offer'; info: InviteInfo } | { k: 'saving' } | { k: 'problem'; problem: JoinProblem; created: boolean };
 
@@ -40,7 +42,8 @@ export default function Join() {
   const { state, prepare, create, secrets } = useIdentity();
   const [token] = useState(takeToken);
   const [phase, setPhase] = useState<Phase>({ k: 'loading' });
-  const [profile, setProfile] = useState<Profile>({ name: '', avatar: null });
+  // The pseudonym of the account request (or of suggestions sent from this browser), filled in.
+  const [profile, setProfile] = useState<Profile>(() => ({ name: rememberedPseudo(), avatar: null }));
 
   useEffect(() => {
     if (!nc.urls || !token || state.kind !== 'none') return;
@@ -109,6 +112,7 @@ export default function Join() {
           </Text>
           <ProfileFields value={profile} onChange={setProfile} autoFocus />
           <Banner testID="join-photos">{t('hosted.photos')}</Banner>
+          <E2eNote testID="join-e2e" />
           <Button label={t('hosted.join.accept')} onPress={() => void accept()} disabled={!profile.name.trim()} testID="join-accept" />
         </>
       )}

@@ -35,7 +35,20 @@ export interface AccountRequest {
   eph: string;
   /** Day sent (`YYYY-MM-DD`). */
   at: string;
+  /** The community map whose public page the request was made on (its id, `community:…`). */
+  map?: string;
 }
+
+/** An accepted request's answer, as the visitor opens it. */
+export interface AccountAnswer {
+  token: string;
+  /** The map the visitor is also admitted to, and the admission ticket for its join request. */
+  map?: string;
+  adm?: string;
+}
+
+const MAP_RE = /^community:[A-Za-z0-9_-]{22}$/;
+const ADM_RE = /^[A-Za-z0-9_-]{43}$/;
 
 export class AccountRequestError extends Error {
   constructor(readonly problem: 'invalid' | 'notForMe') {
@@ -60,7 +73,9 @@ export function checkAccountRequest(x: unknown): AccountRequest {
   const eph = o['eph'];
   const at = o['at'];
   if (!pseudo || typeof eph !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(eph) || typeof at !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(at)) throw new AccountRequestError('invalid');
-  return { v: 1, pseudo, ...(message && { message }), eph, at };
+  const map = o['map'];
+  if (map !== undefined && (typeof map !== 'string' || !MAP_RE.test(map))) throw new AccountRequestError('invalid');
+  return { v: 1, pseudo, ...(message && { message }), eph, at, ...(map !== undefined && { map: map as string }) };
 }
 
 function seal(json: Uint8Array, pk: Uint8Array): Uint8Array {
@@ -111,14 +126,15 @@ export function openAccountRequest(sealedB64: string, requestsSecret: string): A
   return checkAccountRequest(open(bytes, requestKeyPair(requestsSecret), MAX_REQUEST_SEALED));
 }
 
-/** The administrator's answer: the invitation token, sealed to the visitor's ephemeral key. */
-export function sealAccountAnswer(token: string, eph: string): string {
+/** The administrator's answer: the invitation token (and an admission ticket of a map), sealed to the visitor's ephemeral key. */
+export function sealAccountAnswer(token: string, eph: string, admit?: { map: string; adm: string }): string {
   if (!TOKEN_RE.test(token)) throw new AccountRequestError('invalid');
-  return toB64Url(seal(utf8(JSON.stringify({ v: ACCOUNT_REQUEST_VERSION, token })), fromB64Url(eph, 'ephemeral key', 32)));
+  if (admit && (!MAP_RE.test(admit.map) || !ADM_RE.test(admit.adm))) throw new AccountRequestError('invalid');
+  return toB64Url(seal(utf8(JSON.stringify({ v: ACCOUNT_REQUEST_VERSION, token, ...(admit && { map: admit.map, adm: admit.adm }) })), fromB64Url(eph, 'ephemeral key', 32)));
 }
 
-/** The invitation token of an answer, opened with the visitor's ephemeral secret. */
-export function openAccountAnswer(sealedB64: string, ephSecret: string): string {
+/** An answer, opened with the visitor's ephemeral secret. */
+export function openAccountAnswer(sealedB64: string, ephSecret: string): AccountAnswer {
   let bytes: Uint8Array;
   try {
     bytes = fromB64Url(sealedB64, 'answer');
@@ -128,5 +144,8 @@ export function openAccountAnswer(sealedB64: string, ephSecret: string): string 
   const o = open(bytes, requestKeyPair(ephSecret), 512) as Record<string, unknown> | null;
   const token = o?.['token'];
   if (!o || o['v'] !== ACCOUNT_REQUEST_VERSION || typeof token !== 'string' || !TOKEN_RE.test(token)) throw new AccountRequestError('invalid');
-  return token;
+  const map = o['map'];
+  const adm = o['adm'];
+  const admit = typeof map === 'string' && MAP_RE.test(map) && typeof adm === 'string' && ADM_RE.test(adm);
+  return { token, ...(admit && { map, adm }) };
 }
