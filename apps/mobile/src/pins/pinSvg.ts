@@ -158,6 +158,8 @@ export interface PinSpec {
   favorite?: boolean;
   /** Dark theme (the status bubble's colours). */
   dark?: boolean;
+  /** Awaiting moderation (a suggestion or contribution only its author sees): lighter, with a dashed outline. */
+  pending?: boolean;
   /** Friends shown who saved it: small dots in their colours at the head's top right. */
   dots?: PinDots | null;
 }
@@ -185,6 +187,9 @@ export function pinLayout(spec: Pick<PinSpec, 'dots' | 'maybeClosed' | 'tempClos
   const tipY = 49 + (dots?.padTop ?? 0);
   return { width: w * scale, height: h * scale, offset: [(w / 2 - tipX) * scale, (h - tipY) * scale], dots, scale };
 }
+
+/** The dashed outline of a pin awaiting moderation (legible on light and dark base maps, over the white edge). */
+export const PENDING_STROKE = '#1F2937';
 
 /** Pin scale factors (viewBox 40x52 = scale 1). */
 export const PIN_SCALE = { normal: 1, selected: 1.3, greyed: 0.72 } as const;
@@ -243,7 +248,7 @@ export function pinSvg(spec: PinSpec, size = { width: 40, height: 52 }): string 
     })
     .join('');
 
-  const bandOpacity = spec.faded ? 0.5 : 1;
+  const bandOpacity = spec.faded || spec.pending ? 0.5 : 1;
   const pinOpacity = spec.greyed ? GREYED_OPACITY : spec.faded ? 0.85 : 1;
   // Strong dark halo (spec: #1F2937 outline) keeps the white icon legible on
   // every color, including yellow and amber.
@@ -263,7 +268,9 @@ export function pinSvg(spec: PinSpec, size = { width: 40, height: 52 }): string 
     `<g opacity="${bandOpacity}">${rects}</g>` +
     `</g>` +
     `<path d="${PIN_PATH}" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>` +
-    `<path d="${PIN_PATH}" fill="none" stroke="rgba(15,23,42,0.25)" stroke-width="0.6"/>` +
+    (spec.pending
+      ? `<path class="tl-pending" d="${PIN_PATH}" fill="none" stroke="${PENDING_STROKE}" stroke-width="1.8" stroke-dasharray="3.2 2.2" stroke-linejoin="round"/>`
+      : `<path d="${PIN_PATH}" fill="none" stroke="rgba(15,23,42,0.25)" stroke-width="0.6"/>`) +
     `<g transform="${iconTransform}">` +
     `<path d="${icon}" fill="none" stroke="${halo}" stroke-width="4" stroke-linejoin="round"/>` +
     `<path d="${icon}" fill="#FFFFFF"/>` +

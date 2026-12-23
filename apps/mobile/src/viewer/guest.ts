@@ -10,6 +10,13 @@
  * this browser remembers it. Every storage access is wrapped: a browser that refuses storage still
  * sends, without the edit and withdraw afterwards.
  *
+ * **Pending, approved, refused** (`reconcileKept`): the page shows the suggestions this browser still
+ * keeps as pending (a dashed pin, or "Awaiting approval" on the place's card), to this visitor only.
+ * Once a moderator processed one (its id in a published `done` list), the page looks for it in the
+ * published map: an entry marked with the visitor's pseudonym (an added place near the suggested
+ * position, or a comment on that place) means approved, and the kept copy is dropped (it now shows
+ * like any community content); none means refused: dropped too, and the page says so once.
+ *
  * Pure apart from `fetch` and the storage (both injectable), unit-tested.
  */
 import {
@@ -99,6 +106,62 @@ function saveKept(mapId: string, list: KeptSuggestion[], kv?: KV): void {
   } catch {
     // storage refused: this suggestion can no longer be edited from here
   }
+}
+
+/** What the published map holds from suggestions without an account (viewer/community.ts). */
+export interface GuestPublished {
+  kind: 'add' | 'review';
+  /** The map's place id. */
+  p: string;
+  /** The visitor's pseudonym, as accepted. */
+  name: string;
+  lat: number;
+  lon: number;
+}
+
+export interface Reconciled {
+  pending: KeptSuggestion[];
+  approved: KeptSuggestion[];
+  refused: KeptSuggestion[];
+}
+
+/** An accepted place is looked for this close to the suggested position (the moderator may move it a little). */
+export const APPROVED_NEAR_M = 150;
+
+const norm = (s: string) => s.normalize('NFC').replace(/\s+/g, ' ').trim().toLocaleLowerCase().slice(0, 40);
+
+function metres(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const k = Math.PI / 180;
+  const x = (b.lon - a.lon) * k * Math.cos(((a.lat + b.lat) / 2) * k);
+  const y = (b.lat - a.lat) * k;
+  return Math.sqrt(x * x + y * y) * 6_371_000;
+}
+
+/** Whether a processed suggestion shows in the published map (approved), else it was refused. */
+export function isPublished(s: Suggestion, published: readonly GuestPublished[]): boolean {
+  const from = norm(s.from ?? '');
+  if (!from) return false;
+  return published.some((x) => {
+    if (norm(x.name) !== from) return false;
+    if (s.kind === 'comment') return x.kind === 'review' && x.p === s.place;
+    return s.lat !== undefined && s.lon !== undefined && metres(x, { lat: s.lat, lon: s.lon! }) <= APPROVED_NEAR_M;
+  });
+}
+
+/**
+ * Sorts this browser's suggestions for a map against the published one: still pending (kept), or
+ * processed, approved or refused (both forgotten from now on: the caller says "refused" once).
+ */
+export function reconcileKept(mapId: string, done: readonly string[], published: readonly GuestPublished[], kv?: KV, now = Date.now()): Reconciled {
+  const out: Reconciled = { pending: [], approved: [], refused: [] };
+  const processed = new Set(done);
+  for (const k of keptSuggestions(mapId, kv, now)) {
+    if (!processed.has(k.sid)) out.pending.push(k);
+    else if (isPublished(k.s, published)) out.approved.push(k);
+    else out.refused.push(k);
+  }
+  if (out.approved.length || out.refused.length) saveKept(mapId, out.pending, kv);
+  return out;
 }
 
 export type GuestSendResult =
