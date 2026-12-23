@@ -18,6 +18,7 @@ export const viewerEn: Messages = {
   'viewer.showList': 'List',
   'viewer.close': 'Close',
   'viewer.osm': 'On OpenStreetMap',
+  'viewer.link': 'Link',
   'viewer.zone': 'Area',
   'viewer.address': 'Address',
   'viewer.hours': 'Opening hours',

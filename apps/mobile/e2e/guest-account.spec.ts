@@ -86,6 +86,10 @@ test('a suggestion sent without an account becomes mine when I create an account
   await s.mouse.up();
   await s.getByTestId('guest-pseudo').fill('Zoé');
   await s.getByTestId('guest-name').fill('Chez Zoé');
+  // The map has no category yet: « Other », named; the comment is under "More details".
+  await s.getByTestId('guest-tags-other').click();
+  await s.getByTestId('guest-tags-other-input').fill('Bakery');
+  await s.getByTestId('guest-more').click();
   await s.getByTestId('guest-text').fill('Tiny bakery, great croissants.');
   await s.getByTestId('guest-send').click();
   await expect(s.getByTestId('guest-link')).toBeVisible({ timeout: 30_000 });

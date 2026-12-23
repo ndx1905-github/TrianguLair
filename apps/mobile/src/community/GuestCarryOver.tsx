@@ -48,7 +48,7 @@ export function GuestCarryOver() {
           joinRequestOf: (id) => ctl.communityService()!.joinRequestOf(id),
           claim: (id, toks) => ctl.communityEdit((svc) => svc.claimGuest(id, toks)),
           addPlace: (id, input) => void ctl.communityEdit((svc) => svc.addPlace(id, input)),
-          review: (id, p, comment) => ctl.communityEdit((svc) => svc.review(id, p, { comment })),
+          review: (id, p, r) => ctl.communityEdit((svc) => svc.review(id, p, r)),
           deliver: (guests, m) => deliver(guests, m, linkOrigin(), {}),
           newTicket: newGuestTicket,
         },

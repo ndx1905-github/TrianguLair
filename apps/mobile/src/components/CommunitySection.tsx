@@ -13,7 +13,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import type { CommunityPlace, HistoryEntry } from '@triangulair/sync';
+import { communityUrl, type CommunityFav, type CommunityPlace, type CommunityStatus, type HistoryEntry } from '@triangulair/sync';
+import { FavCounts, FavToggles, StatusPicker } from '../community/ContribFields';
 
 import { osmIdFrom } from '../community/osmId';
 import { useData } from '../data/DataProvider';
@@ -83,9 +84,13 @@ export function CommunityPlaceDetails({ id, p }: { id: string; p: string }) {
   }, [svc, id, p, version, sync.snapshot]);
   const mine = data?.place?.reviews.find((r) => r.member === me) ?? null;
   const [comment, setComment] = useState(mine?.comment ?? '');
+  const [fav, setFav] = useState<CommunityFav | null>(mine?.fav ?? null);
   useEffect(() => {
     setComment(mine?.comment ?? '');
   }, [mine?.comment]);
+  useEffect(() => {
+    setFav(mine?.fav ?? null);
+  }, [mine?.fav]);
   const [editing, setEditing] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [tag, setTag] = useState('');
@@ -102,6 +107,12 @@ export function CommunityPlaceDetails({ id, p }: { id: string; p: string }) {
         {t('community.card.addedBy', { name: nameOf(pl.created.by), date: date(pl.created.at) })}
       </Text>
       {data.role === 'pending' && <Banner>{t('community.card.pending')}</Banner>}
+      {pl.status ? (
+        <Text style={{ color: c.text, fontSize: 13, fontWeight: '600' }} maxFontSizeMultiplier={2} testID="card-community-status">
+          {`× ${t(`contrib.status.${pl.status}`)}`}
+        </Text>
+      ) : null}
+      <FavCounts favs={pl.favs} testID="card-community-favs" />
 
       <TagsInMap pl={pl} writer={writer} onTag={(name, on) => edit((s) => s.setTag(id, p, { name }, on))} value={tag} onValue={setTag} />
 
@@ -118,8 +129,9 @@ export function CommunityPlaceDetails({ id, p }: { id: string; p: string }) {
             accessibilityLabel={t('community.card.myReview')}
             testID="card-community-comment"
           />
+          <FavToggles value={fav} onChange={setFav} testID="card-community-fav" />
           <View style={styles.row}>
-            <Button label={t('community.card.saveReview')} disabled={!comment.trim()} onPress={() => edit((s) => s.review(id, p, { comment }))} testID="card-community-save-review" />
+            <Button label={t('community.card.saveReview')} disabled={!comment.trim() && !fav} onPress={() => edit((s) => s.review(id, p, { comment, fav }))} testID="card-community-save-review" />
             {mine && <Button kind="secondary" label={t('community.card.removeReview')} onPress={() => edit((s) => s.review(id, p, {}))} testID="card-community-remove-review" />}
           </View>
           {editing ? (
@@ -194,13 +206,23 @@ function TagsInMap({ pl, writer, onTag, value, onValue }: { pl: CommunityPlace; 
   );
 }
 
-function EditPlace({ pl, onSave, onCancel }: { pl: CommunityPlace; onSave: (patch: { name: string; geometry?: CommunityPlace['geom']; osm: string | null }) => void; onCancel: () => void }) {
+function EditPlace({
+  pl,
+  onSave,
+  onCancel,
+}: {
+  pl: CommunityPlace;
+  onSave: (patch: { name: string; geometry?: CommunityPlace['geom']; osm: string | null; url: string | null; status: CommunityStatus | null }) => void;
+  onCancel: () => void;
+}) {
   const c = useUiColors();
   const { t } = useI18n();
   const [name, setName] = useState(pl.name);
   const [lat, setLat] = useState(pl.geom.type === 'Point' ? String(pl.lat) : '');
   const [lon, setLon] = useState(pl.geom.type === 'Point' ? String(pl.lon) : '');
   const [osm, setOsm] = useState(pl.osm?.replace(/^osm:/, '') ?? '');
+  const [url, setUrl] = useState(pl.url ?? '');
+  const [status, setStatus] = useState<CommunityStatus | null>(pl.status);
   const [bad, setBad] = useState(false);
   const field = (label: string, value: string, onChange: (v: string) => void, testID: string) => (
     <View style={{ gap: 4 }}>
@@ -216,11 +238,11 @@ function EditPlace({ pl, onSave, onCancel }: { pl: CommunityPlace; onSave: (patc
     const lo = Number(lon);
     const point = pl.geom.type === 'Point';
     const okPos = !point || (lat.trim() !== '' && lon.trim() !== '' && Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180);
-    if (!name.trim() || id === undefined || !okPos) {
+    if (!name.trim() || id === undefined || !okPos || (url.trim() !== '' && !communityUrl(url))) {
       setBad(true);
       return;
     }
-    onSave({ name: name.trim(), osm: id, ...(point && (la !== pl.lat || lo !== pl.lon) && { geometry: { type: 'Point' as const, coordinates: [lo, la] } }) });
+    onSave({ name: name.trim(), osm: id, url: communityUrl(url), status, ...(point && (la !== pl.lat || lo !== pl.lon) && { geometry: { type: 'Point' as const, coordinates: [lo, la] } }) });
   };
   return (
     <View style={{ gap: 8 }} testID="card-community-editor">
@@ -232,6 +254,8 @@ function EditPlace({ pl, onSave, onCancel }: { pl: CommunityPlace; onSave: (patc
         </View>
       )}
       {field(t('community.card.editOsm'), osm, setOsm, 'card-community-edit-osm')}
+      {field(t('contrib.link'), url, setUrl, 'card-community-edit-url')}
+      <StatusPicker value={status} onChange={setStatus} testID="card-community-edit-status" />
       {bad && <Banner tone="warning">{t('community.card.editBad')}</Banner>}
       <View style={styles.row}>
         <Button label={t('community.card.editSave')} onPress={save} testID="card-community-edit-save" />

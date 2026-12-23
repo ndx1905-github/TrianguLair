@@ -34,8 +34,8 @@ interface Props {
   /** Comment edits are reported here on blur (the card saves then, not per keystroke). */
   onCommentCommit?: (comment: string) => void;
   /**
-   * Adding to a community map: only what goes into the map (tags, comment); my status,
-   * price, comment visibility and sharing are not offered.
+   * Adding to a community map: only what goes into the map (tags, comment, ♥ / not tested as my
+   * opinion there); price, comment visibility and sharing are not offered.
    */
   community?: boolean;
   /** The comment's language and my versions in other languages (the place card). */
@@ -117,12 +117,13 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, 
       )}
       {languages ? <CommentVersions comment={value.comment} {...languages} /> : null}
 
-      {!community && (
+      {
         // ♥, "⚠ Read first" and "Not tested yet", in one group (places/formMode.ts `quickToggles`): a
         // place is tested unless I say otherwise (packages/data saveStatus.ts); the warning puts the
-        // comment first on the card and a bubble on the pin.
+        // comment first on the card and a bubble on the pin. In a community map: ♥ (coup de cœur) and
+        // "Not tested yet" (to test) only, my opinion published with my review there.
         <View style={{ gap: 8, marginTop: 14 }} testID="quick-toggles">
-          {quickToggles({ warning: value.warning !== undefined }).map((k) =>
+          {quickToggles({ warning: value.warning !== undefined }).filter((k) => !community || k !== 'warning').map((k) =>
             k === 'favorite' ? (
               <ToggleRow key={k} label={t('save.favorite')} value={simple.favorite} onChange={(on) => onChange({ status: statusWith(value.status, { favorite: on }) })} testID="favorite-toggle" />
             ) : k === 'warning' ? (
@@ -132,7 +133,7 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, 
             ),
           )}
         </View>
-      )}
+      }
 
       <SectionTitle>{t('save.tags')}</SectionTitle>
       {selected.length > 0 && (

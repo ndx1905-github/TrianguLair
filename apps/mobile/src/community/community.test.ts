@@ -69,7 +69,7 @@ describe('adding a place in a community map', () => {
   ];
   const form: SaveForm = { name: '', tagIds: ['t2'], status: 'favorite', priceLevel: 2, comment: '  Très bon tablier de sapeur  ', commentVisibility: 'private', sharing: 'private', warning: false };
 
-  it('takes the place, my tags by name and my review; not my status, price or sharing', () => {
+  it('takes the place, my tags by name and my review with my ♥ as coup de cœur; not my price or sharing', () => {
     const c: Candidate = { ...manualCandidate({ lat: 45.76, lon: 4.83 }, ''), ref: { type: 'node', id: 42 }, name: 'Daniel et Denise', osmCategory: 'amenity=restaurant' };
     expect(candidateOsmId(c)).toBe('osm:node/42');
     const input = communityPlaceInput(c, form, tags);
@@ -79,10 +79,15 @@ describe('adding a place in a community map', () => {
       category: 'amenity=restaurant',
       osm: 'osm:node/42',
       tags: [{ name: 'Bouchon', color: '#B91C1C', parent: 'Restaurant' }],
-      review: { comment: 'Très bon tablier de sapeur' },
+      review: { comment: 'Très bon tablier de sapeur', fav: 'love' },
     });
     expect(JSON.stringify(input)).not.toMatch(/favorite|private|priceLevel/);
-    const manual = communityPlaceInput(manualCandidate({ lat: 1, lon: 2 }), { ...form, name: 'Chez moi', tagIds: [], comment: '' }, tags);
+    // The map's categories picked (with the map's looks, once per name), a link and the status.
+    const more = communityPlaceInput(c, { ...form, status: 'to_try', comment: '' }, tags, { tags: [{ name: 'bouchon', color: '#000000' }, { name: 'Lyonnais', icon: 'restaurant' }], url: 'https://dd.example/', status: 'temp' });
+    expect(more.tags).toEqual([{ name: 'bouchon', color: '#000000' }, { name: 'Lyonnais', icon: 'restaurant' }]);
+    expect(more).toMatchObject({ url: 'https://dd.example/', status: 'temp', review: { fav: 'try' } });
+    expect(more.review!.comment).toBeUndefined();
+    const manual = communityPlaceInput(manualCandidate({ lat: 1, lon: 2 }), { ...form, name: 'Chez moi', tagIds: [], comment: '', status: null }, tags);
     expect(manual).toEqual({ name: 'Chez moi', geometry: { type: 'Point', coordinates: [2, 1] }, tags: [] });
   });
 

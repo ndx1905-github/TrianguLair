@@ -9,7 +9,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ready } from '@triangulair/crypto';
 import { communityReady, parseCommunityFragment } from '../src/community/link.ts';
-import { guestClaimKey, newGuestInbox, newGuestTicket, openGuestMessage, guestKeyPair, sealGuestMessage, signGuestClaim, verifyGuestClaim, type GuestMessage } from '../src/community/guest.ts';
+import { checkGuestDetails, guestClaimKey, guestHasCategory, guestTags, mapGuestOther, newGuestInbox, newGuestTicket, openGuestMessage, guestKeyPair, sealGuestMessage, signGuestClaim, verifyGuestClaim, type GuestMessage } from '../src/community/guest.ts';
 import { inboxPrefix, newInboxFile, SuggestionError, type Suggestion } from '../src/personal-links.ts';
 import { readCommunityByLink } from '../src/community/service.ts';
 import { parseFeed } from '../src/community/feed.ts';
@@ -126,6 +126,50 @@ describe('suggestions without an account', () => {
     expect(c.engine.communities.acceptGuest(mapId, newGuestTicket().sid, place('Chez Leon (Croix-Rousse)', 'Ana', { text: 'Top' }))).toEqual({ p: res.p, merged: true });
   });
 
+  it('category, coup de cœur / to test, link and status: sealed, read, edited then accepted, « Autre » mapped', async () => {
+    // The map already has a tag (as the map shows it: colour and icon).
+    const first = c.engine.communities.addPlace(mapId, { name: 'Le Comptoir', geometry: { type: 'Point', coordinates: [4.84, 45.77] }, category: 'amenity=cafe', tags: [{ name: 'Café', color: '#AA5500', icon: 'coffee' }] });
+    expect(first).toMatch(/^local:/);
+    await sync(c);
+    const inbox = (await inboxesOf()).inboxes[0]!.inbox;
+    const t1 = newGuestTicket();
+    const x = { tags: [{ name: 'café' }], other: 'Salon de thé', fav: 'love' as const, status: 'temp' as const, osm: 'osm:node/99', cat: 'amenity=cafe' };
+    const m1: GuestMessage = { v: 1, map: uuid, ...t1, op: 'new', s: place('Chez Rose', 'Zoé', { url: 'https://rose.example/', text: 'Délicieux' }), x };
+    // Sealed with its details, read back cleaned (junk dropped).
+    const mine = guestKeyPair(c.engine.communities.local(mapId)!.guest!.secret);
+    expect(openGuestMessage(sealGuestMessage(m1, inbox), mine, uuid).x).toEqual(x);
+    expect(checkGuestDetails({ fav: 'meh', status: 'gone', osm: 'nope', cat: 'x', other: '  ', tags: [{ name: '' }] })).toBeNull();
+    expect(guestHasCategory(x)).toBe(true);
+    expect(guestHasCategory({ fav: 'love' })).toBe(false);
+    await drop(c, inbox, m1);
+    const [r] = await c.engine.readGuestSuggestions(mapId);
+    const p = r!.pending[0]!;
+    expect(p.details).toEqual(x);
+
+    // « Autre » mapped by the moderator to a tag of the map, or kept as a new tag.
+    const mapTags = [{ name: 'Café', color: '#AA5500', icon: 'coffee' }, { name: 'Thé', parent: 'Boissons' }];
+    expect(guestTags(mapGuestOther(x, { name: 'Thé', parent: 'Boissons' }), mapTags)).toEqual([{ name: 'Café', color: '#AA5500', icon: 'coffee' }, { name: 'Thé', parent: 'Boissons' }]);
+    expect(guestTags(x, mapTags)).toEqual([{ name: 'Café', color: '#AA5500', icon: 'coffee' }, { name: 'Salon de thé' }]);
+    expect(mapGuestOther({ other: 'Café' }, null).tags).toEqual([{ name: 'Café' }]);
+
+    // Edit then accept: « Autre » kept as a new tag, opinion changed to "to test".
+    const edited = { ...mapGuestOther(p.details!, null), fav: 'try' as const };
+    const res = c.engine.communities.acceptGuest(mapId, p.sid, p.suggestion, edited);
+    expect(res.merged).toBe(false);
+    await sync(c);
+    const pub = await readCommunityByLink(link, { readAdapter: (l) => world.readAdapter(l), now });
+    const pl = pub.state.places.get(res.p)!;
+    expect(pl).toMatchObject({ name: 'Chez Rose', cat: 'amenity=cafe', osm: 'osm:node/99', url: 'https://rose.example/', status: 'temp', favs: { love: 0, try: 1 } });
+    expect(pl.tags).toEqual([{ name: 'Café', color: '#AA5500', icon: 'coffee' }, { name: 'Salon de thé' }]);
+    expect(pl.reviews).toEqual([expect.objectContaining({ name: 'Zoé', guest: true, comment: 'Délicieux', fav: 'try' })]);
+
+    // A comment with only a coup de cœur and a closure report: a review with the opinion, the status set.
+    c.engine.communities.acceptGuest(mapId, newGuestTicket().sid, { v: 1, kind: 'comment', place: res.p, text: '', from: 'Marc', at: '2026-12-01' } as unknown as Suggestion, { fav: 'love', status: 'closed' });
+    const after = c.engine.communities.view(mapId).places.get(res.p)!;
+    expect(after.favs).toEqual({ love: 1, try: 1 });
+    expect(after.status).toBe('closed');
+  });
+
   it('moderators get a copy; a suggestion processed by one is dropped by the others; refusing; turning it off', async () => {
     await a.engine.communities.subscribe(link);
     const req = await a.engine.communities.join(mapId, 'Alice');
@@ -196,7 +240,7 @@ describe('suggestions without an account', () => {
     const pend = r!.pending[0]!;
     // The moderator's app has the token of the first message: the operations carry its claim key.
     expect(pend.tok).toBe(t.tok);
-    const { p } = c.engine.communities.acceptGuest(mapId, pend.sid, pend.suggestion, pend.tok);
+    const { p } = c.engine.communities.acceptGuest(mapId, pend.sid, pend.suggestion, null, pend.tok);
     await sync(c);
     const own = parseFeed(c.engine.communities.packs().find((x) => x.map === mapId)!.body);
     expect(own.ops.filter((o) => o.p === p).map((o) => (o as { gk?: string }).gk)).toEqual([guestClaimKey(t.tok), guestClaimKey(t.tok)]);

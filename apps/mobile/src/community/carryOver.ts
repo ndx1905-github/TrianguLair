@@ -16,7 +16,7 @@
  *
  * Pure apart from what `deps` does (unit-tested with fakes).
  */
-import type { GuestInboxes, GuestMessage, MyRole, NewPlaceInput } from '@triangulair/sync';
+import { communityUrl, guestTags, type GuestInboxes, type GuestMessage, type MyRole, type NewPlaceInput, type ReviewInput } from '@triangulair/sync';
 
 import { forgetGuestMap, guestState, type GuestMapState, type GuestSendResult, type KeptSuggestion, type KV } from '../viewer/guest';
 
@@ -29,7 +29,7 @@ export interface CarryOverDeps {
   joinRequestOf(id: string): string;
   claim(id: string, toks: readonly string[]): number;
   addPlace(id: string, input: NewPlaceInput): void;
-  review(id: string, p: string, comment: string): void;
+  review(id: string, p: string, r: ReviewInput): void;
   deliver(guests: GuestInboxes, m: GuestMessage): Promise<GuestSendResult>;
   newTicket(): { sid: string; tok: string };
 }
@@ -62,11 +62,26 @@ async function one(m: GuestMapState, pseudo: string, deps: CarryOverDeps, kv?: K
       keep.push(k);
       continue;
     }
+    // What the visitor said with it (category, coup de cœur / to test, link, status) comes along.
+    const x = k.x;
+    const review: ReviewInput = { ...(s.text && { comment: s.text }), ...(x?.fav && { fav: x.fav }) };
+    const hasReview = !!(review.comment || review.fav);
     if (s.kind === 'place' && s.lat !== undefined && s.lon !== undefined) {
-      deps.addPlace(id, { name: s.name, geometry: { type: 'Point', coordinates: [s.lon, s.lat] }, ...(s.text && { review: { comment: s.text } }) });
+      const tags = guestTags(x, []);
+      const url = communityUrl(s.url);
+      deps.addPlace(id, {
+        name: s.name,
+        geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
+        ...(x?.cat && { category: x.cat }),
+        ...(x?.osm && { osm: x.osm }),
+        ...(tags.length && { tags }),
+        ...(url && { url }),
+        ...(x?.status && { status: x.status }),
+        ...(hasReview && { review }),
+      });
       converted++;
-    } else if (s.kind === 'comment' && s.text) {
-      deps.review(id, s.place, s.text);
+    } else if (s.kind === 'comment' && hasReview) {
+      deps.review(id, s.place, review);
       converted++;
     }
   }

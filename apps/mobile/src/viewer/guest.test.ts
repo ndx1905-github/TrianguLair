@@ -44,6 +44,20 @@ describe('suggestions without an account (public page)', () => {
     ...over,
   });
 
+  it('sends the category, coup de cœur / to test and status with the suggestion, and keeps them for an edit', async () => {
+    const kv = memory();
+    const { f, bodies } = mock();
+    const x = { tags: [{ name: 'Boulangerie' }], other: 'Viennoiseries', fav: 'love' as const, status: 'temp' as const };
+    expect(await sendGuestSuggestion(MAP, UUID, guests(), s, 'https://app.example/', { fetch: f, kv, x })).toEqual({ kind: 'sent' });
+    const first = openGuestMessage(bodies[0]!.body, creator, UUID);
+    expect(first.x).toEqual(x);
+    expect(keptSuggestions(MAP, kv)[0]!.x).toEqual(x);
+    // An edit without the opinion: sent and kept without it.
+    await changeGuestSuggestion(MAP, UUID, guests(), first.sid, s, 'https://app.example/', { fetch: f, kv, x: { tags: [{ name: 'Boulangerie' }] } });
+    expect(openGuestMessage(bodies[2]!.body, creator, UUID).x).toEqual({ tags: [{ name: 'Boulangerie' }] });
+    expect(keptSuggestions(MAP, kv)[0]!.x).toEqual({ tags: [{ name: 'Boulangerie' }] });
+  });
+
   it('seals one file per inbox, remembers the pseudonym and the token; edit and withdraw carry the same token', async () => {
     const kv = memory();
     const { f, bodies } = mock();

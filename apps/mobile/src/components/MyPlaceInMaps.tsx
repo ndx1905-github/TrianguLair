@@ -10,7 +10,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import type { MyPlaceLink } from '@triangulair/sync';
 
-import { commentOnlyMe, removeFromMap, replaceReview, reviewEditedInMap, updateInMap, type MinePlace, type ReviewChoice } from '../community/fromMine';
+import { commentOnlyMe, favOfStatus, removeFromMap, replaceReview, reviewEditedInMap, updateInMap, type MinePlace, type ReviewChoice } from '../community/fromMine';
 import { useData } from '../data/DataProvider';
 import { useTags } from '../data/usePlaces';
 import { useUiColors } from '../hooks/useUiColors';
@@ -88,7 +88,7 @@ function OneLink({ link, m, name, placeId, onNotice, onFail, onOpen }: { link: M
   const pl = svc.view(link.map).places.get(link.p);
   const mineThere = pl?.reviews.find((r) => r.member === me) ?? null;
   const edited = reviewEditedInMap(link, mineThere);
-  const mineNow: ReviewChoice = { comment: m.save.comment.trim() };
+  const mineNow: ReviewChoice = { comment: m.save.comment.trim(), fav: favOfStatus(m.save.status) };
   const differs = (mineThere?.comment ?? '') !== mineNow.comment;
   const edit = (fn: () => string) => {
     try {

@@ -35,6 +35,11 @@ export function viewerPins(places: readonly ViewerPlace[]): MapPin[] {
     const tagIcon = p.tags.find((t) => isIconName(t.icon))?.icon;
     return {
       ...pin,
+      // A community map's place: a coup de cœur shows the ♥ bubble, else "to test" the "?" (as a
+      // friend's favourite or to-try place in the app); temporarily closed the "×".
+      ...(p.favs?.love && { favorite: true }),
+      ...(!p.favs?.love && p.favs?.try && { notTested: true }),
+      ...(p.closure === 'temp' && { tempClosed: true }),
       ...(p.tags.length === 0 && p.color && { colors: [p.color] }),
       ...(!tagIcon && { iconPath: iconPath(iconForCategory(p.category ?? null)) }),
     };

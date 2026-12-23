@@ -23,6 +23,8 @@ import { Card, LinkActions, PasteField, QrCode, Strong, shortKey } from '../../c
 import { communityMeta, useCommunities } from '../../community/CommunityList';
 import { MyContribution } from '../../community/Contribution';
 import { GuestSuggestions } from '../../community/GuestSuggestions';
+import { FavBubble, FavCounts } from '../../community/ContribFields';
+import { communityTagsByUse } from '@triangulair/sync';
 import { WRITER_ROLES } from '../../components/MyPlaceInMaps';
 import { communityFragmentOf, communityLink } from '../../community/links';
 import { useProfileName } from '../../community/profile';
@@ -282,7 +284,7 @@ function CommunityMapScreen() {
             <Muted>{t('community.screen.placesNone')}</Muted>
           ) : (
             places.map((pl) => {
-              const comments = pl.reviews.filter((r) => r.comment);
+              const comments = pl.reviews.filter((r) => r.comment || r.fav);
               const open = openPlace === pl.p;
               // Added while nobody admitted me yet: only my app shows it (dashed, like the public page's suggestions).
               const waiting = role === 'pending' && pl.created.by === me;
@@ -297,8 +299,10 @@ function CommunityMapScreen() {
                       {pl.kind === 'zone' ? `◱ ${pl.name}` : pl.name}
                     </Text>
                     <Text style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={2}>
-                      {t('community.screen.comments', { count: comments.length })}
+                      {t('community.screen.comments', { count: pl.reviews.filter((r) => r.comment).length })}
+                      {pl.status ? ` · ${t(`contrib.status.${pl.status}`)}` : ''}
                     </Text>
+                    <FavCounts favs={pl.favs} testID="community-map-place-favs" />
                     {waiting && (
                       <Text style={{ color: c.textMuted, fontSize: 12, fontStyle: 'italic' }} maxFontSizeMultiplier={2} testID="community-map-place-pending">
                         {t('community.screen.pending')}
@@ -309,10 +313,13 @@ function CommunityMapScreen() {
                     <View style={{ gap: 6, paddingLeft: 8 }}>
                       {comments.map((r) => (
                         <View key={`${r.member}/${r.guest ? r.name : ''}`} testID="community-map-review">
-                          <Text style={{ color: c.textMuted, fontSize: 12, fontWeight: '600' }} maxFontSizeMultiplier={2}>
-                            {r.guest && !r.claimedBy ? t('viewer.guest.by', { name: r.name }) : r.name || t('community.member.noName')}
-                          </Text>
-                          <CommentText text={r.comment!} lang={r.lang} author={id} style={{ color: c.text, fontSize: 14 }} />
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            {r.fav ? <FavBubble fav={r.fav} /> : null}
+                            <Text style={{ color: c.textMuted, fontSize: 12, fontWeight: '600' }} maxFontSizeMultiplier={2}>
+                              {r.guest && !r.claimedBy ? t('viewer.guest.by', { name: r.name }) : r.name || t('community.member.noName')}
+                            </Text>
+                          </View>
+                          {r.comment ? <CommentText text={r.comment} lang={r.lang} author={id} style={{ color: c.text, fontSize: 14 }} /> : null}
                         </View>
                       ))}
                       <CommunityPlaceDetails id={id} p={pl.p} />
@@ -426,6 +433,7 @@ function CommunityMapScreen() {
           mapId={id}
           creator={role === 'creator'}
           on={state?.guests.on ?? true}
+          tags={state ? communityTagsByUse(state.places.values()) : []}
           hasDrop={(() => {
             const g = svc.local(id)?.guest;
             return g ? !!g.drop : null;

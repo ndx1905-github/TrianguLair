@@ -51,7 +51,7 @@ function fakeDeps(opts: { drop: boolean; role?: MyRole; done?: string[] }) {
       return toks.length;
     },
     addPlace: (_id, input: NewPlaceInput) => void log.push(`add ${input.name} ${input.review?.comment ?? ''}`),
-    review: (_id, p, comment) => void log.push(`review ${p} ${comment}`),
+    review: (_id, p, r) => void log.push(`review ${p} ${r.comment ?? ''}`),
     deliver: async (_g, m): Promise<GuestSendResult> => {
       sent.push(m);
       return opts.drop ? { kind: 'sent' } : { kind: 'link', url: 'https://app.example/s#x' };

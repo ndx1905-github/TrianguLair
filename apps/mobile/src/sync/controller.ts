@@ -90,6 +90,7 @@ import {
   communityReady,
   type GuestJoin,
   type GuestPending,
+  type GuestDetails,
 } from '@triangulair/sync';
 import { MB, cacheCapMb } from '../photos/model';
 
@@ -1463,10 +1464,10 @@ export class SyncController implements StorageMoveHooks {
   }
 
   /** Accepts (possibly edited) or refuses a suggestion without an account; its files go from my inbox. */
-  async processGuestSuggestion(mapId: string, g: GuestPending, accept: Suggestion | null): Promise<{ p: string; merged: boolean } | null> {
+  async processGuestSuggestion(mapId: string, g: GuestPending, accept: Suggestion | null, details?: GuestDetails | null): Promise<{ p: string; merged: boolean } | null> {
     const engine = await this.engineReady();
     const out = this.communityEdit((svc) => {
-      if (accept) return svc.acceptGuest(mapId, g.sid, accept, g.tok);
+      if (accept) return svc.acceptGuest(mapId, g.sid, accept, details === undefined ? (g.details ?? null) : details, g.tok);
       svc.guestDone(mapId, g.sid);
       return null;
     });

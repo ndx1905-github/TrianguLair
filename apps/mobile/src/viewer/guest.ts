@@ -33,6 +33,7 @@ import {
   newInboxFile,
   s3DropFields,
   sealGuestMessage,
+  type GuestDetails,
   type GuestInboxes,
   type GuestMessage,
   type GuestOp,
@@ -58,6 +59,8 @@ export interface KeptSuggestion {
   sid: string;
   tok: string;
   s: Suggestion;
+  /** Category, coup de cœur / to test, status… (GuestDetails), as last sent. */
+  x?: GuestDetails;
   sent: number;
   edits: number;
 }
@@ -340,16 +343,17 @@ export async function sendGuestSuggestion(
   guests: GuestInboxes,
   s: Suggestion,
   appOrigin: string,
-  opts: { fetch?: FetchLike; now?: number; kv?: KV; mapFragment?: string } = {},
+  opts: { fetch?: FetchLike; now?: number; kv?: KV; x?: GuestDetails | null; mapFragment?: string } = {},
 ): Promise<GuestSendResult> {
   const kept = keptSuggestions(mapId, opts.kv, opts.now).filter((k) => !guests.done.includes(k.sid));
   if (kept.length >= MAX_GUEST_PENDING) return { kind: 'tooMany' };
   const t = newGuestTicket();
-  const r = await deliver(guests, { v: 1, map: uuid, ...t, op: 'new', s }, appOrigin, opts);
+  const x = opts.x ?? undefined;
+  const r = await deliver(guests, { v: 1, map: uuid, ...t, op: 'new', s, ...(x && { x }) }, appOrigin, opts);
   if (r.kind === 'sent' || r.kind === 'link') {
     if (s.from) rememberPseudo(s.from, opts.kv);
     if (opts.mapFragment) rememberGuestMap(mapId, opts.mapFragment, opts.kv);
-    saveKept(mapId, [{ ...t, s, sent: opts.now ?? Date.now(), edits: 0 }, ...kept], opts.kv);
+    saveKept(mapId, [{ ...t, s, ...(x && { x }), sent: opts.now ?? Date.now(), edits: 0 }, ...kept], opts.kv);
   }
   return r;
 }
@@ -362,16 +366,21 @@ export async function changeGuestSuggestion(
   sid: string,
   s: Suggestion | null,
   appOrigin: string,
-  opts: { fetch?: FetchLike; now?: number; kv?: KV } = {},
+  opts: { fetch?: FetchLike; now?: number; kv?: KV; x?: GuestDetails | null } = {},
 ): Promise<GuestSendResult> {
   const kept = keptSuggestions(mapId, opts.kv, opts.now);
   const k = kept.find((x) => x.sid === sid);
   if (!k || guests.done.includes(sid)) return { kind: 'invalid' };
   if (s && k.edits >= MAX_GUEST_EDITS) return { kind: 'tooMany' };
   const op: GuestOp = s ? 'edit' : 'withdraw';
-  const r = await deliver(guests, { v: 1, map: uuid, sid, tok: k.tok, op, ...(s && { s }) }, appOrigin, opts);
+  const x = opts.x ?? undefined;
+  const r = await deliver(guests, { v: 1, map: uuid, sid, tok: k.tok, op, ...(s && { s }), ...(s && x && { x }) }, appOrigin, opts);
   if (r.kind === 'sent' || r.kind === 'link') {
-    saveKept(mapId, s ? kept.map((x) => (x.sid === sid ? { ...x, s, edits: x.edits + 1 } : x)) : kept.filter((x) => x.sid !== sid), opts.kv);
+    const edited = (y: KeptSuggestion): KeptSuggestion => {
+      const { x: _old, ...rest } = y;
+      return { ...rest, s: s!, ...(x && { x }), edits: y.edits + 1 };
+    };
+    saveKept(mapId, s ? kept.map((y) => (y.sid === sid ? edited(y) : y)) : kept.filter((y) => y.sid !== sid), opts.kv);
   }
   return r;
 }

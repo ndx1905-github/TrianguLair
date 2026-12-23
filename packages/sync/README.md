@@ -366,7 +366,8 @@ secret travels after `#` in the map link `https://<app>/c#…` (version 1, kind 
 creator's certified address). Nobody writes to anyone else's storage:
 
 - **Feeds** (payload kind 6 `community`, JSON in its written form): each participant's whole operation log for one
-  map (`add`, `set` of `name` / `geom` / `cat` / `osm`, `tag` on/off, `review`), their pseudonym and their per-map
+  map (`add`, `set` of `name` / `geom` / `cat` / `osm`, `info` of `url` / `status` (minor 2), `tag` on/off,
+  `review` with its optional `fav`: coup de cœur / to try), their pseudonym and their per-map
   box key; for the creator and moderators an `admin` part (name, map keys, moderators, admitted contributors with
   their read address, exclusions, revert rules). Sealed with the frozen `sealPack` to the **current map key only**
   (the creator's also to each contributor's box key, up to 255, so they learn a new map key), listed in the
@@ -390,7 +391,7 @@ creator's certified address). Nobody writes to anyone else's storage:
   operation with its author and why it is ignored.
 - **Projection** (`project`, after each read and each local edit): foreign saves owned by the map (`community:` + 22
   characters: name, geometry, category, tags) and by each reviewer (`community:…~` + 12 characters: comment,
-  rating), validated with `parseFeatureArray`; a place linked to OSM shows on the OSM place id.
+  and their coup de cœur / to try as the save's `favorite` / `to_try` status), validated with `parseFeatureArray`; a place linked to OSM shows on the OSM place id.
 - **Joining**: `join(id, pseudo)` → join request (kind 2: uuid, creator, my key, my address, a 16-byte keyed BLAKE2b
   proof made with the current map key); `acceptJoin` (creator or moderator) checks the proof against the current
   key and the contributor's index at that address, then admits. `newInviteLink` draws a new map key: requests made

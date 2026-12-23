@@ -27,7 +27,7 @@
 import { haversineM, nameSimilarity, representativePoint, type PlaceGeometry } from '@triangulair/data';
 import type { DropTarget } from '../personal-links.ts';
 import { verifyGuestClaim } from './guest.ts';
-import { FUTURE_OP_MS, type AdminDoc, type CommunityFeed, type CommunityOp, type CommunityTag, type MemberRef, type RevertRule } from './feed.ts';
+import { FUTURE_OP_MS, type CommunityFav, type CommunityStatus, type AdminDoc, type CommunityFeed, type CommunityOp, type CommunityTag, type MemberRef, type RevertRule } from './feed.ts';
 
 export type MemberRole = 'creator' | 'moderator' | 'member' | 'pending' | 'excluded';
 
@@ -62,6 +62,8 @@ export interface CommunityReview {
   claimedBy?: string;
   comment?: string;
   lang?: string;
+  /** Their own opinion (minor 2): coup de cœur (`love`) or to test (`try`). */
+  fav?: CommunityFav;
   at: string;
 }
 
@@ -73,6 +75,12 @@ export interface CommunityPlace {
   osm: string | null;
   kind: 'place' | 'zone';
   tags: CommunityTag[];
+  /** A link to the place (website, Google Maps, OpenStreetMap…), or null (minor 2). */
+  url: string | null;
+  /** Temporarily closed, closed for good, or null (minor 2). */
+  status: CommunityStatus | null;
+  /** How many contributors said coup de cœur / to test (from `reviews`). */
+  favs: { love: number; try: number };
   created: { at: string; by: string };
   updated: { at: string; by: string };
   reviews: CommunityReview[];
@@ -80,7 +88,7 @@ export interface CommunityPlace {
   lon: number;
 }
 
-export type HistoryAction = 'add' | 'name' | 'geom' | 'cat' | 'osm' | 'tag-on' | 'tag-off' | 'review';
+export type HistoryAction = 'add' | 'name' | 'geom' | 'cat' | 'osm' | 'url' | 'status' | 'tag-on' | 'tag-off' | 'review';
 /** Why an operation does not count. */
 export type IgnoredBecause = 'reverted' | 'excluded' | 'pending' | 'future' | 'duplicate';
 
@@ -280,13 +288,16 @@ export function mergeCommunity(input: MergeInput): CommunityState {
           osm: op.osm ?? null,
           kind: op.kind === 'zone' ? 'zone' : 'place',
           tags: [],
+          url: op.url ?? null,
+          status: op.status ?? null,
+          favs: { love: 0, try: 0 },
           created: { at: op.at, by },
           updated: { at: op.at, by },
           reviews: [],
           lat: pt.lat,
           lon: pt.lon,
         });
-        for (const f of ['name', 'geom', 'cat', 'osm']) fieldAt.set(`${op.p}\n${f}`, x);
+        for (const f of ['name', 'geom', 'cat', 'osm', 'url', 'status']) fieldAt.set(`${op.p}\n${f}`, x);
       }
     }
     h.push(entry);
@@ -297,7 +308,14 @@ export function mergeCommunity(input: MergeInput): CommunityState {
     const { op, by } = x;
     const pl = places.get(op.p);
     if (!pl || op.t === 'add') continue;
-    if (op.t === 'set') {
+    if (op.t === 'info') {
+      const k = `${op.p}\n${op.f}`;
+      const prev = fieldAt.get(k);
+      if (prev && order(prev, x) > 0) continue;
+      fieldAt.set(k, x);
+      if (op.f === 'url') pl.url = op.v;
+      else pl.status = op.v;
+    } else if (op.t === 'set') {
       const k = `${op.p}\n${op.f}`;
       const prev = fieldAt.get(k);
       if (prev && order(prev, x) > 0) continue;
@@ -328,16 +346,20 @@ export function mergeCommunity(input: MergeInput): CommunityState {
   }
   for (const [k, x] of [...reviewAt].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const op = x.op as Extract<CommunityOp, { t: 'review' }>;
-    // A review without a comment (an earlier version's rating alone) is no review.
-    if (op.comment === undefined) continue;
+    // A review without a comment or an opinion (an earlier version's rating alone) is no review.
+    if (op.comment === undefined && op.fav === undefined) continue;
+    const pl = places.get(k.slice(0, k.indexOf('\n')));
+    if (!pl) continue;
+    if (op.fav) pl.favs[op.fav]++;
     const cl = claimOf(op);
-    places.get(k.slice(0, k.indexOf('\n')))?.reviews.push({
+    pl.reviews.push({
       member: x.by,
       name: (cl && nameOf(cl)) || (op.g ?? nameOf(x.by)),
       ...(op.g && { guest: true as const }),
       ...(cl && { claimedBy: cl }),
       ...(op.comment !== undefined && { comment: op.comment }),
       ...(op.lang !== undefined && { lang: op.lang }),
+      ...(op.fav !== undefined && { fav: op.fav }),
       at: op.at,
     });
   }
@@ -370,6 +392,7 @@ function actionOf(op: CommunityOp): HistoryAction {
   if (op.t === 'add') return 'add';
   if (op.t === 'set') return op.f;
   if (op.t === 'tag') return op.on ? 'tag-on' : 'tag-off';
+  if (op.t === 'info') return op.f;
   return 'review';
 }
 
@@ -377,7 +400,48 @@ function detailOf(op: CommunityOp): string | undefined {
   if (op.t === 'add') return op.name;
   if (op.t === 'set') return op.f === 'name' ? op.v : op.f === 'cat' || op.f === 'osm' ? (op.v ?? '') : undefined;
   if (op.t === 'tag') return op.tag.name;
+  if (op.t === 'info') return op.v ?? '';
   return undefined;
+}
+
+// ------------------------------------------------------------------ the map's categories
+
+/** A tag used on the map, with how many places carry it (`communityTagsByUse`). */
+export interface CommunityTagUse extends CommunityTag {
+  count: number;
+}
+
+/**
+ * The map's categories: the tags its places carry (as shown on the map: colour, icon, parent),
+ * most used first, then by name. A tag name is one tag whatever its case (the first spelling seen,
+ * in place order, gives its looks).
+ */
+export function communityTagsByUse(places: Iterable<CommunityPlace>): CommunityTagUse[] {
+  const by = new Map<string, CommunityTagUse>();
+  for (const pl of places) {
+    for (const t of pl.tags) {
+      const k = t.name.trim().toLowerCase();
+      const cur = by.get(k);
+      if (cur) {
+        cur.count++;
+        if (!cur.color && t.color) cur.color = t.color;
+        if (!cur.icon && t.icon) cur.icon = t.icon;
+      } else by.set(k, { ...t, count: 1 });
+    }
+  }
+  return [...by.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+}
+
+/**
+ * The map's tag for an OpenStreetMap category (`amenity=cafe`): the tag most places of that
+ * category carry in the map (the mapping its contributors already made), or null.
+ */
+export function communityTagForCategory(places: Iterable<CommunityPlace>, cat: string | null | undefined): CommunityTag | null {
+  if (!cat) return null;
+  const top = communityTagsByUse([...places].filter((pl) => pl.cat === cat))[0];
+  if (!top) return null;
+  const { count: _count, ...tag } = top;
+  return tag;
 }
 
 // ------------------------------------------------------------------ duplicates
