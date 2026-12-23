@@ -48,6 +48,7 @@ import { useAppState } from '../state/AppState';
 import { useZonePlaces } from '../zones/useZonePlaces';
 import { zoneShapes } from '../zones/zoneLayer';
 import { SyncBar } from '../sync/SyncBar';
+import { useSync } from '../sync/SyncProvider';
 import { useFriendColors } from '../sync/friendColors';
 import { joinNames, usePersonName } from '../sync/FriendsPicker';
 import { LocateButton, useLocate } from '../location/LocateButton';
@@ -58,6 +59,8 @@ import type { Candidate } from '../places/add';
 
 /** Places are loaded for the visible area plus this margin on each side. */
 const VIEWPORT_MARGIN = 0.25;
+/** No community place of mine awaiting moderation. */
+const NO_PENDING: ReadonlySet<string> = new Set();
 
 function padBBox(b: MapRegion['bbox'], f: number): BBox {
   const [w, s, e, n] = b;
@@ -169,6 +172,17 @@ function MapScreen() {
     [t],
   );
 
+  // Places of a community map I added while nobody admitted me yet: dashed pins (only I see them).
+  const sync = useSync();
+  const pendingIds = useMemo(() => {
+    try {
+      return sync.controller()?.communityService()?.pendingPlaceIds() ?? NO_PENDING;
+    } catch {
+      return NO_PENDING;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sync.snapshot, version]);
+
   const { pins, clusters, shapes, shownCount } = useMemo(() => {
     const ctx = { tagSet: expandTagSelection(filter.tagIds, tags), now, ...(country ? { country } : {}) };
     const matched: { lat: number; lon: number; match: ReturnType<typeof matchPlace> }[] = [];
@@ -182,6 +196,7 @@ function MapScreen() {
       return [{
         ...buildPin({ facts: f, match }, filter, tags, byId, filterActive, colorOf),
         label: pinLabel(f, nameOf, onMaps),
+        ...(pendingIds.has(f.id) ? { pending: true } : {}),
         // Zones get a square badge and are not clustered (their shape is drawn anyway).
         ...(zones.has(f.id) ? { badge: true } : {}),
       }];
@@ -200,7 +215,7 @@ function MapScreen() {
       // The Filters header counts what is displayed: the visible area, not the loaded margin.
       shownCount: visibleCount(matched, region?.bbox ?? null, filterActive),
     };
-  }, [facts, zones, filter, tags, byId, filterActive, highlighted, selectedId, region?.zoom, region?.bbox, initial.zoom, now, country, colorOf, nameOf, onMaps]);
+  }, [facts, zones, filter, tags, byId, filterActive, highlighted, selectedId, region?.zoom, region?.bbox, initial.zoom, now, country, colorOf, nameOf, onMaps, pendingIds]);
 
   const mapClusters = useMemo(
     () => clusters.map((cl) => toMapCluster(cl, t('map.cluster', { count: cl.count }))),

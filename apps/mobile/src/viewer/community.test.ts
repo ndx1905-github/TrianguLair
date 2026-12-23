@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CommunityState } from '@triangulair/sync';
 
-import { communityAsFile, communityOfPageFragment, communityPageLink, isCommunityPageFragment, isMapLinkFragment } from './community';
+import { communityAsFile, communityOfPageFragment, communityPageLink, guestPublished, isCommunityPageFragment, isMapLinkFragment, publicAuthor } from './community';
 
 const b64 = (bytes: number[]) => Buffer.from(Uint8Array.from(bytes)).toString('base64url');
 
@@ -42,5 +42,28 @@ describe('community map public page', () => {
     expect(p.osmUrl).toBe('https://www.openstreetmap.org/node/12');
     expect(p.reviews!.map((r) => [r.name, r.comment])).toEqual([['Bob', 'Newer'], ['Alice', 'Old one']]);
     expect(JSON.stringify(f)).not.toContain('rating');
+  });
+
+  it('the author line: a visitor’s pseudonym marked “(no account)”, a contributor’s pseudonym, never an initial or a placeholder', () => {
+    const t = (k: string, v?: Record<string, string | number>) => (k === 'viewer.guest.by' ? `${v!.name} (no account)` : k);
+    expect(publicAuthor({ name: 'Zoé', guest: true }, t)).toBe('Zoé (no account)');
+    expect(publicAuthor({ name: 'Anna' }, t)).toBe('Anna');
+    for (const name of ['N', 'N.', ' ', '']) expect(publicAuthor({ name }, t)).toBeNull();
+  });
+
+  it('what the map holds from suggestions without an account: accepted places and comments, under the pseudonym', () => {
+    const pl = { p: 'p1', name: 'X', lat: 45.75, lon: 4.83 };
+    const state = {
+      places: new Map([['p1', pl]]),
+      history: new Map([
+        ['p1', [
+          { opId: '1', at: '', by: 'm', name: 'Zoé', action: 'add', guest: true },
+          { opId: '2', at: '', by: 'm', name: 'Anna', action: 'review' },
+          { opId: '3', at: '', by: 'm', name: 'Léa', action: 'review', guest: true, ignored: 'reverted' },
+        ]],
+        ['gone', [{ opId: '4', at: '', by: 'm', name: 'Zoé', action: 'add', guest: true }]],
+      ]),
+    } as unknown as CommunityState;
+    expect(guestPublished(state)).toEqual([{ kind: 'add', p: 'p1', name: 'Zoé', lat: 45.75, lon: 4.83 }]);
   });
 });

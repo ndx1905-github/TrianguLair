@@ -82,6 +82,7 @@ export const communityFr: Messages = {
   'community.screen.places': { one: '{count} lieu', other: '{count} lieux' },
   'community.screen.placesNone': 'Aucun lieu sur cette carte pour l’instant.',
   'community.screen.comments': { one: '{count} commentaire', other: '{count} commentaires' },
+  'community.screen.pending': 'En attente de modération : vous seul le voyez tant que le créateur ou un modérateur ne vous a pas ajouté',
   'community.screen.placeOnMap': 'Voir sur la carte',
   'community.screen.kitTitle': 'D’abord, enregistrez votre kit de récupération',
   'community.screen.kitLead': 'Obligatoire avant de contribuer : sans votre kit, vos contributions seront perdues si vous changez d’appareil.',

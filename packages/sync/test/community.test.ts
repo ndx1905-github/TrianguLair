@@ -212,6 +212,28 @@ describe('community maps between several identities', () => {
     expect(cached(c, mapId).has(p1)).toBe(false);
   });
 
+  it('my places added while nobody admitted me yet are pending: only my app shows them, marked, until I am admitted', async () => {
+    const mapId = await c.engine.communities.create('Lyon', 'Admin');
+    await sync(c);
+    const link = c.engine.communities.linkOf(mapId);
+    await a.engine.communities.subscribe(link);
+    const req = await a.engine.communities.join(mapId, 'Alice');
+    const p = a.engine.communities.addPlace(mapId, { name: 'Waiting', geometry: POINT(4.8, 45.7) });
+    a.engine.communities.project(mapId);
+    expect([...a.engine.communities.pendingPlaces(mapId)]).toEqual([p]);
+    expect([...a.engine.communities.pendingPlaceIds()]).toEqual([a.engine.communities.placeIdOf(mapId, p)]);
+    await sync(a, c);
+    // The creator does not see it yet.
+    expect(c.engine.communities.view(mapId).places.has(p)).toBe(false);
+    expect(c.engine.communities.pendingPlaces(mapId).size).toBe(0);
+    // Admitted: a normal place for everyone, the pending mark gone.
+    await c.engine.communities.acceptJoin(req);
+    await sync(c, a);
+    expect(c.engine.communities.view(mapId).places.has(p)).toBe(true);
+    expect(a.engine.communities.pendingPlaces(mapId).size).toBe(0);
+    expect(a.engine.communities.pendingPlaceIds().size).toBe(0);
+  });
+
   it('privacy: my community feed carries community operations only, never my personal places, and the map never shows them', async () => {
     // A personal map with private and shared places, comments, tags and a list, some at the very
     // place the community map has (same OSM object) and some next to it.

@@ -12,6 +12,7 @@ import { ready } from '@triangulair/crypto';
 import { HttpsReadOnlyAdapter, type FetchLike } from '@triangulair/storage';
 import { CommunityError, communityReady, readCommunityByLink, type CommunityState, type GuestInboxes } from '@triangulair/sync';
 
+import type { GuestPublished } from './guest';
 import { parseViewerFile, type ViewerFile } from './publicFile';
 
 /** The page's fragment prefix for a community map (`/v#c.<map link fragment>`). */
@@ -56,10 +57,21 @@ export interface CommunityRecent {
 }
 
 export type CommunityLoad =
-  | { kind: 'ok'; id: string; uuid: string; file: ViewerFile; location: string; recent: CommunityRecent[]; guests: GuestInboxes; places: { p: string; name: string }[] }
+  | { kind: 'ok'; id: string; uuid: string; file: ViewerFile; location: string; recent: CommunityRecent[]; guests: GuestInboxes; places: { p: string; name: string }[]; published: GuestPublished[] }
   | { kind: 'gone' }
   | { kind: 'badLink' }
   | { kind: 'unreachable' };
+
+/** What the map holds from suggestions without an account: who (pseudonym), which place, where (viewer/guest.ts reconcileKept). */
+export function guestPublished(s: CommunityState): GuestPublished[] {
+  const out: GuestPublished[] = [];
+  for (const [p, entries] of s.history) {
+    const pl = s.places.get(p);
+    if (!pl) continue;
+    for (const e of entries) if (e.guest && !e.ignored && (e.action === 'add' || e.action === 'review')) out.push({ kind: e.action, p, name: e.name, lat: pl.lat, lon: pl.lon });
+  }
+  return out;
+}
 
 /** The merged map as a public file (one list: the map), read by the page's own parser (bounded, cleaned). */
 export function communityAsFile(id: string, s: CommunityState): ViewerFile {
@@ -98,6 +110,7 @@ export async function loadCommunity(mapFragment: string, opts: { fetch?: FetchLi
       file: communityAsFile(r.id, r.state),
       guests: r.state.guests,
       places: [...r.state.places.values()].map((pl) => ({ p: pl.p, name: pl.name })).sort((a, b) => a.name.localeCompare(b.name)),
+      published: guestPublished(r.state),
       location: r.link.location,
       recent: r.recent.map((e) => ({ place: e.place, name: e.name, action: e.action, ...(e.guest && { guest: true }), ...(e.detail && e.action !== 'review' && { detail: e.detail }), at: e.at })),
     };
@@ -106,4 +119,15 @@ export async function loadCommunity(mapFragment: string, opts: { fetch?: FetchLi
     if (e instanceof Error && /community link/.test(e.message)) return { kind: 'badLink' };
     return { kind: 'unreachable' };
   }
+}
+
+/**
+ * The author shown with a comment (or a change) on a public page: a visitor's pseudonym marked
+ * "(no account)", a contributor's community pseudonym; never an initial or a placeholder: a name
+ * of one character (an initial: "N", "N."), or none, shows no author line at all.
+ */
+export function publicAuthor(r: { name: string; guest?: true }, t: (k: string, v?: Record<string, string | number>) => string): string | null {
+  const name = r.name.trim();
+  if (r.guest) return name ? t('viewer.guest.by', { name }) : null;
+  return [...name.replace(/[.\s]/g, '')].length < 2 ? null : name;
 }
