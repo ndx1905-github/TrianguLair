@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.48] - 2026-12-23
+
+Filters only filter (lists in Friends & lists, bulk edit and tags in Settings), attribution bottom-right, comment first in the place editor, discreet Google check for unlinked places, red heart and yellow warning bubbles, closure answers shared across your devices.
+
 - **The map's Filters panel only filters what the map shows**: "Create a list with these N places…", "Edit these N places…" and "Manage tags" are gone from it (and "Manage tags" from the place card). The panel is simpler: no second text field (the "Search" field at the top already finds my places by name, tag or comment), no "No status" chip (a place of mine with no status is "Tested"; an older saved filter on "No status" now means "Tested"), "Visibility" instead of "Mine: visibility", "Search in all tags" only when the tags take more than two rows, and the count ("19 places") is what the map displays in the visible area. Tag data is unchanged.
 - **Lists and community maps from filtered places: Friends & lists › My lists › "New list"**: a selection by hand now has "Choose with filters" (French « Choisir avec des filtres »), the map's filters on a filter of its own, then "Add these N places"; the output is still "List" or "Community map". Also when adding places to a community map.
 - **Bulk edit: Settings › Advanced › "Edit several places"** (French « Modifier plusieurs lieux »): its own filter (the map's filters, with a text search; it does not change the map's filter), the places of mine it shows, and the bulk actions (delete, tag, add to a list, status, OpenStreetMap, spreadsheet). Friends' places are never in it.
