@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.54] - 2026-12-23
+
+Places of a tag and the Activity icon, moderation notifications (Nextcloud and Web Push), richer contributions on community maps (categories, coup de coeur / to test, link, status), deleting a community map, and turning an account-less contributor into an account with their contributions.
+
 - **Keep the suggestions made without an account by creating one** (French « Créer un compte pour garder vos contributions et faire vos propres listes »): after a suggestion is sent on a community map's public page, and on each suggestion waiting, a discreet link leads to the account request on a server that takes them (pseudonym filled in; "Install and keep my data where I want" as the second choice), or to the app's first launch. An account made in the same browser then takes over what it kept: it contributes to the map under the pseudonym, the accepted suggestions become its own (a claim signed with the suggestion's token: nobody can claim someone else's), the waiting ones become its own contributions (edit and withdraw in the app), and its join request goes to the moderators. Community feed minor 3 (`gk`, `member.claims`).
 - **One approval for an account and a map**: an account request made on a community map's public page names the map (sealed); an administrator who moderates that map can "Also accept as contributor of the map {name}" (checked by default), and the new account is admitted without a second validation. Moderators see the other new accounts' join requests among the suggestions without an account ("Admit as contributor" / "Ignore").
 - **The account request and the invitation say that the administrator cannot read your data** (end-to-end encrypted) and that you can host TrianguLair yourself and move your data at any time, with "How to do it" (docs/self-host-web.md, new section "Move your data from a hosted space": Settings › Storage › Change storage).
