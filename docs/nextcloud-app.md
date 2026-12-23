@@ -41,7 +41,16 @@ sudo -u www-data php ../occ app:enable triangulair
 If the app's pages answer "Page not found" right after enabling it (seen on Nextcloud 35 with APCu), restart the
 web server or PHP-FPM once: its memory cache still holds the routes from before.
 
-To update, replace the folder with the new one and run `occ upgrade` if Nextcloud asks for it. Nextcloud's code
+To update, replace the folder with the new one and run `occ upgrade` if Nextcloud asks for it. The release `latest-beta` always
+holds the newest build under a fixed address, so an update script never changes:
+
+```sh
+cd /tmp && curl -fLO https://github.com/ndx1905-github/TrianguLair/releases/download/latest-beta/TrianguLair-nextcloud-app.tar.gz
+cd /var/www/nextcloud/custom_apps && sudo rm -rf triangulair
+sudo -u www-data tar xzf /tmp/TrianguLair-nextcloud-app.tar.gz
+sudo -u www-data php ../occ upgrade
+```
+ Nextcloud's code
 integrity check only covers its own apps and signed ones, so an unsigned archive shows no warning.
 
 Build the archive from source (Node 22):

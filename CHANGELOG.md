@@ -7,6 +7,8 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **A fixed download address**: each release also updates the release `latest-beta`, whose files have no version in their names (`TrianguLair-nextcloud-app.tar.gz`, `TrianguLair-web-root.zip`, `TrianguLair-web.zip`), so update scripts never change.
+
 ## [0.9.0-beta.51] - 2026-12-23
 
 Community public page contributes inline like the app (pending suggestions dashed, map only), What's new always reachable with a "To handle" section.
