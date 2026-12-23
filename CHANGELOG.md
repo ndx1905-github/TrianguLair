@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.46] - 2026-12-23
+
+Map only (bulk actions from the filters), attribution below the dock, community maps created like lists, existence buttons only when relevant, personal places, Google check at the place's position, pin bubbles for temporarily closed and "read before going", paste banner only when a link is expected.
+
 The map is the only view of my places; community maps are made like lists; the map attribution sits at the very bottom, under the dock.
 
 - **No more list view**: the "Map / List" toggle is gone and the map is the only view (`/list` opens the map). The map's search still lists the places that match. **The places the filters show are the selection**: the Filters panel ends with "Create a list with these N places…" (French: « Créer une liste avec ces N lieux… ») and "Edit these N places…" (delete, add to a list, tag, status, OpenStreetMap, spreadsheet; friends' places are skipped). Import, export and the spreadsheet are in Settings › Advanced; with no place yet, the map and Settings › Advanced offer to import or to try the example places. "OpenStreetMap: N places to check" moved to Settings › Advanced › My places.
