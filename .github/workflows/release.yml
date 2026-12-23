@@ -294,3 +294,32 @@ jobs:
             $(ls release/TrianguLair-nextcloud-app-*.tar.gz.sig 2>/dev/null) \
             release/SHA256SUMS.txt
           gh release view "v$VERSION" --json url --jq '"Release: " + .url' >> "$GITHUB_STEP_SUMMARY"
+
+      # A fixed address for scripts: the release "latest-beta" always holds the newest build under
+      # version-less names, e.g.
+      # https://github.com/<owner>/<repo>/releases/download/latest-beta/TrianguLair-nextcloud-app.tar.gz
+      - name: Update the latest-beta release
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p latest
+          cp "release/TrianguLair-web-$VERSION.zip" latest/TrianguLair-web.zip
+          cp "release/TrianguLair-web-$VERSION-root.zip" latest/TrianguLair-web-root.zip
+          cp "release/TrianguLair-nextcloud-app-$VERSION.tar.gz" latest/TrianguLair-nextcloud-app.tar.gz
+          (cd latest && sha256sum -- * > SHA256SUMS.txt)
+          printf 'Always the newest build, currently **%s** (see the release v%s for its notes). The files have no version in their names, so their download addresses never change.\n' "$VERSION" "$VERSION" > latest/notes.md
+          if gh api "repos/$GH_REPO/git/ref/tags/latest-beta" --silent 2>/dev/null; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/latest-beta" -f "sha=$GITHUB_SHA" -F force=true --silent
+          else
+            gh api "repos/$GH_REPO/git/refs" -f ref=refs/tags/latest-beta -f "sha=$GITHUB_SHA" --silent
+          fi
+          if gh release view latest-beta >/dev/null 2>&1; then
+            gh release edit latest-beta --title "TrianguLair latest beta ($VERSION)" --notes-file latest/notes.md --prerelease
+            gh release upload latest-beta --clobber latest/*.zip latest/*.tar.gz latest/SHA256SUMS.txt
+          else
+            gh release create latest-beta --verify-tag --prerelease --latest=false \
+              --title "TrianguLair latest beta ($VERSION)" --notes-file latest/notes.md \
+              latest/*.zip latest/*.tar.gz latest/SHA256SUMS.txt
+          fi
