@@ -194,6 +194,11 @@ export function addByHand(d: ListDraft, placeId: string): ListDraft {
   return { ...d, exclude: d.exclude.filter((x) => x !== placeId), include: d.include.includes(placeId) ? d.include : [...d.include, placeId] };
 }
 
+/** Add several places by hand at once (the places the editor's own filters show), in order, once each. */
+export function addManyByHand(d: ListDraft, placeIds: readonly string[]): ListDraft {
+  return placeIds.reduce(addByHand, d);
+}
+
 /** Remove a place by hand (filter list: an exclusion exception, which wins over the criteria). */
 export function removeByHand(d: ListDraft, placeId: string): ListDraft {
   if (d.kind === 'manual') return { ...d, items: d.items.filter((x) => x !== placeId) };

@@ -12,9 +12,12 @@ import { createFixtureFetch } from '../osm/fixtureFetch';
 import { loadFixtures } from '../osm/fixtures';
 import { TAGS } from '../theme/tags';
 import { closureTagsHash } from '@triangulair/osm';
-import { checkInputOf, dueCandidates, falseFlagPatch, isDueOnCardOpen, isTemporary, noticeFor, openSignals, parseResolutions, patchFromResolution, patchFromResult, readSignals, reopeningOf, signalsSince, tagsHashOf } from './glue';
+import { answeredNow, checkInputOf, dueCandidates, mergeResolutions, RESOLUTIONS_KEY, falseFlagPatch, isDueOnCardOpen, isTemporary, noticeFor, openSignals, parseResolutions, patchFromResolution, patchFromResult, readSignals, reopeningOf, signalsSince, tagsHashOf } from './glue';
 import { osmDate, signalText } from './labels';
-import { clearFalseFlags, closureLogOf, loadResolutions, myOsmPlaces, recordDetections, resolveClosure, runDueChecks } from './run';
+import { applySyncedAnswers, clearFalseFlags, closureLogOf, loadResolutions, migrateResolutions, myOsmPlaces, recordDetections, resolveClosure, runDueChecks } from './run';
+import { getSetting, setSetting } from '../data/deviceSettings';
+import { SqliteStateStore } from '@triangulair/sync';
+import { WhatsNewLog } from '../sync/whatsNew';
 
 const DAY = 24 * 3600_000;
 const NOW = new Date('2026-10-23T16:30:00Z');
@@ -133,9 +136,11 @@ describe('closed-place check against the fixtures (run.ts)', () => {
     expect(closureLogOf(store).entries()).toMatchObject([{ kind: 'closure', placeId: closedId, name: place.name, at: NOW.getTime(), signal: { code: 'lifecycle_prefix' } }]);
 
     resolveClosure(place, 'still_open', mutate, NOW);
-    expect(loadResolutions()[closedId]?.decision).toBe('still_open');
-    // Stored with the fingerprint of the tags it answered.
-    expect(loadResolutions()[closedId]?.tagsHash).toBe(closureTagsHash(place.osmTags));
+    // In my document (all my devices), with the fingerprint of the tags it answered.
+    expect(store.closureAnswers()[closedId]?.decision).toBe('still_open');
+    expect(loadResolutions(store)[closedId]?.tagsHash).toBe(closureTagsHash(place.osmTags));
+    // Answered: its What's new entry stays in the history, marked answered (never unread).
+    expect(closureLogOf(store).entries()).toMatchObject([{ placeId: closedId, answered: true }]);
     expect(store.repo.getPlace(closedId)!.status).toBe('open');
 
     // A month later the same (older) evidence does not come back.
@@ -149,6 +154,90 @@ describe('closed-place check against the fixtures (run.ts)', () => {
     expect(store.repo.getPlace(closedId)!.status).toBe('closed');
     // Confirmed closed: never checked again.
     expect(dueCandidates(myOsmPlaces(store.repo), new Date(later.getTime() + 60 * DAY)).map((c) => c.placeId)).not.toContain(closedId);
+  });
+});
+
+describe('closure answers on all my devices', () => {
+  const openStore = async (actor: string) => {
+    const SQL = await initSqlJs();
+    let n = 0;
+    const store = DataStore.open({ driver: new SqlJsDriver(new SQL.Database()), meId: 'ed25519:test-owner', actor: actor.repeat(16), newId: () => `${actor}${++n}` });
+    seedDemoData(store, { tagName: (id) => TAGS[id].label, fixtures: true, now: NOW.getTime() });
+    return store;
+  };
+  const osm = () =>
+    createOsmClient({
+      userAgent: 'TrianguLair-tests/0.0.1 (+https://github.com/ndx1905-github/TrianguLair)',
+      fetch: createFixtureFetch(loadFixtures(), { delayMs: 0 }),
+      platform: 'web',
+      rateLimits: { overpass: { minIntervalMs: 0, maxConcurrent: 4 }, osmApi: { minIntervalMs: 0, maxConcurrent: 4 } },
+      closure: { now: () => NOW },
+    });
+  const closedId = placeIdFromOsm('node', FIXTURE_CLOSED_PLACE.osm.id);
+
+  it('"Still open" on one device settles the flag and clears its What\'s new entry on the other (two devices)', async () => {
+    const a = await openStore('a1');
+    const b = await openStore('b2');
+    b.merge(a.doc);
+    const mutA = <T,>(fn: (s: DataStore) => T): T => fn(a);
+    const mutB = <T,>(fn: (s: DataStore) => T): T => fn(b);
+    // Both devices run their own check and flag the place (the place cache is per device).
+    await runDueChecks(a.repo, osm(), mutA, new AbortController().signal, NOW);
+    await runDueChecks(b.repo, osm(), mutB, new AbortController().signal, NOW);
+    expect(b.repo.getPlace(closedId)!.status).toBe('maybe_closed');
+    expect(closureLogOf(b).entries()).toHaveLength(1);
+    expect(new WhatsNewLog(new SqliteStateStore(b.repo.db)).unseen()).toBe(1);
+    expect(applySyncedAnswers(b)).toBe(false);
+
+    resolveClosure(a.repo.getPlace(closedId)!, 'still_open', mutA, new Date(NOW.getTime() + 60_000));
+    b.merge(a.exportDoc());
+    expect(applySyncedAnswers(b)).toBe(true);
+    expect(b.repo.getPlace(closedId)!.status).toBe('open');
+    expect(closureLogOf(b).entries()).toMatchObject([{ placeId: closedId, answered: true }]);
+    expect(new WhatsNewLog(new SqliteStateStore(b.repo.db)).unseen()).toBe(0);
+    // Nothing more to do: no loop.
+    expect(applySyncedAnswers(b)).toBe(false);
+    // B's next monthly check does not raise the same flag again.
+    const later = new Date(NOW.getTime() + 31 * DAY);
+    await runDueChecks(b.repo, osm(), mutB, new AbortController().signal, later);
+    expect(b.repo.getPlace(closedId)!.status).toBe('open');
+    expect(closureLogOf(b).entries()).toHaveLength(1);
+  });
+
+  it('"Got it" and "Confirmed closed" apply as on the card; an answer to an older flag does not', () => {
+    const signal: ClosureSignal = { code: 'lifecycle_prefix', reliability: 'high', source: 'osm', detail: 'x', observedAt: NOW.toISOString(), data: { key: 'disused:amenity', value: 'restaurant' } };
+    const tags = { 'disused:amenity': 'restaurant' };
+    const flagged = rec({ status: 'maybe_closed', closedSignals: [signal], osmTags: tags });
+    const hash = closureTagsHash(tags);
+    const at = new Date(NOW.getTime() + 1000).toISOString();
+    expect(answeredNow(flagged, { decision: 'acknowledged', decidedAt: at, tagsHash: hash }, hash)).toEqual({ status: 'open', closedSignals: [{ ...signal, acknowledged: true }] });
+    expect(answeredNow(flagged, { decision: 'closed', decidedAt: at, tagsHash: hash }, hash)).toEqual({ status: 'closed', closedSignals: [signal] });
+    // Other tags (a newer flag): untouched; no fingerprint: by date.
+    expect(answeredNow(flagged, { decision: 'still_open', decidedAt: at, tagsHash: 'other' }, hash)).toBeNull();
+    expect(answeredNow(flagged, { decision: 'still_open', decidedAt: new Date(NOW.getTime() - 1000).toISOString() }, undefined)).toBeNull();
+    expect(answeredNow(flagged, { decision: 'still_open', decidedAt: at }, undefined)).toEqual({ status: 'open', closedSignals: [] });
+    // Already so: nothing.
+    expect(answeredNow(rec({ status: 'closed', closedSignals: [signal], osmTags: tags }), { decision: 'closed', decidedAt: at, tagsHash: hash }, hash)).toBeNull();
+  });
+
+  it('the answers older versions kept on one device move into my document once (union, latest wins)', async () => {
+    const a = await openStore('c3');
+    a.editClosureAnswers({ 'osm:node/1': { decision: 'closed', decidedAt: '2026-10-05T00:00:00.000Z' }, 'osm:node/2': { decision: 'still_open', decidedAt: '2026-10-01T00:00:00.000Z' } });
+    setSetting(RESOLUTIONS_KEY, JSON.stringify({
+      'osm:node/1': { decision: 'still_open', decidedAt: '2026-10-01T00:00:00.000Z' },
+      'osm:node/2': { decision: 'acknowledged', decidedAt: '2026-10-09T00:00:00.000Z', tagsHash: 'h' },
+      'osm:node/3': { decision: 'moved', decidedAt: '2026-10-02T00:00:00.000Z' },
+    }));
+    expect(loadResolutions(a)['osm:node/2']?.decision).toBe('acknowledged');
+    expect(migrateResolutions(a)).toBe(3);
+    expect(getSetting(RESOLUTIONS_KEY)).toBeNull();
+    expect(a.closureAnswers()).toEqual({
+      'osm:node/1': { decision: 'closed', decidedAt: '2026-10-05T00:00:00.000Z' },
+      'osm:node/2': { decision: 'acknowledged', decidedAt: '2026-10-09T00:00:00.000Z', tagsHash: 'h' },
+      'osm:node/3': { decision: 'moved', decidedAt: '2026-10-02T00:00:00.000Z' },
+    });
+    expect(migrateResolutions(a)).toBe(0);
+    expect(mergeResolutions({ x: { decision: 'closed', decidedAt: '2026-01-02T00:00:00Z' } }, { x: { decision: 'moved', decidedAt: '2026-01-01T00:00:00Z' } }).x?.decision).toBe('closed');
   });
 });
 

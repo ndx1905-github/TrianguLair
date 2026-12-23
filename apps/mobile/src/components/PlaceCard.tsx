@@ -25,6 +25,7 @@ import { ClosureSection } from './ClosureSection';
 import { ExistenceSection } from './ExistenceSection';
 import { PlaceMore } from './PlaceMore';
 import { DirectionsSection } from './DirectionsSection';
+import { discreetGoogleCheck } from '../places/verifyLinks';
 import { ListsSection } from './ListsSection';
 import { LinkOsmSection } from './LinkOsmSection';
 import { ManualLink } from '../osmLink/ManualLink';
@@ -106,6 +107,9 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
   const nameDisplay = useNameDisplay();
   const now = new Date();
   const card = place ? cardInfo(place, info, now, tr, tr.region) : null;
+  // My places not linked to OpenStreetMap: a discreet "Check on Google Maps" beside Directions.
+  const review = reviewState();
+  const googleCheck = !!place && discreetGoogleCheck({ place, mine: !!save, notFound: review.matches[placeId]?.kind === 'none', kept: review.kept.includes(placeId) });
 
   const [comment, setComment] = useState(save?.comment ?? '');
   useEffect(() => setComment(save?.comment ?? ''), [save?.id, save?.comment]);
@@ -490,7 +494,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
             </View>
           )}
 
-          <DirectionsSection place={place} />
+          <DirectionsSection place={place} googleCheck={googleCheck} />
 
           <PhotoGallery placeId={placeId} mine={!!save} />
           {photoCopy?.busy && (
@@ -549,12 +553,12 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
                   onSaveVersion: (lang, text) => mutate((st) => st.updateSave(placeId, { commentTr: { [lang]: text } })),
                 }}
               />
-              <View style={[styles.wrap, { marginTop: 8 }]}>
-                <Button kind="secondary" label={t('fb.manageTags')} onPress={() => router.push('/tags')} testID="card-manage-tags" />
-                {place.status === 'open' && (
+              {/* Tag management is in Settings › Tags only (picking and creating tags stays above). */}
+              {place.status === 'open' && (
+                <View style={[styles.wrap, { marginTop: 8 }]}>
                   <Button kind="secondary" label={t('closure.report')} onPress={() => resolveClosure(place, 'closed', mutate)} testID="closure-report" />
-                )}
-              </View>
+                </View>
+              )}
               {save && <ListsSection placeId={placeId} save={save} onlyIfIn={!full} />}
               {save && <PlaceMore place={place} />}
               <View style={{ marginTop: 20 }}>
@@ -645,7 +649,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
               )}
             </>
           )}
-          <DirectionsSection place={place} compact />
+          <DirectionsSection place={place} compact googleCheck={googleCheck} />
           <PhotoGallery placeId={placeId} mine={!!save} readOnly />
           <OsmPhotos photos={photos} />
           <FriendsSection placeId={placeId} />

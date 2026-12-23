@@ -64,7 +64,8 @@ export function normalizeFilterState(v: unknown): FilterState {
   put('museums', strings(o.museums));
   put('shops', strings(o.shops));
   put('diets', diets);
-  put('statuses', oneOf<StatusOption>(o.statuses, STATUS_OPTIONS));
+  // "No status" is "Tested" now (the simple status model).
+  put('statuses', oneOf<StatusOption>(Array.isArray(o.statuses) ? o.statuses.map((x) => (x === 'none' ? 'tried' : x)) : o.statuses, STATUS_OPTIONS));
   put('placeStatuses', oneOf<PlaceStatusOption>(o.placeStatuses, PLACE_STATUS_OPTIONS));
   put('visibility', oneOf<VisibilityOption>(o.visibility, VISIBILITY_OPTIONS));
   put('priceLevels', oneOf<PriceLevel>(o.priceLevels, PRICE_LEVELS));

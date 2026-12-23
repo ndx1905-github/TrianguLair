@@ -10,9 +10,9 @@
  * or a selection"). A community map is created (or one I contribute to is chosen) and the places
  * are copied once (community/fromMine.ts `bulkAddToMap`); made from a saved filter, the filter is
  * pre-fills what I contribute to that map (community/fromFilter.ts). From "What I contribute"
- * (`contrib`), only that filter is edited, nothing is copied. Opened from the Filters panel
- * ("Create a list with these N places…"), the draft is a manual selection of those places; from a
- * community map ("Add places to this map"), the output is that map.
+ * (`contrib`), only that filter is edited, nothing is copied. A selection by hand can take the
+ * places its own filters show ("Choose with filters": PickWithFilters, the map's Filters components
+ * on a filter of its own). From a community map ("Add places to this map"), the output is that map.
  */
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -35,6 +35,7 @@ import { searchAreas, type OsmArea } from '../zones/osmZones';
 import { takePendingListZone } from '../zones/pendingZone';
 import {
   addByHand,
+  addManyByHand,
   canSave,
   clearException,
   draftDefinition,
@@ -62,6 +63,7 @@ import { PublicWarning } from './PublicWarning';
 import { homeLikePlaces } from './sharing';
 import { ToggleRow } from '../firstLaunch/ToggleRow';
 import { useMyPlaces, type MyPlace } from './useListData';
+import { PickWithFilters } from './PickWithFilters';
 
 const STATUSES: SaveStatus[] = ['to_try', 'tried', 'favorite'];
 const PRICES: PriceLevel[] = [1, 2, 3, 4];
@@ -75,8 +77,6 @@ export function reasonText(r: Reason, t: TFunction): string {
 export type ListOutput = 'list' | 'community';
 
 export interface ListPreset {
-  /** A manual selection to start from (the places the filters show). */
-  items?: string[];
   /** Start with this output. */
   output?: ListOutput;
   /** Add to this community map ("Add places to this map"): the output is fixed. */
@@ -108,7 +108,6 @@ export function ListEditor({ listId, preset }: { listId: string | null; preset?:
       const now = myContribution(store, preset!.mapId!);
       return now?.filter ? draftFromFilter(now.filter) : { ...EMPTY_DRAFT };
     }
-    if (preset?.items) return { ...EMPTY_DRAFT, name: '', kind: 'manual', items: [...preset.items] };
     return { ...EMPTY_DRAFT, name: '', ...(preset?.kind && { kind: preset.kind }) };
   });
   // A list, or a community map (new lists only).
@@ -418,6 +417,13 @@ export function ListEditor({ listId, preset }: { listId: string | null; preset?:
           <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
             {draft.kind === 'filter' ? t('listEdit.kind.filterHint') : t('listEdit.kind.manualHint')}
           </Text>
+        </>
+      )}
+
+      {draft.kind === 'manual' && !contrib && (
+        <>
+          <SectionTitle>{t('listEdit.pick')}</SectionTitle>
+          <PickWithFilters onAdd={(ids) => setDraft((d) => addManyByHand(d, ids))} />
         </>
       )}
 

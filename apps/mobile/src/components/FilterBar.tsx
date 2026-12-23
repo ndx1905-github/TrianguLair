@@ -31,22 +31,30 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   /** All my active tags (labels of sub-tags and of the summary pills). */
   tags?: readonly AppTag[];
-  onManageTags?: () => void;
   /** Max height of the expanded panel (it scrolls beyond). */
   maxHeight?: number;
   /**
-   * Map screen: the header is a search field ("Search", my places and the places around here) with
-   * the Filters button at its end, "Filters (n)" with filters on; the count of places shows in the
-   * open panel, or next to the active filters when folded.
+   * Map screen: the header is a search field ("Search", my places and the places around here, by
+   * name, tag or comment) with the Filters button at its end, "Filters (n)" with filters on; the
+   * count of places shows in the open panel, or next to the active filters when folded.
    */
   onSearch?: () => void;
   /** Map screen: shown between the search field and Filters (the What's new bell, when there is news). */
   searchExtra?: ReactNode;
   /**
-   * Map screen: actions on the places the filters show, at the end of the open panel ("Create a
-   * list with these N places…", "Edit these N places…"): the map is the only view of my places.
+   * The places counted in the header ("19 places", "3 of 19 places"), when they differ from the
+   * summary's: on the map, the places in the visible area, as displayed.
    */
-  panelActions?: ReactNode;
+  count?: { matching: number; total: number };
+  /**
+   * A text field "Search in name, tags, comments" in the panel: the screens with their own filter
+   * (bulk edit, list editor). The map has its search field instead.
+   */
+  textSearch?: boolean;
+  /** "Whose places" (friends shown on the map): the map only. Default true. */
+  whose?: boolean;
+  /** Inside a screen (no side margin, full width). */
+  embedded?: boolean;
 }
 
 const SUB_DIMS: SubDimension[] = ['kinds', 'cuisines', 'museums', 'shops'];
@@ -59,8 +67,12 @@ const SUB_DIMS: SubDimension[] = ['kinds', 'cuisines', 'museums', 'shops'];
  * places, visibility, price level) and a text search, with the number of
  * matching places and "Clear filters". Collapses into one summary line: one
  * pill per active filter with a cross, and "Filters (n)" to expand again.
+ *
+ * It only filters what is displayed: no action on the places (lists, bulk edit) and no tag
+ * management here (Friends & lists › My lists, Settings › Advanced › "Edit several places",
+ * Settings › Tags). The same component is the own filter of those screens.
  */
-export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags, onManageTags, maxHeight, onSearch, searchExtra, panelActions }: Props) {
+export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags, maxHeight, onSearch, searchExtra, count, textSearch = false, whose = true, embedded = false }: Props) {
   const c = useUiColors();
   const tr = useI18n();
   const { t } = tr;
@@ -81,10 +93,11 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags,
   const toggleCriterion = (k: Criterion) => set({ ...filter, criteria: toggleIn(filter.criteria, k) });
   const clear = () => set({ ...EMPTY_FILTER });
 
+  const shown = count ?? { matching: summary.matching, total: summary.total };
   const countText =
     n > 0
-      ? t('filters.matching', { count: summary.matching, total: summary.total })
-      : t('filters.places', { count: summary.total });
+      ? t('filters.matching', { count: shown.matching, total: shown.total })
+      : t('filters.places', { count: shown.total });
 
   const dims = subDimensionsFor(filter.categories ?? []);
 
@@ -109,7 +122,7 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags,
   // Empty sections stay hidden (no place to filter on yet).
   const sharingShown = summary.visibility.some(({ value }) => value !== 'friendsOnly' || (filter.visibility ?? []).includes(value)) || summary.priceLevels.length > 0;
   // Whose places are shown (spec "Whose places"): a row at the top of the panel, a pill when folded.
-  const friendsHidden = useWhoseFiltered();
+  const friendsHidden = useWhoseFiltered() && whose;
 
   return (
     <View
@@ -119,9 +132,9 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags,
           backgroundColor: c.surface,
           borderColor: c.border,
           shadowColor: c.shadow,
-          maxWidth: wide ? filterMaxWidth : undefined,
-          alignSelf: wide ? 'flex-start' : 'stretch',
-          marginHorizontal: gutter,
+          maxWidth: wide && !embedded ? filterMaxWidth : undefined,
+          alignSelf: wide && !embedded ? 'flex-start' : 'stretch',
+          marginHorizontal: embedded ? 0 : gutter,
         },
       ]}
       testID="filter-bar"
@@ -193,7 +206,7 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags,
           accessibilityLabel={t('fb.summaryA11y')}
           testID="filter-summary"
         >
-          <WhoseSummaryPill />
+          {whose && <WhoseSummaryPill />}
           {pills.map((p) => {
             const { label, color } = pillLabel(p, { tagById, friendTag: (k) => friendByKey.get(k) }, tr);
             return (
@@ -213,7 +226,7 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags,
 
       {open && (
         <ScrollView style={{ maxHeight: maxHeight ?? 420 }} contentContainerStyle={{ paddingBottom: 4 }} keyboardShouldPersistTaps="handled" testID="filter-panel">
-          <WhoseRow />
+          {whose && <WhoseRow />}
           {(summary.tags.length > 0 || summary.friendTags.length > 0) && (
             <View style={styles.pickerRow} testID="filter-row-tags">
               <Text style={[styles.rowLabel, { color: c.textMuted }]} maxFontSizeMultiplier={1.8}>
@@ -226,7 +239,7 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags,
                 onToggle={togglePicked}
                 counts={pickerCounts}
                 horizontal={!wide}
-                searchable={pickerTags.length > 8}
+                searchable="overflow"
                 chipTestID={(tag) => (tag.id.startsWith(FRIEND_TAG_ID) ? `filter-friendtag-${tag.name}` : `filter-tag-${tag.name}`)}
                 chipLabel={(it) => {
                   const name = it.path.join(PATH_SEPARATOR);
@@ -361,6 +374,7 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags,
               />
             )),
           ])}
+          {textSearch && (
           <View style={[styles.textRow, { paddingHorizontal: 12 }]}>
             <TextInput
               value={filter.text ?? ''}
@@ -378,6 +392,7 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags,
               testID="filter-text"
             />
           </View>
+          )}
           <View style={styles.footer}>
             {summary.unknown > 0 && n > 0 && (
               <Text style={[styles.unknown, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="filter-unknown">
@@ -385,13 +400,6 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags,
               </Text>
             )}
             <View style={styles.footerActions}>
-              {onManageTags && (
-                <Pressable onPress={onManageTags} style={[styles.reset, { borderColor: c.border }]} accessibilityRole="button" testID="filter-manage-tags">
-                  <Text style={{ color: c.text, fontWeight: '600' }} maxFontSizeMultiplier={2}>
-                    {t('fb.manageTags')}
-                  </Text>
-                </Pressable>
-              )}
               {n > 0 && (
                 <Pressable onPress={clear} style={[styles.reset, { borderColor: c.accent }]} accessibilityRole="button" testID="filter-clear">
                   <Text style={{ color: c.accent, fontWeight: '600' }} maxFontSizeMultiplier={2}>
@@ -401,7 +409,6 @@ export function FilterBar({ summary, filter, onChange, open, onOpenChange, tags,
               )}
             </View>
           </View>
-          {panelActions}
         </ScrollView>
       )}
     </View>

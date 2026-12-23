@@ -7,6 +7,16 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **The map's Filters panel only filters what the map shows**: "Create a list with these N places…", "Edit these N places…" and "Manage tags" are gone from it (and "Manage tags" from the place card). The panel is simpler: no second text field (the "Search" field at the top already finds my places by name, tag or comment), no "No status" chip (a place of mine with no status is "Tested"; an older saved filter on "No status" now means "Tested"), "Visibility" instead of "Mine: visibility", "Search in all tags" only when the tags take more than two rows, and the count ("19 places") is what the map displays in the visible area. Tag data is unchanged.
+- **Lists and community maps from filtered places: Friends & lists › My lists › "New list"**: a selection by hand now has "Choose with filters" (French « Choisir avec des filtres »), the map's filters on a filter of its own, then "Add these N places"; the output is still "List" or "Community map". Also when adding places to a community map.
+- **Bulk edit: Settings › Advanced › "Edit several places"** (French « Modifier plusieurs lieux »): its own filter (the map's filters, with a text search; it does not change the map's filter), the places of mine it shows, and the bulk actions (delete, tag, add to a list, status, OpenStreetMap, spreadsheet). Friends' places are never in it.
+- **Tags are managed only in Settings › Tags** (editor, colours and icons, "Tidy my tags"); picking tags in the place editor, and creating one while picking, stay.
+- **Map attribution in the bottom-right corner**: under the "+" button (right edges lined up) and under the floating dock, small, still readable and clickable, never covered (390 px and 1280 px tested).
+- **Place editor (add and edit)**: the comment comes right under the name, multi-line, editable at once (highlighted while typing); then "Not tested yet", "⚠ Read first" and "Favourite"; then the tags; then the rest.
+- **"Check on Google Maps" on my places not linked to OpenStreetMap**: a small muted text link next to "Directions", anchored at the place's position; never on a place marked "Personal place".
+- **Pin bubbles**: "Favourite" is a red heart in a white bubble with a thin dark ring, and "⚠ Read before going" a yellow bubble (white ring) with a dark triangle and a yellow "!", both the same in the light and dark themes; "?" (not tested) and "×" (closed) stay neutral (inverted in the dark theme).
+- **Closure answers count on all my devices**: "Got it", "Still open", "Confirmed closed", "Moved" and "I saw it open" are stored in my synced document (a new root `closureAnswers`, the latest answer wins; older versions keep it untouched; never published to friends) instead of on each device. Another device of mine settles the same flag in its place cache when the answer arrives, and the flag's What's new entry is no longer unread there (it stays in the history). Answers kept on a device by older versions move into the document once, at the first start.
+
 ## [0.9.0-beta.47] - 2026-12-23
 
 The "Read comment" tag conversion is undone (tag restored); "⚠ Read before going" is an option you turn on, next to "Not tested yet" and "Favourite"; community maps get "What I contribute" (my places by filter or by hand).

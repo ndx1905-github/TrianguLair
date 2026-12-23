@@ -65,15 +65,18 @@ const PRICES: (PriceLevel | 0)[] = [0, 1, 2, 3, 4];
 const VISIBILITIES: CommentVisibility[] = ['private', 'friends', 'public'];
 
 /**
- * My part of a place: tags (first = main tag, long press to make one main), ♥, "⚠ Read first"
- * and "Not tested yet", comment, sharing; my rating (places), price level, status and the comment's visibility
- * when filled, or in the detailed form, or after "More details" (places/formMode.ts).
+ * My part of a place, in this order (under the name, add and edit alike): the comment (multi-line,
+ * editable at once), "Not tested yet", "⚠ Read first" and ♥, tags (first = main tag, long press to
+ * make one main; a new tag can be created while picking), then sharing; my rating (places), price
+ * level, status and the comment's visibility when filled, or in the detailed form, or after "More
+ * details" (places/formMode.ts).
  */
 export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, community = false, expanded: expandedProp, onExpand, inLists, inCommunity }: Props) {
   const c = useUiColors();
   const { t } = useI18n();
   const detailed = useDetailedForm();
   const [expandedHere, setExpandedHere] = useState(false);
+  const [commentFocus, setCommentFocus] = useState(false);
   const expanded = expandedProp ?? expandedHere;
   const mode = { detailed, expanded };
   const optional = { rating: value.rating, priceLevel: value.priceLevel, status: value.status, commentVisibility: value.commentVisibility, inLists: !!inLists, inCommunity: !!inCommunity };
@@ -85,6 +88,55 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, 
 
   return (
     <View testID="save-editor">
+      {/* Simple form order: the comment right under the name, then ♥ / ⚠ / not tested, then tags. */}
+      <SectionTitle>{t('save.comment')}</SectionTitle>
+      <TextInput
+        value={value.comment}
+        onChangeText={(comment) => onChange({ comment })}
+        onFocus={() => setCommentFocus(true)}
+        onBlur={() => {
+          setCommentFocus(false);
+          onCommentCommit?.(value.comment);
+        }}
+        placeholder={t('save.commentPlaceholder')}
+        placeholderTextColor={c.textMuted}
+        multiline
+        style={[styles.input, { color: c.text, borderColor: commentFocus ? c.accent : c.border, borderWidth: commentFocus ? 2 : 1, backgroundColor: c.surfaceAlt }]}
+        accessibilityLabel={t('save.comment')}
+        testID="comment"
+      />
+      {!community && shown.has('commentVisibility') && (
+        <>
+          <Text style={[styles.label, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
+            {t('save.commentVisibility')}
+          </Text>
+          <Segmented
+            options={VISIBILITIES.map((v) => ({ value: v, label: t(`visibility.${v}`) }))}
+            value={value.commentVisibility}
+            onChange={(commentVisibility) => onChange({ commentVisibility })}
+            testID="comment-visibility"
+          />
+        </>
+      )}
+      {languages ? <CommentVersions comment={value.comment} {...languages} /> : null}
+
+      {!community && (
+        // ♥, "⚠ Read first" and "Not tested yet", in one group (places/formMode.ts `quickToggles`): a
+        // place is tested unless I say otherwise (packages/data saveStatus.ts); the warning puts the
+        // comment first on the card and a bubble on the pin.
+        <View style={{ gap: 8, marginTop: 14 }} testID="quick-toggles">
+          {quickToggles({ warning: value.warning !== undefined }).map((k) =>
+            k === 'favorite' ? (
+              <ToggleRow key={k} label={t('save.favorite')} value={simple.favorite} onChange={(on) => onChange({ status: statusWith(value.status, { favorite: on }) })} testID="favorite-toggle" />
+            ) : k === 'warning' ? (
+              <ToggleRow key={k} label={t('save.warningShort')} help={t('save.warning')} value={!!value.warning} onChange={(warning) => onChange({ warning })} testID="warning-toggle" />
+            ) : (
+              <ToggleRow key={k} label={t('save.notTested')} help={t('save.notTestedHelp')} value={simple.notTested} onChange={(on) => onChange({ status: statusWith(value.status, { notTested: on }) })} testID="not-tested-toggle" />
+            ),
+          )}
+        </View>
+      )}
+
       <SectionTitle>{t('save.tags')}</SectionTitle>
       {selected.length > 0 && (
         <View style={[styles.wrap, { marginBottom: 8 }]} accessibilityLabel={t('save.selectedA11y')} testID="tags-selected">
@@ -123,23 +175,6 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, 
         </Text>
       )}
 
-      {!community && (
-        // ♥, "⚠ Read first" and "Not tested yet", in one group (places/formMode.ts `quickToggles`): a
-        // place is tested unless I say otherwise (packages/data saveStatus.ts); the warning puts the
-        // comment first on the card and a bubble on the pin.
-        <View style={{ gap: 8, marginTop: 14 }} testID="quick-toggles">
-          {quickToggles({ warning: value.warning !== undefined }).map((k) =>
-            k === 'favorite' ? (
-              <ToggleRow key={k} label={t('save.favorite')} value={simple.favorite} onChange={(on) => onChange({ status: statusWith(value.status, { favorite: on }) })} testID="favorite-toggle" />
-            ) : k === 'warning' ? (
-              <ToggleRow key={k} label={t('save.warningShort')} help={t('save.warning')} value={!!value.warning} onChange={(warning) => onChange({ warning })} testID="warning-toggle" />
-            ) : (
-              <ToggleRow key={k} label={t('save.notTested')} help={t('save.notTestedHelp')} value={simple.notTested} onChange={(on) => onChange({ status: statusWith(value.status, { notTested: on }) })} testID="not-tested-toggle" />
-            ),
-          )}
-        </View>
-      )}
-
       {!community && shown.has('status') && (
         <>
           <SectionTitle>{t('save.status')}</SectionTitle>
@@ -170,33 +205,6 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, 
           />
         </>
       )}
-
-      <SectionTitle>{t('save.comment')}</SectionTitle>
-      <TextInput
-        value={value.comment}
-        onChangeText={(comment) => onChange({ comment })}
-        onBlur={() => onCommentCommit?.(value.comment)}
-        placeholder={t('save.commentPlaceholder')}
-        placeholderTextColor={c.textMuted}
-        multiline
-        style={[styles.input, { color: c.text, borderColor: c.border, backgroundColor: c.surfaceAlt }]}
-        accessibilityLabel={t('save.comment')}
-        testID="comment"
-      />
-      {!community && shown.has('commentVisibility') && (
-        <>
-          <Text style={[styles.label, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
-            {t('save.commentVisibility')}
-          </Text>
-          <Segmented
-            options={VISIBILITIES.map((v) => ({ value: v, label: t(`visibility.${v}`) }))}
-            value={value.commentVisibility}
-            onChange={(commentVisibility) => onChange({ commentVisibility })}
-            testID="comment-visibility"
-          />
-        </>
-      )}
-      {languages ? <CommentVersions comment={value.comment} {...languages} /> : null}
 
       {!community && (
         <>
@@ -244,5 +252,5 @@ const styles = StyleSheet.create({
   tagOnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14, textShadowColor: 'rgba(31,41,55,0.6)', textShadowRadius: 2 },
   hint: { fontSize: 13, marginTop: 6 },
   label: { fontSize: 13, marginTop: 10, marginBottom: 6 },
-  input: { minHeight: 64, borderWidth: 1, borderRadius: 12, padding: 10, fontSize: 15, textAlignVertical: 'top' },
+  input: { minHeight: 88, borderWidth: 1, borderRadius: 12, padding: 10, fontSize: 15, textAlignVertical: 'top' },
 });

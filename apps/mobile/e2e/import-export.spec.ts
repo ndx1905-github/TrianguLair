@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { autostart, diagnose, expect, findMine, manageCard, openCardBySearch, openFilters, openMap, openWhatsNew, preparePage, savedOnDevice, test } from './helpers';
+import { autostart, diagnose, expect, findMine, manageCard, openCardBySearch, openMap, openWhatsNew, preparePage, savedOnDevice, test } from './helpers';
 
 const SMALL = path.join(__dirname, 'fixtures/small.geojson');
 /** The import package's INVENTED Mapstr export (4 places, macOS junk included). */
@@ -27,10 +27,10 @@ async function backToMap(page: Page): Promise<void> {
   await expect(page.getByTestId('open-search').filter({ visible: true })).toBeVisible({ timeout: 30_000 });
 }
 
-/** How many of my places the filters show (the Filters panel's "Create a list with these N places…"). */
+/** How many of my places there are (Settings › Advanced › "Edit several places", no filter). */
 async function myPlacesShown(page: Page): Promise<number> {
-  await openFilters(page);
-  const text = await page.getByTestId('shown-create-list').filter({ visible: true }).innerText();
+  await page.goto(autostart('/selection'));
+  const text = await page.getByTestId('selection-count').innerText({ timeout: 30_000 });
   return Number(text.match(/\d+/)?.[0]);
 }
 

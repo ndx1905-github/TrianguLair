@@ -1,12 +1,12 @@
 /**
- * The places the filters show are the selection (the map is the only view; beta feedback: delete
- * or edit many places at once). The Filters panel's "Edit these N places…" takes my places among
- * those shown (here: the "Bar" filter); friends' places are skipped and the confirmation says so;
- * the trash gets them all, restorable (Undo, or the trash screen).
+ * Settings › Advanced › "Edit several places" (beta feedback: delete or edit many places at once):
+ * its own filter (the map's Filters components; here: the "Bar" tag) chooses my places, friends'
+ * places are never in it; the trash gets them all, restorable (Undo, or the trash screen). The
+ * map's Filters panel only filters what the map displays.
  */
 import type { Page } from '@playwright/test';
 
-import { autostart, expect, findMine, openCardBySearch, openFilters, test } from './helpers';
+import { autostart, expect, findMine, openCardBySearch, test } from './helpers';
 
 // Sample places (src/data/demo.ts) tagged Bar: two of mine, two only my friend's.
 const MY_BARS = ['Le Baron Rouge', 'New Morning'];
@@ -14,20 +14,19 @@ const THEIR_BAR = 'Le Perchoir';
 // Tagged Museum: two of mine (Musée Rodin is only my friend's).
 const MY_MUSEUMS = ['Musée d’Orsay', 'Shakespeare and Company'];
 
-/** Filters the map by a tag, then "Edit these N places…". */
+/** Settings › Advanced › "Edit several places", filtered by a tag. */
 async function editShown(page: Page, tag: string, count: number): Promise<void> {
-  await page.goto(autostart('/'));
-  await expect(page.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
-  await openFilters(page);
-  await page.getByTestId(`filter-tag-${tag}`).click();
-  await expect(page.getByTestId('filter-count')).toHaveText(/^\d+ of \d+ places$/);
-  await expect(page.getByTestId('shown-create-list')).toHaveText(`Create a list with these ${count} places…`);
-  await page.getByTestId('shown-edit').click();
+  await page.goto(autostart('/settings/advanced'));
+  await page.getByTestId('settings-bulk-edit').click({ timeout: 30_000 });
   await expect(page.getByTestId('selection-screen')).toBeVisible();
   await expect(page.getByTestId('bulk-bar')).toBeVisible();
+  // Its own filter, open at once; the map's filter is not changed.
+  await page.getByTestId('selection-screen').getByTestId(`filter-tag-${tag}`).click();
+  await expect(page.getByTestId('selection-screen').getByTestId('filter-count')).toHaveText(new RegExp(`^${count} of \\d+ places$`));
+  await expect(page.getByTestId('selection-count')).toHaveText(`${count} places shown`);
 }
 
-test('the places a filter shows: delete mine (friends’ skipped), undo, delete again, restore from the trash', async ({ page }) => {
+test('Edit several places: delete mine (friends’ never in it), undo, delete again, restore from the trash', async ({ page }) => {
   await editShown(page, 'Bar', MY_BARS.length);
   for (const name of MY_BARS) await expect(page.getByTestId(`selection-name-${name}`)).toBeVisible();
   // Only my places: neither my friend's bar, nor what is not a bar.
@@ -37,7 +36,8 @@ test('the places a filter shows: delete mine (friends’ skipped), undo, delete 
   await page.getByTestId('bulk-delete').click();
   const confirm = page.getByTestId('bulk-delete-confirm');
   await expect(confirm).toContainText('Move 2 places to the trash? You can restore them from the trash for 30 days.');
-  await expect(confirm.getByTestId('bulk-skipped')).toContainText('selected place');
+  // Friends' places are never in it: nothing to skip.
+  await expect(confirm.getByTestId('bulk-skipped')).toHaveCount(0);
   await expect(page.getByTestId('bulk-delete')).toHaveText('Delete (2)');
   await page.getByTestId('bulk-delete-yes').click();
 
@@ -66,7 +66,7 @@ test('the places a filter shows: delete mine (friends’ skipped), undo, delete 
   await expect(await findMine(page, 'Morning', MY_BARS[1], null)).toBeVisible();
 });
 
-test('the places a filter shows: add a tag, remove it, set a status', async ({ page }) => {
+test('Edit several places: add a tag, remove it, set a status', async ({ page }) => {
   await editShown(page, 'Museum', 2);
   for (const name of MY_MUSEUMS) await expect(page.getByTestId(`selection-name-${name}`)).toBeVisible();
 
@@ -90,6 +90,18 @@ test('the places a filter shows: add a tag, remove it, set a status', async ({ p
   const card = await openCardBySearch(page, MY_MUSEUMS[0]!, 'Orsay');
   await expect(card.getByTestId('card-tag-Hotel')).toBeVisible();
   await expect(card.getByTestId('card-not-tested')).toHaveCount(0);
+});
+
+test('the map\'s Filters panel only filters: no list, bulk edit or tag management there', async ({ page }) => {
+  await page.goto(autostart('/'));
+  await expect(page.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
+  await page.getByTestId('filter-toggle').click();
+  await expect(page.getByTestId('filter-panel')).toBeVisible();
+  for (const gone of ['shown-actions', 'shown-create-list', 'shown-edit', 'filter-manage-tags', 'filter-text', 'filter-status-none']) {
+    await expect(page.getByTestId(gone)).toHaveCount(0);
+  }
+  const sharing = page.getByTestId('filter-row-sharing');
+  if (await sharing.count()) await expect(sharing).toContainText(/^Visibility/i);
 });
 
 test('friends are managed from "Friends & lists", not from the map', async ({ page }) => {

@@ -15,7 +15,7 @@
  */
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { autostart, expect, jump, openCardBySearch, openFilters, preparePage, test } from './helpers';
+import { autostart, expect, jump, openCardBySearch, preparePage, test } from './helpers';
 import { startMiniDav, type MiniDav } from './minidav';
 
 const FRIENDS = 'https://friends.triangulair.test';
@@ -174,17 +174,21 @@ test('community map: create, add a place, follow by link, join, review', async (
   await ben.ctx.close();
 });
 
-test('community map made like a list: the places the filters show copied once; "What I contribute" by a filter offers a new matching place, never added by itself', async ({ browser }) => {
+test('community map made like a list (Friends & lists › New list, chosen with its own filters): copied once; "What I contribute" by a filter offers a new matching place, never added by itself', async ({ browser }) => {
   test.setTimeout(300_000);
   const anna = await person(browser, 'Anna');
   const a = anna.page;
 
-  // The map filtered on "Bar": the Filters panel makes a list of the places shown, here a community map.
-  await a.goto(autostart('/'));
-  await expect(a.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
-  await openFilters(a);
-  await a.getByTestId('filter-tag-Bar').click();
-  await a.getByTestId('shown-create-list').click();
+  // Friends & lists › My lists › "New list": a selection by hand, chosen with the editor's own
+  // filters (the map's Filters panel only filters the map), output a community map.
+  await a.goto(autostart('/lists'));
+  await a.getByTestId('new-list').click({ timeout: 30_000 });
+  await a.getByTestId('list-kind').getByText('Selection by hand', { exact: true }).click();
+  const pick = a.getByTestId('list-pick');
+  await pick.getByTestId('filter-toggle').click();
+  await pick.getByTestId('filter-tag-Bar').click();
+  await expect(a.getByTestId('list-pick-add')).toHaveText('Add these 2 places');
+  await a.getByTestId('list-pick-add').click();
   await expect(a.getByTestId('list-count')).toHaveText('2 places');
   await a.getByTestId('list-output').getByText('Community map', { exact: true }).click();
   await expect(a.getByTestId('list-output-new')).toHaveAttribute('aria-checked', 'true');
@@ -225,12 +229,12 @@ test('community map made like a list: the places the filters show copied once; "
   // Saved in the browser before leaving the page (the save is debounced).
   await settle(a);
 
-  // A place of mine becomes a bar: the map offers it (1), with a preview, and adds it only when asked.
-  await a.goto(autostart('/'));
-  await openFilters(a);
-  await a.getByTestId('filter-clear').click();
-  await a.getByTestId('filter-text').fill('Orsay');
-  await a.getByTestId('shown-edit').click();
+  // A place of mine becomes a bar (Settings › Advanced › "Edit several places"): the map offers it
+  // (1), with a preview, and adds it only when asked.
+  await a.goto(autostart('/settings/advanced'));
+  await a.getByTestId('settings-bulk-edit').click({ timeout: 30_000 });
+  await a.getByTestId('selection-screen').getByTestId('filter-text').fill('Orsay');
+  await expect(a.getByTestId('selection-count')).toHaveText('1 place shown');
   await a.getByTestId('bulk-tag').click();
   await a.getByTestId('bulk-tag-Bar').click();
   await expect(a.getByTestId('bulk-notice')).toHaveText('“Bar” added to 1 place.');

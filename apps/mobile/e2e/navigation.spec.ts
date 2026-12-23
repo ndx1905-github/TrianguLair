@@ -52,7 +52,7 @@ test('the dock moves between the three tabs, with labels, and keeps their addres
 });
 
 for (const vp of [{ width: 390, height: 844, wide: false }, { width: 1280, height: 800, wide: true }]) {
-  test(`the dock floats, centered and as wide as its tabs, clear of locate and + (${vp.width}px)`, async ({ page }) => {
+  test(`the dock floats, centered and as wide as its tabs, clear of locate and +; attribution bottom right (${vp.width}px)`, async ({ page }) => {
     await page.setViewportSize({ width: vp.width, height: vp.height });
     await openMap(page);
     const dock = page.getByTestId('dock');
@@ -78,11 +78,15 @@ for (const vp of [{ width: 390, height: 844, wide: false }, { width: 1280, heigh
     const l = (await locate.boundingBox())!;
     expect(a.x).toBeGreaterThan(vp.width / 2);
     expect(l.x).toBeLessThan(vp.width / 2);
-    // The attribution line: at the very bottom, under the dock, overlapped by nothing, readable and clickable.
+    // The attribution line: at the very bottom right, under + (right edges lined up) and under the
+    // dock, overlapped by nothing, readable and clickable.
     const attribution = page.getByTestId('map-attribution');
     const at = (await attribution.boundingBox())!;
     expect(at.y).toBeGreaterThanOrEqual(box.y + box.height);
+    expect(at.y).toBeGreaterThanOrEqual(a.y + a.height);
     expect(at.y + at.height).toBeLessThanOrEqual(vp.height);
+    expect(Math.abs(at.x + at.width - (a.x + a.width))).toBeLessThanOrEqual(2);
+    expect(at.x + at.width / 2).toBeGreaterThan(vp.width / 2);
     for (const other of [dock, add, locate]) expect(await overlap(attribution, other)).toBe(false);
     const report = page.getByTestId('map-report-error');
     expect(await report.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(10);
@@ -116,14 +120,17 @@ test('Friends & lists: each section lists its items, with compact actions; one "
   await expect(page).toHaveURL(/\/open/);
 });
 
-test('the map is the only view: no "Map / List"; /list opens the map; the Filters panel acts on the places shown', async ({ page }) => {
+test('the map is the only view: no "Map / List"; /list opens the map; the Filters panel only filters', async ({ page }) => {
   await openMap(page);
   for (const gone of ['view-toggle', 'view-list', 'view-map', 'place-list']) await expect(page.getByTestId(gone)).toHaveCount(0);
-  // The Filters panel: a list (or community map) from the places shown, and their bulk edit.
+  // The Filters panel: no list, bulk edit or tag management (Friends & lists, Settings).
   await page.getByTestId('filter-toggle').click();
-  await expect(page.getByTestId('shown-create-list')).toHaveText(/^Create a list with these \d+ places…$/);
-  await expect(page.getByTestId('shown-edit')).toHaveText(/^Edit these \d+ places…$/);
-  await page.getByTestId('shown-edit').click();
+  await expect(page.getByTestId('filter-panel')).toBeVisible();
+  for (const gone of ['shown-create-list', 'shown-edit', 'filter-manage-tags']) await expect(page.getByTestId(gone)).toHaveCount(0);
+  // Bulk edit: Settings › Advanced › "Edit several places".
+  await page.getByTestId('tab-settings').click();
+  await page.getByTestId('settings-section-advanced').click();
+  await page.getByTestId('settings-bulk-edit').click();
   await expect(page.getByTestId('selection-screen')).toBeVisible();
   await expect(page.getByTestId('bulk-bar')).toBeVisible();
   await page.goBack();

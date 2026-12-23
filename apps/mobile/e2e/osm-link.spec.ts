@@ -7,7 +7,7 @@
  */
 import type { Locator, Page, Route } from '@playwright/test';
 
-import { autostart, collapseFilters, demo, expect, jump, manageCard, openFilters, openMap, openPin, savedOnDevice, test } from './helpers';
+import { autostart, collapseFilters, demo, expect, jump, manageCard, openMap, openPin, savedOnDevice, test } from './helpers';
 import { encodeTile, type MockFeature } from './mvt';
 
 const CORS = { 'access-control-allow-origin': '*' };
@@ -634,11 +634,13 @@ test('Fiorito, servers down: the bulk tool finds it in the base map’s tiles, n
       }),
     )
     .toBeGreaterThan(0);
-  // The places the filters show are the selection: "Fiorito" only, then "Edit this place…" › OpenStreetMap
-  // (in the app: the map keeps its loaded tiles).
-  await openFilters(page);
-  await page.getByTestId('filter-text').filter({ visible: true }).fill('Fiorito');
-  await page.getByTestId('shown-edit').filter({ visible: true }).click();
+  // Settings › Advanced › "Edit several places", its own filter on "Fiorito", then OpenStreetMap
+  // (in the app, through the dock: the map keeps its loaded tiles).
+  await page.getByTestId('tab-settings').click();
+  await page.getByTestId('settings-section-advanced').click();
+  await page.getByTestId('settings-bulk-edit').click();
+  await page.getByTestId('selection-screen').getByTestId('filter-text').fill('Fiorito');
+  await expect(page.getByTestId('selection-count')).toHaveText('1 place shown');
   await expect(page.getByTestId('selection-name-Fiorito')).toBeVisible();
   await page.getByTestId('bulk-osm-link').click();
   await page.getByTestId('osm-link-start').click();

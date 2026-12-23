@@ -28,15 +28,15 @@ export interface OptionalValues {
   inCommunity?: boolean;
 }
 
-/** The switches under the tags, in this order (simple and detailed form alike). */
+/** The switches under the comment (above the tags), in this order (simple and detailed form alike). */
 export type QuickToggle = 'favorite' | 'warning' | 'notTested';
 
 /**
- * ♥ "Favourite", "⚠ Read first" ("Read before going": the comment is a warning) and "Not tested
- * yet", one group; the warning only where it is offered (my places, not zones).
+ * "Not tested yet", "⚠ Read first" ("Read before going": the comment is a warning) and ♥
+ * "Favourite", one group; the warning only where it is offered (my places, not zones).
  */
 export function quickToggles(opts: { warning: boolean }): QuickToggle[] {
-  return opts.warning ? ['favorite', 'warning', 'notTested'] : ['favorite', 'notTested'];
+  return opts.warning ? ['notTested', 'warning', 'favorite'] : ['notTested', 'favorite'];
 }
 
 /** The comment visibility a new save gets (docs/SPEC.md): not worth showing in the simple form. */
