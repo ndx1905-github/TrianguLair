@@ -192,7 +192,8 @@ export interface RequestsView {
 /** Lists the pending requests (administrators; null when not one). */
 export async function listAccountRequests(api: string, requestToken: string, secret: string | null, f?: FetchLike): Promise<RequestsView | null> {
   const r = await call(api, '/hosting/requests', admin(requestToken, 'GET'), f);
-  if (r.status === 403 || r.status === 401) return null;
+  // Not an administrator, or a server without account requests (an older app): nothing to show.
+  if (r.status === 403 || r.status === 401 || r.status === 404) return null;
   if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
   const key = typeof r.json['key'] === 'string' ? r.json['key'] : null;
   const myPublic = secret ? publicOf(secret) : null;
