@@ -45,6 +45,17 @@ const ocs = (path: string, init: RequestInit = {}) =>
   fetch(`${NC}/ocs/v2.php/${path}${path.includes('?') ? '&' : '?'}format=json`, { ...init, headers: { Authorization: basic, 'OCS-APIRequest': 'true', Accept: 'application/json', ...(init.headers as Record<string, string>) } });
 const dav = (path: string, init: RequestInit = {}) => fetch(`${NC}/remote.php/dav/files/${USER}/${path}`, { ...init, headers: { Authorization: basic, ...(init.headers as Record<string, string>) } });
 const sharingRule = (key: string, value: string | null) => occ(value === null ? `config:app:delete core ${key}` : `config:app:set core ${key} --value=${value}`);
+/** Recent Nextcloud servers cache app settings for a few seconds: wait until the capabilities show a change made with occ. */
+async function until(what: string, ok: (sharing: Record<string, unknown>) => boolean) {
+  for (let i = 0; i < 40; i++) {
+    const c = (await (await ocs('cloud/capabilities')).json()) as { ocs: { data: { capabilities: { files_sharing?: Record<string, unknown> } } } };
+    if (ok(c.ocs.data.capabilities.files_sharing ?? {})) return;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error(`the server did not apply: ${what}`);
+}
+const pub = (s: Record<string, unknown>) => (s['public'] ?? {}) as Record<string, Record<string, unknown> | boolean>;
+const outgoing = (s: Record<string, unknown>) => (s['federation'] as { outgoing?: boolean } | undefined)?.outgoing;
 
 function memoryKV() {
   const m = new Map<string, string>();
@@ -152,12 +163,13 @@ describe.skipIf(!NC)('suggestions without an account on a real Nextcloud', () =>
   it('Nextcloud 28: no public WebDAV, reported (nothing else to test there)', async () => {
     if (version >= 29) return;
     expect(await makeDropResult(config, newGuestInbox().id, { fetch: realFetch as FetchLike })).toEqual({ ok: false, problem: { code: 'noPublicDav' } });
-  });
+  }, 60_000);
 
   it('a first attempt with no answer leaves the inbox without a drop; opening the map screen makes it; a maximal suggestion lands; the creator reads it', async () => {
     if (version < 29) return;
     // Outgoing federated shares off: public WebDAV then refuses uploads without X-Requested-With (the bug of beta.54).
     occ('config:app:set files_sharing outgoing_server2server_share_enabled --value=no');
+    await until('outgoing federation off', (x) => outgoing(x) === false);
     failOcs = true;
     const mapId = await ctl.createCommunity('Bouchons', 'Admin');
     await ctl.ensureGuestInbox(mapId, { force: true });
@@ -182,6 +194,7 @@ describe.skipIf(!NC)('suggestions without an account on a real Nextcloud', () =>
     expect((got[0]!.suggestion as { name: string }).name.startsWith('Chez Léon')).toBe(true);
     expect(got[0]!.details).toMatchObject({ fav: 'love', status: 'temp', other: 'o'.repeat(40) });
     occ('config:app:delete files_sharing outgoing_server2server_share_enabled');
+    await until('outgoing federation on', (x) => outgoing(x) !== false);
 
     // The drop's share deleted in Files: the next check makes a new one, under an enforced link
     // password and expiry; the page sends the password; the creator reads the suggestion.
@@ -189,6 +202,7 @@ describe.skipIf(!NC)('suggestions without an account on a real Nextcloud', () =>
     sharingRule('shareapi_default_expire_date', 'yes');
     sharingRule('shareapi_enforce_expire_date', 'yes');
     sharingRule('shareapi_expire_after_n_days', '7');
+    await until('enforced link password and expiry', (x) => (pub(x)['password'] as Record<string, unknown>)?.['enforced'] === true && (pub(x)['expire_date'] as Record<string, unknown>)?.['enforced'] === true);
     expect((await ocs(`apps/files_sharing/api/v1/shares/${(drop as { share: string }).share}`, { method: 'DELETE' })).ok).toBe(true);
     await new Promise((r) => setTimeout(r, 5_100));
     expect(await ctl.ensureGuestInbox(mapId, { force: true })).toBe(true);
@@ -211,15 +225,18 @@ describe.skipIf(!NC)('suggestions without an account on a real Nextcloud', () =>
     if (version < 29) return;
     sharingRule('shareapi_allow_public_upload', 'no');
     try {
+      await until('public uploads off', (x) => pub(x)['upload'] === false);
       expect(await makeDropResult(config, newGuestInbox().id, { fetch: realFetch as FetchLike })).toMatchObject({ ok: false, problem: { code: 'uploadDisabled' } });
     } finally {
       sharingRule('shareapi_allow_public_upload', null);
+      await until('public uploads on', (x) => pub(x)['upload'] !== false);
     }
-  });
+  }, 120_000);
 
   it('the page inside Nextcloud (the browser session and its CSRF token): the OCS share is made, the drop takes uploads', async () => {
     if (version < 29) return;
     for (const k of ['shareapi_enforce_links_password', 'shareapi_default_expire_date', 'shareapi_enforce_expire_date']) sharingRule(k, null);
+    await until('no enforced link password', (x) => (pub(x)['password'] as Record<string, unknown>)?.['enforced'] !== true);
     const jar = new Map<string, string>();
     const keep = (res: Response) => {
       for (const c of res.headers.getSetCookie()) {
@@ -255,5 +272,5 @@ describe.skipIf(!NC)('suggestions without an account on a real Nextcloud', () =>
     expect(await checkDropHealth(session, id, r.drop, { fetch: cookieFetch, probe: true })).toMatchObject({ state: 'ok' });
     await removeDrop(session, r.drop, { fetch: cookieFetch });
     expect(await checkDropHealth(session, id, r.drop, { fetch: cookieFetch })).toEqual({ state: 'gone' });
-  });
+  }, 120_000);
 });

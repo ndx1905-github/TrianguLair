@@ -319,11 +319,20 @@ if [ "${version:-0}" -ge 29 ]; then
       # Outgoing federated shares off: public WebDAV refuses every PUT without X-Requested-With
       # (401), the cause of « the map's drop did not answer » in 0.9.0-beta.54; the page sends it.
       occ config:app:set files_sharing outgoing_server2server_share_enabled --value=no >/dev/null
+      outgoing_is() { # <true|false>: wait until the server applies it (recent versions cache app settings for a few seconds)
+        for _ in $(seq 1 30); do
+          [ "$(curl -fsS -u "$ADMIN:$PASS" -H 'OCS-APIRequest: true' -H 'Accept: application/json' "$BASE/ocs/v2.php/cloud/capabilities" | jq -r '.ocs.data.capabilities.files_sharing.federation.outgoing')" = "$1" ] && return 0
+          sleep 1
+        done
+        return 1
+      }
+      outgoing_is false || echo "  note drop: outgoing federation still on after 30 s"
       code=$(curl -sS -o /dev/null -w '%{http_code}' -X PUT -H "Origin: $FRIEND" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/s.tls" "$D/lz0abg-AAAAAAAAAAAA.tls")
-      [ "$code" = 401 ] && ok "drop: federation off, a PUT without X-Requested-With is refused by Nextcloud (401)" || echo "  note drop: federation off, a PUT without X-Requested-With answered $code"
+      [ "$code" = 401 ] && ok "drop: federation off, a PUT without X-Requested-With is refused by Nextcloud (401)" || ko "drop: federation off, a PUT without X-Requested-With answered $code (expected 401)"
       cors PUT "$D/lz0abh-AAAAAAAAAAAA.tls" -H 'Content-Type: application/octet-stream' -H 'X-Requested-With: XMLHttpRequest' --data-binary "@$TMP/s.tls"
       check "drop: federation off, the page's PUT (X-Requested-With) 2xx with ACAO *" sh -c "grep -Eq '^HTTP/[0-9.]+ 20[1-4]' $TMP/c && grep -qi '^access-control-allow-origin: \\*' $TMP/c"
       occ config:app:delete files_sharing outgoing_server2server_share_enabled >/dev/null
+      outgoing_is true || echo "  note drop: outgoing federation still off after 30 s"
       # A drop with a password (an administrator who enforces link passwords: the owner's app sets a
       # random one and publishes it with the drop): still a TrianguLair drop; the preflight allows
       # Authorization; the page's PUT with Basic <token>:<password> goes in; without it, refused.
