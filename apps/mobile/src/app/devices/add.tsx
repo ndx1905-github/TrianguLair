@@ -57,7 +57,7 @@ function useDeps(): OldDeviceDeps | null {
       register: (cert, name) => sync.addDevice(cert, name),
       trackSlot: (slot, at) => sync.trackSlot(slot, at),
       // One scan: a drop for this transfer only, gone with it (and expiring by itself).
-      makeDrop: (slot) => makeDrop(cfg, slot, { ttlDays: 2 }),
+      makeDrop: (slot) => makeDrop(cfg, slot, { ttlDays: 2, quiet: true }),
       removeDrop: (drop) => removeDrop(cfg, drop),
     };
     // A new transfer only when the storage changes.

@@ -9,7 +9,9 @@
 # (closed without a key, sealed request, polling secret hashed, answer, refusal, forget), the translation proxy for
 # friends (token, CORS, limits, rotation, a stub Ollama, nothing stored), WebDAV with an app password
 # on the Nextcloud origin (with and without the browser's session cookie), the users' key copies
-# ("Keys kept in Nextcloud": owner only, administrator default, opt-in, off deletes), and a clean removal. Not a required check (CI job "nextcloud app
+# ("Keys kept in Nextcloud": owner only, administrator default, opt-in, off deletes), the
+# « New content to moderate » notifications (drop, account request: coalesced, cleared; Web Push
+# subscriptions), and a clean removal. Not a required check (CI job "nextcloud app
 # (docker)"); run it by hand with Docker:
 #
 #   (cd apps/mobile && npm run build:nextcloud) && bash nextcloud/tests/smoke.sh nextcloud:30-apache
@@ -51,6 +53,10 @@ cors() { # <method> <url> [curl args...]: the response headers of a request from
 }
 acao_is_star() { [ "$(header "$TMP/c" access-control-allow-origin)" = '*' ] && [ "$(grep -ci '^access-control-allow-origin:' "$TMP/c")" = 1 ] && ! grep -qi '^access-control-allow-credentials:' "$TMP/c"; }
 no_cors() { ! grep -qi '^access-control-' "$TMP/c"; }
+notes() { # <kind>: the admin's live TrianguLair notifications of that kind (lib/Service/ModerationNotifier.php), as JSON
+  curl -fsS -u "$ADMIN:$PASS" -H 'OCS-APIRequest: true' -H 'Accept: application/json' "$BASE/ocs/v2.php/apps/notifications/api/v2/notifications" \
+    | jq --arg k "$1" '[.ocs.data[] | select(.app == "triangulair" and .object_id == $k)]'
+}
 
 echo "== $IMAGE"
 docker run -d --name "$NAME" -p "$PORT:80" \
@@ -70,6 +76,7 @@ echo "   Nextcloud $version"
 docker cp "$APP" "$NAME:/var/www/html/custom_apps/triangulair"
 docker exec "$NAME" chown -R www-data:www-data /var/www/html/custom_apps/triangulair
 occ app:enable triangulair
+occ app:enable notifications >/dev/null 2>&1 || true
 # The web server's own memory cache (APCu) may still hold the route list from before the app was
 # enabled (seen on Nextcloud 35, where `occ router:list` lists the routes but the web answers 404):
 # restart it, as after an upgrade.
@@ -276,6 +283,34 @@ if [ "${version:-0}" -ge 29 ]; then
       check "drop: PUT of a suggestion 2xx" grep -Eq '^HTTP/[0-9.]+ 20[1-4]' "$TMP/c"
       check "drop: PUT has ACAO *, no credentials" acao_is_star
       check "drop: the suggestion is in the owner's inbox" sh -c "curl -fsS -u '$ADMIN:$PASS' -o /dev/null '$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox/abcdefghijkl/lz0abc-AAAAAAAAAAAA.tls'"
+      # « New content to moderate »: one notification for the owner, without content; a second
+      # arrival updates its count (coalesced, no new alert); opening the app's What's new clears it.
+      notes drop > "$TMP/n.json"
+      check "notify: a drop notifies its owner, once" jq -e 'length == 1 and (.[0].subject | test("moderate")) and (.[0].message | test(": 1$"))' "$TMP/n.json"
+      cors PUT "$D/lz0abe-AAAAAAAAAAAA.tls" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/s.tls"
+      notes drop > "$TMP/n.json"
+      check "notify: a second arrival is coalesced (one notification, count 2)" jq -e 'length == 1 and (.[0].message | test(": 2$"))' "$TMP/n.json"
+      check "notify: the link opens What's new" jq -e '.[0].link | test("/index.php/apps/triangulair/web/whatsnew$")' "$TMP/n.json"
+      code=$(curl -sS -o /dev/null -w '%{http_code}' -u "$ADMIN:$PASS" -b "$TMP/jar2" -c "$TMP/jar2" -H "requesttoken: $token" -H 'X-Requested-With: XMLHttpRequest' -X DELETE "$BASE/index.php/apps/triangulair/api/v1/notify")
+      notes drop > "$TMP/n.json"
+      [ "$code" = 200 ] && jq -e 'length == 0' "$TMP/n.json" >/dev/null && ok "notify: cleared when the app opens What's new" || ko "notify: clear answered $code ($(cat "$TMP/n.json"))"
+      # A device transfer's drop (labelled by the app) notifies nobody.
+      curl -fsS -u "$ADMIN:$PASS" -X MKCOL "$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox/quietslot123" >/dev/null || true
+      qdrop=$(curl -fsS -u "$ADMIN:$PASS" -H 'OCS-APIRequest: true' -H 'Accept: application/json' -X POST \
+        -d 'path=/TrianguLair/inbox/quietslot123&shareType=3&permissions=4&label=triangulair-quiet' "$BASE/ocs/v2.php/apps/files_sharing/api/v1/shares" | jq -r '.ocs.data.token // empty')
+      cors PUT "$BASE/public.php/dav/files/$qdrop/lz0abf-AAAAAAAAAAAA.tls" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/s.tls"
+      notes drop > "$TMP/n.json"
+      grep -Eq '^HTTP/[0-9.]+ 20[1-4]' "$TMP/c" && jq -e 'length == 0' "$TMP/n.json" >/dev/null && ok "notify: a device transfer's drop notifies nobody" || ko "notify: quiet drop ($(head -n1 "$TMP/c"), $(cat "$TMP/n.json"))"
+      # Web Push: only known push services are accepted as subscriptions; the server's VAPID key.
+      wp() { curl -sS -u "$ADMIN:$PASS" -b "$TMP/jar2" -c "$TMP/jar2" -H "requesttoken: $token" -H 'X-Requested-With: XMLHttpRequest' -H 'Content-Type: application/json' "$@"; }
+      wp "$BASE/index.php/apps/triangulair/api/v1/notify/push" -o "$TMP/wp.json"
+      check "push: the server's VAPID public key (65 bytes, base64url)" jq -e '(.key | test("^B[A-Za-z0-9_-]{86}$")) and .subscriptions == 0' "$TMP/wp.json"
+      code=$(wp -o /dev/null -w '%{http_code}' -X PUT -d '{"endpoint":"https://push.example.org/x"}' "$BASE/index.php/apps/triangulair/api/v1/notify/push")
+      [ "$code" = 400 ] && ok "push: an unknown push service is refused (400)" || ko "push: unknown endpoint answered $code"
+      wp -X PUT -d '{"endpoint":"https://fcm.googleapis.com/fcm/send/smoke"}' "$BASE/index.php/apps/triangulair/api/v1/notify/push" -o "$TMP/wp.json"
+      check "push: a subscription is kept" jq -e '.subscriptions == 1' "$TMP/wp.json"
+      wp -X DELETE -d '{"endpoint":"https://fcm.googleapis.com/fcm/send/smoke"}' "$BASE/index.php/apps/triangulair/api/v1/notify/push" -o "$TMP/wp.json"
+      check "push: and removed" jq -e '.subscriptions == 0' "$TMP/wp.json"
       cors PUT "$D/lz0abd-AAAAAAAAAAAA.tls" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/big.tls"
       check "drop: a PUT over the size cap is refused (413)" sh -c "grep -Eq '^HTTP/[0-9.]+ 413' $TMP/c"
       cors PUT "$D/evil.php" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/s.tls"
@@ -461,6 +496,8 @@ code=$(anon -o /dev/null -w '%{http_code}' -X POST -d '{"sealed":"short"}' "$API
 sealed="$(head -c 300 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')"
 anon -X POST -d "{\"sealed\":\"$sealed\"}" "$API/request" -o "$TMP/rq.json" -w '%{http_code}\n' > "$TMP/rq.code"
 check "requests: a sealed request taken (201)" grep -q 201 "$TMP/rq.code"
+notes request > "$TMP/n.json"
+check "notify: the administrator who registered the key is notified of a request" jq -e 'length == 1 and (.[0].link | test("/web/hosting$"))' "$TMP/n.json"
 rid=$(jq -r '.request.id // empty' "$TMP/rq.json")
 rpoll=$(jq -r '.request.poll // empty' "$TMP/rq.json")
 rstored=$(sql "select poll_hash from oc_triangulair_requests" 2>/dev/null)
@@ -473,6 +510,8 @@ code=$(anon -o /dev/null -w '%{http_code}' "$API/hosting/requests")
 case "$code" in 401|403) ok "requests: the list is not public ($code)" ;; *) ko "requests: anonymous list answered $code" ;; esac
 owner "$API/hosting/requests" -o "$TMP/rl.json"
 check "requests: the administrator lists the sealed request" jq -e --arg id "$rid" --arg s "$sealed" '.requests | map(select(.id == $id)) | .[0].sealed == $s' "$TMP/rl.json"
+notes request > "$TMP/n.json"
+check "notify: opening the requests clears the notification" jq -e 'length == 0' "$TMP/n.json"
 answer="$(head -c 120 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')"
 owner -X POST -d "{\"answer\":\"$answer\"}" "$API/hosting/requests/$rid/answer" -o /dev/null
 anon -X POST -d "{\"id\":\"$rid\",\"poll\":\"$rpoll\"}" "$API/request/status" -o "$TMP/rs.json"
@@ -482,9 +521,13 @@ code=$(anon -o /dev/null -w '%{http_code}' -X POST -d "{\"id\":\"$rid\",\"poll\"
 [ "$code" = 404 ] && ok "requests: forgotten by the visitor (404)" || ko "requests: forgotten answered $code"
 anon -X POST -d "{\"sealed\":\"$sealed\"}" "$API/request" -o "$TMP/rq2.json"
 rid2=$(jq -r '.request.id // empty' "$TMP/rq2.json"); rpoll2=$(jq -r '.request.poll // empty' "$TMP/rq2.json")
+notes request > "$TMP/n.json"
+check "notify: a new request notifies again" jq -e 'length == 1' "$TMP/n.json"
 owner -X DELETE "$API/hosting/requests/$rid2" -o /dev/null
 anon -X POST -d "{\"id\":\"$rid2\",\"poll\":\"$rpoll2\"}" "$API/request/status" -o "$TMP/rs2.json"
 check "requests: refused for the visitor" jq -e '.status == "refused"' "$TMP/rs2.json"
+notes request > "$TMP/n.json"
+check "notify: cleared once no request is pending" jq -e 'length == 0' "$TMP/n.json"
 rsealed=$(sql "select sealed from oc_triangulair_requests where req_id = '$rid2'" 2>/dev/null)
 [ -z "$rsealed" ] && ok "requests: a refused request's content is deleted" || ko "requests: refused content kept ($rsealed)"
 owner -X PUT -d '{"enabled":false}' "$API/hosting/admin" -o /dev/null

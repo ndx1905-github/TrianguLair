@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Be notified when there is something to moderate** (French « Nouveau contenu à modérer dans TrianguLair »), with nothing to set up when TrianguLair is served by its Nextcloud app: a suggestion without an account on a community map I created or moderate, a suggestion through a personal link or a friend's answer to an invitation landing in my inbox, and (for the administrator who receives them) an account request, give a Nextcloud notification, so Nextcloud's bell, its desktop and phone apps and their push tell me. It carries no content (only the kind and how many are waiting), one at a time per kind with its count updated, a new alert at most every 10 minutes; a tap opens What's new (« À traiter »), and opening it clears the notification. A transfer to my own new device notifies nobody.
+- **Notifications on the installed web app** (optional): one switch in Settings › Account, « Me prévenir quand il y a quelque chose à modérer », also offered once in What's new while something waits; the browser asks its permission on the tap (on iPhone and iPad, once TrianguLair is on the Home Screen). The Nextcloud app sends an empty Web Push (pure PHP, no dependency), so the push service learns nothing of the content.
+- **The count to handle on the app's icon** (installed web app, where the system supports it). Without a Nextcloud server (WebDAV, S3), nobody can notify: Settings says so in one line.
+
 ## [0.9.0-beta.53] - 2026-12-23
 
 Zooming with one finger (or double-tap) inside a zone no longer opens it; links in comments are clickable.

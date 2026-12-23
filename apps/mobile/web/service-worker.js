@@ -18,6 +18,8 @@
  *   use first) and expiring after 30 days, keyed without any access token (web/basemap-cache.js),
  *   so the map of the areas already seen is not downloaded again at every visit, and shows offline.
  *
+ * - shows « New content to moderate » when the Nextcloud app sends an (empty) Web Push.
+ *
  * It never answers or stores anything else: requests to another origin (WebDAV, S3, OpenStreetMap
  * services, photos, a custom map style's host) and same-origin requests outside the app's files
  * (a Nextcloud on the same domain) go to the network untouched, and are never cached here.
@@ -70,6 +72,39 @@ self.addEventListener('message', (event) => {
   const type = event.data && event.data.type;
   if (type === 'skip-waiting') self.skipWaiting();
   else if (type === 'version' && event.ports && event.ports[0]) event.ports[0].postMessage({ version: TL_PWA.version });
+});
+
+// « Let me know when there is something to moderate » (src/notify, served by the Nextcloud app):
+// the push message is empty by design (nextcloud/lib/Service/WebPush.php), so the text is fixed
+// and says nothing about what arrived. One notification at a time (same tag); a tap opens What's new.
+const MODERATE_TAG = 'triangulair-moderation';
+self.addEventListener('push', (event) => {
+  const fr = /^fr\b/i.test((self.navigator && self.navigator.language) || '');
+  event.waitUntil(
+    self.registration.showNotification(fr ? 'Nouveau contenu à modérer dans TrianguLair' : 'New content to moderate in TrianguLair', {
+      tag: MODERATE_TAG,
+      renotify: true,
+      icon: new URL('icons/icon-192.png', SCOPE).href,
+      badge: new URL('icons/favicon-32.png', SCOPE).href,
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = new URL('whatsnew', SCOPE).href;
+  event.waitUntil(
+    (async () => {
+      const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      const mine = open.find((c) => c.url.startsWith(SCOPE.href));
+      if (mine) {
+        await mine.focus();
+        if ('navigate' in mine) await mine.navigate(target).catch(() => undefined);
+        return;
+      }
+      await self.clients.openWindow(target);
+    })(),
+  );
 });
 
 /** Is this same-origin navigation one of the app's pages (and not, e.g., a Nextcloud on the same domain)? */

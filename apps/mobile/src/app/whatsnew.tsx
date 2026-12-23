@@ -36,6 +36,7 @@ import { ProposedTranslations, useProposals } from '../translation/ProposedTrans
 import { useCommunities } from '../community/CommunityList';
 import type { Href } from 'expo-router';
 import { LinkifiedText } from '../components/LinkifiedText';
+import { NotifyOffer, useClearOnOpen } from '../notify/Notify';
 
 const TYPES: WhatsNewType[] = ['all', 'places', 'comments', 'statuses', 'photos', 'people', 'closures'];
 
@@ -92,6 +93,8 @@ function WhatsNewScreen() {
   const [type, setType] = useState<WhatsNewType>('all');
   const [owner, setOwner] = useState<string | null>(null);
   useEffect(() => () => sync.markVisited(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Opening What's new is seeing what waits: the Nextcloud notification « New content to moderate » goes.
+  useClearOnOpen();
 
   const all = useMemo(() => sync.whatsNew(), [sync.snapshot]); // eslint-disable-line react-hooks/exhaustive-deps
   const dismissed = useMemo(() => sync.whatsNewDismissed(), [sync.snapshot]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -252,6 +255,7 @@ function WhatsNewScreen() {
               </Pressable>
             ))}
             {todo.map((e) => item(e, true))}
+            <NotifyOffer todo={todoCount} />
           </View>
         )}
         {entries.length > 0 && todoCount > 0 && (
