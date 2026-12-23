@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.53] - 2026-12-23
+
+Zooming with one finger (or double-tap) inside a zone no longer opens it; links in comments are clickable.
+
 - **Zooming inside a zone no longer opens it** (web app, iPhone Safari and the installed web app too): a double-tap, a one-finger zoom (tap, then hold and slide) or a desktop double-click that starts inside one of my zones zooms the map without selecting the zone. A tap on a zone, or on an empty spot of the map, now waits out maplibre-gl's double-tap window (500 ms) and is dropped if a second tap, a second finger (pinch) or a map movement or zoom starts meanwhile. My pins and the places of the base map still open at once; drawing a zone still takes each tap at once.
 - **Links in comments are clickable**: http(s) addresses and bare "www." ones (opened as https) in comments, on my place's card, friends' comments, community maps, the public pages of lists and community maps, What's new and suggestions, open in a new tab (the system browser on phones), with `rel="noopener noreferrer nofollow ugc"`. Only http and https become links (never `javascript:` or `data:`); punctuation that ends the sentence is not part of the link, brackets only when balanced; very long addresses are shown shortened (the link keeps all of it). A tap on a link does nothing else on the card; the edit field keeps plain text.
 
