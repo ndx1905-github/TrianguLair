@@ -19,7 +19,8 @@
  *   mod:<key>                a moderator I named, creator only (JSON {loc, at})
  *   guest                    my guest inbox, creator or moderator (JSON {id, secret, drop?}):
  *                            suggestions without an account (guest.ts); its public key and drop
- *                            are published in my feed
+ *                            are published in my feed (the drop without `share`: the id of its
+ *                            Nextcloud share, kept to check, renew and remove it)
  *   goff                     true: the creator turned suggestions without an account off
  *   gd:<sid>                 a suggestion without an account I processed (accepted or refused; ISO)
  *   cl:<claim key>           my claim of a suggestion I sent without an account and that was
@@ -61,7 +62,7 @@ export interface LocalCommunity {
   excluded: Exclusion[];
   reverts: RevertRule[];
   moderators: MemberRef[];
-  guest: { id: string; secret: string; drop?: DropTarget } | null;
+  guest: { id: string; secret: string; drop?: GuestDropRecord } | null;
   guestsOff: boolean;
   /** Processed suggestions without an account (sid, when), oldest first. */
   guestDone: { sid: string; at: string }[];
@@ -73,12 +74,18 @@ export interface LocalCommunity {
   deleted: string | null;
 }
 
+/** My guest inbox's drop as I keep it: the published drop, and the id of its Nextcloud share. */
+export type GuestDropRecord = DropTarget & { share?: string };
+
 function guestOf(v: CommunityValue | undefined): LocalCommunity['guest'] {
   const o = json(v);
   if (!o || typeof o.id !== 'string' || !/^[A-Za-z0-9_-]{8,32}$/.test(o.id) || !secretOf(o.secret)) return null;
-  let drop: DropTarget | undefined;
+  let drop: GuestDropRecord | undefined;
   try {
-    if (o.drop !== undefined) drop = checkDrop(o.drop);
+    if (o.drop !== undefined) {
+      const share = (o.drop as Record<string, unknown> | null)?.['share'];
+      drop = { ...checkDrop(o.drop), ...(typeof share === 'string' && /^[0-9]{1,20}$/.test(share) && { share }) };
+    }
   } catch {
     drop = undefined;
   }
@@ -214,7 +221,8 @@ export function localFeed(l: LocalCommunity, me: string): CommunityFeed {
   if (l.box) member.box = formatKey('x25519', mapKeyPair(l.box).publicKey);
   if (l.guest) {
     const done = l.guestDone.slice(-MAX_GUEST_DONE).map((d) => d.sid);
-    member.guest = { inbox: formatKey('x25519', guestKeyPair(l.guest.secret).publicKey), ...(l.guest.drop && { drop: l.guest.drop }), ...(done.length && { done }) };
+    const drop = l.guest.drop ? checkDrop(l.guest.drop) : undefined; // without `share`
+    member.guest = { inbox: formatKey('x25519', guestKeyPair(l.guest.secret).publicKey), ...(drop && { drop }), ...(done.length && { done }) };
   }
   if (l.claims.length && l.pseudo !== null) member.claims = l.claims;
   const feed: CommunityFeed = { map: l.uuid, creator: l.creator, member, ops: l.ops };

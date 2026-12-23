@@ -19,7 +19,6 @@ import {
   newInboxFile,
   parsePersonalLinkFragment,
   previewPersonalLink,
-  s3DropFields,
   sealSuggestion,
   suggestionLinkFragment,
   type ListPreview,
@@ -27,6 +26,7 @@ import {
   type Suggestion,
 } from '@triangulair/sync';
 
+import { putToDrop } from '../contacts/dropUpload';
 import { parseViewerFile, type ViewerFile } from './publicFile';
 
 export type PersonalLoad =
@@ -98,25 +98,11 @@ export async function sendSuggestion(link: PersonalLink, s: Suggestion, appOrigi
     if (e instanceof SuggestionError) return { kind: e.problem === 'tooLarge' ? 'tooLarge' : 'invalid' };
     throw e;
   }
-  const f: FetchLike = opts.fetch ?? ((i, init) => globalThis.fetch(i, init));
   const d = link.drop;
   if (d) {
-    const file = newInboxFile(opts.now);
-    try {
-      let res: Response;
-      const body = new Blob([sealed as BlobPart], { type: 'application/octet-stream' });
-      if (d.kind === 'webdav') {
-        res = await f(d.url + file, { method: 'PUT', body, credentials: 'omit', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/octet-stream' } });
-      } else {
-        const form = new FormData();
-        for (const [k, v] of s3DropFields(d, file)) form.append(k, v);
-        form.append('file', body, file);
-        res = await f(d.url, { method: 'POST', body: form, credentials: 'omit', referrerPolicy: 'no-referrer' });
-      }
-      if (res.ok) return { kind: 'sent' };
-    } catch {
-      // No answer (CORS, offline): the suggestion link instead.
-    }
+    const r = await putToDrop(d, newInboxFile(opts.now), sealed, { fetch: opts.fetch });
+    if (r.ok) return { kind: 'sent' };
+    // Refused or no answer (CORS, offline): the suggestion link instead.
   }
   return { kind: 'link', url: suggestionLink(sealed, appOrigin) };
 }

@@ -129,10 +129,19 @@ server sends CORS headers. The app sends them itself (`lib/Dav/FriendsCorsPlugin
 - never `Access-Control-Allow-Credentials`: friends' apps send no password and no cookie (the reader uses plain
   `GET` and `HEAD`, without any header that needs a preflight). The folder holds only encrypted files.
 - **one write, for suggestions through personal links** ([SPEC](SPEC.md), "Personal links and suggestions"): on a
-  TrianguLair *file drop*, an upload-only (create permission only), password-less, unexpired public link of
-  `<TrianguLair folder>/inbox/<link id>/` that the owner's app makes for each personal link of a list (OCS Share
-  API, `permissions=4`), `PUT` and its preflight get `Access-Control-Allow-Origin: *` (preflight:
-  `Access-Control-Allow-Methods: PUT, OPTIONS`, `Access-Control-Allow-Headers: Content-Type, X-Requested-With`).
+  TrianguLair *file drop*, an upload-only (create permission only), unexpired public link of
+  `<TrianguLair folder>/inbox/<link id>/` that the owner's app makes for each personal link of a list, guest inbox
+  of a community map, invitation or device transfer (OCS Share API, `permissions=4`), `PUT` and its preflight get
+  `Access-Control-Allow-Origin: *` (preflight: `Access-Control-Allow-Methods: PUT, OPTIONS`,
+  `Access-Control-Allow-Headers: Content-Type, X-Requested-With, Authorization`). The page always sends
+  `X-Requested-With: XMLHttpRequest`: Nextcloud's public WebDAV refuses every method but `GET` without it (401) when
+  the administrator turned off "Allow users on this server to send shares to other servers" (Federated Cloud
+  Sharing). Where the administrator enforces passwords on links, the owner's app gives the drop a random password
+  (24 characters), published with the drop in its sealed feed or link, and the page sends it as Basic auth
+  (`<share token>:<password>`), checked by Nextcloud; an enforced expiry date is asked within the maximum and
+  pushed back by the owner's app before it comes. "Allow public uploads" off: no drop can be made, the owner's
+  map screen says so. On Nextcloud 29 and 30 the preflight is answered after authentication, so a drop with a
+  password takes uploads from the Nextcloud's own origin and the phone apps only.
   Only a file named like a suggestion (`<8 to 64 letters, digits, - or _>.tls`) directly in the inbox is accepted
   (else `403`), with a declared `Content-Length` of at most 8,192 bytes (else `413`), while the inbox holds fewer
   than 50 files (else `507`). Reads on a drop, any other method, an upload-only link of another folder (or of the
@@ -482,7 +491,14 @@ Settings › Devices as "<browser> (Nextcloud)" or "Public computer (<date>)"; r
   its routes (CSP, service worker scope, caching, config, public link read anonymously, CORS for friends: preflight
   and reads of the TrianguLair link from `https://friend.example.org`, none on another link or for writes; a
   personal link's file drop: preflight and `PUT` of a suggestion allowed, a too big or misnamed upload refused, no
-  CORS for a `PUT` on another upload link or on the read link; settings
+  CORS for a `PUT` on another upload link or on the read link, the owner's upload test notifying nobody, outgoing
+  federation off (a `PUT` without `X-Requested-With` refused, the page's accepted), a drop with a password (preflight
+  allowing `Authorization`, Basic auth accepted, refused without it); with `TL_E2E_APP=apps/mobile` (CI), the flow of
+  a suggestion without an account end to end with the app's code (`src/lists/guestDrop.nextcloud.test.ts`: the
+  creator's guest inbox and drop made after a first attempt with no answer, the map published, a visitor's maximal
+  suggestion uploaded through the drop and read by the creator; then federation off, enforced link password and
+  expiry with the drop's share deleted and made again, public uploads off reported, and the OCS share made with the
+  browser's session and its CSRF token); settings
   and their French translation, the installable app's manifest, hosted guests: invitation, single use, the guest's
   files with their token, conditional writes, quota, media refused, public read with CORS, revocation; the translation
   proxy for friends with a stub Ollama: no or wrong key 401, addresses refused, the key stored hashed, CORS preflight,

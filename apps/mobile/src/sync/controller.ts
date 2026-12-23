@@ -103,13 +103,29 @@ import { isSessionConfig } from '../nextcloud/storage';
 import type { OpenInvitationSummary, StorageAccess, StorageMoveHooks } from '../storage/interfaces';
 import type { SyncKeys } from './keys';
 import { confirmInFilter } from '../lists/sharing';
-import { makeDrop, removeDrop } from '../lists/drops';
+import { checkDropHealth, makeDrop, makeDropResult, removeDrop, type DropProblem, type DropResult } from '../lists/drops';
 import { invitationsLogLine, logLine } from './problems';
 import { WhatsNewLog } from './whatsNew';
 import { BLOCKED_STATE, BLOCKED_VALUE, REPORTED_STATE, parseBlocked, parseReported, withBlocked, withoutBlocked, type BlockedPerson, type ReportedList } from '../privacy/blocked';
 import { deleteAllContent, type DeleteAllSummary, type DeleteStep } from '../privacy/deleteAll';
 
 const INDEX = 'index.json';
+/** Delays before making my guest inbox's drop again after failures in a row (then the last one). */
+const GUEST_DROP_BACKOFF = [60_000, 5 * 60_000, 30 * 60_000, 2 * 3600_000, 6 * 3600_000];
+/** How often a working drop is checked (share there, expiry, upload test). */
+const GUEST_DROP_CHECK_MS = 12 * 3600_000;
+/** The map screen's own requests (each opening, "Retry"): at most one in this time. */
+const GUEST_DROP_FORCE_MS = 5_000;
+
+/**
+ * Where my guest inbox's drop stands (community/GuestSuggestions.tsx): ready (with what the server
+ * imposed), none or not working (why: lists/drops.ts `DropProblem`), or not checked (no answer).
+ */
+export type GuestDropStatus =
+  /** `expires`: the expiry a Nextcloud enforces on public links (renewed by my app). */
+  | { state: 'ready'; passwordEnforced?: boolean; expires?: string }
+  | { state: 'none'; problem: DropProblem }
+  | { state: 'unchecked'; problem: DropProblem };
 const INDEX_MAX = 4 * 1024 * 1024;
 const LOG_KEY = 'app:log';
 const LOG_MAX = 80;
@@ -870,6 +886,8 @@ export class SyncController implements StorageMoveHooks {
     if (!report.wiped && engine.own && engine.personalLinks().length) void this.refreshSuggestions().catch(() => undefined);
     // Admission tickets given with accepted account requests: their join requests are admitted without waiting for a screen.
     if (!report.wiped && engine.own) for (const m of safe(() => engine.communities.ticketMaps(), [])) void this.refreshGuestSuggestions(m).catch(() => undefined);
+    // My guest inboxes' drops: made again when missing, checked now and then (each at most once per pass, with a delay after failures).
+    if (!report.wiped && engine.own) for (const m of safe(() => engine.communities.guestInboxMaps(), [])) void this.ensureGuestInbox(m).catch(() => undefined);
     // Community maps deleted by their creator (a verified tombstone): one What's new entry each, then
     // my guest inbox of them (files, drop) leaves my storage.
     if (!report.wiped) {
@@ -1384,26 +1402,141 @@ export class SyncController implements StorageMoveHooks {
   private guestPending = new Map<string, GuestPending[]>();
   private guestJoins = new Map<string, GuestJoin[]>();
 
+  /** Where my guest inbox's drop stands, per map (this session): shown in the map screen. */
+  private guestDropState = new Map<string, GuestDropStatus>();
+  /** Retries and checks of my guest inboxes' drops: when the next may run, failures in a row, last check. */
+  private guestDropTimes = new Map<string, { next: number; fails: number; checked: number; forced: number }>();
+  private guestDropBusy = new Map<string, Promise<boolean>>();
+
+  /** Where my guest inbox's drop of this map stands (null: nothing known yet this session). */
+  guestDropStatus(mapId: string): GuestDropStatus | null {
+    return this.guestDropState.get(mapId) ?? null;
+  }
+
   /**
-   * My guest inbox of a map, when I am its creator or a moderator and none exists yet: a new key
-   * and a drop on my storage (lists/drops.ts: Nextcloud upload-only share, S3 POST policy; none on
-   * other storages: visitors then send a suggestion link). Published at the next pass.
+   * My guest inbox of a map, when I am its creator or a moderator: made when I have none (a new key
+   * and a drop on my storage: lists/drops.ts, Nextcloud upload-only share or S3 POST policy; none on
+   * other storages, visitors then send a suggestion link), and kept working:
+   * - **no drop** (my storage refused or did not answer when it was made, e.g. the web app on
+   *   another origin than my Nextcloud): made again when the map screen opens (`force`) and at
+   *   most once per sync pass, with a growing delay after each failure (GUEST_DROP_BACKOFF);
+   * - **a drop**: checked (its share still there and upload-only, an enforced expiry pushed back, an
+   *   upload test) when the map screen opens and every GUEST_DROP_CHECK_MS; one that no longer
+   *   works is removed and made again.
+   * What changes is published at the next pass. Returns whether my inbox changed.
    */
-  async ensureGuestInbox(mapId: string): Promise<boolean> {
+  async ensureGuestInbox(mapId: string, opts: { force?: boolean } = {}): Promise<boolean> {
+    const busy = this.guestDropBusy.get(mapId);
+    if (busy) return busy;
+    const p = this.keepGuestInbox(mapId, opts.force === true).finally(() => this.guestDropBusy.delete(mapId));
+    this.guestDropBusy.set(mapId, p);
+    return p;
+  }
+
+  private async keepGuestInbox(mapId: string, force: boolean): Promise<boolean> {
     await ready();
     await communityReady();
     const svc = this.communityService();
-    if (!svc || !svc.needsGuestInbox(mapId) || !this.d.access.config()) return false;
-    const g = newGuestInbox();
-    const drop = await makeDrop(this.d.access.config(), g.id);
-    if (!svc.needsGuestInbox(mapId)) {
-      await removeDrop(this.d.access.config(), drop ?? undefined);
+    const c = this.d.access.config();
+    if (!svc || !c) return false;
+    const now = this.now();
+    const times = this.guestDropTimes.get(mapId) ?? { next: 0, fails: 0, checked: 0, forced: 0 };
+    this.guestDropTimes.set(mapId, times);
+    const failed = (problem: DropProblem) => {
+      this.guestDropState.set(mapId, { state: 'none', problem });
+      times.next = now + GUEST_DROP_BACKOFF[Math.min(times.fails, GUEST_DROP_BACKOFF.length - 1)]!;
+      times.fails++;
+    };
+    const made = (r: Extract<DropResult, { ok: true }>) => {
+      this.guestDropState.set(mapId, { state: 'ready', ...(r.drop.kind === 'webdav' && r.drop.password && { passwordEnforced: true }), ...(r.drop.kind === 'webdav' && r.expires && { expires: r.expires }) });
+      times.fails = 0;
+      times.next = 0;
+      times.checked = now;
+    };
+    const changed = () => {
+      this.d.onData();
+      this.localChange();
+      return true;
+    };
+    // A new drop gets its upload test at once: what the server refuses is said now, not in 12 hours.
+    const tested = async (inbox: string, r: Extract<DropResult, { ok: true }>) => {
+      made(r);
+      const h = await checkDropHealth(c, inbox, r.drop, { probe: true });
+      if (h.state === 'refused') this.guestDropState.set(mapId, { state: 'none', problem: h.problem });
+    };
+    if (svc.needsGuestInbox(mapId)) {
+      const g = newGuestInbox();
+      const r = await makeDropResult(c, g.id);
+      if (!svc.needsGuestInbox(mapId)) {
+        if (r.ok) await removeDrop(c, r.drop);
+        return false;
+      }
+      svc.setGuestInbox(mapId, { ...g, ...(r.ok && { drop: r.drop }) });
+      changed();
+      if (r.ok) await tested(g.id, r);
+      else failed(r.problem);
+      return true;
+    }
+    const g = svc.myGuestInbox(mapId);
+    if (!g) return false;
+    // The map screen asks at each opening (and "Retry"): not more than once in a few seconds.
+    if (force && now - times.forced < GUEST_DROP_FORCE_MS) return false;
+    if (force) times.forced = now;
+    if (!g.drop) {
+      if (!force && now < times.next) return false;
+      const r = await makeDropResult(c, g.id);
+      if (!r.ok) {
+        failed(r.problem);
+        return false;
+      }
+      if (svc.myGuestInbox(mapId)?.id !== g.id) {
+        await removeDrop(c, r.drop);
+        return false;
+      }
+      svc.setGuestInbox(mapId, { ...g, drop: r.drop });
+      changed();
+      await tested(g.id, r);
+      return true;
+    }
+    if (!force && now - times.checked < GUEST_DROP_CHECK_MS) return false;
+    const h = await checkDropHealth(c, g.id, g.drop, { probe: true });
+    if (h.state === 'unknown') {
+      // No answer: try again later, keep what is published.
+      if (h.problem) this.guestDropState.set(mapId, { state: 'unchecked', problem: h.problem });
+      times.checked = now - GUEST_DROP_CHECK_MS + GUEST_DROP_BACKOFF[0]!;
       return false;
     }
-    svc.setGuestInbox(mapId, { ...g, ...(drop && { drop }) });
-    this.d.onData();
-    this.localChange();
-    return true;
+    if (h.state === 'ok' || h.state === 'renewed') {
+      times.checked = now;
+      times.fails = 0;
+      this.guestDropState.set(mapId, { state: 'ready', ...(g.drop.kind === 'webdav' && g.drop.password && { passwordEnforced: true }), ...(g.drop.kind === 'webdav' && h.expires && { expires: h.expires }) });
+      return false;
+    }
+    if (h.state === 'refused') {
+      // The share is there but the upload test failed: the server's doing, a new share would fare no
+      // better. Kept published (the page then says the storage refused), checked again later.
+      this.guestDropState.set(mapId, { state: 'none', problem: h.problem });
+      times.checked = now - GUEST_DROP_CHECK_MS + GUEST_DROP_BACKOFF[Math.min(times.fails, GUEST_DROP_BACKOFF.length - 1)]!;
+      times.fails++;
+      return false;
+    }
+    // Gone (deleted in Files, expired, changed, or its renewal refused): a new one, or none until a retry works.
+    await removeDrop(c, g.drop);
+    const r = await makeDropResult(c, g.id);
+    if (svc.myGuestInbox(mapId)?.id !== g.id) {
+      if (r.ok) await removeDrop(c, r.drop);
+      return false;
+    }
+    const { drop: _dead, ...bare } = g;
+    if (r.ok) {
+      svc.setGuestInbox(mapId, { ...bare, drop: r.drop });
+      changed();
+      await tested(g.id, r);
+      return true;
+    }
+    svc.setGuestInbox(mapId, bare);
+    failed(r.problem);
+    return changed();
   }
 
   /** Suggestions without an account read last for this map. */

@@ -89,13 +89,14 @@ describe('drops made by the owner’s app', () => {
     const m = mock((c) => (c.init.method === 'MKCOL' ? new Response(null, { status: 201 }) : new Response(JSON.stringify({ ocs: { data: { id: 42, token: 'Drop1' } } }), { status: 200 })));
     const drop = await makeDrop(nc, 'abcdefghijkl', { fetch: m.f });
     expect(drop).toEqual({ kind: 'webdav', url: 'https://cloud.example/public.php/dav/files/Drop1/', share: '42' });
-    expect(m.calls.map((c) => `${c.init.method} ${c.url}`)).toEqual([
+    expect(m.calls.map((c) => `${c.init.method ?? 'GET'} ${c.url}`)).toEqual([
+      'GET https://cloud.example/ocs/v2.php/cloud/capabilities?format=json',
       'MKCOL https://cloud.example/remote.php/dav/files/anna/Trian%20guLair/inbox/',
       'MKCOL https://cloud.example/remote.php/dav/files/anna/Trian%20guLair/inbox/abcdefghijkl/',
       'POST https://cloud.example/ocs/v2.php/apps/files_sharing/api/v1/shares?format=json',
     ]);
-    expect(m.calls[2]!.init.body).toBe(`path=${encodeURIComponent('/Trian guLair/inbox/abcdefghijkl')}&shareType=3&permissions=4`);
-    expect((m.calls[2]!.init.headers as Record<string, string>)['Authorization']).toMatch(/^Basic /);
+    expect(m.calls[3]!.init.body).toBe(new URLSearchParams({ path: '/Trian guLair/inbox/abcdefghijkl', shareType: '3', permissions: '4' }).toString());
+    expect((m.calls[3]!.init.headers as Record<string, string>)['Authorization']).toMatch(/^Basic /);
     const d = mock(() => new Response(null, { status: 200 }));
     await removeDrop(nc, drop!, { fetch: d.f });
     expect(d.calls.map((c) => `${c.init.method} ${c.url}`)).toEqual(['DELETE https://cloud.example/ocs/v2.php/apps/files_sharing/api/v1/shares/42?format=json']);

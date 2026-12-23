@@ -65,10 +65,22 @@ const MAX_DROP_BYTES = 1024;
 const SUGGESTION_LINK_VERSION = 1;
 const LINK_ID_RE = /^[A-Za-z0-9_-]{8,32}$/;
 const FILE_RE = /^[A-Za-z0-9_-]{8,64}\.tls$/;
+/** A drop's password: printable ASCII without spaces (made by the owner's app, `makeDrop`). */
+const DROP_PASSWORD_RE = /^[\x21-\x7e]{8,128}$/;
 
 /** Where a personal link's holder uploads suggestions. */
 export type DropTarget =
-  | { kind: 'webdav'; url: string }
+  | {
+      kind: 'webdav';
+      url: string;
+      /**
+       * The link's password, when the storage requires one on public links (a Nextcloud whose
+       * administrator enforces link passwords): random, made by the owner's app, sent as Basic auth
+       * (`<share token>:<password>`). Readers of older versions ignore it (their upload is refused,
+       * they fall back to the suggestion link).
+       */
+      password?: string;
+    }
   | {
       kind: 's3';
       /** The bucket's URL (the form is POSTed there). */
@@ -133,7 +145,9 @@ export function checkDrop(d: unknown): DropTarget {
   if (x['kind'] === 'webdav') {
     const url = checkUrl(x['url'], 'drop');
     if (!url.endsWith('/')) throw new ListLinkError('bad drop');
-    return { kind: 'webdav', url };
+    const pw = x['password'];
+    if (pw !== undefined && (typeof pw !== 'string' || !DROP_PASSWORD_RE.test(pw))) throw new ListLinkError('bad drop password');
+    return { kind: 'webdav', url, ...(typeof pw === 'string' && { password: pw }) };
   }
   if (x['kind'] === 's3') {
     const s = (k: string, re: RegExp) => {

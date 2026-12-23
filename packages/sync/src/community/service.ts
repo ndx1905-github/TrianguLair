@@ -832,10 +832,33 @@ export class Communities {
     }
   }
 
-  /** Records my guest inbox (its key and drop are published in my feed). */
-  setGuestInbox(id: string, g: { id: string; secret: string; drop?: DropTarget }): void {
+  /** Records my guest inbox (its key and drop are published in my feed; the drop's `share` is kept, not published). */
+  setGuestInbox(id: string, g: { id: string; secret: string; drop?: DropTarget & { share?: string } }): void {
     this.authority(id);
     this.o.store.editCommunity({ [id]: { guest: JSON.stringify({ id: g.id, secret: g.secret, ...(g.drop && { drop: g.drop }) }) } });
+  }
+
+  /**
+   * My guest inbox of this map while the feature is on and I am its creator or a moderator (null
+   * otherwise): my app checks that its drop works, and makes one again when it has none
+   * (src/sync/controller.ts `ensureGuestInbox`).
+   */
+  myGuestInbox(id: string): LocalCommunity['guest'] {
+    try {
+      const a = this.authority(id);
+      if (!a.l.guest || a.l.deleted) return null;
+      return (a.creator ? !a.l.guestsOff : a.s.guests.on) ? a.l.guest : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Maps where I keep a guest inbox that is in use (see myGuestInbox). */
+  guestInboxMaps(): string[] {
+    return this.locals()
+      .filter((l) => l.guest && !l.deleted)
+      .map((l) => l.id)
+      .filter((id) => this.myGuestInbox(id) !== null);
   }
 
   /** Creator only: turns suggestions without an account on or off for the map (on by default). */

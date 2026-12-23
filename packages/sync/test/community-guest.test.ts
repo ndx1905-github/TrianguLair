@@ -10,7 +10,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ready } from '@triangulair/crypto';
 import { communityReady, parseCommunityFragment } from '../src/community/link.ts';
 import { checkGuestDetails, guestClaimKey, guestHasCategory, guestTags, mapGuestOther, newGuestInbox, newGuestTicket, openGuestMessage, guestKeyPair, sealGuestMessage, signGuestClaim, verifyGuestClaim, type GuestMessage } from '../src/community/guest.ts';
-import { inboxPrefix, newInboxFile, SuggestionError, type Suggestion } from '../src/personal-links.ts';
+import { DROP_MAX_BYTES, MAX_SEALED_BYTES, checkDrop, inboxPrefix, newInboxFile, SuggestionError, type Suggestion } from '../src/personal-links.ts';
 import { readCommunityByLink } from '../src/community/service.ts';
 import { parseFeed } from '../src/community/feed.ts';
 import { addDevice, makeUser, World, type Device } from './helpers.ts';
@@ -61,6 +61,39 @@ describe('suggestions without an account', () => {
     c.engine.communities.setGuestInbox(mapId, newGuestInbox());
     expect(c.engine.communities.needsGuestInbox(mapId)).toBe(false);
     await sync(c);
+  });
+
+  it('a drop made later (none at first) is published; its share id stays mine, a link password goes with the drop', async () => {
+    expect((await inboxesOf()).inboxes[0]!.drop).toBeUndefined();
+    const g = c.engine.communities.myGuestInbox(mapId)!;
+    expect(g.drop).toBeUndefined();
+    expect(c.engine.communities.guestInboxMaps()).toEqual([mapId]);
+    const drop = { kind: 'webdav' as const, url: 'https://cloud.example/public.php/dav/files/Tok9/', password: 'Aa1!bbbbbbbbbbbbbbbbbbbb', share: '19' };
+    c.engine.communities.setGuestInbox(mapId, { id: g.id, secret: g.secret, drop });
+    expect(c.engine.communities.local(mapId)!.guest!.drop).toEqual(drop);
+    await sync(c);
+    expect((await inboxesOf()).inboxes[0]!.drop).toEqual({ kind: 'webdav', url: drop.url, password: drop.password });
+    // Bad passwords are refused like any bad drop.
+    expect(() => checkDrop({ kind: 'webdav', url: drop.url, password: 'a b' })).toThrow(/password/);
+    expect(() => checkDrop({ kind: 'webdav', url: drop.url, password: 'x'.repeat(129) })).toThrow(/password/);
+    // Turned off: no inbox to keep.
+    c.engine.communities.setGuestsOn(mapId, false);
+    expect(c.engine.communities.myGuestInbox(mapId)).toBeNull();
+    expect(c.engine.communities.guestInboxMaps()).toEqual([]);
+  });
+
+  it('a maximal suggestion (every field at its limit, multi-byte text) fits a drop once sealed, or is refused as too large: never a drop refusal', async () => {
+    const inbox = (await inboxesOf()).inboxes[0]!.inbox;
+    const long = (n: number, ch = 'é') => ch.repeat(n);
+    const x = { tags: Array.from({ length: 8 }, (_, i) => ({ name: `${long(90, 'ü')}${i}`, parent: long(100, 'ß') })), other: long(40, '€'), fav: 'love' as const, status: 'temp' as const, osm: 'node/1234567890', cat: 'amenity=restaurant' };
+    const big: GuestMessage = { v: 1, map: uuid, ...newGuestTicket(), op: 'new', s: place(long(200), long(80), { where: long(300), url: `https://example.org/${'a'.repeat(480)}`, text: long(2000) }), x };
+    expect(() => sealGuestMessage(big, inbox)).toThrow(/tooLarge/);
+    // The largest that seals: still under the drop's cap (server and client use the same 8192).
+    const fits: GuestMessage = { ...big, s: place(long(200, 'a'), long(80, 'a'), { where: long(300, 'a'), url: `https://example.org/${'a'.repeat(480)}`, text: long(2000, 'a') }), x: { ...x, tags: x.tags.map((t) => ({ name: t.name.slice(0, 40) })) } };
+    const sealed = sealGuestMessage(fits, inbox);
+    expect(sealed.length).toBeGreaterThan(3500);
+    expect(sealed.length).toBeLessThanOrEqual(MAX_SEALED_BYTES);
+    expect(MAX_SEALED_BYTES).toBeLessThanOrEqual(DROP_MAX_BYTES);
   });
 
   it('seals, edits with the token, withdraws, and the creator accepts under the pseudonym', async () => {
