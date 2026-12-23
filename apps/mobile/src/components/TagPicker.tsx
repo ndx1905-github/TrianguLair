@@ -35,8 +35,12 @@ export interface TagPickerProps {
   onCreate?: (draft: NewTagDraft) => string;
   /** Tags in one scrolling line (filter panel, import rows) rather than wrapped. */
   horizontal?: boolean;
-  /** The search field; by default when there are more than 6 tags. */
-  searchable?: boolean;
+  /**
+   * The search field; by default when there are more than 6 tags. `'overflow'` (the filter panel):
+   * only when the tags at the top level take more than two rows (measured; two screen widths of
+   * a scrolling line).
+   */
+  searchable?: boolean | 'overflow';
   /** Prefix of the picker's own test ids (search, back, breadcrumb, sub-tags, new tag). */
   testID: string;
   /** Test id of a tag's chip (default `${testID}-tag-${name}`). */
@@ -79,7 +83,15 @@ export function TagPicker({
   const q = query.trim();
   const results = q ? searchTags(model, q) : null;
   const items = results ?? levelItems(model, level);
-  const showSearch = searchable ?? tags.length > 6;
+  // 'overflow': measured on the top level (no search typed), kept while searching.
+  const [overflow, setOverflow] = useState(false);
+  const [box, setBox] = useState({ width: 0, content: 0 });
+  const measure = searchable === 'overflow' && level === null && !results;
+  const showSearch = searchable === 'overflow' ? overflow || !!q : (searchable ?? tags.length > 6);
+  const remeasure = (next: { width: number; content: number }) => {
+    setBox(next);
+    if (measure && next.width > 0) setOverflow(tagsOverflow(next, horizontal));
+  };
 
   const open = (id: string | null) => {
     setLevelId(id);
@@ -288,6 +300,8 @@ export function TagPicker({
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.row}
+          onLayout={measure ? (e) => remeasure({ ...box, width: e.nativeEvent.layout.width }) : undefined}
+          onContentSizeChange={measure ? (w) => remeasure({ ...box, content: w }) : undefined}
           keyboardShouldPersistTaps="handled"
           accessibilityLabel={current ? t('picker.levelA11y', { name: current.name }) : t('picker.all')}
           testID={`${testID}-level`}
@@ -295,7 +309,10 @@ export function TagPicker({
           {list}
         </ScrollView>
       ) : (
-        <View style={[styles.row, styles.wrap]} accessibilityLabel={current ? t('picker.levelA11y', { name: current.name }) : t('picker.all')} testID={`${testID}-level`}>
+        <View
+          style={[styles.row, styles.wrap]}
+          onLayout={measure ? (e) => remeasure({ width: e.nativeEvent.layout.width, content: e.nativeEvent.layout.height }) : undefined}
+          accessibilityLabel={current ? t('picker.levelA11y', { name: current.name }) : t('picker.all')} testID={`${testID}-level`}>
           {list}
         </View>
       )}
@@ -343,6 +360,18 @@ export function TagPicker({
       ) : null}
     </View>
   );
+}
+
+/** Height of one wrapped row of chips (chip and gap), to tell two rows from more. */
+const CHIP_ROW = 40;
+
+/**
+ * Whether the tags take more than two rows: a scrolling line longer than two widths, or wrapped
+ * rows higher than two (`content`: the line's width, or the wrapped block's height).
+ */
+export function tagsOverflow(box: { width: number; content: number }, horizontal: boolean): boolean {
+  if (box.width <= 0) return false;
+  return horizontal ? box.content > box.width * 2 : box.content > CHIP_ROW * 2 + 4;
 }
 
 const styles = StyleSheet.create({

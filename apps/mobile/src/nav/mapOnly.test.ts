@@ -1,6 +1,7 @@
 /**
  * The map is the only view of my places: no "Map / List" toggle anywhere, /list only redirects to
- * the map, and the former list's tools stay reachable (Filters panel actions, Settings › Advanced).
+ * the map, and the former list's tools stay reachable (Settings › Advanced, Friends & lists › My
+ * lists). The map's Filters panel only filters what is displayed.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -27,10 +28,16 @@ describe('map only', () => {
   });
 
   it('keeps the former list tools reachable', () => {
-    // The Filters panel: a list (or community map) from the places shown, and their bulk edit.
-    expect(src('../app/index.tsx')).toMatch(/panelActions=\{<ShownPlacesActions \/>\}/);
-    expect(src('../places/ShownPlacesActions.tsx')).toMatch(/'\/lists\/edit'[\s\S]*'\/selection'/);
-    expect(src('../app/selection.tsx')).toMatch(/<BulkBar /);
+    // The Filters panel only filters: no list, bulk edit or tag management from it.
+    expect(src('../places/ShownPlacesActions.tsx')).toBe('');
+    expect(src('../components/FilterBar.tsx')).not.toMatch(/router\.push|useRouter|panelActions|onManageTags|fb\.manageTags/);
+    expect(src('../app/index.tsx')).not.toMatch(/onManageTags|panelActions/);
+    // Bulk edit: Settings › Advanced › "Edit several places", with its own filter.
+    expect(src('../app/selection.tsx')).toMatch(/<FilterBar\b[\s\S]*<BulkBar /);
+    expect(src('../settings/SettingsSections.tsx')).toMatch(/router\.push\('\/selection'\)[\s\S]*settings-bulk-edit/);
+    // A list or community map from filtered places: the list editor's own filter.
+    expect(src('../lists/ListEditor.tsx')).toMatch(/<PickWithFilters /);
+    expect(src('../lists/PickWithFilters.tsx')).toMatch(/<FilterBar\b/);
     // Settings › Advanced: import and export, spreadsheet, and the import offer with no places.
     const settings = src('../settings/SettingsSections.tsx');
     expect(settings).toMatch(/settings-import/);

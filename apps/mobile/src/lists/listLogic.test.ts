@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   addByHand,
+  addManyByHand,
   cardListAction,
   cardLists,
   clearException,
@@ -189,5 +190,12 @@ describe('place card lists section', () => {
     const l = { kind: 'filter', visibility: 'link', name: 'L', description: '', manualItems: [], filter: { tags: ['food'], include: ['p2', 'p9'], exclude: ['p1'] } };
     expect(filterWithoutException(l as never, 'p2')).toEqual({ tags: ['food'], include: ['p9'], exclude: ['p1'] });
     expect(filterWithoutException(l as never, 'p1')).toEqual({ tags: ['food'], include: ['p2', 'p9'] });
+  });
+});
+
+describe('adding the places the editor\'s filters show', () => {
+  it('adds each once, keeping those already in', () => {
+    const d = addManyByHand(draft({ kind: 'manual', items: ['b'] }), ['a', 'b', 'c', 'a']);
+    expect(d.items).toEqual(['b', 'a', 'c']);
   });
 });

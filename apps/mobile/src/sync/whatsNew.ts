@@ -40,6 +40,11 @@ export interface WhatsNewEntry {
   mediaIds?: string[];
   /** One of my places may no longer exist (kind `closure`): the main reason, when known. */
   signal?: ClosureSignal;
+  /**
+   * Closure entries: I answered the flag since (on any of my devices: my answers are in my
+   * document). Kept in the history, never counted as unread.
+   */
+  answered?: boolean;
 }
 
 export type WhatsNewType = 'all' | 'places' | 'comments' | 'statuses' | 'photos' | 'people' | 'closures';
@@ -97,7 +102,7 @@ export class WhatsNewLog {
 
   unseen(): number {
     const v = this.lastVisit();
-    return this.entries().filter((e) => e.at > v).length;
+    return this.entries().filter((e) => e.at > v && !e.answered).length;
   }
 
   /** Adds what a pass brought; returns the new entries. */

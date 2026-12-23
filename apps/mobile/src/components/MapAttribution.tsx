@@ -13,20 +13,20 @@ import { useI18n } from '../i18n';
  * "Report an error" (OpenStreetMap's page for fixing the map). A custom style keeps the
  * OpenStreetMap credit; one that fell back to OpenFreeMap credits OpenFreeMap.
  *
- * `centered` (the main map): centered between `left` and `right` at the very bottom, under the
- * floating dock (nav/tabs.ts `attributionBottom`), small but still readable and clickable.
+ * With `left` (the main map): in the bottom-right corner, its right edge lined up with the "+"
+ * button above it, under the floating dock (nav/tabs.ts `attributionBottom`); it wraps (right
+ * aligned) rather than reach past `left`. Small but still readable and clickable.
  */
 export function MapAttribution({
   bottom,
   right,
-  left = 0,
-  centered = false,
+  left,
   onHeight,
 }: {
   bottom: number;
   right: number;
+  /** The room it may take on the left (the main map): it is placed in a row from `left` to `right`. */
   left?: number;
-  centered?: boolean;
   /** Its height (it wraps with large text). */
   onHeight?: (h: number) => void;
 }) {
@@ -37,7 +37,7 @@ export function MapAttribution({
   const kind = attributionKind(choice, status === 'primary');
   const box = (
     <View
-      style={[styles.box, centered ? styles.inline : { position: 'absolute', bottom, right }, { backgroundColor: c.surface + 'D9' }]}
+      style={[styles.box, left != null ? styles.inline : { position: 'absolute', bottom, right }, { backgroundColor: c.surface + 'D9' }]}
       onLayout={onHeight ? (e) => onHeight(Math.round(e.nativeEvent.layout.height)) : undefined}
       testID="map-attribution"
     >
@@ -52,9 +52,9 @@ export function MapAttribution({
       </Text>
     </View>
   );
-  if (!centered) return box;
+  if (left == null) return box;
   return (
-    <View style={[styles.centered, { bottom, left, right }]} pointerEvents="box-none">
+    <View style={[styles.corner, { bottom, left, right }]} pointerEvents="box-none">
       {box}
     </View>
   );
@@ -67,8 +67,9 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     maxWidth: '90%',
   },
-  centered: { position: 'absolute', alignItems: 'center', paddingHorizontal: 8 },
-  inline: { maxWidth: '100%' },
-  text: { fontSize: 11, textAlign: 'center' },
+  corner: { position: 'absolute', alignItems: 'flex-end' },
+  // In the corner: never wider than most of the row, so it stays a corner block on a phone.
+  inline: { maxWidth: '80%' },
+  text: { fontSize: 11, textAlign: 'right' },
   link: { textDecorationLine: 'underline' },
 });

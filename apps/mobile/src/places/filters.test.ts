@@ -14,6 +14,7 @@ import {
   shownOnMap,
   subDimensionsFor,
   summarize,
+  visibleCount,
   type FilterablePlace,
   type FilterState,
 } from './filters';
@@ -202,9 +203,12 @@ describe('practical criteria, diets, entry price', () => {
 });
 
 describe('my data: status, closed places, visibility, price, text', () => {
-  it('status (none included), visibility and price level', () => {
+  it('status (no status is "Tested"), visibility and price level', () => {
     expect(run(base({ saveStatus: 'favorite' }), { tagIds: [], criteria: [], statuses: ['favorite', 'to_try'] })).toBe('match');
+    expect(run(base({ saveStatus: null }), { tagIds: [], criteria: [], statuses: ['tried'] })).toBe('match');
     expect(run(base({ saveStatus: null }), { tagIds: [], criteria: [], statuses: ['none'] })).toBe('match');
+    expect(run(base({ saveStatus: null }), { tagIds: [], criteria: [], statuses: ['to_try'] })).toBe('nomatch');
+    expect(run(base({ mine: false, saveStatus: null }), { tagIds: [], criteria: [], statuses: ['tried'] })).toBe('nomatch');
     expect(run(base({ sharing: 'private' }), { tagIds: [], criteria: [], visibility: ['shared'] })).toBe('nomatch');
     expect(run(base({ mine: false, sharing: null }), { tagIds: [], criteria: [], visibility: ['friendsOnly'] })).toBe('match');
     expect(run(base({ priceLevel: 2 }), { tagIds: [], criteria: [], priceLevels: [1, 2] })).toBe('match');
@@ -260,6 +264,8 @@ describe('summary of the full bar', () => {
     expect(s.charges.map((c) => [c.value, c.count])).toEqual([[5, 0], [10, 0], [15, 1], [20, 1]]);
     expect(s.visibility.find((v) => v.value === 'friendsOnly')?.count).toBe(1);
     expect(s.priceLevels).toEqual([{ value: 2, count: 1 }]);
+    // No "No status" chip: a place of mine without a status counts as "Tested".
+    expect(s.statuses.map((x) => x.value)).not.toContain('none');
     expect(s.matching).toBe(2);
   });
 
@@ -287,5 +293,21 @@ describe('the main map with a filter on', () => {
     // No filter: everything but the closed places.
     expect(shownOnMap('nomatch', false, false)).toBe(true);
     expect(shownOnMap('hidden', false, false)).toBe(false);
+  });
+});
+
+describe('the count of the Filters header: what the map displays', () => {
+  const bbox = [2, 48, 3, 49] as const;
+  const rows = [
+    { lat: 48.5, lon: 2.5, match: 'match' as const },
+    { lat: 48.5, lon: 2.6, match: 'nomatch' as const },
+    { lat: 48.5, lon: 2.7, match: 'unknown' as const },
+    { lat: 48.5, lon: 2.8, match: 'hidden' as const }, // closed
+    { lat: 48.9, lon: 3.2, match: 'match' as const }, // in the loaded margin, off screen
+  ];
+  it('counts only the visible area, closed places left out', () => {
+    expect(visibleCount(rows, bbox, false)).toEqual({ matching: 3, total: 3 });
+    expect(visibleCount(rows, bbox, true)).toEqual({ matching: 1, total: 3 });
+    expect(visibleCount(rows, null, false)).toEqual({ matching: 0, total: 0 });
   });
 });

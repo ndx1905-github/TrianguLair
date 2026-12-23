@@ -10,7 +10,6 @@ import { AddButton, AddMenu } from '../nav/AddMenu';
 import { useDockAttribution, useDockReserve, useHideDock } from '../nav/Dock';
 import { attributionBottom } from '../nav/tabs';
 import { WhatsNewBell } from '../nav/WhatsNewBell';
-import { ShownPlacesActions } from '../places/ShownPlacesActions';
 import { EmptyPlacesOffer } from '../firstLaunch/ImportOffer';
 import { FilterBar } from '../components/FilterBar';
 import { MapSearch } from '../components/MapSearch';
@@ -42,7 +41,7 @@ import { useI18n } from '../i18n';
 import { buildPin, pinClusterColor, pinLabel, toMapCluster } from '../pins/build';
 import { fitCamera } from '../places/camera';
 import { clusterPins, expansionZoom } from '../places/clustering';
-import { EMPTY_FILTER, expandTagSelection, isFilterActive, matchPlace, shownOnMap, summarize } from '../places/filters';
+import { EMPTY_FILTER, expandTagSelection, isFilterActive, matchPlace, shownOnMap, summarize, visibleCount } from '../places/filters';
 import { useClosureCheck } from '../closure/useClosureCheck';
 import { useWarningRevert } from '../places/useWarningRevert';
 import { useAppState } from '../state/AppState';
@@ -116,7 +115,7 @@ function MapScreen() {
   const [sheetCover, setSheetCover] = useState(0);
   // A place sheet over the bottom of a phone screen: the dock steps aside meanwhile.
   useHideDock(!wide && selectedId !== null);
-  // The attribution line is at the very bottom (above the home indicator), under the floating dock
+  // The attribution line is at the very bottom right (above the home indicator), under the floating dock
   // (nav/Dock.tsx), or just above a place sheet; locate and + sit above both, never over them.
   const [attribHeight, setAttribHeight] = useState(18);
   useDockAttribution(attribHeight);
@@ -170,11 +169,13 @@ function MapScreen() {
     [t],
   );
 
-  const { pins, clusters, shapes } = useMemo(() => {
+  const { pins, clusters, shapes, shownCount } = useMemo(() => {
     const ctx = { tagSet: expandTagSelection(filter.tagIds, tags), now, ...(country ? { country } : {}) };
+    const matched: { lat: number; lon: number; match: ReturnType<typeof matchPlace> }[] = [];
     const all = facts.flatMap((f) => {
       const m = matchPlace(f, filter, ctx);
       const match = highlighted && m === 'match' && !highlighted.has(f.id) ? 'nomatch' : m;
+      matched.push({ lat: f.lat, lon: f.lon, match });
       // With a filter on, only what matches is on the map (the open card's place stays); closed
       // places stay in my places but leave the map (unless the "Closed" status is chosen).
       if (!shownOnMap(match, filterActive, f.id === selectedId)) return [];
@@ -196,8 +197,10 @@ function MapScreen() {
       clusters: res.clusters,
       // A zone's shape goes with its pin: off the map with it (filter, closed place).
       shapes: zoneShapes([...zones.values()].filter((z) => byPin.has(z.id)), byPin, selectedId),
+      // The Filters header counts what is displayed: the visible area, not the loaded margin.
+      shownCount: visibleCount(matched, region?.bbox ?? null, filterActive),
     };
-  }, [facts, zones, filter, tags, byId, filterActive, highlighted, selectedId, region?.zoom, initial.zoom, now, country, colorOf, nameOf, onMaps]);
+  }, [facts, zones, filter, tags, byId, filterActive, highlighted, selectedId, region?.zoom, region?.bbox, initial.zoom, now, country, colorOf, nameOf, onMaps]);
 
   const mapClusters = useMemo(
     () => clusters.map((cl) => toMapCluster(cl, t('map.cluster', { count: cl.count }))),
@@ -308,11 +311,10 @@ function MapScreen() {
           open={barOpen}
           onOpenChange={onBarOpenChange}
           tags={tags}
-          onManageTags={() => router.push('/tags')}
+          count={shownCount}
           maxHeight={Math.max(200, Math.round(height * (wide ? 0.6 : 0.5)))}
           onSearch={() => setSearchOpen(true)}
           searchExtra={<WhatsNewBell />}
-          panelActions={<ShownPlacesActions />}
         />
         )}
         </View>
@@ -438,11 +440,11 @@ function MapScreen() {
         </View>
       )}
 
+      {/* Bottom right, under + (its right edge lined up with it) and under the dock. */}
       <MapAttribution
-        centered
         bottom={attribBottom}
-        left={insets.left}
-        right={insets.right + (wide && selectedId ? sheetWidth + gutter : 0)}
+        right={insets.right + gutter + (wide && selectedId ? sheetWidth + gutter : 0)}
+        left={insets.left + gutter}
         onHeight={setAttribHeight}
       />
 

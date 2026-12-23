@@ -261,7 +261,10 @@ function AppearanceSection() {
   );
 }
 
-/** Import and export, spreadsheet (the former list's tools); with no place yet, the import offer too. */
+/**
+ * Import and export, "Edit several places" (its own filter and the bulk actions: app/selection.tsx),
+ * spreadsheet; with no place yet, the import offer too.
+ */
 function DataToolsSection() {
   const { t } = useI18n();
   const router = useRouter();
@@ -271,6 +274,7 @@ function DataToolsSection() {
     <Section title={t('settings.dataTools')} testID="settings-data-tools">
       {none && <EmptyPlacesOffer />}
       <Button kind="secondary" label={t('settings.importExport')} onPress={() => router.push('/import')} testID="settings-import" />
+      {!none && <Button kind="secondary" label={t('settings.bulkEdit')} onPress={() => router.push('/selection')} testID="settings-bulk-edit" />}
       <Button kind="secondary" label={t('settings.spreadsheet')} onPress={() => router.push('/sheet')} testID="settings-sheet" />
     </Section>
   );

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildPin } from '../pins/build';
-import { ICON_HALO, STATUS_BADGE, pinLayout, pinSvg, statusBadgeColors, statusBadgeOf } from '../pins/pinSvg';
+import { FAVORITE_BUBBLE, ICON_HALO, STATUS_BADGE, pinLayout, pinSvg, statusBadgeColors, statusBadgeOf } from '../pins/pinSvg';
 import { scopeIds } from '../sheet/scope';
 import { officialStars } from './card';
 import { hasHiddenFields, quickToggles, visibleOptionalFields, type OptionalValues } from './formMode';
@@ -12,8 +12,8 @@ const simple = { detailed: false, expanded: false };
 
 describe('simple form: the "⚠ Read first" switch', () => {
   it('sits between ♥ "Favourite" and "Not tested yet", in the same group; not offered on zones', () => {
-    expect(quickToggles({ warning: true })).toEqual(['favorite', 'warning', 'notTested']);
-    expect(quickToggles({ warning: false })).toEqual(['favorite', 'notTested']);
+    expect(quickToggles({ warning: true })).toEqual(['notTested', 'warning', 'favorite']);
+    expect(quickToggles({ warning: false })).toEqual(['notTested', 'favorite']);
   });
 
   it('the add form starts without it and saves it when switched on', () => {
@@ -82,12 +82,17 @@ describe('"Not tested yet" pin badge', () => {
     // With a closure bubble at the top right: the status bubble at the top left.
     expect(pinSvg({ ...base, notTested: true, maybeClosed: true })).toContain(`translate(${STATUS_BADGE.left.cx - 7.5} ${STATUS_BADGE.left.cy - 7.5})`);
   });
-  it('favourite: a heart in the same bubble, in the neutral mark colour (not red); the heart wins over "?"', () => {
+  it('favourite: a red heart in a white bubble with a thin dark ring, the same in both themes; the heart wins over "?"', () => {
     const base = { colors: ['#E11D48'], iconPath: 'M0 0', faded: false };
     const fav = pinSvg({ ...base, favorite: true });
     expect(fav).toContain('tl-favorite');
     expect(fav).not.toContain('tl-not-tested');
-    expect(fav.slice(fav.indexOf('tl-favorite'))).toContain(`fill="${ICON_HALO}"`);
+    const bubble = (svg: string) => svg.slice(svg.indexOf('tl-favorite'), svg.indexOf('</g>', svg.indexOf('tl-favorite')));
+    expect(bubble(fav)).toContain(`fill="#FFFFFF" stroke="${ICON_HALO}" stroke-width="1"`);
+    expect(bubble(fav)).toContain(`fill="${FAVORITE_BUBBLE.mark}"`);
+    expect(FAVORITE_BUBBLE.mark).toBe('#E24B4A');
+    // Not inverted in the dark theme.
+    expect(bubble(pinSvg({ ...base, favorite: true, dark: true }))).toBe(bubble(fav));
     expect(statusBadgeOf({ favorite: true, notTested: true })).toBe('favorite');
     expect(statusBadgeOf({ notTested: true })).toBe('notTested');
     expect(statusBadgeOf({})).toBeNull();

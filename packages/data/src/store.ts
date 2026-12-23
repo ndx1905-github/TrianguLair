@@ -29,6 +29,7 @@ import {
   type TrashItemRef,
 } from './crdt/doc.ts';
 import { readTrSuggestions, writeTrSuggestions } from './crdt/trSuggestions.ts';
+import { readClosureAnswers, writeClosureAnswers, type ClosureAnswer } from './crdt/closureAnswers.ts';
 import { readCommunities, readCommunity, writeCommunity, type CommunityEntry, type CommunityValue } from './crdt/community.ts';
 import { emptyTouched, projectAll, projectChanges, saveIdFor, trackChanges, type Touched } from './crdt/project.ts';
 import { applyBulkEdit, type BulkEdit, type BulkResult } from './bulk.ts';
@@ -524,6 +525,19 @@ export class DataStore {
   /** Sets or removes proposals in one change (published like any other change). */
   editTrSuggestions(patch: Readonly<Record<string, string | null>>): void {
     this.apply((doc) => doc.transact(() => writeTrSuggestions(doc, patch), 'trSuggestions'));
+  }
+  // ---------------------------------------------------------------- closure answers (crdt/closureAnswers.ts)
+
+  /** My answers to closure flags (place id → answer), from my document: the same on all my devices. */
+  closureAnswers(): Record<string, ClosureAnswer> {
+    return readClosureAnswers(this.doc);
+  }
+  /** Sets (latest wins) or removes answers in one change; nothing when no answer changes. */
+  editClosureAnswers(patch: Readonly<Record<string, ClosureAnswer | null>>): void {
+    const cur = readClosureAnswers(this.doc);
+    const changes = Object.entries(patch).some(([k, v]) => (v === null ? k in cur : !cur[k] || Date.parse(v.decidedAt) > Date.parse(cur[k]!.decidedAt)));
+    if (!changes) return;
+    this.apply((doc) => doc.transact(() => void writeClosureAnswers(doc, patch), 'closureAnswers'));
   }
   /** Purges the trash (items older than 30 days); with `only`, that one item now ("Delete forever"). */
   purgeTrash(only?: TrashItemRef): number {

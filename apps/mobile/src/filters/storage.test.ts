@@ -14,7 +14,7 @@ const FULL: FilterState = {
   shops: ['books'],
   diets: ['vegan'],
   maxCharge: 10,
-  statuses: ['favorite', 'none'],
+  statuses: ['favorite', 'tried'],
   placeStatuses: ['maybe_closed'],
   visibility: ['private'],
   priceLevels: [1, 2],
@@ -28,6 +28,11 @@ describe('filter storage', () => {
     expect(parseFilter(raw)).toEqual(FULL);
     expect(serializeFilter(EMPTY_FILTER)).toBe('{"v":1}');
     expect(parseFilter(serializeFilter(EMPTY_FILTER))).toEqual(EMPTY_FILTER);
+  });
+
+  it('"No status" of an older filter is "Tested"', () => {
+    expect(parseFilter(JSON.stringify({ v: 1, statuses: ['none', 'favorite'] })).statuses).toEqual(['tried', 'favorite']);
+    expect(parseFilter(JSON.stringify({ v: 1, statuses: ['none', 'tried'] })).statuses).toEqual(['tried']);
   });
 
   it('never throws: garbage, wrong types and newer formats give a valid filter', () => {

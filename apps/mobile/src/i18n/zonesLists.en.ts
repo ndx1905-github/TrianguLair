@@ -80,6 +80,8 @@ export const zonesListsEn: Messages = {
   'listEdit.kind.manual': 'Selection by hand',
   'listEdit.kind.filterHint': 'Any new place that meets the criteria enters the list by itself.',
   'listEdit.kind.manualHint': 'Only the places you add stay in the list.',
+  'listEdit.pick': 'Choose with filters',
+  'listEdit.pick.add': { one: 'Add this place', other: 'Add these {count} places' },
   'listEdit.tags': 'Tags (and their sub-tags)',
   'listEdit.categories': 'Categories',
   'listEdit.statuses': 'Status and price',

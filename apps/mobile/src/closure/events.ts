@@ -3,7 +3,9 @@
  * check (T-113: the monthly run while the app is open, or a card opened) or an import newly flags
  * "maybe closed", dated when detected. Kept on this device only, in the local database (the sync
  * state table, next to the friends' What's new log): nothing goes into my shared document, and a
- * remote wipe erases it with the rest.
+ * remote wipe erases it with the rest. Once I answer the flag (on any of my devices: my answers
+ * are in my document), its entries are marked answered: kept in the history, no longer unread
+ * (`markAnswered`).
  *
  * A place gets one entry per flag: it is flagged again (a new entry) only after I answered
  * "Still open" on its card. The log keeps its newest entries only, like the friends' one.
@@ -158,6 +160,35 @@ export class ClosureEventLog {
       for (const l of listeners) l();
     }
     return before.length - after.length;
+  }
+
+  /**
+   * Marks answered the closure entries of the places I answered since they were flagged (on this
+   * device or another one of mine): they stay in the history but no longer count as unread (the
+   * bell and its badge). A grouped import entry, once all its places are answered. Returns the
+   * entries marked.
+   */
+  markAnswered(resolutions: Readonly<Record<string, UserResolution>>): number {
+    const answeredAt = (id: string | undefined): number => {
+      const r = id ? resolutions[id] : undefined;
+      const t = r ? Date.parse(r.decidedAt) : NaN;
+      return Number.isFinite(t) ? t : -Infinity;
+    };
+    let marked = 0;
+    const after = this.entries().map((e) => {
+      if (e.answered) return e;
+      const done =
+        (e.kind === 'closure' && answeredAt(e.placeId) >= e.at) ||
+        (e.kind === 'closureImport' && Array.isArray(e.placeIds) && e.placeIds.length > 0 && e.placeIds.every((id) => answeredAt(id) >= e.at));
+      if (!done) return e;
+      marked++;
+      return { ...e, answered: true };
+    });
+    if (marked > 0) {
+      this.kv.set(CLOSURE_LOG_KEY, after);
+      for (const l of listeners) l();
+    }
+    return marked;
   }
 
   /** An import: one grouped entry ("N imported places…"), or a single place's own entry. */

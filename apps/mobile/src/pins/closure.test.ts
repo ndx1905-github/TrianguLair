@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { EMPTY_FILTER, matchPlace, shownOnMap, summarize } from '../places/filters';
 import { buildPin } from './build';
-import { ICON_HALO, STATUS_BADGE, WARNING_BUBBLE_R, closureBadgeOf, pinBubbles, pinLayout, pinSvg } from './pinSvg';
+import { ICON_HALO, STATUS_BADGE, WARNING_BUBBLE, WARNING_BUBBLE_R, closureBadgeOf, pinBubbles, pinLayout, pinSvg } from './pinSvg';
 
 const base = { colors: ['#E11D48'], iconPath: 'M0 0', faded: false };
 const translate = (at: { cx: number; cy: number }) => `translate(${at.cx - 7.5} ${at.cy - 7.5})`;
@@ -64,16 +64,19 @@ describe('places closed for good are off the map by default', () => {
 });
 
 describe('"⚠ Read before going" and the two bubble slots', () => {
-  it('a filled triangle with the "!" cut out, slightly larger, inverted in the dark theme, inside the canvas', () => {
+  it('a yellow bubble (white ring), a dark filled triangle with a yellow "!" cut out, slightly larger, the same in both themes, inside the canvas', () => {
     const light = pinSvg({ ...base, warning: true });
     expect(light).toContain('tl-warning');
-    const w = light.slice(light.indexOf('tl-warning'));
-    expect(w).toContain(`r="${WARNING_BUBBLE_R}" fill="#FFFFFF" stroke="${ICON_HALO}"`);
+    const cut = (svg: string) => svg.slice(svg.indexOf('tl-warning'), svg.indexOf('</g>', svg.indexOf('tl-warning')));
+    const w = cut(light);
+    expect(WARNING_BUBBLE.fill).toBe('#FAC775');
+    expect(w).toContain(`r="${WARNING_BUBBLE_R}" fill="${WARNING_BUBBLE.fill}" stroke="#FFFFFF"`);
     expect(w).toContain(`fill="${ICON_HALO}" stroke="${ICON_HALO}" stroke-width="1.3" stroke-linejoin="round"`);
-    expect(w).toContain('stroke="#FFFFFF" stroke-width="1.4"');
+    expect(w).toContain(`stroke="${WARNING_BUBBLE.fill}" stroke-width="1.4"`);
+    expect(w).toContain(`r="0.75" fill="${WARNING_BUBBLE.fill}"`);
     expect(WARNING_BUBBLE_R).toBeGreaterThan(STATUS_BADGE.r);
-    const dark = pinSvg({ ...base, warning: true, dark: true });
-    expect(dark.slice(dark.indexOf('tl-warning'))).toContain(`fill="${ICON_HALO}" stroke="#FFFFFF"`);
+    // Not inverted in the dark theme ("?" and "×" are).
+    expect(cut(pinSvg({ ...base, warning: true, dark: true }))).toBe(w);
     // Top right, moved inward so it stays inside the 40-wide canvas.
     const m = /translate\(([-\d.e]+) ([-\d.e]+)\)"><g class="tl-warning"/.exec(light)!;
     expect(Number(m[1]) + 7.5 + WARNING_BUBBLE_R).toBeLessThanOrEqual(40);

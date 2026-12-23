@@ -56,8 +56,17 @@ export const CHARGE_STEPS = [5, 10, 15, 20] as const;
 
 export const CATEGORY_GROUPS = ['food_drink', 'shopping', 'culture', 'nature', 'leisure', 'lodging', 'services', 'other'] as const satisfies readonly CategoryGroup[];
 
+/**
+ * `'none'` is only read from older saved filters: a place of mine with no status is tested (the
+ * simple status model), so "No status" is "Tested" (`myStatus`).
+ */
 export type StatusOption = SaveStatus | 'none';
-export const STATUS_OPTIONS: readonly StatusOption[] = ['favorite', 'to_try', 'tried', 'none'];
+export const STATUS_OPTIONS: readonly StatusOption[] = ['favorite', 'to_try', 'tried'];
+
+/** My status of a place for the filter: none is "tested"; a friends' place has none of mine. */
+function myStatus(p: { mine?: boolean; saveStatus?: SaveStatus | null }): SaveStatus | null {
+  return p.saveStatus ?? (p.mine === false ? null : 'tried');
+}
 export type PlaceStatusOption = 'maybe_closed' | 'closed' | 'to_check';
 export const PLACE_STATUS_OPTIONS: readonly PlaceStatusOption[] = ['maybe_closed', 'closed', 'to_check'];
 export type VisibilityOption = 'private' | 'shared' | 'friendsOnly';
@@ -131,6 +140,29 @@ export function isFilterActive(f: FilterState): boolean {
 export function shownOnMap(match: Match, filterActive: boolean, selected: boolean): boolean {
   if (match === 'hidden') return false;
   return !filterActive || match === 'match' || selected;
+}
+
+/**
+ * The count of the map's Filters header ("19 places", "3 of 19 places"): the places in the visible
+ * area (`bbox`: [west, south, east, north]; the map loads a wider margin), as the map displays
+ * them: closed places left out unless asked for, and with a filter on, those that match.
+ */
+export function visibleCount(
+  rows: readonly { lat: number; lon: number; match: Match }[],
+  bbox: readonly [number, number, number, number] | null,
+  filterActive: boolean,
+): { matching: number; total: number } {
+  let matching = 0;
+  let total = 0;
+  if (!bbox) return { matching, total };
+  const [w, s, e, n] = bbox;
+  for (const r of rows) {
+    if (r.lat < s || r.lat > n || (w <= e ? r.lon < w || r.lon > e : r.lon < w && r.lon > e)) continue;
+    if (r.match === 'hidden') continue;
+    total++;
+    if (shownOnMap(r.match, filterActive, false)) matching++;
+  }
+  return { matching, total };
 }
 
 export function toggleIn<T>(list: readonly T[], value: T): T[] {
@@ -309,7 +341,10 @@ export function matchPlace(p: FilterablePlace, f: FilterState, ctx: FilterContex
     const cat = categoryOf({ category: p.category ?? null, info: p.info });
     if (!cat || !cats.includes(cat.group)) return 'nomatch';
   }
-  if (len(f.statuses) > 0 && !f.statuses!.includes((p.saveStatus ?? 'none') as StatusOption)) return 'nomatch';
+  if (len(f.statuses) > 0) {
+    const mineNow = myStatus(p);
+    if (!mineNow || !f.statuses!.some((s) => (s === 'none' ? 'tried' : s) === mineNow)) return 'nomatch';
+  }
   if (len(f.visibility) > 0 && !f.visibility!.includes(visibilityOf(p))) return 'nomatch';
   if (len(f.priceLevels) > 0 && (p.priceLevel == null || !f.priceLevels!.includes(p.priceLevel))) return 'nomatch';
   const text = f.text ? foldText(f.text).split(/\s+/).filter(Boolean) : [];
@@ -493,7 +528,8 @@ export function summarize(
     }
     const price = entryPrice(p.info);
     if (price !== null) prices.push(price);
-    bump(statuses, (p.saveStatus ?? 'none') as StatusOption);
+    const st = myStatus(p);
+    if (st) bump(statuses, st);
     bump(visibility, visibilityOf(p));
     if (p.priceLevel != null) bump(priceLevels, p.priceLevel);
   }

@@ -11,8 +11,10 @@
  * - The status and the standing signals are written to the place cache
  *   (`status`, `closedSignals`): the map, the list and public lists see it.
  * - Nothing is ever marked closed without the user: "Confirm closed" and
- *   "Still open" are kept per device (`ResolutionMap`) and fed back into
- *   `assessClosure`, so a dismissed signal does not come back next month.
+ *   "Still open" are kept in my document (DataStore `closureAnswers`, the same
+ *   on all my devices; `ResolutionMap`) and fed back into `assessClosure`, so
+ *   a dismissed signal does not come back next month, on any device. Older
+ *   versions kept them per device (`RESOLUTIONS_KEY`): moved once (run.ts).
  */
 import { parseOsmPlaceId, type PlaceOsmData, type PlaceRecord } from '@triangulair/data';
 import {
@@ -214,4 +216,39 @@ export function noticeFor(
   now: Date,
 ): { places: { id: string; name: string }[] } | null {
   return shouldShowClosureNotice(lastNoticeAt, maybeClosed.length, now) ? { places: [...maybeClosed] } : null;
+}
+
+/** Two sets of answers in one: per place, the latest (`decidedAt`) wins. */
+export function mergeResolutions(...sets: readonly Readonly<ResolutionMap>[]): ResolutionMap {
+  const out: ResolutionMap = {};
+  for (const set of sets) {
+    for (const [id, r] of Object.entries(set)) {
+      const prev = out[id];
+      if (!prev || Date.parse(r.decidedAt) > Date.parse(prev.decidedAt)) out[id] = r;
+    }
+  }
+  return out;
+}
+
+/**
+ * An answer given on another device of mine, applied to this device's place cache: the patch that
+ * gives the place the state answering on its card gives (`patchFromResolution`), or null when
+ * there is nothing to do (already so, or the answer is about an older flag). The answer covers the
+ * current flag when it was given on the same OSM tags (`tagsHash`, `currentHash`: `tagsHashOf`),
+ * or, without fingerprints to compare, when it is newer than every signal.
+ */
+export function answeredNow(
+  place: Pick<PlaceRecord, 'status' | 'closedSignals' | 'osmTags'>,
+  answer: UserResolution,
+  currentHash: string | undefined,
+): PlaceOsmData | null {
+  const signals = readSignals(place);
+  const covers =
+    answer.tagsHash && currentHash
+      ? answer.tagsHash === currentHash
+      : signals.every((x) => Date.parse(x.observedAt) <= Date.parse(answer.decidedAt));
+  if (!covers) return null;
+  const patch = patchFromResolution(answer.decision, signals);
+  const same = patch.status === place.status && JSON.stringify(patch.closedSignals ?? []) === JSON.stringify(signals);
+  return same ? null : patch;
 }

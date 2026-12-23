@@ -20,10 +20,15 @@ test('add a place from the nearby list, find it in the list, edit, trash and und
   await form.getByTestId('tag-option-Restaurant').click();
   await expect(form.getByTestId('tag-selected-Bar')).toBeVisible();
   await expect(form.getByTestId('tag-selected-Restaurant')).toBeVisible();
-  // The simple form: "Not tested yet" (a place is tested by default).
+  // The simple form's order: the name, the comment (editable at once), the switches, then the tags.
+  const y = async (id: string) => (await form.getByTestId(id).boundingBox())!.y;
+  expect(await y('comment')).toBeLessThan(await y('quick-toggles'));
+  expect(await y('quick-toggles')).toBeLessThan(await y('tag-picker'));
+  await expect(form.getByTestId('comment')).toBeEditable();
+  // "Not tested yet" (a place is tested by default).
   await form.getByTestId('not-tested-toggle').click();
-  // "⚠ Read first" (Read before going) between ♥ and "Not tested yet", in the same group; none under the comment.
-  const order = ['favorite-toggle', 'warning-toggle', 'not-tested-toggle'];
+  // "⚠ Read first" (Read before going) between "Not tested yet" and ♥, in the same group.
+  const order = ['not-tested-toggle', 'warning-toggle', 'favorite-toggle'];
   await expect(form.getByTestId('quick-toggles').locator('[data-testid$="-toggle"]')).toHaveCount(3);
   for (const [i, id] of order.entries()) await expect(form.getByTestId('quick-toggles').locator('[data-testid$="-toggle"]').nth(i)).toHaveAttribute('data-testid', id);
   await expect(form.getByTestId('warning-toggle')).toHaveCount(1);

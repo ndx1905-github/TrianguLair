@@ -7,12 +7,14 @@ import type { DataStore, PlaceRecord, Repository } from '@triangulair/data';
 import type { CheckResult, OsmClient, UserResolution } from '@triangulair/osm';
 import { SqliteStateStore } from '@triangulair/sync';
 
-import { getSetting, setSetting } from '../data/deviceSettings';
+import { getSetting, removeSetting } from '../data/deviceSettings';
 import {
+  answeredNow,
   checkInputOf,
   dueCandidates,
   falseFlagPatch,
   MAX_BATCHES_PER_RUN,
+  mergeResolutions,
   parseResolutions,
   patchFromResolution,
   patchFromResult,
@@ -24,14 +26,63 @@ import {
 } from './glue';
 import { ClosureEventLog, type Detection } from './events';
 
-export function loadResolutions(): ResolutionMap {
-  return parseResolutions(getSetting(RESOLUTIONS_KEY));
+/**
+ * My answers to closure flags: in my document (DataStore `closureAnswers`, the same on all my
+ * devices), with those still kept on this device by older versions (`RESOLUTIONS_KEY`, until
+ * `migrateResolutions` moves them); the latest answer of a place wins.
+ */
+export function loadResolutions(store: DataStore): ResolutionMap {
+  return mergeResolutions(store.closureAnswers(), parseResolutions(getSetting(RESOLUTIONS_KEY)));
 }
 
-export function saveResolution(placeId: string, decision: UserResolution['decision'], now = new Date(), tagsHash?: string): void {
-  const all = loadResolutions();
-  all[placeId] = { decision, decidedAt: now.toISOString(), ...(tagsHash ? { tagsHash } : {}) };
-  setSetting(RESOLUTIONS_KEY, JSON.stringify(all));
+/** Stores my answer in my document (synced to my other devices; never published to friends). */
+export function saveResolution(store: DataStore, placeId: string, decision: UserResolution['decision'], now = new Date(), tagsHash?: string): void {
+  store.editClosureAnswers({ [placeId]: { decision, decidedAt: now.toISOString(), ...(tagsHash ? { tagsHash } : {}) } });
+}
+
+/**
+ * Once: the answers older versions kept on this device go into my document (union with what my
+ * other devices answered, the latest wins), then the device copy is removed. Returns how many.
+ */
+export function migrateResolutions(store: DataStore): number {
+  const local = parseResolutions(getSetting(RESOLUTIONS_KEY));
+  const n = Object.keys(local).length;
+  if (n > 0) store.editClosureAnswers(local);
+  if (getSetting(RESOLUTIONS_KEY) !== null) removeSetting(RESOLUTIONS_KEY);
+  return n;
+}
+
+/**
+ * Answers given on another device of mine: the flag they answer is settled here too (the place
+ * cache, which each device keeps, gets the same status and signals as after answering on the
+ * card), and its What's new entries are marked answered (no longer unread). Local only; returns whether anything changed.
+ */
+export function applySyncedAnswers(store: DataStore): boolean {
+  const answers = loadResolutions(store);
+  if (Object.keys(answers).length === 0) return false;
+  // Only flagged places can be settled (a place open here has nothing to answer).
+  const places = store.repo
+    .queryPlaces({ source: 'mine', limit: 100_000 })
+    .filter((h) => h.status !== 'open' && answers[h.id] && h.osmType && h.kind !== 'zone')
+    .map((h) => store.repo.getPlace(h.id))
+    .filter((p): p is PlaceRecord => !!p);
+  const done: string[] = [];
+  store.repo.transaction(() => {
+    for (const p of places) {
+      const a = answers[p.id]!;
+      const patch = answeredNow(p, a, tagsHashOf(p));
+      if (!patch) continue;
+      store.repo.updatePlaceOsmData(p.id, patch);
+      done.push(p.id);
+    }
+  });
+  let news = 0;
+  try {
+    news = closureLogOf(store).markAnswered(answers);
+  } catch (e) {
+    console.warn('Could not update the closed-place news', e);
+  }
+  return done.length > 0 || news > 0;
 }
 
 /** What's new entries of my places that may no longer exist (local database, this device only). */
@@ -44,8 +95,8 @@ export function recordDetections(store: DataStore, found: readonly Detection[], 
   if (found.length === 0) return;
   try {
     const log = closureLogOf(store);
-    if (how === 'import') log.recordImport(found, loadResolutions(), now);
-    else log.recordChecks(found, loadResolutions(), now);
+    if (how === 'import') log.recordImport(found, loadResolutions(store), now);
+    else log.recordChecks(found, loadResolutions(store), now);
   } catch (e) {
     console.warn('Could not record the closed-place news', e);
   }
@@ -91,7 +142,7 @@ export async function checkPlaces(
   mutate: <T>(fn: (store: DataStore) => T) => T,
   signal?: AbortSignal,
 ): Promise<CheckResult[]> {
-  const resolutions = loadResolutions();
+  const resolutions = mutate((store) => loadResolutions(store));
   const inputs = places.map((p) => checkInputOf(p, resolutions[p.id])).filter((x) => x !== null);
   if (inputs.length === 0) return [];
   const results = await osm.closure.check(inputs, signal ? { signal } : {});
@@ -138,8 +189,9 @@ export async function runDueChecks(
 }
 
 /**
- * "Confirm closed" / "Still open" / "Got it" / "I saw it open" on the card. Stored with the
- * fingerprint of the OSM tags: the same flag is not raised again until those tags change.
+ * "Confirm closed" / "Still open" / "Got it" / "I saw it open" on the card. Stored in my document
+ * with the fingerprint of the OSM tags: the same flag is not raised again until those tags change,
+ * on any of my devices; its What's new entries are marked answered (no longer unread).
  */
 export function resolveClosure(
   place: PlaceRecord,
@@ -147,6 +199,14 @@ export function resolveClosure(
   mutate: <T>(fn: (store: DataStore) => T) => T,
   now = new Date(),
 ): void {
-  saveResolution(place.id, decision, now, tagsHashOf(place));
-  mutate((store) => store.repo.updatePlaceOsmData(place.id, patchFromResolution(decision, readSignals(place))));
+  mutate((store) => {
+    // In my document: the answer counts on all my devices (applySyncedAnswers there).
+    saveResolution(store, place.id, decision, now, tagsHashOf(place));
+    store.repo.updatePlaceOsmData(place.id, patchFromResolution(decision, readSignals(place)));
+    try {
+      closureLogOf(store).markAnswered(store.closureAnswers());
+    } catch (e) {
+      console.warn('Could not update the closed-place news', e);
+    }
+  });
 }

@@ -1,8 +1,8 @@
 /**
- * The actions of "Edit these N places…" (the places the filters show: app/selection.tsx; beta
- * feedback: delete or edit many places at once): "Delete (N)", "Add to a list", "Tag", "Status",
- * "OpenStreetMap" (link the selection to OpenStreetMap: the bulk tool, osm-link.tsx) and
- * "Spreadsheet". A new list or community map from them: "Create a list with these N places…". Each edit runs one `DataStore.bulkEdit`, a single
+ * The actions of Settings › Advanced › "Edit several places" (the places its own filter shows:
+ * app/selection.tsx; beta feedback: delete or edit many places at once): "Delete (N)", "Add to a
+ * list", "Tag", "Status", "OpenStreetMap" (link the selection to OpenStreetMap: the bulk tool,
+ * osm-link.tsx) and "Spreadsheet". Each edit runs one `DataStore.bulkEdit`, a single
  * change of my document, so the sync publishes it once. Only my saves are edited: friends' places
  * in the selection are skipped, and every panel says so.
  *

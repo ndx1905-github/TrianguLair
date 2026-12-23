@@ -8,7 +8,9 @@
  * saved OSM place is checked again about once a month. Places newly found
  * "maybe closed" go to What's new (`events.ts`); then the grouped notice, at
  * most once a month. Once a week, the places not on OpenStreetMap are searched
- * again (osmLink/recheck.ts): those found go to What's new too.
+ * again (osmLink/recheck.ts): those found go to What's new too. My answers to
+ * flags are in my document: one given on another device of mine settles the
+ * flag here too (`applySyncedAnswers`), as soon as it arrives.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
@@ -21,7 +23,7 @@ import { classifyOsmError } from '../osm/errors';
 import { LAST_NOTICE_KEY, noticeFor, RUN_EVERY_MS } from './glue';
 import { RECHECK_KEY, recheckDue, runRecheck } from '../osmLink/recheck';
 import { reviewState, updateReview } from '../osmLink/useReview';
-import { clearFalseFlags, closureLogOf, myOsmPlaces, runDueChecks } from './run';
+import { applySyncedAnswers, clearFalseFlags, closureLogOf, migrateResolutions, myOsmPlaces, runDueChecks } from './run';
 
 export interface ClosureNoticeState {
   places: { id: string; name: string }[];
@@ -32,7 +34,7 @@ const LAST_RUN_KEY = 'closure-last-run';
 const TICK_MS = 3600_000;
 
 export function useClosureCheck(): { notice: ClosureNoticeState | null; dismiss: () => void } {
-  const { repo, mutate } = useData();
+  const { repo, mutate, store, version } = useData();
   const [notice, setNotice] = useState<ClosureNoticeState | null>(null);
   const ctrl = useRef<AbortController | null>(null);
   const repoRef = useRef(repo);
@@ -83,6 +85,22 @@ export function useClosureCheck(): { notice: ClosureNoticeState | null; dismiss:
     }
     if (!c.signal.aborted) evaluateNotice();
   }, [evaluateNotice]);
+
+  // Answers from my other devices (and, once, those older versions kept on this device only).
+  const migrated = useRef(false);
+  useEffect(() => {
+    try {
+      if (!migrated.current) {
+        migrated.current = true;
+        // In `mutate`: my document changes, so the answers are published to my other devices.
+        mutateRef.current((s) => migrateResolutions(s));
+      }
+      // Outside `mutate` (it would redraw every time): a redraw only when something changed.
+      if (applySyncedAnswers(store)) mutateRef.current(() => undefined);
+    } catch (e) {
+      console.warn('Could not apply the closed-place answers', e);
+    }
+  }, [store, version]);
 
   useEffect(() => {
     // Flags stored by an older rule are re-evaluated at once, without waiting for the next check.

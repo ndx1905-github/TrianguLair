@@ -286,12 +286,19 @@ test('review: "Not on OpenStreetMap" keeps it unlinked, never proposed again; th
   await expect(pc.getByTestId('card-existence-section')).toHaveCount(0);
   await expect(pc.getByTestId('card-saw-open')).toHaveCount(0);
   await expect(pc.getByTestId('card-check-google')).toHaveCount(0);
+  await expect(pc.getByTestId('card-google-discreet')).toHaveCount(0);
   await expect(pc.getByTestId('card-add-osm')).toHaveCount(0);
   // The card's "More" (manage mode): it is a personal place; "It is a public place" offers "Add to OpenStreetMap".
   await manageCard(pc);
   await pc.getByTestId('card-more-toggle').click();
   await expect(pc.getByTestId('card-personal-on')).toBeVisible();
   await pc.getByTestId('card-personal-undo').click();
+  // A public place of mine not linked to OpenStreetMap: a discreet "Check on Google Maps" text link
+  // beside Directions, anchored at the place's position (never a button).
+  const discreet = pc.getByTestId('card-google-discreet');
+  await expect(discreet).toBeVisible();
+  await expect(discreet).toHaveText('Check on Google Maps');
+  await expect(discreet).toHaveAttribute('role', 'link');
   await pc.getByTestId('card-add-osm').click();
   const add = pc.getByTestId('add-osm');
   await expect(add.getByTestId('add-osm-licence')).toContainText('Never copy anything from Google Maps');

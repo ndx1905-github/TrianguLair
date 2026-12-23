@@ -187,7 +187,7 @@ function WhatsNewScreen() {
               {dayLabel(g.daysAgo, g.day)}
             </Text>
             {g.entries.map((e) => {
-              const unseen = e.at > since;
+              const unseen = e.at > since && !e.answered;
               return (
                 <Pressable
                   key={e.id}

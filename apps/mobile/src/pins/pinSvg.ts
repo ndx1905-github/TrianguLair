@@ -24,9 +24,11 @@ const CLIP_ID ='tl-pin-clip'; // Same shape for every pin: duplicate ids are har
 
 /**
  * My status on the pin (spec "Simple and detailed form"): "Not tested yet" (a "?") or "Favourite"
- * (a heart), in one bubble at the top right of the head, about 40 % of its width. White with a dark
- * ring and a dark mark in the light theme, inverted in the dark one: it reads on every tag colour
- * and on both maps. The two states exclude each other; if both are set (old data), the heart.
+ * (a heart), in one bubble at the top right of the head, about 40 % of its width. "?" (and the
+ * closure "×"): white with a dark ring and a dark mark in the light theme, inverted in the dark
+ * one. The heart: always a red heart in a white bubble with a thin dark ring, the same in both
+ * themes (FAVORITE_BUBBLE); "⚠": always a yellow bubble (WARNING_BUBBLE). They read on every tag
+ * colour and on both maps. The two states exclude each other; if both are set (old data), the heart.
  * With a closure bubble (top right), the status bubble moves to the top left.
  *
  * Closure, in the same bubble style at the top right: "×" for a place temporarily closed; a
@@ -44,15 +46,24 @@ export function statusBadgeColors(dark: boolean): { fill: string; ring: string; 
   return dark ? { fill: ICON_HALO, ring: '#FFFFFF', mark: '#FFFFFF' } : { fill: '#FFFFFF', ring: ICON_HALO, mark: ICON_HALO };
 }
 
+/** The favourite bubble: a red heart on white, thin dark ring, the same in the light and dark themes. */
+export const FAVORITE_BUBBLE = { fill: '#FFFFFF', ring: ICON_HALO, mark: '#E24B4A', ringWidth: 1 } as const;
+/**
+ * The "⚠ Read before going" bubble: yellow with a white ring, a dark filled triangle and the "!"
+ * cut out in the yellow, the same in the light and dark themes.
+ */
+export const WARNING_BUBBLE = { fill: '#FAC775', ring: '#FFFFFF', mark: ICON_HALO } as const;
+
 /** The bubble's marks, in a 15 x 15 box centred on (7.5, 7.5). */
 function statusMarks(badge: StatusBadge, dark: boolean): string {
-  const c = statusBadgeColors(dark);
+  const c = badge === 'favorite' ? FAVORITE_BUBBLE : statusBadgeColors(dark);
+  const ringWidth = badge === 'favorite' ? FAVORITE_BUBBLE.ringWidth : 1.5;
   const mark =
     badge === 'favorite'
       ? `<path d="M7.5 11.1C5.3 9.6 4.1 8.4 4.1 6.9A1.85 1.85 0 0 1 7.5 5.75A1.85 1.85 0 0 1 10.9 6.9C10.9 8.4 9.7 9.6 7.5 11.1Z" fill="${c.mark}"/>`
       : `<path d="M5.4 5.6A2.15 2.15 0 1 1 8.5 7.5C7.8 7.9 7.5 8.3 7.5 9" fill="none" stroke="${c.mark}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>` +
         `<circle cx="7.5" cy="11" r="1" fill="${c.mark}"/>`;
-  return `<g class="tl-status tl-${badge === 'favorite' ? 'favorite' : 'not-tested'}"><circle cx="7.5" cy="7.5" r="${STATUS_BADGE.r}" fill="${c.fill}" stroke="${c.ring}" stroke-width="1.5"/>${mark}</g>`;
+  return `<g class="tl-status tl-${badge === 'favorite' ? 'favorite' : 'not-tested'}"><circle cx="7.5" cy="7.5" r="${STATUS_BADGE.r}" fill="${c.fill}" stroke="${c.ring}" stroke-width="${ringWidth}"/>${mark}</g>`;
 }
 
 export type ClosureBadge = 'temporary' | 'maybe';
@@ -96,9 +107,9 @@ function closureMarks(badge: ClosureBadge, dark: boolean): string {
   );
 }
 
-/** "⚠": a filled triangle in the mark colour (rounded joins) with the "!" cut out in the fill colour. */
-function warningMarks(dark: boolean): string {
-  const c = statusBadgeColors(dark);
+/** "⚠": a dark filled triangle (rounded joins) with the "!" cut out in the yellow, on yellow (both themes). */
+function warningMarks(): string {
+  const c = WARNING_BUBBLE;
   return (
     `<g class="tl-warning"><circle cx="7.5" cy="7.5" r="${WARNING_BUBBLE_R}" fill="${c.fill}" stroke="${c.ring}" stroke-width="1.5"/>` +
     `<path d="M7.5 3.3L11.5 10.6H3.5Z" fill="${c.mark}" stroke="${c.mark}" stroke-width="1.3" stroke-linejoin="round"/>` +
@@ -109,7 +120,7 @@ function warningMarks(dark: boolean): string {
 
 function bubbleMarks(b: PinBubble, dark: boolean): string {
   if (b === 'temporary' || b === 'maybe') return closureMarks(b, dark);
-  if (b === 'warning') return warningMarks(dark);
+  if (b === 'warning') return warningMarks();
   return statusMarks(b, dark);
 }
 
