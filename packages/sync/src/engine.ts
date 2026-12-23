@@ -28,7 +28,7 @@ import { saveIdFor, type DataStore } from '@triangulair/data';
 import { HttpsReadOnlyAdapter, fetchHighestIndex, type StorageAdapter } from '@triangulair/storage';
 import { ContactBook, type Contact, type PersonalLinkInfo, type SharePolicy } from './contacts.ts';
 import { clearInbox, dropSuggestion, readSuggestions, storeSuggestion, type ReceivedSuggestion } from './inbox.ts';
-import { dropGuestFiles, readGuestInbox, storeGuestMessage, type GuestMessage, type GuestPending } from './community/guest.ts';
+import { dropGuestFiles, readGuestInbox, storeGuestMessage, type GuestJoin, type GuestMessage, type GuestPending } from './community/guest.ts';
 import { SuggestionError, type Suggestion } from './personal-links.ts';
 import type { DeviceEntry, EntrySigner, TrustContext } from './devices.ts';
 import { DeviceRevokedError, classifyError, tagStage, type SyncProblem } from './errors.ts';
@@ -361,17 +361,19 @@ export class SyncEngine {
    * Suggestions without an account waiting in my guest inboxes (community/guest.ts), per map where
    * I am the creator or a moderator. Files of suggestions another moderator already processed go.
    */
-  async readGuestSuggestions(mapId?: string): Promise<{ map: string; pending: GuestPending[] }[]> {
+  async readGuestSuggestions(mapId?: string): Promise<{ map: string; pending: GuestPending[]; joins: GuestJoin[] }[]> {
     const storage = this.o.storage;
     if (!storage) return [];
-    const out: { map: string; pending: GuestPending[] }[] = [];
+    const out: { map: string; pending: GuestPending[]; joins: GuestJoin[] }[] = [];
     for (const l of this.communities.locals()) {
       if (!l.guest || (mapId !== undefined && l.id !== mapId)) continue;
       const s = this.communities.view(l.id);
       const role = this.communities.roleIn(s, l);
       if (role !== 'creator' && role !== 'moderator') continue;
       const done = new Set([...s.guests.done, ...l.guestDone.map((d) => d.sid)]);
-      out.push({ map: l.id, pending: await readGuestInbox(storage, l.guest, l.uuid, done) });
+      // Join requests of visitors who made an account in their browser (guest.ts `op: "join"`).
+      const joins: GuestJoin[] = [];
+      out.push({ map: l.id, pending: await readGuestInbox(storage, l.guest, l.uuid, done, joins), joins });
     }
     return out;
   }

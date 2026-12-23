@@ -14,6 +14,7 @@ import { I18nProvider } from '../i18n';
 import { IdentityProvider } from '../identity/IdentityProvider';
 import { LockProvider } from '../identity/LockGate';
 import { HostedAutoStorage } from '../hosted/HostedStorage';
+import { GuestCarryOver } from '../community/GuestCarryOver';
 import { NextcloudAutoStorage } from '../nextcloud/NextcloudStorage';
 import { NcKeysAgent } from '../ncKeys/NcKeys';
 import { NcKeysGate } from '../ncKeys/NcKeysGate';
@@ -129,6 +130,7 @@ export default function RootLayout() {
                     {NEXTCLOUD_BUILD && <NextcloudAutoStorage />}
                     {NEXTCLOUD_BUILD && <NcKeysAgent />}
                     <HostedAutoStorage />
+                    <GuestCarryOver />
                   </LockProvider>
                 </ContactsProvider>
               </AppStateProvider>

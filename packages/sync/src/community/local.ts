@@ -22,6 +22,11 @@
  *                            are published in my feed
  *   goff                     true: the creator turned suggestions without an account off
  *   gd:<sid>                 a suggestion without an account I processed (accepted or refused; ISO)
+ *   cl:<claim key>           my claim of a suggestion I sent without an account and that was
+ *                            accepted (its signature, guest.ts claims); published in my feed
+ *   pa:<ticket hash>         an admission ticket I gave with an accepted account request (JSON
+ *                            {at, name}): the join request that carries the ticket is admitted at
+ *                            once (creator or moderator); dropped once used or after 30 days
  *
  * The keys of my operations and decisions are never rewritten (lifting a rule or an exclusion
  * rewrites that one record with `lifted`), so two devices of mine never lose each other's work.
@@ -30,7 +35,7 @@ import { formatKey, fromB64Url, toB64Url, type KeyPair } from '@triangulair/cryp
 import type { CommunityEntry, CommunityValue } from '@triangulair/data';
 import { checkDrop, type DropTarget } from '../personal-links.ts';
 import { guestKeyPair } from './guest.ts';
-import { MAX_GUEST_DONE, checkGeometry, type AdminDoc, type CommunityFeed, type CommunityOp, type Exclusion, type MemberRef, type RevertRule } from './feed.ts';
+import { MAX_GUEST_CLAIMS, MAX_GUEST_DONE, checkGeometry, type AdminDoc, type CommunityFeed, type CommunityOp, type Exclusion, type MemberRef, type RevertRule } from './feed.ts';
 import { mapKeyPair } from './link.ts';
 
 export interface LocalCommunity {
@@ -56,6 +61,10 @@ export interface LocalCommunity {
   guestsOff: boolean;
   /** Processed suggestions without an account (sid, when), oldest first. */
   guestDone: { sid: string; at: string }[];
+  /** My claims of accepted suggestions (guest.ts), by claim key. */
+  claims: { k: string; s: string }[];
+  /** Admission tickets I gave (their hash), with when and to whom (the account request's pseudonym). */
+  tickets: { h: string; at: string; name: string }[];
 }
 
 function guestOf(v: CommunityValue | undefined): LocalCommunity['guest'] {
@@ -102,7 +111,18 @@ export function readLocal(id: string, e: CommunityEntry): LocalCommunity | null 
   const reverts: RevertRule[] = [];
   const moderators: MemberRef[] = [];
   const guestDone: { sid: string; at: string }[] = [];
+  const claims: { k: string; s: string }[] = [];
+  const tickets: { h: string; at: string; name: string }[] = [];
   for (const [k, v] of Object.entries(e)) {
+    if (k.startsWith('cl:')) {
+      if (typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(k.slice(3)) && /^[A-Za-z0-9_-]{86}$/.test(v)) claims.push({ k: k.slice(3), s: v });
+      continue;
+    }
+    if (k.startsWith('pa:')) {
+      const o = json(v);
+      if (o && str(o.at) && /^[A-Za-z0-9_-]{22}$/.test(k.slice(3))) tickets.push({ h: k.slice(3), at: o.at, name: typeof o.name === 'string' ? o.name : '' });
+      continue;
+    }
     if (k.startsWith('gd:')) {
       if (typeof v === 'string' && /^[A-Za-z0-9_-]{16,32}$/.test(k.slice(3))) guestDone.push({ sid: k.slice(3), at: v });
       continue;
@@ -149,6 +169,8 @@ export function readLocal(id: string, e: CommunityEntry): LocalCommunity | null 
     guest: guestOf(e.guest),
     guestsOff: e.goff === true,
     guestDone: guestDone.sort((a, b) => byDate(a, b) || (a.sid < b.sid ? -1 : 1)),
+    claims: claims.sort((a, b) => (a.k < b.k ? -1 : 1)).slice(0, MAX_GUEST_CLAIMS),
+    tickets,
   };
 }
 
@@ -186,6 +208,7 @@ export function localFeed(l: LocalCommunity, me: string): CommunityFeed {
     const done = l.guestDone.slice(-MAX_GUEST_DONE).map((d) => d.sid);
     member.guest = { inbox: formatKey('x25519', guestKeyPair(l.guest.secret).publicKey), ...(l.guest.drop && { drop: l.guest.drop }), ...(done.length && { done }) };
   }
+  if (l.claims.length && l.pseudo !== null) member.claims = l.claims;
   const feed: CommunityFeed = { map: l.uuid, creator: l.creator, member, ops: l.ops };
   const creator = l.creator === me;
   if (creator || l.admitted.length || l.excluded.length || l.reverts.length) {

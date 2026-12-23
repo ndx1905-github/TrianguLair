@@ -109,11 +109,11 @@ export async function requestsOpen(api: string, f?: FetchLike): Promise<string |
 
 export type RequestProblem = 'closed' | 'full' | 'tooMany' | 'invalid' | 'failed';
 
-export async function sendAccountRequest(api: string, key: string, pseudo: string, message: string, opts: { fetch?: FetchLike; kv?: KV; now?: number } = {}): Promise<{ ok: true; kept: KeptRequest } | { ok: false; problem: RequestProblem }> {
+export async function sendAccountRequest(api: string, key: string, pseudo: string, message: string, opts: { fetch?: FetchLike; kv?: KV; now?: number; map?: string } = {}): Promise<{ ok: true; kept: KeptRequest } | { ok: false; problem: RequestProblem }> {
   const eph = newRequestKeys();
   let sealed: string;
   try {
-    sealed = sealAccountRequest({ v: 1, pseudo, ...(message.trim() && { message }), eph: eph.public, at: new Date(opts.now ?? Date.now()).toISOString().slice(0, 10) }, key);
+    sealed = sealAccountRequest({ v: 1, pseudo, ...(message.trim() && { message }), eph: eph.public, at: new Date(opts.now ?? Date.now()).toISOString().slice(0, 10), ...(opts.map && { map: opts.map }) }, key);
   } catch (e) {
     if (e instanceof AccountRequestError) return { ok: false, problem: 'invalid' };
     throw e;
@@ -138,7 +138,7 @@ export async function sendAccountRequest(api: string, key: string, pseudo: strin
   return { ok: true, kept };
 }
 
-export type PollResult = { kind: 'pending' } | { kind: 'refused' } | { kind: 'gone' } | { kind: 'invited'; token: string } | { kind: 'failed' };
+export type PollResult = { kind: 'pending' } | { kind: 'refused' } | { kind: 'gone' } | { kind: 'invited'; token: string; map?: string; adm?: string } | { kind: 'failed' };
 
 export async function pollAccountRequest(api: string, k: KeptRequest, f?: FetchLike): Promise<PollResult> {
   let r;
@@ -152,7 +152,7 @@ export async function pollAccountRequest(api: string, k: KeptRequest, f?: FetchL
   if (r.json['status'] === 'refused') return { kind: 'refused' };
   if (r.json['status'] === 'answered' && typeof r.json['answer'] === 'string') {
     try {
-      return { kind: 'invited', token: openAccountAnswer(r.json['answer'], k.eph) };
+      return { kind: 'invited', ...openAccountAnswer(r.json['answer'], k.eph) };
     } catch {
       return { kind: 'failed' };
     }
@@ -234,12 +234,17 @@ export async function registerRequestsKey(api: string, requestToken: string, f?:
   return k.secret;
 }
 
-/** Accepts: a single-use hosted invitation, its token sealed to the visitor's ephemeral key. */
-export async function acceptAccountRequest(api: string, requestToken: string, req: OpenedRequest & { request: AccountRequest }, f?: FetchLike): Promise<void> {
+/**
+ * Accepts: a single-use hosted invitation, its token sealed to the visitor's ephemeral key. With
+ * `admitTicket` (the request came from a community map I moderate, "also as contributor" checked:
+ * my app made the ticket, @triangulair/sync service.ts `issueTicket`), the answer carries it too.
+ */
+export async function acceptAccountRequest(api: string, requestToken: string, req: OpenedRequest & { request: AccountRequest }, f?: FetchLike, admitTicket?: string): Promise<void> {
   const invite = await createInvite(api, requestToken, req.request.pseudo, 7, f);
   const token = joinTokenOf(new URL(invite.url).hash);
   if (!token) throw new Error('failed');
-  const r = await call(api, `/hosting/requests/${encodeURIComponent(req.id)}/answer`, admin(requestToken, 'POST', { answer: sealAccountAnswer(token, req.request.eph) }), f);
+  const admit = admitTicket && req.request.map ? { map: req.request.map, adm: admitTicket } : undefined;
+  const r = await call(api, `/hosting/requests/${encodeURIComponent(req.id)}/answer`, admin(requestToken, 'POST', { answer: sealAccountAnswer(token, req.request.eph, admit) }), f);
   if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
 }
 

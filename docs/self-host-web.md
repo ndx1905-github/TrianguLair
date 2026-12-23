@@ -28,6 +28,9 @@ Contents:
 9. [Troubleshooting](#9-troubleshooting)
 10. [Building it yourself](#10-building-it-yourself)
 
+And for someone who has a space hosted on another person's Nextcloud: [Move your data from a hosted
+space](#move-your-data-from-a-hosted-space).
+
 ## What you need to know first
 
 - **HTTPS is required.** Browsers only run the part that makes the app work offline (the
@@ -609,3 +612,23 @@ older than 30 days expire, and an access token in an address (`access-token`, `a
 part of a cache key. It never stores what
 the app fetches from storages, OpenStreetMap services, photos or a custom map style's host, and never
 answers for addresses outside the app's folder.
+
+## Move your data from a hosted space
+
+A space hosted on someone else's Nextcloud ("Invite someone on my server", or an account request
+accepted by its administrator) only holds **encrypted files**: the administrator sees their size,
+never what is in them. Your keys are on your device and in your recovery kit. You can leave at any
+time, with everything, to a storage of your own:
+
+1. Get a storage of your own: a Nextcloud (yours, or an account at a provider), another WebDAV
+   server or an S3 bucket. If you want the web app on your own server too, follow this guide from
+   the start (the web app and the storage are independent: any TrianguLair app opens your data).
+2. In TrianguLair: **Settings › Storage › Change storage**, connect the new storage and run its test.
+3. The app then copies every encrypted file there, checks each copy, certifies the new address with
+   your master key (your recovery kit: have it at hand), switches to it, and leaves a signed
+   forwarding note at the old address so that friends follow you. Your friends, lists and community
+   maps carry on; open invitations are cancelled (send new ones).
+
+Photos of a hosted space were never on the server (they stay on your device), so there is nothing
+to move for them. Once the move is done, you can ask the administrator to remove the old space.
+

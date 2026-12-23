@@ -2,7 +2,7 @@
 /** Community maps: the pure parts (feed format, links, merge with attribution, moderation, duplicates). */
 import { describe, expect, it, beforeAll } from 'vitest';
 import { formatKey, generateRecoveryPhrase, identityFromPhrase, ready } from '@triangulair/crypto';
-import { feedBody, parseFeed, type CommunityFeed, type CommunityOp } from '../src/community/feed.ts';
+import { COMMUNITY_MINOR, feedBody, parseFeed, type CommunityFeed, type CommunityOp } from '../src/community/feed.ts';
 import {
   checkJoinProof,
   communityIdOf,
@@ -63,7 +63,7 @@ describe('community feed format', () => {
     expect(() => parseFeed(new TextEncoder().encode(text.replace('[4.83,45.76]', '[400,45.76]')))).toThrow(/geometry/);
     expect(() => parseFeed(new TextEncoder().encode(text.replace(P1, 'osm:node/1')))).toThrow(/local place id/);
     // A newer minor: unknown fields and operations are ignored.
-    const newer = text.replace('"version":1,"minor":1}', '"version":1,"minor":3}').replace('"ops":[', '"future":true,"ops":[{"id":"zzzzzzzzzz","at":"2026-11-01T00:00:00.000Z","t":"photo","p":"local:p1aaaaaaaa"},');
+    const newer = text.replace(`"version":1,"minor":${COMMUNITY_MINOR}}`, `"version":1,"minor":${COMMUNITY_MINOR + 1}}`).replace('"ops":[', '"future":true,"ops":[{"id":"zzzzzzzzzz","at":"2026-11-01T00:00:00.000Z","t":"photo","p":"local:p1aaaaaaaa"},');
     expect(parseFeed(new TextEncoder().encode(newer)).ops).toHaveLength(4);
   });
 

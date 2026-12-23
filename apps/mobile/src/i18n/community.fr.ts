@@ -219,4 +219,9 @@ export const communityFr: Messages = {
   'community.guest.accepted': 'Acceptée : elle est dans la carte.',
   'community.guest.refused': 'Refusée et supprimée.',
   'community.guest.merged': '« {name} » était déjà dans la carte : le commentaire y est ajouté.',
+  'community.guest.join': '« {name} » a créé un compte et demande à contribuer',
+  'community.guest.joinAdmit': 'Accepter comme contributeur',
+  'community.guest.joinIgnore': 'Ignorer',
+  'community.guest.joinAdmitted': '« {name} » contribue désormais.',
+  'community.screen.claimed': '{entry} (vous, avant votre compte)',
 };

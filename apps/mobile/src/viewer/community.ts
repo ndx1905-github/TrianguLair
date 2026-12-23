@@ -68,7 +68,7 @@ export function guestPublished(s: CommunityState): GuestPublished[] {
   for (const [p, entries] of s.history) {
     const pl = s.places.get(p);
     if (!pl) continue;
-    for (const e of entries) if (e.guest && !e.ignored && (e.action === 'add' || e.action === 'review')) out.push({ kind: e.action, p, name: e.name, lat: pl.lat, lon: pl.lon });
+    for (const e of entries) if (e.guest && !e.ignored && (e.action === 'add' || e.action === 'review')) out.push({ kind: e.action, p, name: e.g ?? e.name, lat: pl.lat, lon: pl.lon });
   }
   return out;
 }
@@ -88,7 +88,7 @@ export function communityAsFile(id: string, s: CommunityState): ViewerFile {
       list: id,
     },
     // Comments only: no ratings on these pages (0.9.0-beta.49).
-    triangulair: { reviews: [...pl.reviews].filter((r) => r.comment).sort((a, b) => (a.at > b.at ? -1 : 1)).map((r) => ({ name: r.name, comment: r.comment, ...(r.lang && { lang: r.lang }), ...(r.guest && { guest: true }), at: r.at })) },
+    triangulair: { reviews: [...pl.reviews].filter((r) => r.comment).sort((a, b) => (a.at > b.at ? -1 : 1)).map((r) => ({ name: r.name, comment: r.comment, ...(r.lang && { lang: r.lang }), ...(r.guest && !r.claimedBy && { guest: true }), at: r.at })) },
   }));
   const doc = { type: 'FeatureCollection', triangulair: { kind: 'public-lists', lists: [{ id, name: s.name }] }, features };
   return parseViewerFile(JSON.stringify(doc));
@@ -112,7 +112,7 @@ export async function loadCommunity(mapFragment: string, opts: { fetch?: FetchLi
       places: [...r.state.places.values()].map((pl) => ({ p: pl.p, name: pl.name })).sort((a, b) => a.name.localeCompare(b.name)),
       published: guestPublished(r.state),
       location: r.link.location,
-      recent: r.recent.map((e) => ({ place: e.place, name: e.name, action: e.action, ...(e.guest && { guest: true }), ...(e.detail && e.action !== 'review' && { detail: e.detail }), at: e.at })),
+      recent: r.recent.map((e) => ({ place: e.place, name: e.name, action: e.action, ...(e.guest && !e.claimedBy && { guest: true }), ...(e.detail && e.action !== 'review' && { detail: e.detail }), at: e.at })),
     };
   } catch (e) {
     if (e instanceof CommunityError) return e.code === 'gone' ? { kind: 'gone' } : { kind: 'badLink' };

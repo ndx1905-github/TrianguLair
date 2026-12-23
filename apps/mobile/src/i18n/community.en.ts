@@ -219,4 +219,9 @@ export const communityEn: Messages = {
   'community.guest.accepted': 'Accepted: it is in the map.',
   'community.guest.refused': 'Refused and deleted.',
   'community.guest.merged': '“{name}” was already in the map: the comment is added to it.',
+  'community.guest.join': '“{name}” made an account and asks to contribute',
+  'community.guest.joinAdmit': 'Admit as contributor',
+  'community.guest.joinIgnore': 'Ignore',
+  'community.guest.joinAdmitted': '“{name}” is now a contributor.',
+  'community.screen.claimed': '{entry} (you, before your account)',
 };

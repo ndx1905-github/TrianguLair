@@ -45,7 +45,7 @@ import type { KeptSuggestion } from '../viewer/guest';
 import type { Suggestion } from '@triangulair/sync';
 import type { LatLon, MapPin } from '../components/map/types';
 import type { BasePoi } from '../places/basePoi';
-import { AccountChoice, PendingRequest, useAccountRequests } from '../viewer/AccountRequest';
+import { AccountChoice, GuestAccountContext, KeepPrompt, PendingRequest, useAccountRequests } from '../viewer/AccountRequest';
 import { keptRequest } from '../hosted/requests';
 import { communityOfPageFragment, isCommunityPageFragment, loadCommunity, publicAuthor, type CommunityLoad } from '../viewer/community';
 import { CONTRIBUTE_FLAG } from '../community/contributeFlag';
@@ -204,7 +204,7 @@ const GUEST_PIN = 'guest:';
 function CommunityMap({ load, fragment, list }: { load: Extract<CommunityLoad, { kind: 'ok' }>; fragment: string; list: ViewerList | null }) {
   const c = useUiColors();
   const { t, locale } = useI18n();
-  const target = useMemo<GuestTarget>(() => ({ mapId: load.id, uuid: load.uuid, guests: load.guests, published: load.published }), [load]);
+  const target = useMemo<GuestTarget>(() => ({ mapId: load.id, uuid: load.uuid, guests: load.guests, published: load.published, link: fragment }), [load, fragment]);
   const guest = useGuest(target);
   const [recentOpen, setRecentOpen] = useState(false);
   // "Add a place here": a new one at a spot, or one of this browser's to change.
@@ -242,7 +242,10 @@ function CommunityMap({ load, fragment, list }: { load: Extract<CommunityLoad, {
         setAdding({ at });
       }
     : undefined;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const account = useMemo(() => ({ mapId: load.id, onInstall: contribute }), [load.id, fragment]);
   return (
+    <GuestAccountContext.Provider value={account}>
     <View style={styles.root}>
       <Lists
         file={load.file}
@@ -289,11 +292,13 @@ function CommunityMap({ load, fragment, list }: { load: Extract<CommunityLoad, {
               </ScrollView>
             )}
             {sent && <Banner testID="guest-sent">{t('viewer.guest.sentPending')}</Banner>}
+            {sent && <KeepPrompt />}
             <RefusedNotice guest={guest} />
           </View>
         }
       />
     </View>
+    </GuestAccountContext.Provider>
   );
 }
 

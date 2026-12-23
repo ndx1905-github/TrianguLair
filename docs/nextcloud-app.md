@@ -338,6 +338,20 @@ or "Ask for an account on this server" (lib/Service/AccountRequestService.php, s
   ephemeral key), `DELETE api/v1/hosting/requests/{id}` (refused: the sealed content is deleted).
 - Rows are deleted after 14 days, and with the app (uninstall step). Same origin only (the page is
   served by this server): no CORS headers.
+- **From a community map** (0.9.0-beta.54): after sending a suggestion on a community map's public
+  page (and on a suggestion waiting), the page offers "Create an account to keep your contributions
+  and make your own lists", which opens the request form with the pseudonym filled in. The request
+  names the map, inside the sealed bytes (the server does not see it). When the administrator is
+  that map's creator or a moderator, the request's card has "Also accept as contributor of the map
+  {name}", checked by default: the sealed answer then also carries an admission ticket (random; the
+  administrator's app keeps only its hash, in their document), and the new account's join request,
+  sent to the administrator's guest inbox with the ticket, is admitted without a second question.
+  The server stores nothing new and no route changed (the answer stays under 700 characters).
+- The request form and the invitation screen say: "Your data is not readable by the administrator:
+  it is end-to-end encrypted. You can host TrianguLair yourself at any time and move your data
+  there", with "How to do it" linking to docs/self-host-web.md ("Move your data from a hosted
+  space": Settings › Storage › Change storage copies the encrypted files, certifies the new address
+  and leaves a signed forwarding note).
 
 ## Keys kept in Nextcloud
 

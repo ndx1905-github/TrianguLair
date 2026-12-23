@@ -88,6 +88,7 @@ import {
   type TranslateShare,
   newGuestInbox,
   communityReady,
+  type GuestJoin,
   type GuestPending,
 } from '@triangulair/sync';
 import { MB, cacheCapMb } from '../photos/model';
@@ -866,6 +867,8 @@ export class SyncController implements StorageMoveHooks {
   private afterPass(engine: SyncEngine, report: SyncReport, firstRead: ReadonlySet<string>): void {
     this.lastPassAt = this.now();
     if (!report.wiped && engine.own && engine.personalLinks().length) void this.refreshSuggestions().catch(() => undefined);
+    // Admission tickets given with accepted account requests: their join requests are admitted without waiting for a screen.
+    if (!report.wiped && engine.own) for (const m of safe(() => engine.communities.ticketMaps(), [])) void this.refreshGuestSuggestions(m).catch(() => undefined);
     if (report.wiped) {
       this.wiped = true;
       this.d.onChange();
@@ -1372,6 +1375,7 @@ export class SyncController implements StorageMoveHooks {
   // ------------------------------------------------------------------ community maps: suggestions without an account
 
   private guestPending = new Map<string, GuestPending[]>();
+  private guestJoins = new Map<string, GuestJoin[]>();
 
   /**
    * My guest inbox of a map, when I am its creator or a moderator and none exists yet: a new key
@@ -1400,21 +1404,63 @@ export class SyncController implements StorageMoveHooks {
     return this.guestPending.get(mapId) ?? [];
   }
 
+  /** Join requests of visitors who made an account (sent to my guest inbox), not admitted by a ticket. */
+  pendingGuestJoins(mapId: string): GuestJoin[] {
+    return this.guestJoins.get(mapId) ?? [];
+  }
+
   async refreshGuestSuggestions(mapId: string): Promise<GuestPending[]> {
     await ready();
     await communityReady();
     const engine = await this.engineReady();
     const r = await engine.readGuestSuggestions(mapId);
-    this.guestPending.set(mapId, r.find((x) => x.map === mapId)?.pending ?? []);
+    const mine = r.find((x) => x.map === mapId);
+    this.guestPending.set(mapId, mine?.pending ?? []);
+    // Join requests: one with an admission ticket I gave is admitted now; one of someone already
+    // admitted goes; the others wait for "Admit" (GuestSuggestions.tsx).
+    const waiting: GuestJoin[] = [];
+    let admitted = false;
+    for (const j of mine?.joins ?? []) {
+      const svc = engine.communities;
+      let handled = false;
+      try {
+        if (j.adm && svc.hasTicket(mapId, j.adm)) {
+          await this.exclusive(() => svc.admitWithTicket(mapId, j.fragment, j.adm!));
+          this.d.onData();
+          admitted = true;
+          handled = true;
+        } else {
+          const req = svc.parse(j.fragment);
+          handled = req.kind !== 'join' || svc.view(mapId).members.some((m) => m.key === req.member && m.role !== 'pending');
+        }
+      } catch (e) {
+        // A request made with an old link, an index that is not theirs…: dropped.
+        console.warn('Join request not admitted', e);
+        handled = true;
+      }
+      if (handled) await engine.dropGuestSuggestion(mapId, j.files).catch(() => undefined);
+      else waiting.push(j);
+    }
+    this.guestJoins.set(mapId, waiting);
+    if (admitted) await this.publishNow().catch(() => undefined);
     this.d.onChange();
     return this.pendingGuestSuggestions(mapId);
+  }
+
+  /** Admits (or ignores) a join request received in my guest inbox; its file goes. */
+  async processGuestJoin(mapId: string, j: GuestJoin, admit: boolean): Promise<void> {
+    const engine = await this.engineReady();
+    if (admit) await this.acceptCommunityJoin(j.fragment);
+    await engine.dropGuestSuggestion(mapId, j.files).catch(() => undefined);
+    this.guestJoins.set(mapId, this.pendingGuestJoins(mapId).filter((x) => x.sid !== j.sid));
+    this.d.onChange();
   }
 
   /** Accepts (possibly edited) or refuses a suggestion without an account; its files go from my inbox. */
   async processGuestSuggestion(mapId: string, g: GuestPending, accept: Suggestion | null): Promise<{ p: string; merged: boolean } | null> {
     const engine = await this.engineReady();
     const out = this.communityEdit((svc) => {
-      if (accept) return svc.acceptGuest(mapId, g.sid, accept);
+      if (accept) return svc.acceptGuest(mapId, g.sid, accept, g.tok);
       svc.guestDone(mapId, g.sid);
       return null;
     });

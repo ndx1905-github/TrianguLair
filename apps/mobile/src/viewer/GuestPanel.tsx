@@ -21,12 +21,15 @@ import { linkOrigin } from '../links/origin';
 import { Field } from '../storage/components';
 import { changeGuestSuggestion, keptSuggestions, reconcileKept, rememberedPseudo, sendGuestSuggestion, type GuestPublished, type GuestSendResult, type KeptSuggestion } from './guest';
 import { LinkifiedText } from '../components/LinkifiedText';
+import { KeepPrompt } from './AccountRequest';
 
 export interface GuestTarget {
   mapId: string;
   uuid: string;
   guests: GuestInboxes;
   published: GuestPublished[];
+  /** The map link fragment (remembered with the suggestions: an account made here later takes them over). */
+  link?: string;
 }
 
 export interface Guest {
@@ -64,7 +67,7 @@ export function useGuest(target: GuestTarget): Guest {
     refused,
     dismissRefused: () => setRefused([]),
     send: (s, sid) =>
-      (sid ? changeGuestSuggestion(target.mapId, target.uuid, target.guests, sid, s, linkOrigin()) : sendGuestSuggestion(target.mapId, target.uuid, target.guests, s, linkOrigin())).then(after),
+      (sid ? changeGuestSuggestion(target.mapId, target.uuid, target.guests, sid, s, linkOrigin()) : sendGuestSuggestion(target.mapId, target.uuid, target.guests, s, linkOrigin(), { ...(target.link && { mapFragment: target.link }) })).then(after),
     withdraw: (sid) => changeGuestSuggestion(target.mapId, target.uuid, target.guests, sid, null, linkOrigin()).then(after),
   };
 }
@@ -215,6 +218,7 @@ function PendingActions({ guest, k, onEdit }: { guest: Guest; k: KeptSuggestion;
         <Button kind="secondary" label={t('viewer.guest.edit')} disabled={busy} onPress={onEdit} testID="guest-pending-edit" />
         <Button kind="secondary" label={t('viewer.guest.withdraw')} disabled={busy} onPress={() => void withdraw()} testID="guest-pending-withdraw" />
       </View>
+      <KeepPrompt />
     </View>
   );
 }
