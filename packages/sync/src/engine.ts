@@ -28,8 +28,8 @@ import { saveIdFor, type DataStore } from '@triangulair/data';
 import { HttpsReadOnlyAdapter, fetchHighestIndex, type StorageAdapter } from '@triangulair/storage';
 import { ContactBook, type Contact, type PersonalLinkInfo, type SharePolicy } from './contacts.ts';
 import { clearInbox, dropSuggestion, readSuggestions, storeSuggestion, type ReceivedSuggestion } from './inbox.ts';
-import { dropGuestFiles, readGuestInbox, storeGuestMessage, type GuestJoin, type GuestMessage, type GuestPending } from './community/guest.ts';
-import { SuggestionError, type Suggestion } from './personal-links.ts';
+import { clearGuestInbox, dropGuestFiles, readGuestInbox, storeGuestMessage, type GuestJoin, type GuestMessage, type GuestPending } from './community/guest.ts';
+import { SuggestionError, type DropTarget, type Suggestion } from './personal-links.ts';
 import type { DeviceEntry, EntrySigner, TrustContext } from './devices.ts';
 import { DeviceRevokedError, classifyError, tagStage, type SyncProblem } from './errors.ts';
 import type { SyncLimits } from './limits.ts';
@@ -366,7 +366,7 @@ export class SyncEngine {
     if (!storage) return [];
     const out: { map: string; pending: GuestPending[]; joins: GuestJoin[] }[] = [];
     for (const l of this.communities.locals()) {
-      if (!l.guest || (mapId !== undefined && l.id !== mapId)) continue;
+      if (!l.guest || l.deleted || (mapId !== undefined && l.id !== mapId)) continue;
       const s = this.communities.view(l.id);
       const role = this.communities.roleIn(s, l);
       if (role !== 'creator' && role !== 'moderator') continue;
@@ -374,6 +374,29 @@ export class SyncEngine {
       // Join requests of visitors who made an account in their browser (guest.ts `op: "join"`).
       const joins: GuestJoin[] = [];
       out.push({ map: l.id, pending: await readGuestInbox(storage, l.guest, l.uuid, done, joins), joins });
+    }
+    return out;
+  }
+
+  /**
+   * Deleted community maps (mine, or one I moderated): their guest inbox leaves my storage (every
+   * pending suggestion's file), and `removeDrop` takes its drop away (the Nextcloud upload-only
+   * share, the S3 POST policy: app side). Retried at the next pass until it succeeds. Returns the
+   * maps cleaned.
+   */
+  async cleanDeletedMaps(removeDrop: (drop: DropTarget) => Promise<void>): Promise<string[]> {
+    const storage = this.o.storage;
+    if (!storage) return [];
+    const out: string[] = [];
+    for (const c of this.communities.deletedCleanups()) {
+      try {
+        await clearGuestInbox(storage, c.guest.id);
+        if (c.guest.drop) await removeDrop(c.guest.drop);
+        this.communities.cleanedUp(c.id);
+        out.push(c.id);
+      } catch {
+        // tried again at the next pass
+      }
     }
     return out;
   }
@@ -389,7 +412,7 @@ export class SyncEngine {
   async storeGuestSuggestion(sealed: Uint8Array): Promise<{ map: string; message: GuestMessage }> {
     if (!this.o.storage) throw new Error('suggestions: no storage of mine');
     for (const l of this.communities.locals()) {
-      if (!l.guest) continue;
+      if (!l.guest || l.deleted) continue;
       try {
         return { map: l.id, message: await storeGuestMessage(this.o.storage, l.guest, l.uuid, sealed, this.nowMs()) };
       } catch (e) {

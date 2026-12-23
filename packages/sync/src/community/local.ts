@@ -27,6 +27,10 @@
  *   pa:<ticket hash>         an admission ticket I gave with an accepted account request (JSON
  *                            {at, name}): the join request that carries the ticket is admitted at
  *                            once (creator or moderator); dropped once used or after 30 days
+ *   deleted                  the map was deleted by its creator (ISO): the entry is cut down to the
+ *                            map's identity (creator, uuid, loc, keys, name) and `guest` until my
+ *                            app removed that inbox from my storage. The creator's app keeps
+ *                            publishing a tombstone for it (feed.ts); nobody reads it any more
  *
  * The keys of my operations and decisions are never rewritten (lifting a rule or an exclusion
  * rewrites that one record with `lifted`), so two devices of mine never lose each other's work.
@@ -65,6 +69,8 @@ export interface LocalCommunity {
   claims: { k: string; s: string }[];
   /** Admission tickets I gave (their hash), with when and to whom (the account request's pseudonym). */
   tickets: { h: string; at: string; name: string }[];
+  /** The creator deleted the map (ISO), or null. */
+  deleted: string | null;
 }
 
 function guestOf(v: CommunityValue | undefined): LocalCommunity['guest'] {
@@ -171,6 +177,7 @@ export function readLocal(id: string, e: CommunityEntry): LocalCommunity | null 
     guestDone: guestDone.sort((a, b) => byDate(a, b) || (a.sid < b.sid ? -1 : 1)),
     claims: claims.sort((a, b) => (a.k < b.k ? -1 : 1)).slice(0, MAX_GUEST_CLAIMS),
     tickets,
+    deleted: str(e.deleted) ? e.deleted : null,
   };
 }
 
@@ -196,6 +203,7 @@ function validOp(o: Record<string, unknown>): boolean {
 
 /** Whether I publish a feed for this map: I created it, contribute, or made a decision there. */
 export function publishesFeed(l: LocalCommunity, me: string): boolean {
+  if (l.deleted) return false;
   return l.creator === me || l.pseudo !== null || l.ops.length > 0 || l.admitted.length > 0 || l.excluded.length > 0 || l.reverts.length > 0;
 }
 

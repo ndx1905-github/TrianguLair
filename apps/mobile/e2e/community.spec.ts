@@ -408,3 +408,65 @@ test('community map made like a list (Friends & lists › New list, chosen with 
   expect(anna.errors).toEqual([]);
   await anna.ctx.close();
 });
+
+test('community map deleted by its creator: gone for a follower, with a What\'s new item, and on its public page', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const DOOMED = 'Doomed tables';
+  const anna = await person(browser, 'Anna');
+  const ben = await person(browser, 'Ben');
+  const a = anna.page;
+  const b = ben.page;
+  await a.goto(autostart('/community'));
+  await a.getByTestId('community-new-name').fill(DOOMED);
+  await a.getByTestId('community-new-pseudo').fill('Anna');
+  await a.getByTestId('community-create').click();
+  await expect(a.getByTestId('community-map-qr')).toBeVisible({ timeout: 60_000 });
+  const link = (await a.getByTestId('community-map-link-link').textContent())!;
+  const mapPath = new URL(a.url()).pathname;
+
+  await b.goto(`${autostart('/c')}#${link.split('#')[1]!}`);
+  await b.getByTestId('community-show-preview').click();
+  await expect(b.getByTestId('community-preview-name')).toHaveText(DOOMED, { timeout: 30_000 });
+  await b.getByTestId('community-subscribe').click();
+  await expect(b.getByTestId('community-map-meta')).toContainText('You follow it', { timeout: 30_000 });
+  // Only the creator can delete it.
+  await expect(b.getByTestId('community-map-delete')).toHaveCount(0);
+
+  // Anna deletes it: one dialog, the map's name typed.
+  await a.goto(autostart(mapPath));
+  await a.getByTestId('community-map-delete').click();
+  const ask = a.getByTestId('community-map-delete-ask');
+  await expect(ask).toContainText(`Delete the map “${DOOMED}”? It will disappear for everyone. Places that people copied into their own places stay theirs.`);
+  await expect(a.getByTestId('community-map-delete-confirm')).toBeDisabled();
+  await a.getByTestId('community-map-delete-name').fill(DOOMED);
+  await a.getByTestId('community-map-delete-confirm').click();
+  await a.waitForURL(/\/community$/, { timeout: 60_000 });
+  await a.goto(autostart('/lists'));
+  await expect(a.getByTestId(`community-row-${DOOMED}`)).toHaveCount(0);
+  await syncNow(anna);
+
+  // Ben's next sync: the map leaves his app, What's new says so.
+  await syncNow(ben);
+  await b.goto(autostart('/lists'));
+  await expect(b.getByTestId(`community-row-${DOOMED}`)).toHaveCount(0, { timeout: 30_000 });
+  await b.goto(autostart('/whatsnew'));
+  await expect(b.getByTestId('whatsnew-item-mapDeleted')).toContainText(`The map “${DOOMED}” was deleted by its creator`, { timeout: 30_000 });
+
+  // Its public page: deleted, nothing to suggest.
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-US', timezoneId: 'Europe/Paris' });
+  const s = await ctx.newPage();
+  await preparePage(s);
+  await s.route(`${FRIENDS}/**`, async (route) => {
+    const r = await route.fetch({ url: route.request().url().replace(FRIENDS, dav!.url), headers: {} });
+    await route.fulfill({ response: r });
+  });
+  await s.goto(`/v#c.${link.split('#')[1]!}`);
+  await expect(s.getByTestId('viewer-community-deleted')).toHaveText('This map has been deleted.', { timeout: 60_000 });
+  await expect(s.getByTestId('viewer-map')).toHaveCount(0);
+  await expect(s.getByTestId('guest-add-here')).toHaveCount(0);
+  await ctx.close();
+  expect(anna.errors).toEqual([]);
+  expect(ben.errors).toEqual([]);
+  await anna.ctx.close();
+  await ben.ctx.close();
+});

@@ -21,7 +21,7 @@ import type { FriendReport, SyncStateStore } from '@triangulair/sync';
 
 import { ClosureEventLog } from '../closure/events';
 
-export type WhatsNewKind = 'added' | 'comment' | 'status' | 'photo' | 'followed' | 'key' | 'moved' | 'identity' | 'closure' | 'closureImport' | 'osmFound';
+export type WhatsNewKind = 'added' | 'comment' | 'status' | 'photo' | 'followed' | 'key' | 'moved' | 'identity' | 'closure' | 'closureImport' | 'osmFound' | 'mapDeleted';
 
 export interface WhatsNewEntry {
   id: string;
@@ -227,6 +227,15 @@ export class WhatsNewLog {
     }
     if (changed) this.kv.set(LOG_KEY, out);
     return changed;
+  }
+
+  /**
+   * A community map I followed was deleted by its creator (a verified tombstone): one informational
+   * entry, its owner the map and `name` its name; the map's earlier news go.
+   */
+  mapDeleted(id: string, name: string, now: number): void {
+    const e: WhatsNewEntry = { id: `${now.toString(36)}-${id}-mapDeleted`, owner: id, kind: 'mapDeleted', at: now, name };
+    this.kv.set(LOG_KEY, [e, ...this.friendEntries().filter((x) => x.owner !== id && !x.owner.startsWith(`${id}~`))].slice(0, MAX_ENTRIES));
   }
 
   /** Someone I no longer follow: their news go too. */

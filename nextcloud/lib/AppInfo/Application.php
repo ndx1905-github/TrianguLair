@@ -10,6 +10,7 @@ namespace OCA\TrianguLair\AppInfo;
 
 use OCA\TrianguLair\Listener\SabreListener;
 use OCA\TrianguLair\Listener\UserDeletedListener;
+use OCA\TrianguLair\Notification\Notifier;
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
@@ -35,6 +36,8 @@ class Application extends App implements IBootstrap {
 		$context->registerEventListener(SabrePluginEvent::class, SabreListener::class);
 		// "Keys kept in Nextcloud": a deleted account's key copy goes with it.
 		$context->registerEventListener(UserDeletedEvent::class, UserDeletedListener::class);
+		// « New content to moderate in TrianguLair » (lib/Service/ModerationNotifier.php).
+		$context->registerNotifierService(Notifier::class);
 	}
 
 	public function boot(IBootContext $context): void {

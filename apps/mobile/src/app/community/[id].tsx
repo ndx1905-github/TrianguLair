@@ -138,6 +138,9 @@ function CommunityMapScreen() {
   const [acceptText, setAcceptText] = useState('');
   const [acceptMsg, setAcceptMsg] = useState<string | null>(null);
   const [rename, setRename] = useState<string | null>(null);
+  const [deleteAsk, setDeleteAsk] = useState(false);
+  const [deleteName, setDeleteName] = useState('');
+  const [deleteFailed, setDeleteFailed] = useState(false);
 
   const state = useMemo(() => {
     try {
@@ -216,6 +219,20 @@ function CommunityMapScreen() {
     } catch {
       setFailed(true);
     } finally {
+      setBusy(false);
+    }
+  };
+  // "Delete the map" (creator only): the map's name typed, as for "Delete all my content".
+  const deleteOk = deleteName.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase();
+  const deleteMap = async () => {
+    if (!ctl || !deleteOk) return;
+    setBusy(true);
+    setDeleteFailed(false);
+    try {
+      await ctl.deleteCommunity(id);
+      router.replace('/community');
+    } catch {
+      setDeleteFailed(true);
       setBusy(false);
     }
   };
@@ -443,6 +460,35 @@ function CommunityMapScreen() {
             }}
             testID="community-map-rename-save"
           />
+        </Section>
+      )}
+
+      {role === 'creator' && (
+        <Section title={t('community.screen.delete')}>
+          {deleteAsk ? (
+            <Card testID="community-map-delete-ask">
+              <Strong>{t('community.screen.deleteAsk', { name })}</Strong>
+              <Field label={t('community.screen.deleteType')} value={deleteName} onChange={setDeleteName} placeholder={name} testID="community-map-delete-name" />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <Button kind="danger" label={t('community.screen.deleteConfirm')} disabled={busy || !deleteOk} onPress={() => void deleteMap()} testID="community-map-delete-confirm" />
+                <Button
+                  kind="secondary"
+                  label={t('community.screen.deleteCancel')}
+                  onPress={() => {
+                    setDeleteAsk(false);
+                    setDeleteName('');
+                  }}
+                  testID="community-map-delete-cancel"
+                />
+              </View>
+              {deleteFailed && <Banner tone="warning" testID="community-map-delete-failed">{t('community.screen.deleteFailed')}</Banner>}
+            </Card>
+          ) : (
+            <>
+              <Muted>{t('community.screen.deleteHelp')}</Muted>
+              <Button kind="danger" label={t('community.screen.delete')} onPress={() => setDeleteAsk(true)} testID="community-map-delete" />
+            </>
+          )}
         </Section>
       )}
 

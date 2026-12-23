@@ -216,6 +216,18 @@ class FolderService {
 		}
 	}
 
+	/** The share label of drops whose files are not for moderation (a device transfer; src/lists/drops.ts). */
+	public const QUIET_LABEL = 'triangulair-quiet';
+
+	/** Whether a drop's arrivals notify its owner (not for a device transfer's drop). */
+	public function dropNotifies(string $token): bool {
+		try {
+			return $this->shareManager->getShareByToken($token)->getLabel() !== self::QUIET_LABEL;
+		} catch (\Throwable) {
+			return false;
+		}
+	}
+
 	public function isDropShare(string $token): bool {
 		return $this->dropFolder($token) !== null;
 	}

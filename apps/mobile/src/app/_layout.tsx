@@ -17,6 +17,7 @@ import { HostedAutoStorage } from '../hosted/HostedStorage';
 import { GuestCarryOver } from '../community/GuestCarryOver';
 import { NextcloudAutoStorage } from '../nextcloud/NextcloudStorage';
 import { NcKeysAgent } from '../ncKeys/NcKeys';
+import { AppBadgeAgent } from '../notify/Notify';
 import { NcKeysGate } from '../ncKeys/NcKeysGate';
 import { PublicSession } from '../session/PublicSession';
 import { NEXTCLOUD_BUILD } from '../nextcloud/env';
@@ -129,6 +130,7 @@ export default function RootLayout() {
                     <TranslationAgent />
                     {NEXTCLOUD_BUILD && <NextcloudAutoStorage />}
                     {NEXTCLOUD_BUILD && <NcKeysAgent />}
+                    <AppBadgeAgent />
                     <HostedAutoStorage />
                     <GuestCarryOver />
                   </LockProvider>

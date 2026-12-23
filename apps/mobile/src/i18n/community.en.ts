@@ -93,6 +93,13 @@ export const communityEn: Messages = {
   'community.screen.unsubscribe': 'Stop following',
   'community.screen.unsubscribeHelp': 'The map no longer shows. Places you added to your own places stay. Your contributions stay in the map.',
   'community.screen.resubscribe': 'Follow again',
+  'community.screen.delete': 'Delete the map',
+  'community.screen.deleteHelp': 'Only you, its creator, can delete it. It disappears for everyone; places that people copied into their own places stay theirs.',
+  'community.screen.deleteAsk': 'Delete the map “{name}”? It will disappear for everyone. Places that people copied into their own places stay theirs.',
+  'community.screen.deleteType': 'Type the map’s name to confirm',
+  'community.screen.deleteConfirm': 'Delete for everyone',
+  'community.screen.deleteCancel': 'Cancel',
+  'community.screen.deleteFailed': 'The map could not be deleted. Check the network and try again.',
   'community.screen.rename': 'Rename',
   'community.screen.lastRead': 'Read {when}',
 

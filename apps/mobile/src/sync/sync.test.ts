@@ -475,6 +475,17 @@ describe("What's new", () => {
     theirSave: (_o: string, id: string) => ({ comment: id === 'p2' ? 'New comment' : '', status: id === 'p3' ? 'tried' : null }),
   });
 
+  it('a community map deleted by its creator: one informational entry with its name; its earlier news go', () => {
+    const log = new WhatsNewLog(kv());
+    const map = 'community:abcdefghijklmnopqrstuv';
+    log.record([report(map, { added: ['p1'] }), report(`${map}~member000001`, { added: ['p2'] })], ctx(1000));
+    log.mapDeleted(map, 'Bouchons', 2000);
+    expect(log.entries()).toMatchObject([{ owner: map, kind: 'mapDeleted', name: 'Bouchons', at: 2000 }]);
+    expect(log.unseen()).toBe(1);
+    log.markVisited(2001);
+    expect(log.unseen()).toBe(0);
+  });
+
   it('records meaningful changes only, groups by day, filters, forgets removed places', () => {
     const log = new WhatsNewLog(kv());
     const day1 = new Date(2026, 9, 22, 12).getTime();

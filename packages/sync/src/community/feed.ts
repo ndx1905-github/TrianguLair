@@ -48,10 +48,22 @@
  * turns the feature off for the whole map. An `add` or `review` accepted from such a suggestion
  * carries `g`: the visitor's pseudonym (self-declared); it is published by the moderator's feed.
  *
- * **Claims** (minor 2, 0.9.0-beta.54): such an operation also carries `gk`, a claim key derived from
+
+ * **Claims** (minor 3, 0.9.0-beta.54): such an operation also carries `gk`, a claim key derived from
  * the suggestion's token; the visitor, once they have an account, publishes `member.claims` =
  * [{"k": gk, "s": signature}] in their own feed, and readers attribute those operations to them
  * (guest.ts `signGuestClaim`, merge.ts).
+ *
+ * **Tombstone** (minor 2): when the creator deletes the map, their feed for it is replaced by
+ *
+ *   {"triangulair":{"kind":"community","version":1,"minor":2},"map":"<uuid>","creator":"ed25519:…",
+ *    "member":{},"ops":[],"deleted":"<ISO date>"}
+ *
+ * sealed to every map key so far and listed in the creator's signed index like any feed, so it is
+ * signed by the creator's identity (a device certified by their master key) exactly as the manifest
+ * was. Readers honour `deleted` only in the creator's own feed, read from the creator's index
+ * verified for the creator's key: a contributor's feed claiming it, or an index signed by anyone
+ * else, is not a deletion. A missing index or a missing manifest is never a deletion either.
  *
  * Readers refuse a body that breaks any rule below (strict, like places payloads), unless it
  * declares a higher `minor` than theirs, in which case unknown fields are ignored.
@@ -67,10 +79,13 @@ import { checkDrop, type DropTarget } from '../personal-links.ts';
 export const COMMUNITY_VERSION = 1;
 /**
  * 1 (0.9.0-beta.50): `member.guest`, `admin.guests` and the `g` of accepted suggestions without an account.
- * 2 (0.9.0-beta.54): the `gk` of accepted suggestions and `member.claims` (guest.ts, claims).
+ * 2: a tombstone (`deleted`, COMMUNITY_TOMBSTONE_MINOR).
+ * 3 (0.9.0-beta.54): the `gk` of accepted suggestions and `member.claims` (guest.ts, claims); the highest this reader knows.
  */
-export const COMMUNITY_MINOR = 2;
-/** Claims of accepted suggestions in one feed (`member.claims`, minor 2). */
+export const COMMUNITY_MINOR = 3;
+/** Minor of a tombstone (`deleted`, the map was deleted by its creator). */
+export const COMMUNITY_TOMBSTONE_MINOR = 2;
+/** Claims of accepted suggestions in one feed (`member.claims`, minor 3). */
 export const MAX_GUEST_CLAIMS = 200;
 const B64_43 = /^[A-Za-z0-9_-]{43}$/;
 const B64_86 = /^[A-Za-z0-9_-]{86}$/;
@@ -154,12 +169,17 @@ export interface CommunityFeed {
   member: { name?: string; box?: string; guest?: GuestInbox; claims?: GuestClaim[] };
   ops: CommunityOp[];
   admin?: AdminDoc;
+  /** Tombstone: the creator deleted the map (ISO date). Only counts in the creator's own feed. */
+  deleted?: string;
 }
 
 // ------------------------------------------------------------------ writing
 
 /** The body of a feed, in its written form (fixed key order; what readers check). */
 export function feedBody(f: CommunityFeed): Uint8Array {
+  if (f.deleted !== undefined) {
+    return utf8(JSON.stringify({ triangulair: { kind: 'community', version: COMMUNITY_VERSION, minor: COMMUNITY_TOMBSTONE_MINOR }, map: f.map, creator: f.creator, member: {}, ops: [], deleted: f.deleted }));
+  }
   const member: Record<string, unknown> = {};
   if (f.member.name !== undefined) member.name = cleanLine(f.member.name, MAX_PSEUDONYM_CHARS);
   if (f.member.box !== undefined) member.box = f.member.box;
@@ -486,7 +506,7 @@ export function parseFeed(body: Uint8Array): CommunityFeed {
   const minor = meta.minor === undefined ? 0 : meta.minor;
   if (typeof minor !== 'number' || !Number.isSafeInteger(minor) || minor < 0) fail('bad minor');
   const lenient = minor > COMMUNITY_MINOR;
-  keys(doc, ['triangulair', 'map', 'creator', 'member', 'ops', 'admin'], lenient, '');
+  keys(doc, ['triangulair', 'map', 'creator', 'member', 'ops', 'admin', 'deleted'], lenient, '');
   keys(meta, ['kind', 'version', 'minor'], lenient, 'triangulair.');
   if (typeof doc.map !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(doc.map)) fail('bad map');
   const creator = keyOf(doc.creator, 'creator');
@@ -522,6 +542,11 @@ export function parseFeed(body: Uint8Array): CommunityFeed {
   }
   const feed: CommunityFeed = { map: doc.map, creator, member, ops };
   if (doc.admin !== undefined) feed.admin = parseAdmin(doc.admin, lenient);
+  if (doc.deleted !== undefined) {
+    // A tombstone carries nothing else (no operations, no administration).
+    if (ops.length || feed.admin) fail('a tombstone carries no operations');
+    feed.deleted = date(doc.deleted, 'deleted');
+  }
   return feed;
 }
 

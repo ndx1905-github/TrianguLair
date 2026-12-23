@@ -59,6 +59,8 @@ export interface CommunityRecent {
 export type CommunityLoad =
   | { kind: 'ok'; id: string; uuid: string; file: ViewerFile; location: string; recent: CommunityRecent[]; guests: GuestInboxes; places: { p: string; name: string }[]; published: GuestPublished[] }
   | { kind: 'gone' }
+  /** A tombstone signed by the creator: "This map has been deleted." (nothing else, no suggestions). */
+  | { kind: 'deleted' }
   | { kind: 'badLink' }
   | { kind: 'unreachable' };
 
@@ -115,7 +117,7 @@ export async function loadCommunity(mapFragment: string, opts: { fetch?: FetchLi
       recent: r.recent.map((e) => ({ place: e.place, name: e.name, action: e.action, ...(e.guest && !e.claimedBy && { guest: true }), ...(e.detail && e.action !== 'review' && { detail: e.detail }), at: e.at })),
     };
   } catch (e) {
-    if (e instanceof CommunityError) return e.code === 'gone' ? { kind: 'gone' } : { kind: 'badLink' };
+    if (e instanceof CommunityError) return e.code === 'gone' ? { kind: 'gone' } : e.code === 'deleted' ? { kind: 'deleted' } : { kind: 'badLink' };
     if (e instanceof Error && /community link/.test(e.message)) return { kind: 'badLink' };
     return { kind: 'unreachable' };
   }

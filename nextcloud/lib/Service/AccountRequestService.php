@@ -27,6 +27,8 @@ use OCP\Security\ISecureRandom;
  * - The administrator accepts by creating an ordinary hosted invitation and storing its token sealed
  *   to the visitor's ephemeral key (which only the sealed request names), or refuses. The visitor's
  *   page polls with its secret and gets the sealed answer.
+ * - The administrator who registered the key gets a Nextcloud notification « New content to
+ *   moderate » for new requests (ModerationNotifier), cleared once none is pending.
  * - Limits: at most MAX_PENDING pending requests (then "full"), a size cap, the controllers' rate
  *   limits; requests and answers are deleted after KEEP_DAYS.
  */
@@ -44,6 +46,7 @@ class AccountRequestService {
 		private IConfig $config,
 		private ISecureRandom $random,
 		private HostingService $hosting,
+		private ModerationNotifier $notifier,
 	) {
 	}
 
@@ -52,15 +55,45 @@ class AccountRequestService {
 		return preg_match(self::KEY_RE, $k) === 1 ? $k : null;
 	}
 
-	public function setKey(?string $key): void {
+	/** `$uid`: the administrator registering it, who holds its secret (notified of new requests). */
+	public function setKey(?string $key, ?string $uid = null): void {
 		if ($key === null || $key === '') {
 			$this->config->deleteAppValue(Application::APP_ID, 'hosting_requests_key');
+			$this->config->deleteAppValue(Application::APP_ID, 'hosting_requests_uid');
 			return;
 		}
 		if (preg_match(self::KEY_RE, $key) !== 1) {
 			throw new HostingException('badKey', 400);
 		}
 		$this->config->setAppValue(Application::APP_ID, 'hosting_requests_key', $key);
+		if ($uid !== null) {
+			$this->config->setAppValue(Application::APP_ID, 'hosting_requests_uid', $uid);
+		}
+	}
+
+	/** The administrator who registered the requests key (null for a key registered by an older version of the app). */
+	public function keyHolder(): ?string {
+		$uid = $this->config->getAppValue(Application::APP_ID, 'hosting_requests_uid', '');
+		return $uid !== '' ? $uid : null;
+	}
+
+	/**
+	 * An administrator opened the requests: their notification goes. A key registered by an older
+	 * version of the app has no holder recorded: the first administrator to open them becomes it.
+	 */
+	public function seenBy(string $uid): void {
+		if ($this->key() !== null && $this->keyHolder() === null) {
+			$this->config->setAppValue(Application::APP_ID, 'hosting_requests_uid', $uid);
+		}
+		$this->notifier->clear($uid, ModerationNotifier::KIND_REQUEST);
+	}
+
+	/** Their « New content to moderate » notification goes once no request is pending. */
+	private function clearIfNonePending(): void {
+		$uid = $this->keyHolder();
+		if ($uid !== null && $this->pending() === 0) {
+			$this->notifier->clear($uid, ModerationNotifier::KIND_REQUEST);
+		}
 	}
 
 	private function pending(): int {
@@ -110,6 +143,10 @@ class AccountRequestService {
 			'answer' => $qb->createNamedParameter(null),
 			'created_at' => $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT),
 		])->executeStatement();
+		$holder = $this->keyHolder();
+		if ($holder !== null) {
+			$this->notifier->notify($holder, ModerationNotifier::KIND_REQUEST, $now);
+		}
 		return ['id' => $id, 'poll' => $poll];
 	}
 
@@ -171,6 +208,7 @@ class AccountRequestService {
 			->set('sealed', $qb->createNamedParameter(''))
 			->where($qb->expr()->eq('req_id', $qb->createNamedParameter($id)))
 			->executeStatement();
+		$this->clearIfNonePending();
 	}
 
 	/** Refused: the request's content goes; the visitor's poll says "refused". */
@@ -185,6 +223,7 @@ class AccountRequestService {
 			->set('sealed', $qb->createNamedParameter(''))
 			->where($qb->expr()->eq('req_id', $qb->createNamedParameter($id)))
 			->executeStatement();
+		$this->clearIfNonePending();
 	}
 
 	public function deleteAll(): void {

@@ -246,7 +246,7 @@ class HostingController extends Controller {
 	#[FrontpageRoute(verb: 'PUT', url: '/api/v1/hosting/requests/key')]
 	public function requestsKey(?string $key = null): DataResponse {
 		try {
-			$this->requests->setKey($key);
+			$this->requests->setKey($key, $this->uid());
 		} catch (HostingException $e) {
 			return self::error($e);
 		}
@@ -256,6 +256,11 @@ class HostingController extends Controller {
 	/** Administrators only. */
 	#[FrontpageRoute(verb: 'GET', url: '/api/v1/hosting/requests')]
 	public function requestsList(): DataResponse {
+		// Opening the requests is seeing them: the « New content to moderate » notification goes.
+		$uid = $this->uid();
+		if ($uid !== null) {
+			$this->requests->seenBy($uid);
+		}
 		$r = new DataResponse(['key' => $this->requests->key(), 'requests' => $this->requests->list()]);
 		$r->addHeader('Cache-Control', 'no-store');
 		return $r;

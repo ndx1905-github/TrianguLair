@@ -99,7 +99,9 @@ export interface CommunityPreview {
 
 export interface CommunityReport {
   id: string;
-  status: 'unchanged' | 'updated' | 'gone' | 'error';
+  /** `deleted`: a tombstone signed by the creator was read; the map left my app (`name`: its name). */
+  status: 'unchanged' | 'updated' | 'gone' | 'deleted' | 'error';
+  name?: string;
   /** Members whose feed could not be read this time (their last copy is kept). */
   failed: string[];
   problem?: SyncProblem;
@@ -159,7 +161,7 @@ function parseLink(map: string, v: string): MyPlaceLink | null {
 
 export class CommunityError extends Error {
   constructor(
-    readonly code: 'unknown-map' | 'no-storage' | 'not-allowed' | 'bad-request' | 'old-link' | 'no-place' | 'gone' | 'self',
+    readonly code: 'unknown-map' | 'no-storage' | 'not-allowed' | 'bad-request' | 'old-link' | 'no-place' | 'gone' | 'deleted' | 'self',
     msg: string,
   ) {
     super(msg);
@@ -255,6 +257,7 @@ export class Communities {
   private need(id: string): LocalCommunity {
     const l = this.local(id);
     if (!l) throw new CommunityError('unknown-map', 'community: unknown map');
+    if (l.deleted) throw new CommunityError('deleted', 'community: this map was deleted by its creator');
     return l;
   }
 
@@ -284,7 +287,7 @@ export class Communities {
   }
 
   list(): CommunityInfo[] {
-    return this.locals().map((l) => {
+    return this.locals().filter((l) => !l.deleted).map((l) => {
       const st = this.st(l.id);
       const s = this.merge(l, st);
       return {
@@ -394,13 +397,14 @@ export class Communities {
     if (link.kind !== 'map') throw new CommunityError('bad-request', 'community: not a map link');
     const id = communityIdOf(link.creator, link.uuid);
     const l = this.temporary(id, link);
-    const { state, gone } = await this.fetchAll(l, { members: {}, items: {}, proj: {}, gone: false, lastSuccess: null, lastError: null }, new ByteBudget(this.limits.friendReadBytes, 'read'));
+    const { state, gone, deleted } = await this.fetchAll(l, { members: {}, items: {}, proj: {}, gone: false, lastSuccess: null, lastError: null }, new ByteBudget(this.limits.friendReadBytes, 'read'));
+    if (deleted) throw new CommunityError('deleted', 'community: this map was deleted by its creator');
     if (gone) throw new CommunityError('gone', 'community: this link no longer works');
     return { id, link, state: this.merge(l, state) };
   }
 
   private temporary(id: string, link: CommunityLink): LocalCommunity {
-    return { id, creator: link.creator, uuid: link.uuid, loc: link.location, secret: link.secret, keys: [link.secret], name: '', pseudo: null, box: null, hidden: false, joined: null, ops: [], admitted: [], excluded: [], reverts: [], moderators: [], guest: null, guestsOff: false, guestDone: [], claims: [], tickets: [] };
+    return { id, creator: link.creator, uuid: link.uuid, loc: link.location, secret: link.secret, keys: [link.secret], name: '', pseudo: null, box: null, hidden: false, joined: null, ops: [], admitted: [], excluded: [], reverts: [], moderators: [], guest: null, guestsOff: false, guestDone: [], deleted: null, claims: [], tickets: [] };
   }
 
   /** Subscribes (read only, no account, nothing written anywhere but my document); read now. */
@@ -410,6 +414,7 @@ export class Communities {
     if (link.kind !== 'map') throw new CommunityError('bad-request', 'community: not a map link');
     const id = communityIdOf(link.creator, link.uuid);
     const cur = this.local(id);
+    if (cur?.deleted) return { id, status: 'deleted', failed: [], name: cur.name };
     const secret = toB64Url(link.secret);
     const patch: Record<string, string | number | boolean> = { hidden: false };
     if (!cur) {
@@ -420,6 +425,7 @@ export class Communities {
     }
     this.o.store.editCommunity({ [id]: patch });
     const r = await this.read(id, opts);
+    if (!cur && r.status === 'deleted') this.forget(id);
     if (!cur && r.status === 'gone') {
       // Never keep a map that cannot be read (as for lists, review L-05).
       this.forget(id);
@@ -761,6 +767,42 @@ export class Communities {
     this.project(id);
   }
 
+  // ------------------------------------------------------------------ deleting a map
+
+  /**
+   * "Delete the map" (creator only): my feed of it becomes a tombstone (published at the next pass,
+   * signed through my index like the manifest, kept as long as my document keeps the entry), my
+   * operations, decisions and links leave my document, and the map leaves my app. My guest inbox
+   * stays recorded until my app removed it from my storage (`deletedCleanups`).
+   */
+  deleteMap(id: string): void {
+    const a = this.authority(id);
+    if (!a.creator) throw new CommunityError('not-allowed', 'community: only the creator deletes the map');
+    this.markDeleted(a.l, a.s.name || a.l.name, iso(this.nowMs()));
+  }
+
+  /** Cuts my entry of a deleted map down to its identity (local.ts `deleted`) and empties my cache of it. */
+  private markDeleted(l: LocalCommunity, name: string, at: string): void {
+    const keep = new Set(['creator', 'uuid', 'loc', 'secret', 'guest']);
+    const patch: Record<string, string | number | boolean | null> = {};
+    for (const k of Object.keys(this.o.store.community(l.id) ?? {})) if (!keep.has(k) && !k.startsWith('k:')) patch[k] = null;
+    Object.assign(patch, { name, deleted: at, hidden: true });
+    this.o.store.editCommunity({ [l.id]: patch });
+    this.forget(l.id);
+    const st = this.st(l.id);
+    this.setSt(l.id, { members: {}, items: {}, proj: {}, gone: false, lastSuccess: st.lastSuccess, lastError: st.lastError });
+  }
+
+  /** Deleted maps whose guest inbox (files and drop) my app has yet to remove from my storage. */
+  deletedCleanups(): { id: string; guest: NonNullable<LocalCommunity['guest']> }[] {
+    return this.locals().flatMap((l) => (l.deleted && l.guest ? [{ id: l.id, guest: l.guest }] : []));
+  }
+
+  /** That inbox is gone from my storage. */
+  cleanedUp(id: string): void {
+    if (this.local(id)?.deleted) this.o.store.editCommunity({ [id]: { guest: null } });
+  }
+
   // ------------------------------------------------------------------ suggestions without an account (guest.ts)
 
   /** Whether my app should make my guest inbox for this map: I am its creator or a moderator, they are on, I have none. */
@@ -929,6 +971,14 @@ export class Communities {
     const me = this.o.me();
     const out: DesiredCommunityPack[] = [];
     for (const l of this.locals()) {
+      if (l.deleted && l.creator === me) {
+        // The tombstone: sealed to every map key so far (followers and contributors hold one).
+        const audience = audienceOf(l.keys.map((k) => formatKey('x25519', mapKeyPair(k).publicKey)));
+        const body = feedBody({ map: l.uuid, creator: me, member: {}, ops: [], deleted: l.deleted });
+        parseFeed(body);
+        out.push({ map: l.id, audience, body, h: packHash(body) });
+        continue;
+      }
       if (!publishesFeed(l, me)) continue;
       const keys = [formatKey('x25519', mapKeyPair(l.secret).publicKey)];
       if (l.creator === me) {
@@ -958,6 +1008,11 @@ export class Communities {
     await communityReady();
     const out: CommunityReport[] = [];
     for (const l of this.locals()) {
+      if (l.deleted) {
+        // Deleted from another of my devices: its places leave this one's cache too.
+        if (Object.keys(this.st(l.id).items).length) this.forget(l.id);
+        continue;
+      }
       if (l.hidden) {
         if (Object.keys(this.st(l.id).items).length) this.forget(l.id);
         continue;
@@ -976,6 +1031,12 @@ export class Communities {
     try {
       const budget = new ByteBudget(this.limits.friendReadBytes, 'read', opts.pass);
       const r = await this.fetchAll(l, prev, budget);
+      if (r.deleted) {
+        // A tombstone in the creator's own feed, under their signed index: the map is gone for good.
+        const name = this.merge(l, prev).name || l.name;
+        this.markDeleted(l, name, r.deleted);
+        return { ...report, status: 'deleted', name };
+      }
       report.failed = r.failed;
       const now = this.nowMs();
       const next: MapReadState = { ...r.state, gone: r.gone, lastSuccess: now, lastError: null };
@@ -1010,7 +1071,7 @@ export class Communities {
     if (Object.keys(patch).length) this.o.store.editCommunity({ [l.id]: patch });
   }
 
-  private async fetchAll(l: LocalCommunity, prev: MapReadState, budget: ByteBudget): Promise<{ state: MapReadState; gone: boolean; failed: string[]; problem?: SyncProblem }> {
+  private async fetchAll(l: LocalCommunity, prev: MapReadState, budget: ByteBudget): Promise<{ state: MapReadState; gone: boolean; deleted?: string; failed: string[]; problem?: SyncProblem }> {
     const me = this.o.me();
     let keys = openingKeys(l);
     const members: Record<string, MemberReadState> = {};
@@ -1021,6 +1082,8 @@ export class Communities {
     if (l.creator !== me) {
       const c = await this.fetchMember(l, l.creator, prev.members[l.creator]?.location ?? l.loc, prev.members[l.creator] ?? null, keys, budget);
       members[l.creator] = c;
+      // Only the creator's feed, from the index verified for the creator's key, can carry the deletion.
+      if (c.feed?.deleted) return { state: { ...prev, members: {} }, gone: false, deleted: c.feed.deleted, failed: [] };
       gone = !c.feed;
       const extra = (c.feed?.admin?.keys ?? []).filter((k) => !l.keys.some((x) => toB64Url(x) === k));
       if (extra.length) {
