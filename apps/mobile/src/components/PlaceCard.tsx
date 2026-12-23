@@ -70,7 +70,7 @@ export type CardMode = 'read' | 'manage';
  *   (`CommentsSection`), only the tags this place has, the closure notice, today's opening and
  *   the address on one line each, Directions, photos, who else has it. Not mine: "Add to my places".
  * - A friend's place reads the same (same sections, same order): "Place · Saved by Alex" under the
- *   name, everyone's comments at the top ("Alex's comment"; no star ratings since 0.9.0-beta.48), their tags in their
+ *   name, everyone's comments at the top ("Alex's comment"; no star ratings since 0.9.0-beta.49), their tags in their
  *   colours and with their path ("Restaurant › Thaï"), the opening hours, address and the place's
  *   practical details, website and phone (there is no "Edit" for it), Directions, their shared
  *   photos; then who saved it and "Add to my places", which copies what they shared

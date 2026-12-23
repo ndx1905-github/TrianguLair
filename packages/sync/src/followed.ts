@@ -12,7 +12,7 @@
  *    keys are never used here); the readable lists packs give the definition and the places;
  *    a tombstone means "This list no longer exists", nothing readable means "This link no longer
  *    works" (a new link was made, or the author stopped sharing it);
- *    public: `public/lists.geojson`, checked against the hash in the index; since 0.9.0-beta.48 it is
+ *    public: `public/lists.geojson`, checked against the hash in the index; since 0.9.0-beta.49 it is
  *    a manifest, and the list's own file (`publicListPath`) is checked against the hashes it lists
  *    (no such list any more: "This list no longer exists");
  * 3. the places go to my cache as foreign saves of the followed list (owner = its followed-list
@@ -481,7 +481,7 @@ export class ListReader {
     let bytes = g.data;
     const manifest = parsePublicManifest(g.data, index.owner);
     if (manifest.version === 2) {
-      // One file per list (0.9.0-beta.48): the list's own file, listed by hash in the manifest.
+      // One file per list (0.9.0-beta.49): the list's own file, listed by hash in the manifest.
       const path = publicListPath(index.owner, listId);
       const one = await adapter.get(path, { maxBytes: Math.max(1, Math.min(this.limits.packBytes, budget.remaining)) });
       if (!one) return { ...base, packs: {}, features: new Map(), items: {}, meta: null, gone: 'deleted' };

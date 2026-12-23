@@ -90,7 +90,7 @@ export function hostOf(location: string): string {
 
 /**
  * The address of the public list's file (what the host needs to find it): its own file
- * (0.9.0-beta.48, one file per list), from the followed link; the folder's index-listed file when
+ * (0.9.0-beta.49, one file per list), from the followed link; the folder's index-listed file when
  * the link cannot be read.
  */
 export function reportTarget(location: string, owner?: string, link?: string): string {

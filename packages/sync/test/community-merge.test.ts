@@ -38,7 +38,7 @@ function feed(member: string, name: string, ops: CommunityOp[], admin?: Communit
 const add = (p: string, name: string, d: number, extra: Partial<Extract<CommunityOp, { t: 'add' }>> = {}): CommunityOp => ({ id: id(), at: at(d), t: 'add', p, name, geom: pt(4.83, 45.76), ...extra });
 const set = (p: string, f: 'name' | 'cat' | 'osm', v: string | null, d: number): CommunityOp => ({ id: id(), at: at(d), t: 'set', p, f, v } as CommunityOp);
 const move = (p: string, lon: number, lat: number, d: number): CommunityOp => ({ id: id(), at: at(d), t: 'set', p, f: 'geom', v: pt(lon, lat) });
-/** A review; `rating`: what an earlier version wrote (ignored since 0.9.0-beta.48). */
+/** A review; `rating`: what an earlier version wrote (ignored since 0.9.0-beta.49). */
 const review = (p: string, d: number, comment?: string, rating?: 1 | 2 | 3 | 4 | 5): CommunityOp => ({ id: id(), at: at(d), t: 'review', p, ...(comment && { comment }), ...(rating && { rating }) }) as CommunityOp;
 const tag = (p: string, name: string, on: boolean, d: number): CommunityOp => ({ id: id(), at: at(d), t: 'tag', p, tag: { name }, on });
 

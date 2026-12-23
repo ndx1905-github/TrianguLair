@@ -2,7 +2,7 @@
  * Everyone's comments, together at the top of the card (right under the name): mine first, then
  * each friend who saved the place, then the contributors of community maps, most recent first
  * within each, each under its author ("My comment", "Commentaire d'Alex", with their colour dot).
- * Comments only: no star ratings (gone in 0.9.0-beta.48), no community tags or history (those are
+ * Comments only: no star ratings (gone in 0.9.0-beta.49), no community tags or history (those are
  * on the community map's screen). On my own places, my friends' comments are here too, but not the
  * community maps' reviews: a place of mine that is also in a map says so in one line ("Also in the
  * map …", MyPlaceInMaps).

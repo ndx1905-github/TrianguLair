@@ -49,7 +49,7 @@ export const EXPORT_FORMAT = 'triangulair-export';
 export const EXPORT_VERSION = 1;
 /**
  * 1: photos carry their thumbnail, format, date and author, and the archive holds their images.
- * 2: `rating` (a star rating, or null). No longer written since 0.9.0-beta.48 (ratings are gone);
+ * 2: `rating` (a star rating, or null). No longer written since 0.9.0-beta.49 (ratings are gone);
  *    read and ignored.
  * 3: `comment_lang` and `comment_tr` (the comment's language and my versions of it in other
  *    languages), present only when set. An earlier version reads such a file without them.

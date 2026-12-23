@@ -138,7 +138,7 @@ describe('payload', () => {
     expect(() => parsePlaces(utf8(text.replace(' ', '')).slice(0, 10))).toThrow(PayloadError);
   });
 
-  it('places: star ratings are never written (0.9.0-beta.48); an earlier pack with one is read and the rating ignored', () => {
+  it('places: star ratings are never written (0.9.0-beta.49); an earlier pack with one is read and the rating ignored', () => {
     const item: OwnItem = {
       placeId: 'osm:node/1', saveId: 's1', sharing: 'friends', comment: '', commentVisibility: 'friends', status: 'tried',
       priceLevel: null, seenOpenAt: null, commentLang: null, commentTr: {}, createdAt: 0, updatedAt: 0, name: 'A', category: null, kind: 'place', edge: 'sharp',

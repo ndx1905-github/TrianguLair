@@ -71,7 +71,7 @@ test('add a place from the nearby list, find it in the list, edit, trash and und
   await page2.getByTestId('favorite-toggle').click();
   await expect(page2.getByTestId('favorite-toggle')).toHaveAttribute('aria-checked', 'true');
   await expect(page2.getByTestId('not-tested-toggle')).toHaveAttribute('aria-checked', 'false');
-  // No star rating, even after "More details" (removed in 0.9.0-beta.48).
+  // No star rating, even after "More details" (removed in 0.9.0-beta.49).
   await page2.getByTestId('more-details').click();
   await expect(page2.getByTestId('rating')).toHaveCount(0);
   await page.getByTestId('card-close').filter({ visible: true }).click();

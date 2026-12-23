@@ -10,7 +10,7 @@
  *   - `date`: US style without seconds, `6/17/23 18:36` (month/day/2-digit
  *     year, local time);
  *   - `icon`: Mapstr's category key (`restaurant`…);
- *   - `rating`: left out (TrianguLair has no star ratings since 0.9.0-beta.48);
+ *   - `rating`: left out (TrianguLair has no star ratings since 0.9.0-beta.49);
  *   - `tags`: tag names separated by `#` (`Bar#Salon de thé / café#Restaurant`);
  *     names hold spaces, accents and `/`, so only `#` separates them. The
  *     first one is the main tag;

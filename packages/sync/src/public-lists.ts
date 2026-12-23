@@ -3,7 +3,7 @@
  * Public lists, published in plaintext GeoJSON, readable by anyone, including uMap.
  * T-211 (data part): the "View on uMap" link is the app's.
  *
- * **One file per list (0.9.0-beta.48).** Each public list has its own file,
+ * **One file per list (0.9.0-beta.49).** Each public list has its own file,
  * `public/<name>.geojson`, whose name is derived from my owner id and the list id
  * (`publicListPath`): list ids are 128 random bits, so the name cannot be guessed by
  * someone who only knows my read address, and a list's link (its page, its uMap link, its

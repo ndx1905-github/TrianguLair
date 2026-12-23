@@ -989,7 +989,7 @@ export class Communities {
     const places = [...s.places.values()].sort((a, b) => (a.created.at < b.created.at ? -1 : a.created.at > b.created.at ? 1 : a.p < b.p ? -1 : 1));
     const names = new Map<string, string>();
     // A place of the map that is one of my own places (I added it, or reviewed it, from my place:
-    // `linksIn`) shows on my place: one pin, my card (0.9.0-beta.48), never a second copy.
+    // `linksIn`) shows on my place: one pin, my card (0.9.0-beta.49), never a second copy.
     const mineOf = new Map<string, string>();
     for (const [myPlace, link] of this.linksIn(id)) {
       const sv = this.o.store.repo.getMySaveForPlace(myPlace);
@@ -1104,7 +1104,7 @@ export function recentChanges(s: CommunityState, limit = 100): (HistoryEntry & {
 }
 
 /**
- * The public, read-only page of a community map (`/v#c.<map link>`, 0.9.0-beta.48): the map read
+ * The public, read-only page of a community map (`/v#c.<map link>`, 0.9.0-beta.49): the map read
  * with the key of its link only, like a visitor's preview: no identity, no local database, nothing
  * written anywhere. Throws CommunityError (`gone`, `bad-request`), CommunityLinkError or the read's error.
  */

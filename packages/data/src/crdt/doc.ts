@@ -26,7 +26,7 @@
  * on OpenStreetMap": never proposed again by the automatic matching),
  * `seenOpenAt` (when I saw it open on site), `warning` (true: "Read before going", the comment
  * is a warning; absent: no), `mainTagId`, `createdAt`,
- * `updatedAt` (a `rating` key, star ratings of versions before 0.9.0-beta.48, is removed by
+ * `updatedAt` (a `rating` key, star ratings of versions before 0.9.0-beta.49, is removed by
  * `dropRatings` and never written again), and keyed elements: `t:<tagId>` (tag set), `tr:<lang>` (my
  * version of the comment in that language, a plain string), `m:<mediaId>`
  * (photo metadata), `u:<mediaId>` (where that photo is on my storage, its key;
@@ -139,7 +139,7 @@ const UPLOAD = 'u:';
 /** On a deleted sub-tag: what its deletion moved to its parent (`TagInheritance`). */
 const INHERITED = 'inherited';
 const SAVE_PREFIXES = [TAG, TRANSLATION, TR_OUTDATED, TR_AUTO, MEDIA, SHARING, DELETED, ABSORBED, UPLOAD];
-/** Star ratings (before 0.9.0-beta.48): removed from every save entry (`DocTx.dropRatings`), never copied. */
+/** Star ratings (before 0.9.0-beta.49): removed from every save entry (`DocTx.dropRatings`), never copied. */
 export const LEGACY_RATING = 'rating';
 const isKnownSaveKey = (k: string) => SAVE_KEYS.has(k) || SAVE_PREFIXES.some((p) => k.startsWith(p));
 
@@ -1051,7 +1051,7 @@ export class DocTx {
   }
 
   /**
-   * Removes the star ratings of earlier versions from every save entry (0.9.0-beta.48: ratings are
+   * Removes the star ratings of earlier versions from every save entry (0.9.0-beta.49: ratings are
    * gone from the app). A plain key deletion, so it syncs to my other devices and two devices doing
    * it at once merge. Returns how many entries had one.
    */

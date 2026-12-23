@@ -282,7 +282,7 @@ describe('Mapstr: tags that are not categories', () => {
 });
 
 describe('Mapstr: rating and photos', () => {
-  it('the rating column is left out (no star ratings since 0.9.0-beta.48), never in the comment; photo URLs are never written', async () => {
+  it('the rating column is left out (no star ratings since 0.9.0-beta.49), never in the comment; photo URLs are never written', async () => {
     const store = openStore();
     const r = read(ZIP);
     expect(r.places.some((p) => 'rating' in p)).toBe(false);

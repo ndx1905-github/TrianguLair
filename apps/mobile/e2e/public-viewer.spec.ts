@@ -170,7 +170,7 @@ test('an incomplete link says so', async ({ page }) => {
   await expect(page.getByTestId('viewer-bad-link')).toBeVisible();
 });
 
-/** The file of one list as 0.9.0-beta.48 publishes it: that list only, no name (fixture's L1). */
+/** The file of one list as 0.9.0-beta.49 publishes it: that list only, no name (fixture's L1). */
 function oneListFile(): string {
   const doc = JSON.parse(BODY) as { triangulair: { author?: string; lists: { id: string }[] }; features: { properties: { list: string } }[] };
   delete doc.triangulair.author;

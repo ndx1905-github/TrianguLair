@@ -10,7 +10,7 @@
  * tags added, its comment completed (never replaced), and a status or price
  * only if it had none. Places folded together in the file are merged the
  * same way before writing. Star ratings of a file (an earlier export, Mapstr)
- * are left out: ratings are gone from the app (0.9.0-beta.48).
+ * are left out: ratings are gone from the app (0.9.0-beta.49).
  */
 import {
   newLocalPlaceId,

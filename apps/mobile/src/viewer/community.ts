@@ -1,5 +1,5 @@
 /**
- * The public, read-only page of a community map: `https://<app>/v#c.<map link>` (0.9.0-beta.48).
+ * The public, read-only page of a community map: `https://<app>/v#c.<map link>` (0.9.0-beta.49).
  * The visitor has no account: the page reads the map's feeds anonymously at its contributors' read
  * addresses and opens them with the map key of the link (after the `#`, never sent to a server),
  * like the preview before "Subscribe" (@triangulair/sync `readCommunityByLink`). It shows the map's
@@ -73,7 +73,7 @@ export function communityAsFile(id: string, s: CommunityState): ViewerFile {
       ...(pl.osm?.startsWith('osm:') && { url: `https://www.openstreetmap.org/${pl.osm.slice(4)}` }),
       list: id,
     },
-    // Comments only: no ratings on these pages (0.9.0-beta.48).
+    // Comments only: no ratings on these pages (0.9.0-beta.49).
     triangulair: { reviews: [...pl.reviews].filter((r) => r.comment).sort((a, b) => (a.at > b.at ? -1 : 1)).map((r) => ({ name: r.name, comment: r.comment, ...(r.lang && { lang: r.lang }), at: r.at })) },
   }));
   const doc = { type: 'FeatureCollection', triangulair: { kind: 'public-lists', lists: [{ id, name: s.name }] }, features };

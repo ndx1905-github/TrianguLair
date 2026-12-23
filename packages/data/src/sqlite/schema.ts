@@ -383,7 +383,7 @@ ALTER TABLE saves ADD COLUMN warning INTEGER NOT NULL DEFAULT 0;
 `;
 
 /**
- * Version 14 (0.9.0-beta.48): star ratings are gone. The `rating` column of version 4 stays (SQLite
+ * Version 14 (0.9.0-beta.49): star ratings are gone. The `rating` column of version 4 stays (SQLite
  * cannot drop a column with a CHECK everywhere the app runs) but is emptied and never written or
  * read again.
  */

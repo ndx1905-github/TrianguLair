@@ -393,7 +393,7 @@ export function parsePublicList(bytes: Uint8Array, owner: string, listId: string
   if (!isObj(doc) || doc.type !== 'FeatureCollection' || !isObj(doc.triangulair)) fail('public file: not a TrianguLair FeatureCollection');
   const meta = (doc as Record<string, unknown>).triangulair as Record<string, unknown>;
   if (meta.kind !== 'public-lists') fail('public file: wrong kind');
-  // 1: one list's file (or, before 0.9.0-beta.48, every list); 2: the manifest (public-lists.ts),
+  // 1: one list's file (or, before 0.9.0-beta.49, every list); 2: the manifest (public-lists.ts),
   // which carries a list only when it is the author's one public list.
   if (meta.version !== 1 && meta.version !== 2) throw new PayloadError('public file: unsupported version', true);
   if (meta.owner !== owner) fail('public file: another owner');

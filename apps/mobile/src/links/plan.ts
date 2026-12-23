@@ -63,7 +63,7 @@ export function planOpen(text: string, setup: Setup, o: PlanOptions = {}): OpenP
     case 'community':
       // A map link shows its preview after a tap; a join request opens on the creator's screen.
       if (ready) return { do: 'go', href: '/community/open', pending: canonicalLink(c) };
-      // Without an identity (0.9.0-beta.48): a map link opens its public page in a browser, or, to
+      // Without an identity (0.9.0-beta.49): a map link opens its public page in a browser, or, to
       // contribute, starts the first launch with the link kept for afterwards.
       if (isMapLinkFragment(c.fragment)) {
         if (o.contribute) return { do: 'keep-community', link: canonicalLink(c), href: setup.kind === 'onboarding' ? `/welcome/${setup.step}` : '/welcome' };

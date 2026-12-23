@@ -7,7 +7,7 @@
  * their request. Its places show on the map like friends' places; "Show only this map" picks it in
  * "Whose places". "What I contribute": my places matching a filter, or by hand (community/Contribution.tsx).
  *
- * Only what belongs to the map (0.9.0-beta.48): its places with the contributors' comments (no
+ * Only what belongs to the map (0.9.0-beta.49): its places with the contributors' comments (no
  * ratings), its recent changes, what I contribute, contributing, its link, and moderation for the
  * creator and moderators; nothing of my own places, filters or lists. Contributing needs the
  * recovery kit saved first ("without your kit, your contributions are lost if you change devices").

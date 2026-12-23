@@ -2,12 +2,12 @@
  * Community maps and a place (spec "Community maps").
  *
  * - `CommunitySection`, on the place card of the main map: one discreet line per map the place is
- *   in ("In the map …", and "Open in the map"). Nothing else of the map there (0.9.0-beta.48): its
+ *   in ("In the map …", and "Open in the map"). Nothing else of the map there (0.9.0-beta.49): its
  *   contributors' comments are with the other comments at the top of the card (CommentsSection),
  *   and its tags, history and editing are on the map's own screen.
  * - `CommunityPlaceDetails`, on the community map's screen (app/community/[id].tsx), when a place
  *   is opened: who added it and when; for contributors, my review in the map (a comment: no star
- *   ratings since 0.9.0-beta.48), editing the place in the map (name, position, OSM link), its tags
+ *   ratings since 0.9.0-beta.49), editing the place in the map (name, position, OSM link), its tags
  *   in the map, and its history ("added by X on…, renamed by Y on…"), undone changes marked.
  */
 import { useEffect, useMemo, useState } from 'react';

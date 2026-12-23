@@ -23,7 +23,7 @@
  * code: the page shows text only. Another GeoJSON FeatureCollection (not written by TrianguLair)
  * is shown as one list of its features with a name.
  *
- * Since 0.9.0-beta.48 each public list has its own file (the same shape, one list, no author name
+ * Since 0.9.0-beta.49 each public list has its own file (the same shape, one list, no author name
  * unless the author switched it on for that list), and `public/lists.geojson` is a manifest
  * (`"version":2`, the hashes of the per-list files in `files`): it carries a list only when the
  * author has one public list; otherwise the page says that the link is out of date (`outdated`).
@@ -112,7 +112,7 @@ export interface ViewerFile {
   /** Features left out because they could not be read. */
   skipped: number;
   /**
-   * The author's index-listed manifest (0.9.0-beta.48: one file per list) without a list: a link of
+   * The author's index-listed manifest (0.9.0-beta.49: one file per list) without a list: a link of
    * an earlier version, which names no list, to someone with several public lists.
    */
   outdated?: boolean;

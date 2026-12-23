@@ -318,7 +318,7 @@ in the phone apps.
 ### Public lists (uMap and other websites)
 
 Each **public** list is published as its own plain GeoJSON file, `public/<name>.geojson`, in the
-folder of your read address (since 0.9.0-beta.48; `<name>` is 43 characters derived from the list,
+folder of your read address (since 0.9.0-beta.49; `<name>` is 43 characters derived from the list,
 so the file of one list cannot be found from another's). The file holds that list only, without
 your name unless you switch on "Show my first name" for it. `public/lists.geojson` is the index of
 these files (hashes only). With a Nextcloud share link as read address, the app reads a list at

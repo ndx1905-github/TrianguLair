@@ -13,7 +13,7 @@
  *   their author's colour and icon. Drawn in full colour like mine (not faded):
  *   the friends' dots tell them apart.
  * - A pin of a place saved by friends shown (or in a community map) carries their
- *   coloured dots (`colorOf`), but not my own places' pins (0.9.0-beta.48): mine
+ *   coloured dots (`colorOf`), but not my own places' pins (0.9.0-beta.49): mine
  *   stay clean, even when a friend or a community map has them too.
  */
 import type { MapCluster, MapPin } from '../components/map/types';

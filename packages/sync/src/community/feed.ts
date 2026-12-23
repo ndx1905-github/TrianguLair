@@ -26,7 +26,7 @@
  *   removes `cat` or `osm`).
  * - `tag`: a tag of the place, `on` true or false (`tag`: name, colour, icon, parent).
  * - `review`: my comment (`comment`, `lang`) on the place (a `rating` of earlier versions is read and
- *   ignored, never written since 0.9.0-beta.48); a review
+ *   ignored, never written since 0.9.0-beta.49); a review
  *   without either removes mine.
  *
  * `admin` (creator and moderators; module merge.ts says whose counts):

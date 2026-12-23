@@ -592,7 +592,7 @@ describe('SyncController: shared lists (T-211, T-212)', () => {
 
     await anna.ctl.setListVisibility(list, 'public');
     const pub = anna.ctl.publicList(list)!;
-    // The list's own file (one per list, 0.9.0-beta.48), with no name of mine (off by default).
+    // The list's own file (one per list, 0.9.0-beta.49), with no name of mine (off by default).
     const path = publicListPath(anna.created.record.owner, list);
     expect(pub.file).toBe(`${anna.location}${path}`);
     const g = await anna.storage.get(path);

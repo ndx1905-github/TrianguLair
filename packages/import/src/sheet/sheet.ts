@@ -3,7 +3,7 @@
  * My places as a spreadsheet, and back (docs/SPEC.md, "Spreadsheet export and re-import").
  *
  * - `sheetRows`: one row per place of mine, columns `SHEET_COLUMNS` (price and status only in the
- *   detailed form; no star ratings since 0.9.0-beta.48: a `rating` column of an older file is ignored). `sheetXlsx` / `sheetCsv` write the file.
+ *   detailed form; no star ratings since 0.9.0-beta.49: a `rating` column of an older file is ignored). `sheetXlsx` / `sheetCsv` write the file.
  * - `readSheet`: a picked .xlsx or .csv as a table, columns found by their header (any order,
  *   removed or extra columns, a few French aliases).
  * - `diffSheet`: rows matched to my places by `id`; for each, only the fields that changed

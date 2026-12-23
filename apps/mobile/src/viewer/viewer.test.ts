@@ -251,7 +251,7 @@ describe('public page pins', () => {
   });
 });
 
-describe('one public file per list (0.9.0-beta.48)', () => {
+describe('one public file per list (0.9.0-beta.49)', () => {
   const manifest = (lists: unknown[], features: unknown[] = []) =>
     JSON.stringify({ type: 'FeatureCollection', triangulair: { kind: 'public-lists', version: 2, owner: 'x', files: ['b2b256:' + 'A'.repeat(43)], lists }, features });
   it('an old link to the manifest of someone with several lists: out of date, no list shown', () => {

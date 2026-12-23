@@ -19,7 +19,7 @@
  * spec's versioning: unknown fields are an error unless the collection
  * declares a higher minor than this reader's.
  *
- * `rating` (minor 2, before 0.9.0-beta.48): a star rating. Never written any
+ * `rating` (minor 2, before 0.9.0-beta.49): a star rating. Never written any
  * more (ratings are gone from the app); a pack from an earlier version that has
  * one is still read, and the rating is ignored.
  *
@@ -76,7 +76,7 @@ export const PLACES_VERSION = 1;
  * Minor 1 (T-111b): `photos` on a place (photos.ts). A pack declares it only when one of its places
  * has photos, so an older reader (minor 0) reads such a pack leniently, without the photos.
  */
-/** Minor 2: `rating` on a place (no longer written since 0.9.0-beta.48; read and ignored). */
+/** Minor 2: `rating` on a place (no longer written since 0.9.0-beta.49; read and ignored). */
 /**
  * Minor 3: `comment_lang` and `comment_tr` on a place (declared only when one of its places has
  * them; an older reader then reads the pack leniently, without them).

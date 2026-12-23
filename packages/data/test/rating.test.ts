@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 /**
- * Star ratings are gone (0.9.0-beta.48): nothing writes or reads them any more, the `rating` key of
+ * Star ratings are gone (0.9.0-beta.49): nothing writes or reads them any more, the `rating` key of
  * earlier versions is removed from my document by `dropRatings` (a synced key deletion), never
  * copied when entries fold, and the database column of version 4 is emptied.
  */

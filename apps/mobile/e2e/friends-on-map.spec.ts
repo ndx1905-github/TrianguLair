@@ -61,7 +61,7 @@ test('whose places: me, a friend, everyone; dots on the pins; remembered', async
   await shot(page, 'phone-whose-row.png');
 
   // Her place: one dot, her name in its label; mine only: no dot; ours is mine: a clean pin too
-  // (0.9.0-beta.48: my own pins never carry a dot).
+  // (0.9.0-beta.49: my own pins never carry a dot).
   expect(await shown(page, HERS)).toBe(true);
   await expect(pin(page, HERS.id)).toHaveAttribute('data-dots', '1');
   await expect(pin(page, HERS.id)).toHaveAttribute('aria-label', `Le Perchoir, on ${NAME}’s map`);
@@ -134,7 +134,7 @@ test('the card says whose maps a place is on; a name shows only theirs', async (
   const card = page.getByTestId('place-card');
   await expect(card).toBeVisible();
   await expect(card.getByTestId('card-on-maps')).toContainText('On the maps of:');
-  // No star ratings on cards any more (0.9.0-beta.48).
+  // No star ratings on cards any more (0.9.0-beta.49).
   await expect(card.getByTestId('card-friend-rating')).toHaveCount(0);
   await expect(card.getByTestId(`card-on-map-${NAME}`)).toHaveAccessibleName(`Show only ${NAME}’s places`);
   if (SHOTS) {

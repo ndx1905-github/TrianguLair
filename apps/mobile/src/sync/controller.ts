@@ -1117,7 +1117,7 @@ export class SyncController implements StorageMoveHooks {
 
   /**
    * The fragment of a public list's link (followed in the app), and the list's own file (its public
-   * page and uMap): one file per list, so a link shows that list only (0.9.0-beta.48).
+   * page and uMap): one file per list, so a link shows that list only (0.9.0-beta.49).
    */
   publicList(listId: string): { fragment: string; file: string } | null {
     const owner = this.owner();

@@ -332,7 +332,7 @@ export interface PersonalLinkInfo {
 export interface PublishPrefs {
   tagNames: boolean;
   /**
-   * Public lists whose file shows my name ("Show my first name", per list, off by default; 0.9.0-beta.48).
+   * Public lists whose file shows my name ("Show my first name", per list, off by default; 0.9.0-beta.49).
    * Older apps drop it when they rewrite the entry: the name then disappears (the safe side).
    */
   authorLists?: string[];

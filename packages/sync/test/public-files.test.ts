@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 /**
- * One public file per list (0.9.0-beta.48): a list's file carries that list only, never my name
+ * One public file per list (0.9.0-beta.49): a list's file carries that list only, never my name
  * unless I switched it on for that list, and the index-listed `public/lists.geojson` is a manifest
  * that names no list once there are several. Followed links read the list's own file, verified
  * against the manifest's hashes; uMap gets the list's own file.

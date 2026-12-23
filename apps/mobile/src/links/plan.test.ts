@@ -89,7 +89,7 @@ describe('planOpen: wrong kind in a field routes instead of failing', () => {
   });
 });
 
-describe('planOpen: a community map link without an identity (0.9.0-beta.48)', () => {
+describe('planOpen: a community map link without an identity (0.9.0-beta.49)', () => {
   const MAP = b64([1, 1, ...fill(100)]);
   const JOIN = b64([1, 2, ...fill(100)]);
   it('a browser shows the public, read-only page of the map', () => {

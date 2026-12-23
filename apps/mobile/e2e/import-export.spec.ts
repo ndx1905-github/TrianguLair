@@ -153,7 +153,7 @@ test('import a Mapstr ZIP: counts, tags matched, status, comment, date; a second
   await expect(preview).toContainText('Mapstr export · 4 places in mapstr.zip');
   await expect(page.getByTestId('unverified-banner')).toHaveCount(0);
   await expect(page.getByTestId('preview-counts')).toHaveText('New: 4 · Already in my places: 0 · Duplicates in this file: 0');
-  // Photos stay on Mapstr unless asked for (no photo store here, so not offered); ratings are left out (0.9.0-beta.48).
+  // Photos stay on Mapstr unless asked for (no photo store here, so not offered); ratings are left out (0.9.0-beta.49).
   await expect(page.getByTestId('preview-warning-remote-photos')).toHaveText('2 photos are on Mapstr’s server: they are imported only if you download them below.');
   await expect(page.getByTestId('preview-ratings')).toHaveCount(0);
   // Categorized places OpenStreetMap does not know there: flagged, kept by default.
