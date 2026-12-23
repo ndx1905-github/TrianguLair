@@ -867,6 +867,12 @@ export class SyncController implements StorageMoveHooks {
   private afterPass(engine: SyncEngine, report: SyncReport, firstRead: ReadonlySet<string>): void {
     this.lastPassAt = this.now();
     if (!report.wiped && engine.own && engine.personalLinks().length) void this.refreshSuggestions().catch(() => undefined);
+    // Community maps deleted by their creator (a verified tombstone): one What's new entry each, then
+    // my guest inbox of them (files, drop) leaves my storage.
+    if (!report.wiped) {
+      for (const c of report.communities ?? []) if (c.status === 'deleted') this.whatsNew.mapDeleted(c.id, c.name ?? '', this.now());
+      if (engine.own && engine.communities.deletedCleanups().length) void this.cleanDeletedMaps(engine);
+    }
     if (report.wiped) {
       this.wiped = true;
       this.d.onChange();
@@ -1573,6 +1579,28 @@ export class SyncController implements StorageMoveHooks {
     this.d.onData();
     await this.publishNow();
     return svc.linkOf(id);
+  }
+
+  /**
+   * "Delete the map" (creator only): my feed of it becomes a signed tombstone, published at once;
+   * the map leaves my app, and my guest inbox of it (pending suggestions, drop) leaves my storage.
+   */
+  async deleteCommunity(id: string): Promise<void> {
+    const engine = await this.exclusive(async () => {
+      await ready();
+      const e = await this.engineReady();
+      e.communities.deleteMap(id);
+      this.d.onData();
+      this.d.onChange();
+      return e;
+    });
+    await this.publishNow();
+    await this.cleanDeletedMaps(engine);
+  }
+
+  private async cleanDeletedMaps(engine: SyncEngine): Promise<void> {
+    const removed = await engine.cleanDeletedMaps((drop) => removeDrop(this.d.access.config(), drop)).catch(() => [] as string[]);
+    if (removed.length) this.localChange();
   }
 
   /**

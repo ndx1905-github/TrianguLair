@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace OCA\TrianguLair\Dav;
 
 use OCA\TrianguLair\Service\FolderService;
+use OCA\TrianguLair\Service\ModerationNotifier;
 use Sabre\DAV\Server;
 use Sabre\DAV\ServerPlugin;
 use Sabre\HTTP\RequestInterface;
@@ -30,7 +31,8 @@ use Sabre\HTTP\ResponseInterface;
  * and its preflight are allowed from any origin, and only that: a file named like a suggestion
  * (`<8-64 letters, digits, - or _>.tls`) directly in the inbox, at most DROP_MAX_BYTES (a declared
  * Content-Length), and while the inbox holds fewer than DROP_MAX_FILES files. Anything else on such
- * a link is refused (403, 413, 507). Read links never accept PUT; other links get nothing.
+ * a link is refused (403, 413, 507). Read links never accept PUT; other links get nothing. An
+ * accepted file notifies the owner (`dropped`).
  *
  * Added by lib/Listener/SabreListener.php:
  * - Nextcloud 31 and later: on BeforeSabrePubliclyLoadedEvent, before authentication, so the
@@ -96,6 +98,7 @@ class FriendsCorsPlugin extends ServerPlugin {
 			if ($inbox !== null) {
 				self::addReadHeaders($server->httpResponse);
 				$server->on('beforeMethod:PUT', fn (RequestInterface $r) => $this->checkDrop($r, $token, $inbox), 1);
+				$server->on('afterMethod:PUT', fn (RequestInterface $r, ResponseInterface $res) => $this->dropped($res, $token, $inbox));
 			}
 			return;
 		}
@@ -147,6 +150,25 @@ class FriendsCorsPlugin extends ServerPlugin {
 			throw new DropRefused(507, 'this inbox is full');
 		}
 		return true;
+	}
+
+	/**
+	 * A file was accepted in the inbox: the owner gets « New content to moderate »
+	 * (lib/Service/ModerationNotifier.php, coalesced; loaded only now), unless the drop is a device
+	 * transfer's (FolderService::dropNotifies).
+	 */
+	public function dropped(ResponseInterface $response, string $token, \OCP\Files\Folder $inbox): void {
+		if ($response->getStatus() < 200 || $response->getStatus() >= 300 || !$this->folders->dropNotifies($token)) {
+			return;
+		}
+		try {
+			$uid = $inbox->getOwner()?->getUID();
+			if ($uid !== null) {
+				\OCP\Server::get(ModerationNotifier::class)->notify($uid, ModerationNotifier::KIND_DROP);
+			}
+		} catch (\Throwable) {
+			// Never fails the upload.
+		}
 	}
 
 	/** The preflight of a suggestion upload to a file drop. */

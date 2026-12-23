@@ -36,6 +36,7 @@ import { ProposedTranslations, useProposals } from '../translation/ProposedTrans
 import { useCommunities } from '../community/CommunityList';
 import type { Href } from 'expo-router';
 import { LinkifiedText } from '../components/LinkifiedText';
+import { NotifyOffer, useClearOnOpen } from '../notify/Notify';
 
 const TYPES: WhatsNewType[] = ['all', 'places', 'comments', 'statuses', 'photos', 'people', 'closures'];
 
@@ -92,6 +93,8 @@ function WhatsNewScreen() {
   const [type, setType] = useState<WhatsNewType>('all');
   const [owner, setOwner] = useState<string | null>(null);
   useEffect(() => () => sync.markVisited(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Opening What's new is seeing what waits: the Nextcloud notification « New content to moderate » goes.
+  useClearOnOpen();
 
   const all = useMemo(() => sync.whatsNew(), [sync.snapshot]); // eslint-disable-line react-hooks/exhaustive-deps
   const dismissed = useMemo(() => sync.whatsNewDismissed(), [sync.snapshot]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -102,7 +105,7 @@ function WhatsNewScreen() {
   const proposals = useProposals().length;
   const guest = useGuestWaiting();
   const todoCount = todo.length + requests + proposals + guest.length;
-  const owners = useMemo(() => [...new Set(entries.filter((e) => !isOwnEntry(e)).map((e) => e.owner))], [entries]);
+  const owners = useMemo(() => [...new Set(entries.filter((e) => !isOwnEntry(e) && e.kind !== 'mapDeleted').map((e) => e.owner))], [entries]);
   const shown = useMemo(() => filterEntries(entries, { type, owner }), [entries, type, owner]);
   const now = Date.now();
   const groups = useMemo(() => groupByDay(shown, now), [shown]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -139,6 +142,8 @@ function WhatsNewScreen() {
         return t('wn.closure', { place });
       case 'closureImport':
         return t('wn.closureImport', { count: e.count ?? e.placeIds?.length ?? 0 });
+      case 'mapDeleted':
+        return t('wn.mapDeleted', { map: e.name || t('community.unnamed') });
       case 'osmFound':
         return t('whatsNew.osmFound', { count: e.count ?? e.placeIds?.length ?? 0, names: e.name ?? '' });
     }
@@ -181,7 +186,7 @@ function WhatsNewScreen() {
         accessibilityLabel={`${unseen ? `${t('wn.new')}. ` : ''}${text(e)}${e.comment ? `. ${e.comment}` : ''}${detail(e) ? `. ${detail(e)}` : ''}`}
         testID={`whatsnew-item-${e.kind}`}
       >
-        {isOwnEntry(e) ? <ClosureIcon /> : <Avatar name={nameOf(e.owner)} uri={repo.getPerson(e.owner)?.avatar ?? null} size={36} />}
+        {isOwnEntry(e) ? <ClosureIcon /> : <Avatar name={e.kind === 'mapDeleted' ? e.name || '?' : nameOf(e.owner)} uri={repo.getPerson(e.owner)?.avatar ?? null} size={36} />}
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={{ color: c.text, fontSize: 15, fontWeight: '600' }} maxFontSizeMultiplier={2}>
             {text(e)}
@@ -252,6 +257,7 @@ function WhatsNewScreen() {
               </Pressable>
             ))}
             {todo.map((e) => item(e, true))}
+            <NotifyOffer todo={todoCount} />
           </View>
         )}
         {entries.length > 0 && todoCount > 0 && (

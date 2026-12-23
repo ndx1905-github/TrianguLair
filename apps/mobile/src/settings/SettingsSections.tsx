@@ -40,6 +40,7 @@ import { OsmLinkSettings } from '../osmLink/OsmLinkSettings';
 import { FormModeSetting } from '../places/FormModeSetting';
 import { BrowserStorageSection } from '../pwa/BrowserStorageSection';
 import { NcKeysSection } from '../ncKeys/NcKeys';
+import { NotifySettings } from '../notify/Notify';
 import { NEXTCLOUD_BUILD } from '../nextcloud/env';
 import { isMemoryOnly } from '../session/memoryOnly';
 import { PasskeySettings } from '../identity/PasskeySettings';
@@ -293,13 +294,14 @@ function TagsSection() {
   );
 }
 
-/** What's new: the full history (the map's bell shows only while something is unread). */
+/** What's new: the full history (the map's bell shows only while something is unread), and being notified. */
 function WhatsNewSection() {
   const { t } = useI18n();
   const router = useRouter();
   return (
     <Section title={t('settings.whatsnew')} testID="settings-whatsnew-section">
       <Button kind="secondary" label={t('settings.whatsnew')} onPress={() => router.push('/whatsnew')} testID="settings-whatsnew" />
+      <NotifySettings />
     </Section>
   );
 }

@@ -89,6 +89,7 @@ the area or the words searched, never your places):
 | Wikimedia | `commons.wikimedia.org`, `upload.wikimedia.org`, `www.wikidata.org` | photos of places |
 | Your Ollama server | yours, only if you set one | the comments you ask to translate |
 | Your Ollama server, shared with your friends | called by **this server**, only if you turn it on | the comments of yours that your friends translate (see below) |
+| Your browser's push service (Google, Mozilla, Apple, Microsoft) | called by **this server**, only if you turn on notifications on the installed web app | an empty message that wakes it when there is something to moderate (see [Notifications](#notifications)) |
 
 Your friends' storages (another Nextcloud, any WebDAV or S3 host) are read from wherever they are.
 
@@ -339,6 +340,49 @@ or "Ask for an account on this server" (lib/Service/AccountRequestService.php, s
 - Rows are deleted after 14 days, and with the app (uninstall step). Same origin only (the page is
   served by this server): no CORS headers.
 
+## Notifications
+
+When something lands that only the user's app can open, the Nextcloud app tells them, with nothing
+to set up (lib/Service/ModerationNotifier.php, lib/Notification/Notifier.php):
+
+- **What notifies**: a file accepted in one of the user's TrianguLair inboxes (`inbox/<id>/`, through
+  its upload-only link: a suggestion without an account on a community map they created or moderate,
+  a suggestion through a personal link, a friend's answer to an invitation), and, for the
+  administrator who registered the requests key, a new [account request](#account-requests). A
+  device transfer's drop (shared with the label `triangulair-quiet` by the app) notifies nobody.
+- **What it says**: « New content to moderate in TrianguLair » (French « Nouveau contenu à modérer
+  dans TrianguLair »), with « Suggestions or answers waiting: N » or « Account requests waiting: N ».
+  Nothing of the content (it is encrypted anyway). The server cannot tell a community map's inbox
+  from a personal link's or an invitation's (the folders look the same), so it does not say which.
+- **Coalesced**: one live notification per user and kind; later arrivals only raise its count (read
+  when it is shown). A new alert at most every 10 minutes.
+- **Link**: the standalone web app's What's new (« À traiter » at its top), or "Invite someone on my
+  server" for account requests.
+- **Cleared** when the app opens What's new (`DELETE api/v1/notify`, logged-in user), and for
+  account requests when the administrator opens them or none is pending any more.
+- It reaches the user through Nextcloud's bell, its desktop and phone apps and their push (the
+  server's own push proxy setting), like any Nextcloud notification. Without the Notifications app
+  (shipped with Nextcloud), nothing is shown.
+
+**Web Push to the installed web app** (optional, one switch in TrianguLair › Settings › Account,
+« Me prévenir quand il y a quelque chose à modérer », also offered once in What's new while something
+waits; the browser's permission is asked on the tap; on iPhone and iPad only once TrianguLair is
+added to the Home Screen) (lib/Service/WebPush.php, pure PHP with OpenSSL, no dependency):
+
+- The push message is **empty**: the service worker shows a fixed text and opens What's new. So
+  there is nothing to encrypt (no RFC 8291 payload); the push service (Google, Mozilla, Apple,
+  Microsoft) learns only that this server woke this browser, and when.
+- VAPID (RFC 8292): one P-256 key pair per server, made on first use (app value
+  `vapid_private`); `GET api/v1/notify/push` gives its public key. `PUT` / `DELETE
+  api/v1/notify/push` (`endpoint`) add or remove this browser; at most 5 per user, only HTTPS
+  endpoints of those push services (this server never posts to another address); a subscription
+  the service reports gone (404, 410) is deleted. Sent with each new alert (at most every 10
+  minutes per kind), with a 5-second timeout.
+
+Without a Nextcloud server (WebDAV, S3 storage, a hosted guest), no server can notify: the count to
+handle shows in the app (the map's bell, « À traiter ») and on the installed app's icon
+(`navigator.setAppBadge`, where the system supports it); Settings says so in one line.
+
 ## Keys kept in Nextcloud
 
 TrianguLair can open from **any browser logged in to your Nextcloud**, without adding the device, without the 12
@@ -432,7 +476,9 @@ Settings › Devices as "<browser> (Nextcloud)" or "Public computer (<date>)"; r
   Nextcloud: an administrator's default, the copy stored and read back by its owner only, its key stored encrypted,
   nothing in the user's files, malformed input refused, refused anonymously, with a guest's token or without the CSRF
   token, a user off by default and refused before opting in, off deleting the copy, a deleted account leaving none;
-  removal leaving no copy). CI runs it on Nextcloud 28 and on the latest Nextcloud (job "nextcloud app
+  removal leaving no copy; notifications: a drop notifies its owner once, a second arrival is coalesced, opening What's
+  new clears it, a device transfer's drop notifies nobody, an account request notifies the key's administrator and is
+  cleared when listed or none is pending; Web Push subscriptions: the VAPID key, an unknown push service refused). CI runs it on Nextcloud 28 and on the latest Nextcloud (job "nextcloud app
   (docker)", not a required check), after validating the built `info.xml` against the app store's schema
   (`xmllint`) and checking the archive's contents.
 - `packages/storage/test/nextcloud-cors.test.ts`: the friend-side reader against those CORS answers, with a fetch that

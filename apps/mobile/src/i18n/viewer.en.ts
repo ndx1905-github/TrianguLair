@@ -39,6 +39,7 @@ export const viewerEn: Messages = {
   'viewer.outdated': 'This link is from an earlier version of TrianguLair and does not say which list it shows. Ask the person who sent it for the list’s new link.',
   'viewer.community.title': 'Community map',
   'viewer.community.gone': 'This community map link no longer works (a new invitation link was made, or the map was deleted). Ask the person who sent it for the new link.',
+  'viewer.community.deleted': 'This map has been deleted.',
   'viewer.community.badLink': 'This link is incomplete or is not a community map link. Ask the person who sent it for the whole link.',
   'viewer.community.unreachable': 'The map could not be read. Check the network and try again.',
   'viewer.community.recent': 'Recent changes',

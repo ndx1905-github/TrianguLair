@@ -36,6 +36,7 @@ To show the map and find places, **your browser calls these third-party services
 - **Wikimedia Commons and Wikidata**: photos of places; see which place's photo is shown.
 - **Your own Ollama server**, only if you set one: the comments you ask to translate.
 - **Sharing your Ollama with your friends** (optional, off by default): this server sends the comments of yours that your friends translate to your Ollama server, and stores nothing.
+- **Notifications on the installed web app** (optional, off by default): this server wakes your browser through its push service (Google, Mozilla, Apple or Microsoft) with an empty message when there is something to moderate.
 
 Your administrator can restrict these addresses (see the documentation).]]></description>
 	<description lang="fr"><![CDATA[TrianguLair garde vos lieux préférés (restaurants, boutiques, balades…) sur une carte, avec vos notes, et les partage avec les amis que vous choisissez. Tout est chiffré sur vos appareils avant d’être stocké : votre Nextcloud ne garde que des fichiers chiffrés.
@@ -61,6 +62,7 @@ Pour afficher la carte et trouver des lieux, **votre navigateur appelle directem
 - **Wikimedia Commons et Wikidata** : les photos des lieux ; voient la photo de quel lieu est affichée.
 - **Votre propre serveur Ollama**, seulement si vous en indiquez un : les commentaires que vous demandez à traduire.
 - **Le partage de votre Ollama avec vos amis** (facultatif, désactivé par défaut) : ce serveur envoie à votre serveur Ollama ceux de vos commentaires que vos amis traduisent, et ne conserve rien.
+- **Les notifications de l’application web installée** (facultatif, désactivé par défaut) : ce serveur réveille votre navigateur par son service de push (Google, Mozilla, Apple ou Microsoft), avec un message vide, quand il y a quelque chose à modérer.
 
 Votre administrateur peut restreindre ces adresses (voir la documentation).]]></description>
 	<version>0.9.0</version>

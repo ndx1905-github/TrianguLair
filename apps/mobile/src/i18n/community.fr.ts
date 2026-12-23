@@ -93,6 +93,13 @@ export const communityFr: Messages = {
   'community.screen.unsubscribe': 'Ne plus suivre',
   'community.screen.unsubscribeHelp': 'La carte ne s’affiche plus. Les lieux que vous avez ajoutés à vos lieux restent. Vos contributions restent dans la carte.',
   'community.screen.resubscribe': 'Suivre à nouveau',
+  'community.screen.delete': 'Supprimer la carte',
+  'community.screen.deleteHelp': 'Vous seul, son créateur, pouvez la supprimer. Elle disparaît pour tout le monde ; les lieux que chacun a copiés dans ses propres lieux lui restent.',
+  'community.screen.deleteAsk': 'Supprimer la carte « {name} » ? Elle disparaîtra pour tout le monde. Les lieux que chacun a copiés dans ses propres lieux lui restent.',
+  'community.screen.deleteType': 'Tapez le nom de la carte pour confirmer',
+  'community.screen.deleteConfirm': 'Supprimer pour tout le monde',
+  'community.screen.deleteCancel': 'Annuler',
+  'community.screen.deleteFailed': 'La carte n’a pas pu être supprimée. Vérifiez le réseau et réessayez.',
   'community.screen.rename': 'Renommer',
   'community.screen.lastRead': 'Lue {when}',
 

@@ -39,6 +39,7 @@ export const viewerFr: Messages = {
   'viewer.outdated': 'Ce lien vient d’une version précédente de TrianguLair et ne dit pas quelle liste il montre. Demandez le nouveau lien de la liste à la personne qui vous l’a envoyé.',
   'viewer.community.title': 'Carte communautaire',
   'viewer.community.gone': 'Ce lien de carte communautaire ne fonctionne plus (un nouveau lien d’invitation a été créé, ou la carte a été supprimée). Demandez le nouveau lien à la personne qui vous l’a envoyé.',
+  'viewer.community.deleted': 'Cette carte a été supprimée.',
   'viewer.community.badLink': 'Ce lien est incomplet ou n’est pas un lien de carte communautaire. Demandez le lien entier à la personne qui vous l’a envoyé.',
   'viewer.community.unreachable': 'La carte n’a pas pu être lue. Vérifiez le réseau et réessayez.',
   'viewer.community.recent': 'Modifications récentes',

@@ -71,7 +71,13 @@ function nextcloudTarget(c: StorageConfig, base?: FetchLike): NcTarget | null {
   };
 }
 
-async function nextcloudDrop(t: NcTarget, linkId: string, expireDate?: string): Promise<DropRecord | null> {
+/**
+ * The share label of a drop that must not notify its owner (a transfer to my own new device): the
+ * Nextcloud app skips « New content to moderate » for it (FriendsCorsPlugin::dropped).
+ */
+export const QUIET_DROP_LABEL = 'triangulair-quiet';
+
+async function nextcloudDrop(t: NcTarget, linkId: string, expireDate?: string, quiet = false): Promise<DropRecord | null> {
   for (const dir of ['inbox/', inboxPrefix(linkId)]) {
     const r = await t.fetch(t.folderUrl + dir, { method: 'MKCOL', headers: t.headers });
     if (!(r.ok || r.status === 405)) return null;
@@ -79,7 +85,7 @@ async function nextcloudDrop(t: NcTarget, linkId: string, expireDate?: string): 
   const res = await t.fetch(`${t.server}${SHARES}?format=json`, {
     method: 'POST',
     headers: { ...t.headers, 'OCS-APIRequest': 'true', Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: `path=${encodeURIComponent(`${t.folderPath}/${inboxPrefix(linkId).replace(/\/$/, '')}`)}&shareType=${PUBLIC_LINK}&permissions=${CREATE_ONLY}${expireDate ? `&expireDate=${expireDate}` : ''}`,
+    body: `path=${encodeURIComponent(`${t.folderPath}/${inboxPrefix(linkId).replace(/\/$/, '')}`)}&shareType=${PUBLIC_LINK}&permissions=${CREATE_ONLY}${expireDate ? `&expireDate=${expireDate}` : ''}${quiet ? `&label=${QUIET_DROP_LABEL}` : ''}`,
   });
   if (!res.ok) return null;
   const data = ((await res.json()) as { ocs?: { data?: Record<string, unknown> } }).ocs?.data;
@@ -100,8 +106,9 @@ export function s3BucketUrl(c: Extract<StorageConfig, { kind: 's3' }>): string {
  * A drop for a new personal link, or null (the page then offers the suggestion link). Never
  * throws: a storage that refuses only means no drop. `ttlDays`: a drop that ends by itself (an
  * invitation's answers, a device transfer): the S3 policy and the Nextcloud share expire then.
+ * `quiet`: what lands there is not for moderation (a device transfer), no notification.
  */
-export async function makeDrop(c: StorageConfig | null, linkId: string, opts: { fetch?: FetchLike; now?: Date; ttlDays?: number } = {}): Promise<DropRecord | null> {
+export async function makeDrop(c: StorageConfig | null, linkId: string, opts: { fetch?: FetchLike; now?: Date; ttlDays?: number; quiet?: boolean } = {}): Promise<DropRecord | null> {
   if (!c) return null;
   const now = opts.now ?? new Date();
   try {
@@ -121,7 +128,7 @@ export async function makeDrop(c: StorageConfig | null, linkId: string, opts: { 
     }
     const t = nextcloudTarget(c, opts.fetch);
     const expireDate = opts.ttlDays ? new Date(now.getTime() + opts.ttlDays * 86_400_000).toISOString().slice(0, 10) : undefined;
-    return t ? await nextcloudDrop(t, linkId, expireDate) : null;
+    return t ? await nextcloudDrop(t, linkId, expireDate, opts.quiet === true) : null;
   } catch {
     return null;
   }
