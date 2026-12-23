@@ -143,7 +143,7 @@ test('the map is the only view: no "Map / List"; /list opens the map; the Filter
   await expect(page.getByTestId('tab-map')).toHaveAttribute('aria-selected', 'true');
 });
 
-test('What\'s new: a bell only while something is unread; the full history in Settings › My account', async ({ page }) => {
+test('What\'s new: a bell only while something is unread; the full history from Friends & lists', async ({ page }) => {
   await openMap(page);
   // The fixtures' Chez Paulette may be closed: one unread entry, the bell with its count.
   await expect(page.getByTestId('closure-notice')).toBeVisible({ timeout: 30_000 });
@@ -154,11 +154,58 @@ test('What\'s new: a bell only while something is unread; the full history in Se
   await expect(page.getByTestId('whatsnew')).toBeVisible();
   await expect(page.getByTestId('dock')).toHaveCount(0);
   await page.getByTestId('back').click();
-  // Seen: no bell any more.
+  // Seen is not handled: the closure flag keeps the bell until answered or ignored.
+  await expect(page.getByTestId('filter-bar')).toBeVisible();
+  await expect(page.getByTestId('whatsnew-badge')).toHaveText(/^[1-9]/);
+  await page.getByTestId('whatsnew-bell').click();
+  await expect(page.getByTestId('whatsnew-todo').getByTestId('whatsnew-item-closure')).toBeVisible();
+  await page.getByTestId('whatsnew-ignore').first().click();
+  await expect(page.getByTestId('whatsnew-todo')).toHaveCount(0);
+  await expect(page.getByTestId('whatsnew-item-closure').first()).toBeVisible();
+  await page.getByTestId('back').click();
   await expect(page.getByTestId('filter-bar')).toBeVisible();
   await expect(page.getByTestId('whatsnew-bell')).toHaveCount(0);
   await openWhatsNew(page);
   await expect(page).toHaveURL(/\/whatsnew$/);
+});
+
+test('What\'s new stays reachable from Friends & lists: a row with a count, "To handle" until handled, then the history', async ({ page }) => {
+  await openMap(page);
+  await expect(page.getByTestId('closure-notice')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('closure-notice-later').click();
+  await expect(page.getByTestId('whatsnew-badge')).toHaveText(/^[1-9]/);
+  // Something waits: the row carries the count too.
+  await page.getByTestId('tab-friends').click();
+  const row = page.getByTestId('friends-whatsnew');
+  await expect(row).toBeVisible();
+  await expect(page.getByTestId('friends-whatsnew-badge')).toHaveText(/^[1-9]/);
+  await row.click();
+  await expect(page).toHaveURL(/\/whatsnew$/);
+  const todo = page.getByTestId('whatsnew-todo');
+  await expect(todo.getByTestId('whatsnew-item-closure')).toBeVisible();
+  // Back where it was opened from; seen, but not handled: still listed and counted.
+  await page.getByTestId('back').click();
+  await expect(page).toHaveURL(/\/lists$/);
+  await expect(page.getByTestId('friends-whatsnew-badge')).toHaveText(/^[1-9]/);
+  await row.click();
+  await expect(todo.getByTestId('whatsnew-item-closure')).toBeVisible();
+  await page.getByTestId('whatsnew-ignore').first().click();
+  await expect(todo).toHaveCount(0);
+  // The history: the ignored flag stays there, without its dot.
+  await expect(page.getByTestId('whatsnew-item-closure').first()).toBeVisible();
+  await expect(page.getByTestId('whatsnew-unseen')).toHaveCount(0);
+  await expect(page.getByTestId('whatsnew-empty')).toHaveCount(0);
+  await page.getByTestId('back').click();
+  await expect(page).toHaveURL(/\/lists$/);
+  // Nothing waits: no badge, the row stays; no bell on the map.
+  await expect(row).toBeVisible();
+  await expect(page.getByTestId('friends-whatsnew-badge')).toHaveCount(0);
+  await row.click();
+  await expect(page.getByTestId('whatsnew-item-closure').first()).toBeVisible();
+  await page.getByTestId('back').click();
+  await page.getByTestId('tab-map').click();
+  await expect(page.getByTestId('filter-bar')).toBeVisible();
+  await expect(page.getByTestId('whatsnew-bell')).toHaveCount(0);
 });
 
 test('the map: search field with Filters, locate and +, no theme or list buttons; filters closed by default', async ({ page }) => {

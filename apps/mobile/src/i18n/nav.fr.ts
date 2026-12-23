@@ -24,6 +24,8 @@ export const navFr: Messages = {
   'addMenu.zoneHelp': 'Un quartier, quelques rues, un secteur',
   'addMenu.close': 'Fermer le menu',
 
+  'friendsTab.whatsnew': 'Nouveautés',
+  'friendsTab.whatsnewMeta': 'L’activité de vos amis et de vos lieux, même déjà vue',
   'friendsTab.title': 'Amis et listes',
   'friendsTab.friends': 'Amis',
   'friendsTab.invite': 'Inviter un ami',

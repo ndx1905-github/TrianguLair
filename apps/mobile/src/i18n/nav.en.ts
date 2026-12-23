@@ -24,6 +24,8 @@ export const navEn: Messages = {
   'addMenu.zoneHelp': 'A neighborhood, a few streets, an area',
   'addMenu.close': 'Close the menu',
 
+  'friendsTab.whatsnew': 'What’s new',
+  'friendsTab.whatsnewMeta': 'Activity from your friends and your places, seen or not',
   'friendsTab.title': 'Friends & lists',
   'friendsTab.friends': 'Friends',
   'friendsTab.invite': 'Invite a friend',

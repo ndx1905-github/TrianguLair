@@ -51,6 +51,9 @@ export interface SyncApi {
   whatsNew(): WhatsNewEntry[];
   lastVisit(): number;
   markVisited(): void;
+  /** What's new entries dismissed with "Ignore" (no longer to handle). */
+  whatsNewDismissed(): ReadonlySet<string>;
+  dismissWhatsNew(id: string): void;
   log(): string[];
   /** Adds a line to the technical log (no content, keys or positions). */
   note(line: string): void;
@@ -230,6 +233,13 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         const c = ctl.current;
         if (!c) return;
         c.whatsNew.markVisited(Date.now());
+        setSnapshot(c.snapshot());
+      },
+      whatsNewDismissed: () => ctl.current?.whatsNew.dismissed() ?? new Set<string>(),
+      dismissWhatsNew: (id: string) => {
+        const c = ctl.current;
+        if (!c) return;
+        c.whatsNew.dismiss(id);
         setSnapshot(c.snapshot());
       },
       log: () => ctl.current?.log() ?? [],

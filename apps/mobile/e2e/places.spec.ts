@@ -113,12 +113,8 @@ test('a place of mine that may no longer exist shows up in What\'s new; its card
   await expect(item.getByTestId('whatsnew-reason')).toContainText('Marked “no longer in use” in OpenStreetMap');
   await expect(item.getByTestId('whatsnew-closure-icon')).toBeVisible();
   await expect(item.getByTestId('whatsnew-unseen')).toBeVisible();
-  // Its own type; the friends' types leave it out.
-  await page.getByTestId('whatsnew-type-closures').click();
-  await expect(item).toBeVisible();
-  await page.getByTestId('whatsnew-type-comments').click();
-  await expect(item).toHaveCount(0);
-  await page.getByTestId('whatsnew-type-closures').click();
+  // Waiting for my answer: under "To handle".
+  await expect(page.getByTestId('whatsnew-todo').getByTestId('whatsnew-item-closure')).toBeVisible();
 
   // Tapping it opens the card, where I answer.
   await item.click();
@@ -128,12 +124,18 @@ test('a place of mine that may no longer exist shows up in What\'s new; its card
   await card.getByTestId('closure-still-open').click();
   await expect(card.getByTestId('closure-maybe')).toHaveCount(0);
 
-  // Seen: no badge nor dot any more, and no second entry for the same flag.
+  // Handled: no badge nor dot any more, and no second entry for the same flag.
   await page.getByTestId('card-close').click();
   await expect(page.getByTestId('whatsnew-badge')).toHaveCount(0);
   await expect(page.getByTestId('whatsnew-bell')).toHaveCount(0);
-  // The full history stays in Settings › My account › What's new.
+  // The full history stays reachable (Friends & lists › What's new).
   await openWhatsNew(page);
+  await expect(page.getByTestId('whatsnew-todo')).toHaveCount(0);
   await expect(item).toHaveCount(1);
   await expect(item.getByTestId('whatsnew-unseen')).toHaveCount(0);
+  // In the history, its own type; the friends' types leave it out.
+  await page.getByTestId('whatsnew-type-closures').click();
+  await expect(item).toBeVisible();
+  await page.getByTestId('whatsnew-type-comments').click();
+  await expect(item).toHaveCount(0);
 });

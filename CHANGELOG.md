@@ -7,6 +7,8 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **What's new stays findable** (French « Nouveautés »): a permanent "What's new" row at the top of the Friends & lists tab opens What's new, with a badge when something waits. **Seen is no longer handled**: a new "To handle" section (« À traiter ») at the top keeps what asks for an action (friend requests, proposed translations, suggestions without an account on maps I moderate, my places that may be closed or may now be on OpenStreetMap) until it is handled or dismissed with "Ignore" (« Ignorer »); opening What's new no longer makes them disappear. Below it, the history (read items too, newest first), with the empty state « Rien de nouveau pour l’instant ». The map's bell and the row's badge count what is to handle plus unseen news; back returns where What's new was opened from (the map from the bell, Friends & lists from the row).
+
 ## [0.9.0-beta.50] - 2026-12-23
 
 Suggestions without an account on community maps, account requests on hosting instances, centred public page layout, no storage host on public pages, phone-app wording removed.

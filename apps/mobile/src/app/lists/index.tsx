@@ -19,10 +19,16 @@ import { useLayout } from '../../hooks/useLayout';
 import { useUiColors } from '../../hooks/useUiColors';
 import { useI18n } from '../../i18n';
 import { useLists } from '../../lists/useListData';
+import { NavIcon } from '../../nav/icons';
+import { whatsNewRow } from '../../nav/tabs';
 import { useSync } from '../../sync/SyncProvider';
+import { useWhatsNewCount } from '../../sync/useWhatsNewCount';
 
 /**
  * The "Friends & lists" tab (its address stays /lists): every section lists its items directly.
+ * - What's new, first and always (what is to handle, then the history), with a badge counting what
+ *   waits for me;
+ *   the map's bell shows only while something is unread.
  * - Friends: friend requests first, then my friends (state in plain words; a tap opens their
  *   details), invitations still open, the example friend; "Invite a friend".
  * - Community maps: those I created or follow, with my role and their places; "Create", "Follow by
@@ -90,6 +96,43 @@ function Row({ icon, title, meta, warn, onPress, testID }: { icon: string; title
   );
 }
 
+/** The permanent entry to What's new (nav/tabs.ts `whatsNewRow`). */
+function WhatsNewRow() {
+  const unseen = useWhatsNewCount();
+  const c = useUiColors();
+  const { t } = useI18n();
+  const router = useRouter();
+  const row = whatsNewRow(unseen);
+  return (
+    <Pressable
+      onPress={() => router.push(row.href)}
+      style={({ pressed }) => [styles.row, { borderColor: c.border, backgroundColor: pressed ? c.surfaceAlt : c.surface }]}
+      accessibilityRole="button"
+      accessibilityLabel={row.badge ? t('bell.a11y', { count: unseen }) : t('friendsTab.whatsnew')}
+      testID="friends-whatsnew"
+    >
+      <View style={styles.icon}>
+        <NavIcon name="bell" color={c.accent} size={22} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.name, { color: c.text }]} maxFontSizeMultiplier={2}>
+          {t('friendsTab.whatsnew')}
+        </Text>
+        <Text style={[styles.meta, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
+          {t('friendsTab.whatsnewMeta')}
+        </Text>
+      </View>
+      {row.badge && (
+        <View style={[styles.badge, { backgroundColor: c.accent }]}>
+          <Text style={styles.badgeText} maxFontSizeMultiplier={1.2} testID="friends-whatsnew-badge">
+            {row.badge}
+          </Text>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
 function FriendsAndListsScreen() {
   const c = useUiColors();
   const { t } = useI18n();
@@ -123,6 +166,7 @@ function FriendsAndListsScreen() {
         contentContainerStyle={{ padding: gutter, paddingBottom: insets.bottom + 24, gap: 20 }}
         testID="lists"
       >
+        <WhatsNewRow />
         <Block
           title={t('friendsTab.friends')}
           actions={<Action label={t('friendsTab.invite')} onPress={() => router.push('/invite')} testID="friends-invite" />}
@@ -240,7 +284,9 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', columnGap: 14, marginLeft: 'auto' },
   action: { minHeight: 44, justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
-  icon: { fontSize: 20, width: 26, textAlign: 'center' },
+  icon: { fontSize: 20, width: 26, textAlign: 'center', alignItems: 'center' },
+  badge: { minWidth: 24, height: 24, borderRadius: 12, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
+  badgeText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
   name: { fontSize: 16, fontWeight: '700' },
   meta: { fontSize: 13, marginTop: 2 },
 });

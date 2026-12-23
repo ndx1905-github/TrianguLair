@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ATTRIBUTION_GAP, DOCK_GAP, DOCK_MARGIN, TABS, attributionBottom, badgeText, bellBadge, dockBottom, dockLayout, dockReserve, tabForPath, tabMove } from './tabs';
+import { ATTRIBUTION_GAP, DOCK_GAP, DOCK_MARGIN, TABS, attributionBottom, badgeText, bellBadge, dockBottom, dockLayout, dockReserve, tabForPath, tabMove, whatsNewRow } from './tabs';
 
 describe('dock', () => {
   it('has three tabs in order', () => {
@@ -28,6 +28,15 @@ describe('dock', () => {
     expect(tabMove(null, 'settings')).toEqual({ kind: 'push', href: '/settings' });
     expect(tabMove('friends', 'settings')).toEqual({ kind: 'replace', href: '/settings' });
     expect(tabMove('settings', 'map')).toEqual({ kind: 'toMap' });
+  });
+
+  it('keeps a What\'s new row in Friends & lists, with a badge only when something is unread', () => {
+    expect(whatsNewRow(0)).toEqual({ href: '/whatsnew', badge: null });
+    expect(whatsNewRow(undefined)).toEqual({ href: '/whatsnew', badge: null });
+    expect(whatsNewRow(4)).toEqual({ href: '/whatsnew', badge: '4' });
+    expect(whatsNewRow(250).badge).toBe('99+');
+    // The bell, by contrast, goes away with nothing unread.
+    expect(bellBadge(0)).toBeNull();
   });
 
   it('shows a count from 1, capped', () => {

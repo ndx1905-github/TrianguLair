@@ -5,7 +5,7 @@ import { MemoryStateStore } from '@triangulair/sync';
 import { translate } from '../i18n/core';
 import { en } from '../i18n/en';
 import { fr } from '../i18n/fr';
-import { filterEntries, placesOf, WhatsNewLog } from '../sync/whatsNew';
+import { attentionCount, filterEntries, isActionable, placesOf, WhatsNewLog } from '../sync/whatsNew';
 import { ClosureEventLog, isNewFlag, mainSignal, MAX_CLOSURE_ENTRIES, onClosureEvents, OWN_ENTRY_OWNER, type Detection } from './events';
 
 const DAY = 24 * 3600_000;
@@ -85,6 +85,34 @@ describe('closed-place news (What’s new)', () => {
     expect(mainSignal([])).toBeUndefined();
     expect(isNewFlag(undefined, undefined)).toBe(true);
     expect(isNewFlag(T0, { decision: 'still_open', decidedAt: 'nope' })).toBe(false);
+  });
+
+  it('seen is not handled: opening What’s new keeps a closure flag listed and counted until answered or ignored', () => {
+    const kv = new MemoryStateStore();
+    const wn = new WhatsNewLog(kv);
+    wn.record(
+      [{ owner: 'lea', status: 'updated', whatsNew: { added: ['p1'], changed: [], removed: [] }, downloaded: { packs: 0, bytes: 0 } } as never],
+      { now: T0, firstRead: new Set(), placeName: () => 'Le Zinc', theirSave: () => undefined },
+    );
+    wn.closures.recordChecks([det('osm:node/1', 'Chez Paulette'), det('osm:node/2', 'Le Zinc')], {}, T0 + 1);
+    expect(wn.unseen()).toBe(3);
+    // What's new opened then left: the friend's news is read, the flags are still to handle.
+    wn.markVisited(T0 + DAY);
+    expect(wn.toHandle().map((e) => e.placeId)).toEqual(['osm:node/2', 'osm:node/1']);
+    expect(wn.unseen()).toBe(2);
+    expect(isActionable({ kind: 'added' })).toBe(false);
+    // Answered on its card: handled, kept in the history.
+    wn.closures.markAnswered({ 'osm:node/1': { decision: 'still_open', decidedAt: new Date(T0 + 2 * DAY).toISOString() } as never });
+    expect(wn.toHandle().map((e) => e.placeId)).toEqual(['osm:node/2']);
+    expect(wn.unseen()).toBe(1);
+    // "Ignore": handled too, still in the history.
+    wn.dismiss(wn.toHandle()[0]!.id);
+    expect(wn.toHandle()).toEqual([]);
+    expect(wn.unseen()).toBe(0);
+    expect(wn.entries()).toHaveLength(3);
+    // The bell and the row also count friend requests, proposals and guest suggestions.
+    expect(attentionCount({ log: 1, friendRequests: 2, proposals: 1, guestSuggestions: 3 })).toBe(7);
+    expect(attentionCount({ log: 0, friendRequests: -1, proposals: Number.NaN })).toBe(0);
   });
 
   it('What’s new lists them with friends’ news: newest first, unseen, the "Closed?" type, not a friend', () => {
