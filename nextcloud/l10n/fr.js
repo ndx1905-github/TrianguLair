@@ -2,6 +2,7 @@ OC.L10N.register(
     "triangulair",
     {
         "A key is active (used %s times today).": "Une clé est active (utilisée %s fois aujourd’hui).",
+        "Account requests waiting: %s": "Demandes de compte en attente : %s",
         "Addresses:": "Adresses :",
         "After a change, open TrianguLair: it offers to move your places to the new folder.": "Après un changement, ouvrez TrianguLair : il propose de déplacer vos lieux dans le nouveau dossier.",
         "Allow users to host guests": "Permettre aux utilisateurs d’héberger des invités",
@@ -18,6 +19,7 @@ OC.L10N.register(
         "Let my friends translate my comments with my Ollama server": "Permettre à mes amis de traduire mes commentaires avec mon serveur Ollama",
         "Longest text (characters)": "Texte le plus long (caractères)",
         "Model": "Modèle",
+        "New content to moderate in TrianguLair": "Nouveau contenu à modérer dans TrianguLair",
         "No key is active yet.": "Aucune clé n’est active pour l’instant.",
         "Ollama address, as seen from this server": "Adresse d’Ollama, vue depuis ce serveur",
         "Ollama server": "Serveur Ollama",
@@ -33,6 +35,7 @@ OC.L10N.register(
         "Share my Ollama with my friends to translate my comments": "Partager mon Ollama avec mes amis pour traduire mes commentaires",
         "Sharing with friends": "Partage avec vos amis",
         "Storage": "Stockage",
+        "Suggestions or answers waiting: %s": "Suggestions ou réponses en attente : %s",
         "The address of TrianguLair for phones and friends: %s": "L’adresse de TrianguLair pour les téléphones et les amis : %s",
         "The public link could not be made. Try again later.": "Le lien public n’a pas pu être créé. Réessayez plus tard.",
         "The public link is ready.": "Le lien public est prêt.",
