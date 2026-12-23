@@ -74,7 +74,8 @@ describe('account requests', () => {
     expect(sent.ok).toBe(true);
     // The server only gets sealed bytes: no pseudonym, no message.
     const row = [...s.rows.values()][0]!;
-    expect(row.sealed).not.toContain('Zo');
+    expect(row.sealed).not.toContain('bakery map');
+    expect(row.sealed).not.toContain(btoa('From the bakery map').slice(0, 16));
     // Public calls never carry the browser's Nextcloud session.
     expect(s.publicCalls.every((c) => c.credentials === 'omit' || c.credentials === undefined)).toBe(true);
     const kept = keptRequest(kv)!;
