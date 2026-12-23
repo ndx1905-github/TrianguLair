@@ -10,8 +10,8 @@
  * leaves his review on the place and Anna sees it on her card, under his pseudonym.
  *
  * Community maps are made like lists: from the places the filters show (the list editor's output
- * "Community map"), the places copied once; made from a saved filter, a new matching place is
- * offered on the map's screen.
+ * "Community map"), the places copied once. "What I contribute" on the map's screen: by hand, or my
+ * places matching a filter (mine only), whose new matching places are offered, never added.
  */
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
@@ -174,7 +174,7 @@ test('community map: create, add a place, follow by link, join, review', async (
   await ben.ctx.close();
 });
 
-test('community map made like a list: the places the filters show copied once; a new place matching its filter is offered, never added by itself', async ({ browser }) => {
+test('community map made like a list: the places the filters show copied once; "What I contribute" by a filter offers a new matching place, never added by itself', async ({ browser }) => {
   test.setTimeout(300_000);
   const anna = await person(browser, 'Anna');
   const a = anna.page;
@@ -201,16 +201,29 @@ test('community map made like a list: the places the filters show copied once; a
   // No systematic "Add to a community map…" on cards any more.
   await expect(card.getByTestId('card-mine-community-add')).toHaveCount(0);
 
-  // "Add places to this map" by a saved filter (Bar): nothing new to copy, the filter is remembered.
+  // "What I contribute": made from a selection, it starts "Selected by hand". I switch to "My places
+  // matching a filter" and set it (Bar): nothing is copied, nothing new to offer (both are in).
   await a.goto(autostart(mapPath));
-  await a.getByTestId('community-add-places-open').click();
+  const contrib = a.getByTestId('community-contribution');
+  await expect(contrib).toContainText('What I contribute');
+  const mode = a.getByTestId('community-contrib-mode');
+  await expect(mode.getByRole('radio', { name: 'Selected by hand' })).toHaveAttribute('aria-checked', 'true');
+  await expect(a.getByTestId('community-add-places-open')).toBeVisible();
+  await mode.getByText('My places matching a filter', { exact: true }).click();
+  await expect(a.getByTestId('contrib-filter-hint')).toBeVisible({ timeout: 30_000 });
   await expect(a.getByTestId('list-output')).toHaveCount(0);
+  await expect(a.getByTestId('list-kind')).toHaveCount(0);
   await a.getByTestId('list-tag-Bar').click();
   await expect(a.getByTestId('list-count')).toHaveText('2 places');
+  await expect(a.getByTestId('list-save')).toHaveText('Save the filter');
   await a.getByTestId('list-save').click();
   await expect(a.getByTestId('community-map-screen')).toBeVisible({ timeout: 30_000 });
   await expect(a.getByTestId('community-map-meta')).toContainText('2 places');
+  await expect(mode.getByRole('radio', { name: 'My places matching a filter' })).toHaveAttribute('aria-checked', 'true');
+  await expect(a.getByTestId('community-contrib-matching')).toHaveText('2 of your places match the filter.');
   await expect(a.getByTestId('community-delta-none')).toBeVisible();
+  // Saved in the browser before leaving the page (the save is debounced).
+  await settle(a);
 
   // A place of mine becomes a bar: the map offers it (1), with a preview, and adds it only when asked.
   await a.goto(autostart('/'));
@@ -224,10 +237,10 @@ test('community map made like a list: the places the filters show copied once; a
   await settle(a);
   await a.goto(autostart(mapPath));
   const delta = a.getByTestId('community-delta');
-  await expect(delta).toContainText('1 new place matches the filter this map was made from:', { timeout: 30_000 });
+  await expect(delta).toContainText('1 of your places matches and is not in the map yet:', { timeout: 30_000 });
   await expect(a.getByTestId('community-delta-preview')).toContainText('Musée d’Orsay');
   await expect(a.getByTestId('community-map-meta')).toContainText('2 places');
-  await expect(a.getByTestId('community-delta-add')).toHaveText('Add 1 new place to the map');
+  await expect(a.getByTestId('community-delta-add')).toHaveText('Add this place');
   await a.getByTestId('community-delta-add').click();
   await expect(a.getByTestId('community-delta-notice')).toContainText('Added: 1');
   await expect(a.getByTestId('community-map-meta')).toContainText('3 places', { timeout: 30_000 });

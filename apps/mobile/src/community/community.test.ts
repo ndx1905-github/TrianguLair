@@ -67,7 +67,7 @@ describe('adding a place in a community map', () => {
     { id: 't1', name: 'Restaurant', color: '#EF4444', icon: 'restaurant' as never, parentId: null, osmCategories: [] },
     { id: 't2', name: 'Bouchon', color: '#B91C1C', icon: 'fallback' as never, parentId: 't1', osmCategories: [] },
   ];
-  const form: SaveForm = { name: '', tagIds: ['t2'], status: 'favorite', priceLevel: 2, rating: 4, comment: '  Très bon tablier de sapeur  ', commentVisibility: 'private', sharing: 'private' };
+  const form: SaveForm = { name: '', tagIds: ['t2'], status: 'favorite', priceLevel: 2, rating: 4, comment: '  Très bon tablier de sapeur  ', commentVisibility: 'private', sharing: 'private', warning: false };
 
   it('takes the place, my tags by name and my review; not my status, price or sharing', () => {
     const c: Candidate = { ...manualCandidate({ lat: 45.76, lon: 4.83 }, ''), ref: { type: 'node', id: 42 }, name: 'Daniel et Denise', osmCategory: 'amenity=restaurant' };

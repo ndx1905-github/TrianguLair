@@ -9,7 +9,8 @@
  * The output (a new list only): "List" or "Community map" (spec "Community maps" > "From a filter
  * or a selection"). A community map is created (or one I contribute to is chosen) and the places
  * are copied once (community/fromMine.ts `bulkAddToMap`); made from a saved filter, the filter is
- * remembered for that map on this device (community/fromFilter.ts). Opened from the Filters panel
+ * pre-fills what I contribute to that map (community/fromFilter.ts). From "What I contribute"
+ * (`contrib`), only that filter is edited, nothing is copied. Opened from the Filters panel
  * ("Create a list with these N places…"), the draft is a manual selection of those places; from a
  * community map ("Add places to this map"), the output is that map.
  */
@@ -18,7 +19,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { categorize } from '@triangulair/osm';
-import type { FilterZone, PriceLevel, SaveStatus } from '@triangulair/data';
+import type { FilterZone, ListKind, PriceLevel, SaveStatus } from '@triangulair/data';
 
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Banner, Button, Pill, SectionTitle, Segmented } from '../components/ui';
@@ -37,6 +38,7 @@ import {
   canSave,
   clearException,
   draftDefinition,
+  draftFromFilter,
   draftFromList,
   draftToFilter,
   EMPTY_DRAFT,
@@ -53,7 +55,7 @@ import { StorageNeededIfMissing, useStorageForSharing } from '../storage/useStor
 import { useMaybeSync } from '../sync/SyncProvider';
 import { useProfileName } from '../community/profile';
 import { bulkAddToMap } from '../community/fromMine';
-import { rememberFilter } from '../community/fromFilter';
+import { myContribution, setMyContribution } from '../community/fromFilter';
 import { useWritableMaps } from '../community/useWritableMaps';
 import { ListMap } from './ListMap';
 import { PublicWarning } from './PublicWarning';
@@ -79,6 +81,13 @@ export interface ListPreset {
   output?: ListOutput;
   /** Add to this community map ("Add places to this map"): the output is fixed. */
   mapId?: string;
+  /** Start as a filter or a selection by hand. */
+  kind?: ListKind;
+  /**
+   * With `mapId`: edit my contribution filter for that map ("What I contribute", community/fromFilter.ts),
+   * nothing is copied; saving keeps the filter and the map then offers the matching places.
+   */
+  contrib?: boolean;
 }
 
 export function ListEditor({ listId, preset }: { listId: string | null; preset?: ListPreset }) {
@@ -88,13 +97,20 @@ export function ListEditor({ listId, preset }: { listId: string | null; preset?:
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { wide, gutter, width } = useLayout();
-  const { repo, mutate } = useData();
+  const { repo, store, mutate } = useData();
   const { tags } = useTags();
   const mine = useMyPlaces();
   const existing = useMemo(() => (listId ? repo.getList(listId) : null), [repo, listId]);
-  const [draft, setDraft] = useState<ListDraft>(() =>
-    existing ? draftFromList(existing) : preset?.items ? { ...EMPTY_DRAFT, name: '', kind: 'manual', items: [...preset.items] } : { ...EMPTY_DRAFT, name: '' },
-  );
+  const contrib = !listId && !!preset?.contrib && !!preset.mapId;
+  const [draft, setDraft] = useState<ListDraft>(() => {
+    if (existing) return draftFromList(existing);
+    if (contrib) {
+      const now = myContribution(store, preset!.mapId!);
+      return now?.filter ? draftFromFilter(now.filter) : { ...EMPTY_DRAFT };
+    }
+    if (preset?.items) return { ...EMPTY_DRAFT, name: '', kind: 'manual', items: [...preset.items] };
+    return { ...EMPTY_DRAFT, name: '', ...(preset?.kind && { kind: preset.kind }) };
+  });
   // A list, or a community map (new lists only).
   const sync = useMaybeSync();
   const ctl = sync?.controller() ?? null;
@@ -195,7 +211,7 @@ export function ListEditor({ listId, preset }: { listId: string | null; preset?:
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/lists'));
 
-  const canSaveNow = community ? (target !== 'new' || (canSave(draft) && !!(pseudo ?? profile).trim())) && inRows.length > 0 && !busy : canSave(draft) && !(goingPublic && !publicOk) && !homesPending;
+  const canSaveNow = contrib ? true : community ? (target !== 'new' || (canSave(draft) && !!(pseudo ?? profile).trim())) && inRows.length > 0 && !busy : canSave(draft) && !(goingPublic && !publicOk) && !homesPending;
 
   // Community map: created (or the chosen one), the places copied once, the filter remembered.
   const saveCommunity = async () => {
@@ -209,7 +225,10 @@ export function ListEditor({ listId, preset }: { listId: string | null; preset?:
     setFailed(false);
     try {
       const mapId = target === 'new' ? await ctl.createCommunity(draft.name.trim(), (pseudo ?? profile).trim()) : target;
-      if (draft.kind === 'filter') rememberFilter(mapId, draftToFilter(draft));
+      // Pre-fills what I contribute to that map (a new map, or one where I have not chosen yet).
+      if (target === 'new' || !myContribution(store, mapId)) {
+        mutate((s) => setMyContribution(s, mapId, draft.kind === 'filter' ? { mode: 'filter', filter: draftToFilter(draft) } : { mode: 'manual' }));
+      }
       const items = inRows.map((r) => ({ place: r.place, save: r.save }));
       ctl.communityEdit((svc) => bulkAddToMap(svc, mapId, items, tags, { withComments: true, includePrivate: false }, new Date()));
       // Back to the map's screen when opened from it ("Add places to this map"), else to the new map.
@@ -223,6 +242,11 @@ export function ListEditor({ listId, preset }: { listId: string | null; preset?:
   };
 
   const save = () => {
+    if (contrib) {
+      mutate((s) => setMyContribution(s, preset!.mapId!, { mode: 'filter', filter: draftToFilter(draft) }));
+      back();
+      return;
+    }
     if (community) {
       void saveCommunity();
       return;
@@ -294,7 +318,7 @@ export function ListEditor({ listId, preset }: { listId: string | null; preset?:
     );
   };
 
-  const outputSection = !listId && (
+  const outputSection = !listId && !contrib && (
     <View testID="list-output-section">
       {!preset?.mapId && (
         <>
@@ -375,19 +399,27 @@ export function ListEditor({ listId, preset }: { listId: string | null; preset?:
       </>
       )}
 
-      <SectionTitle>{t('listEdit.kind')}</SectionTitle>
-      <Segmented
-        options={[
-          { value: 'filter' as const, label: t('listEdit.kind.filter') },
-          { value: 'manual' as const, label: t('listEdit.kind.manual') },
-        ]}
-        value={draft.kind}
-        onChange={(kind) => set({ kind })}
-        testID="list-kind"
-      />
-      <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
-        {draft.kind === 'filter' ? t('listEdit.kind.filterHint') : t('listEdit.kind.manualHint')}
-      </Text>
+      {contrib ? (
+        <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="contrib-filter-hint">
+          {t('community.contrib.editorHint')}
+        </Text>
+      ) : (
+        <>
+          <SectionTitle>{t('listEdit.kind')}</SectionTitle>
+          <Segmented
+            options={[
+              { value: 'filter' as const, label: t('listEdit.kind.filter') },
+              { value: 'manual' as const, label: t('listEdit.kind.manual') },
+            ]}
+            value={draft.kind}
+            onChange={(kind) => set({ kind })}
+            testID="list-kind"
+          />
+          <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
+            {draft.kind === 'filter' ? t('listEdit.kind.filterHint') : t('listEdit.kind.manualHint')}
+          </Text>
+        </>
+      )}
 
       {draft.kind === 'filter' && (
         <>
@@ -606,7 +638,9 @@ export function ListEditor({ listId, preset }: { listId: string | null; preset?:
         ))}
       <Button
         label={
-          community
+          contrib
+            ? t('community.contrib.saveFilter')
+            : community
             ? target === 'new'
               ? t('listEdit.output.create', { count: inRows.length })
               : t('listEdit.output.copy', { count: inRows.length, map: targetName })
@@ -621,7 +655,7 @@ export function ListEditor({ listId, preset }: { listId: string | null; preset?:
 
   return (
     <View style={[styles.root, { backgroundColor: c.background }]}>
-      <ScreenHeader title={listId ? t('listEdit.titleEdit') : preset?.mapId ? t('listEdit.titleAddToMap', { map: targetName }) : t('listEdit.titleNew')} onBack={back} />
+      <ScreenHeader title={listId ? t('listEdit.titleEdit') : contrib ? t('community.contrib.editorTitle', { map: targetName }) : preset?.mapId ? t('listEdit.titleAddToMap', { map: targetName }) : t('listEdit.titleNew')} onBack={back} />
       {wide ? (
         <View style={styles.split}>
           <View style={{ width: Math.min(520, width * 0.46) }}>

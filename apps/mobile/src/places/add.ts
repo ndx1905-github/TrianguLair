@@ -163,6 +163,8 @@ export interface SaveForm {
   comment: string;
   commentVisibility: CommentVisibility;
   sharing: Sharing;
+  /** "⚠ Read before going". */
+  warning: boolean;
 }
 
 export function defaultForm(c: Candidate, suggested: string[]): SaveForm {
@@ -176,6 +178,7 @@ export function defaultForm(c: Candidate, suggested: string[]): SaveForm {
     // Spec: comment visibility and sharing are "friends" by default.
     commentVisibility: 'friends',
     sharing: 'friends',
+    warning: false,
   };
 }
 
@@ -201,6 +204,7 @@ export function toSaveInput(c: Candidate, form: SaveForm, newId?: () => string):
     // Its language, guessed on the device (the card's manage mode can correct it).
     ...(form.comment.trim() && detectLanguageLocally(form.comment) ? { commentLang: detectLanguageLocally(form.comment)! } : {}),
     commentVisibility: form.commentVisibility,
+    ...(form.warning && { warning: true }),
   };
 }
 

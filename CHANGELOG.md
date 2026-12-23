@@ -7,6 +7,9 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **"⚠ Read before going" is an option again, never set by itself**: the one-time migration of 0.9.0-beta.46 is removed and undone, once, on one of my devices (synced, no conflict if two do it): the tag "Lire commentaire" / "Read comment" comes back from the trash, is set again on exactly the places that had it (and is their main tag again where it was), and the "⚠" flag is cleared where the migration set it; a flag I set again by hand since stays. The places are found from my document's history (the migration recorded no list), a marker on the tag keeps it from running twice, and the device that did it shows one line: "The tag "Lire commentaire" was restored". The option is a switch "⚠ Read first" (French « ⚠ À lire », "Read before going" under it) in the add form and the place editor, simple form too, between ♥ "Favourite" and "Not tested yet"; the checkbox under the comment is gone.
+- **Community maps: "What I contribute"** (French « Ce que je contribue »): on any map I contribute to, created by me or not, I choose which of my places go into it: "My places matching a filter" (edit it, or take one of my saved filters) or "Selected by hand". With a filter, the map offers "N of your places match and are not in the map yet", with their names, and adds them only when I tap "Add". The choice is mine only, never published, and now kept in my document, so it is the same on all my devices (the filter 0.9.0-beta.46 kept on one device is still read, then moved). Creating a map from the list editor only pre-fills it.
+
 ## [0.9.0-beta.46] - 2026-12-23
 
 Map only (bulk actions from the filters), attribution below the dock, community maps created like lists, existence buttons only when relevant, personal places, Google check at the place's position, pin bubbles for temporarily closed and "read before going", paste banner only when a link is expected.

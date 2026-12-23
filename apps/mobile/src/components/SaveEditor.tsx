@@ -15,7 +15,7 @@ import { RatingStars } from './RatingStars';
 import { CommentVersions } from '../translation/CommentVersions';
 import { SectionTitle, Segmented } from './ui';
 import { ToggleRow } from '../firstLaunch/ToggleRow';
-import { hasHiddenFields, useDetailedForm, visibleOptionalFields } from '../places/formMode';
+import { hasHiddenFields, quickToggles, useDetailedForm, visibleOptionalFields } from '../places/formMode';
 
 export interface SaveFields {
   tagIds: string[];
@@ -65,8 +65,8 @@ const PRICES: (PriceLevel | 0)[] = [0, 1, 2, 3, 4];
 const VISIBILITIES: CommentVisibility[] = ['private', 'friends', 'public'];
 
 /**
- * My part of a place: tags (first = main tag, long press to make one main), ♥ and "Not tested
- * yet", comment, sharing; my rating (places), price level, status and the comment's visibility
+ * My part of a place: tags (first = main tag, long press to make one main), ♥, "⚠ Read first"
+ * and "Not tested yet", comment, sharing; my rating (places), price level, status and the comment's visibility
  * when filled, or in the detailed form, or after "More details" (places/formMode.ts).
  */
 export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, community = false, expanded: expandedProp, onExpand, inLists, inCommunity }: Props) {
@@ -124,10 +124,19 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, 
       )}
 
       {!community && (
-        // ♥ and "Not tested yet": a place is tested unless I say otherwise (packages/data saveStatus.ts).
-        <View style={{ gap: 8, marginTop: 14 }}>
-          <ToggleRow label={t('save.favorite')} value={simple.favorite} onChange={(on) => onChange({ status: statusWith(value.status, { favorite: on }) })} testID="favorite-toggle" />
-          <ToggleRow label={t('save.notTested')} help={t('save.notTestedHelp')} value={simple.notTested} onChange={(on) => onChange({ status: statusWith(value.status, { notTested: on }) })} testID="not-tested-toggle" />
+        // ♥, "⚠ Read first" and "Not tested yet", in one group (places/formMode.ts `quickToggles`): a
+        // place is tested unless I say otherwise (packages/data saveStatus.ts); the warning puts the
+        // comment first on the card and a bubble on the pin.
+        <View style={{ gap: 8, marginTop: 14 }} testID="quick-toggles">
+          {quickToggles({ warning: value.warning !== undefined }).map((k) =>
+            k === 'favorite' ? (
+              <ToggleRow key={k} label={t('save.favorite')} value={simple.favorite} onChange={(on) => onChange({ status: statusWith(value.status, { favorite: on }) })} testID="favorite-toggle" />
+            ) : k === 'warning' ? (
+              <ToggleRow key={k} label={t('save.warningShort')} help={t('save.warning')} value={!!value.warning} onChange={(warning) => onChange({ warning })} testID="warning-toggle" />
+            ) : (
+              <ToggleRow key={k} label={t('save.notTested')} help={t('save.notTestedHelp')} value={simple.notTested} onChange={(on) => onChange({ status: statusWith(value.status, { notTested: on }) })} testID="not-tested-toggle" />
+            ),
+          )}
         </View>
       )}
 
@@ -174,10 +183,6 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, 
         accessibilityLabel={t('save.comment')}
         testID="comment"
       />
-      {/* Always visible, simple form too: the comment is a warning (pin bubble, comment first on the card). */}
-      {!community && value.warning !== undefined && (
-        <ToggleRow label={`⚠ ${t('save.warning')}`} value={value.warning} onChange={(warning) => onChange({ warning })} testID="warning-toggle" />
-      )}
       {!community && shown.has('commentVisibility') && (
         <>
           <Text style={[styles.label, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
