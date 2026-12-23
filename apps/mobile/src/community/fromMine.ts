@@ -5,12 +5,12 @@
  * from the map"). Pure apart from the community service it is given; unit-tested with a fake one.
  *
  * What goes: my name for it, its shape, category and OpenStreetMap link, my tags by name (and
- * colour, icon, parent), and the review chosen in the dialog (prefilled with my comment and rating,
+ * colour, icon, parent), and the review chosen in the dialog (prefilled with my comment,
  * editable: my comment in the map may differ). An "Only me" comment, or any comment of a private
  * place, is never prefilled: it goes only when I ask for it. Status, price, sharing, lists and photos
  * stay mine (community maps have no photos yet).
  */
-import type { PlaceRecord, Rating, SaveRecord } from '@triangulair/data';
+import type { PlaceRecord, SaveRecord } from '@triangulair/data';
 import { findCommunityDuplicate, type CommunityPlace, type CommunityTag, type Communities, type MyPlaceLink, type NewPlaceInput } from '@triangulair/sync';
 
 import type { AppTag } from '../places/model';
@@ -18,12 +18,11 @@ import { detectLanguageLocally } from '../translation/detect';
 
 export type MinePlace = {
   place: Pick<PlaceRecord, 'id' | 'name' | 'osmType' | 'osmId' | 'category' | 'kind' | 'geometry' | 'lat' | 'lon'>;
-  save: Pick<SaveRecord, 'customName' | 'comment' | 'commentVisibility' | 'sharing' | 'rating' | 'tagIds'>;
+  save: Pick<SaveRecord, 'customName' | 'comment' | 'commentVisibility' | 'sharing' | 'tagIds'>;
 };
 
 export interface ReviewChoice {
   comment: string;
-  rating: Rating | null;
 }
 
 type Svc = Pick<Communities, 'view' | 'addPlace' | 'review' | 'setTag' | 'editPlace' | 'setLink' | 'linksOf' | 'withdraw'>;
@@ -49,9 +48,9 @@ export function osmOf(place: MinePlace['place']): string | null {
 
 function reviewOf(r: ReviewChoice): NewPlaceInput['review'] | undefined {
   const comment = r.comment.trim();
-  if (!comment && !r.rating) return undefined;
+  if (!comment) return undefined;
   const lang = comment ? detectLanguageLocally(comment) : null;
-  return { ...(comment && { comment }), ...(lang && { lang }), ...(r.rating && { rating: r.rating }) };
+  return { comment, ...(lang && { lang }) };
 }
 
 export function mineInput(m: MinePlace, tags: readonly AppTag[], review: ReviewChoice): NewPlaceInput {
@@ -78,7 +77,7 @@ export function planAdd(places: Iterable<CommunityPlace>, m: MinePlace, name: st
 
 const pushed = (r: ReviewChoice): MyPlaceLink['review'] => {
   const comment = r.comment.trim();
-  return { ...(comment && { comment }), ...(r.rating && { rating: r.rating }) };
+  return { ...(comment && { comment }) };
 };
 
 export interface AddResult {
@@ -116,7 +115,7 @@ export function addMineToMap(svc: Svc, map: string, m: MinePlace, tags: readonly
 export function updateInMap(svc: Svc, link: MyPlaceLink, m: MinePlace, tags: readonly AppTag[], now: Date): void {
   const pl = svc.view(link.map).places.get(link.p);
   if (!pl) return;
-  const input = mineInput(m, tags, { comment: '', rating: null });
+  const input = mineInput(m, tags, { comment: '' });
   if (link.via === 'added') svc.editPlace(link.map, link.p, { name: input.name, geometry: input.geometry, category: input.category ?? null, osm: input.osm ?? null });
   const want = input.tags ?? [];
   const wantNames = new Set(want.map((t) => t.name));
@@ -167,7 +166,7 @@ export function bulkAddToMap(svc: Svc, map: string, items: readonly MinePlace[],
     }
     const comment = opts.withComments && !commentOnlyMe(m.save) ? m.save.comment : '';
     try {
-      const r = addMineToMap(svc, map, m, tags, { comment, rating: m.save.rating }, now);
+      const r = addMineToMap(svc, map, m, tags, { comment }, now);
       (r.result === 'added' ? out.added : out.merged).push(name);
     } catch {
       out.skipped.push({ name, reason: 'failed' });
@@ -177,7 +176,7 @@ export function bulkAddToMap(svc: Svc, map: string, items: readonly MinePlace[],
 }
 
 /** My review in the map differs from the one I pushed last: edited there (never overwritten by an update). */
-export function reviewEditedInMap(link: MyPlaceLink, mine: { comment?: string; rating?: Rating } | null): boolean {
+export function reviewEditedInMap(link: MyPlaceLink, mine: { comment?: string } | null): boolean {
   const a = link.review ?? {};
-  return (mine?.comment ?? '') !== (a.comment ?? '') || (mine?.rating ?? null) !== (a.rating ?? null);
+  return (mine?.comment ?? '') !== (a.comment ?? '');
 }

@@ -67,7 +67,7 @@ describe('adding a place in a community map', () => {
     { id: 't1', name: 'Restaurant', color: '#EF4444', icon: 'restaurant' as never, parentId: null, osmCategories: [] },
     { id: 't2', name: 'Bouchon', color: '#B91C1C', icon: 'fallback' as never, parentId: 't1', osmCategories: [] },
   ];
-  const form: SaveForm = { name: '', tagIds: ['t2'], status: 'favorite', priceLevel: 2, rating: 4, comment: '  Très bon tablier de sapeur  ', commentVisibility: 'private', sharing: 'private', warning: false };
+  const form: SaveForm = { name: '', tagIds: ['t2'], status: 'favorite', priceLevel: 2, comment: '  Très bon tablier de sapeur  ', commentVisibility: 'private', sharing: 'private', warning: false };
 
   it('takes the place, my tags by name and my review; not my status, price or sharing', () => {
     const c: Candidate = { ...manualCandidate({ lat: 45.76, lon: 4.83 }, ''), ref: { type: 'node', id: 42 }, name: 'Daniel et Denise', osmCategory: 'amenity=restaurant' };
@@ -79,10 +79,10 @@ describe('adding a place in a community map', () => {
       category: 'amenity=restaurant',
       osm: 'osm:node/42',
       tags: [{ name: 'Bouchon', color: '#B91C1C', parent: 'Restaurant' }],
-      review: { comment: 'Très bon tablier de sapeur', rating: 4 },
+      review: { comment: 'Très bon tablier de sapeur' },
     });
     expect(JSON.stringify(input)).not.toMatch(/favorite|private|priceLevel/);
-    const manual = communityPlaceInput(manualCandidate({ lat: 1, lon: 2 }), { ...form, name: 'Chez moi', tagIds: [], comment: '', rating: null }, tags);
+    const manual = communityPlaceInput(manualCandidate({ lat: 1, lon: 2 }), { ...form, name: 'Chez moi', tagIds: [], comment: '' }, tags);
     expect(manual).toEqual({ name: 'Chez moi', geometry: { type: 'Point', coordinates: [2, 1] }, tags: [] });
   });
 

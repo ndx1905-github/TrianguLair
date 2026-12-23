@@ -19,6 +19,8 @@ import { linkProblemOf } from '../contacts/problems';
 import { deliverDeviceRequest } from '../devices/requestInbox';
 import { useIdentity } from '../identity/IdentityProvider';
 import { buildViewerLink } from '../viewer/link';
+import { communityPageLink } from '../viewer/community';
+import { takeContributeFlag } from '../community/contributeFlag';
 import { setPendingViewerFile } from '../viewer/pending';
 import type { OpenNotice } from './notice';
 import { linkOrigin } from './origin';
@@ -47,7 +49,8 @@ export function useOpenLink(): {
     async (text: string, opts: OpenOptions = {}): Promise<OpenNotice | null> => {
       const go = (href: string) => (opts.replace ? router.replace(href as Href) : router.push(href as Href));
       const setup: Setup = state.kind !== 'ready' ? { kind: 'none' } : state.onboarding === 'done' ? { kind: 'ready' } : { kind: 'onboarding', step: state.onboarding };
-      const plan = planOpen(text, setup);
+      const web = Platform.OS === 'web';
+      const plan = planOpen(text, setup, { web, contribute: web && takeContributeFlag() });
       switch (plan.do) {
         case 'notice':
           return plan.notice;
@@ -67,6 +70,14 @@ export function useOpenLink(): {
             setPendingViewerFile(plan.fileUrl);
             go('/v');
           }
+          return null;
+        case 'community-page':
+          // A full page load: the public page runs without identity or data (app/_layout.tsx).
+          globalThis.location.assign(communityPageLink(plan.fragment, linkOrigin()));
+          return null;
+        case 'keep-community':
+          if (secrets) await secrets.set('pending-community', plan.link);
+          go(plan.href);
           return null;
         case 'answer':
           if (!svc) return { kind: 'not-ready' };

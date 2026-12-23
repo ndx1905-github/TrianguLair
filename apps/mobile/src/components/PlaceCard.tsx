@@ -47,7 +47,6 @@ import { isKept, reviewState, updateReview } from '../osmLink/useReview';
 import { forgetLinks, recordLinks } from '../osmLink/review';
 import { unlinkPlaces } from '../osmLink/match';
 import { Banner, Button, Pill, SectionTitle } from './ui';
-import { RatingBadge } from './RatingStars';
 import { tagPath } from '../tags/tree';
 import { detectLanguage } from '../translation/detect';
 
@@ -67,17 +66,17 @@ export type CardMode = 'read' | 'manage';
  * Place card (T-107), in two modes.
  *
  * - Read (the default when a place opens, and the only mode for a place that is not mine): sober
- *   and short. Name and kind, my status and rating on one line, my comment and my friends'
+ *   and short. Name and kind, my status (and my price level in the detailed form) on one line, my comment and my friends'
  *   (`CommentsSection`), only the tags this place has, the closure notice, today's opening and
  *   the address on one line each, Directions, photos, who else has it. Not mine: "Add to my places".
  * - A friend's place reads the same (same sections, same order): "Place · Saved by Alex" under the
- *   name, everyone's comments at the top ("Alex's comment", their rating), their tags in their
+ *   name, everyone's comments at the top ("Alex's comment"; no star ratings since 0.9.0-beta.49), their tags in their
  *   colours and with their path ("Restaurant › Thaï"), the opening hours, address and the place's
  *   practical details, website and phone (there is no "Edit" for it), Directions, their shared
  *   photos; then who saved it and "Add to my places", which copies what they shared
  *   (places/friendCard.ts). Saved by several friends: each one's tags under their own comment.
  * - Manage ("Edit"): everything. The full info (happy hour, practical chips, website, phone, OSM
- *   details), the tag picker, status, rating, price, comment editing and its visibility, sharing,
+ *   details), the tag picker, status, price, comment editing and its visibility, sharing,
  *   lists, "Report closed" and the trash. "Done" goes back to reading.
  */
 export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
@@ -196,7 +195,6 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
         tagIds: save.tagIds.filter((id) => tags.some((x) => x.id === id)),
         status: save.status,
         priceLevel: save.priceLevel,
-        rating: save.rating,
         comment,
         commentVisibility: save.commentVisibility,
         sharing: save.sharing,
@@ -217,7 +215,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
 
   const friendName = (id: string) => ownerName(repo, id, t);
   // Copies what my friends shared (places/friendCard.ts): their comment quoted and "Only me", their
-  // tags as mine (created when missing, in their colour), rating, price level, then their photos.
+  // tags as mine (created when missing, in their colour), price level, then their photos.
   const addToMine = () => {
     const facts = lookup(placeId);
     const plan = planAddFromFriends(
@@ -233,7 +231,6 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
         tagIds,
         mainTagId: tagIds[0] ?? null,
         ...(plan.comment && { comment: plan.comment, commentVisibility: plan.commentVisibility, ...(plan.commentLang && { commentLang: plan.commentLang }) }),
-        rating: plan.rating,
         priceLevel: plan.priceLevel,
       });
     });
@@ -380,11 +377,11 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
       )}
 
       {/* Everyone's comments first, right under the name (mine, then each friend's). */}
-      <CommentsSection placeId={placeId} myComment={save?.comment ?? ''} myLang={save?.commentLang ?? null} myWarning={!!save?.warning} friendTags={!save && friendSaves.length > 1} />
+      <CommentsSection placeId={placeId} myComment={save?.comment ?? ''} myLang={save?.commentLang ?? null} myWarning={!!save?.warning} friendTags={!save && friendSaves.length > 1} minePlace={!!save} />
       {save ? <ProposedTranslations placeId={placeId} /> : null}
 
-      {/* Only what exists: ♥, "Not tested yet", my rating and price level ("tested" is the default, not shown). */}
-      {save && (save.status === 'favorite' || save.status === 'to_try' || save.rating !== null || save.priceLevel !== null || (full && save.status === 'tried')) ? (
+      {/* Only what exists: ♥, "Not tested yet", and my price level in the detailed form ("tested" is the default, not shown). */}
+      {save && (save.status === 'favorite' || save.status === 'to_try' || (full && save.priceLevel !== null) || (full && save.status === 'tried')) ? (
         <View style={styles.summary} testID="card-summary">
           {save.status === 'favorite' ? (
             <Text style={[styles.summaryText, { color: c.text }]} maxFontSizeMultiplier={2} testID="card-favorite">
@@ -403,8 +400,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
               {t('status.tried')}
             </Text>
           ) : null}
-          {save.rating !== null ? <RatingBadge value={save.rating} testID="card-my-rating" /> : null}
-          {save.priceLevel !== null ? (
+          {full && save.priceLevel !== null ? (
             <Text style={{ color: c.textMuted, fontSize: 15 }} maxFontSizeMultiplier={2} testID="card-my-price">
               {'€'.repeat(save.priceLevel)}
             </Text>
@@ -521,8 +517,8 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
           )}
 
           <FriendsSection placeId={placeId} />
-          <CommunitySection placeId={placeId} />
-          {save && <MyPlaceInMaps placeId={placeId} />}
+          {/* A place of mine says "Also in the map …" (MyPlaceInMaps); another's, which map it is in. */}
+          {save ? <MyPlaceInMaps placeId={placeId} /> : <CommunitySection placeId={placeId} />}
 
           {fields && (
             <>
@@ -653,8 +649,8 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
           <PhotoGallery placeId={placeId} mine={!!save} readOnly />
           <OsmPhotos photos={photos} />
           <FriendsSection placeId={placeId} />
-          <CommunitySection placeId={placeId} />
-          {save && <MyPlaceInMaps placeId={placeId} />}
+          {/* A place of mine says "Also in the map …" (MyPlaceInMaps); another's, which map it is in. */}
+          {save ? <MyPlaceInMaps placeId={placeId} /> : <CommunitySection placeId={placeId} />}
           {info && (
             <Text style={[styles.attrib, { color: c.textMuted }]} maxFontSizeMultiplier={1.6}>
               {place.osmType ? t('card.osmAttribution') : t('card.manualInfo')}

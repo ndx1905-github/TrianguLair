@@ -400,7 +400,6 @@ export class FriendReader {
             if (before.comment !== input.comment) fields.push('comment');
             if (before.status !== (input.status ?? null)) fields.push('status');
             if (before.priceLevel !== (input.priceLevel ?? null)) fields.push('price_level');
-            if (before.rating !== (input.rating ?? null)) fields.push('rating');
             if (before.commentVisibility !== input.commentVisibility) fields.push('comment_visibility');
             if (JSON.stringify(before.commentTr ?? {}) !== JSON.stringify(cleanCommentTr(input.commentTr))) fields.push('comment_tr');
             if (fields.length === 0) fields.push('details'); // name, tags, geometry

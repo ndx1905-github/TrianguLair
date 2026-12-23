@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { simpleStatusOf, statusWith, type CommentTranslations, type CommentVisibility, type PriceLevel, type Rating, type SaveStatus, type Sharing } from '@triangulair/data';
+import { simpleStatusOf, statusWith, type CommentTranslations, type CommentVisibility, type PriceLevel, type SaveStatus, type Sharing } from '@triangulair/data';
 
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
@@ -11,7 +11,6 @@ import { useMaybeData } from '../data/DataProvider';
 import type { NewTagDraft } from '../tags/picker';
 import { tagPath } from '../tags/tree';
 import { TagPicker } from './TagPicker';
-import { RatingStars } from './RatingStars';
 import { CommentVersions } from '../translation/CommentVersions';
 import { SectionTitle, Segmented } from './ui';
 import { ToggleRow } from '../firstLaunch/ToggleRow';
@@ -21,8 +20,6 @@ export interface SaveFields {
   tagIds: string[];
   status: SaveStatus | null;
   priceLevel: PriceLevel | null;
-  /** My rating; leave it out where a rating is not offered (zones). */
-  rating?: Rating | null;
   comment: string;
   commentVisibility: CommentVisibility;
   sharing: Sharing;
@@ -37,7 +34,7 @@ interface Props {
   /** Comment edits are reported here on blur (the card saves then, not per keystroke). */
   onCommentCommit?: (comment: string) => void;
   /**
-   * Adding to a community map: only what goes into the map (tags, rating, comment); my status,
+   * Adding to a community map: only what goes into the map (tags, comment); my status,
    * price, comment visibility and sharing are not offered.
    */
   community?: boolean;
@@ -67,7 +64,7 @@ const VISIBILITIES: CommentVisibility[] = ['private', 'friends', 'public'];
 /**
  * My part of a place, in this order (under the name, add and edit alike): the comment (multi-line,
  * editable at once), "Not tested yet", "⚠ Read first" and ♥, tags (first = main tag, long press to
- * make one main; a new tag can be created while picking), then sharing; my rating (places), price
+ * make one main; a new tag can be created while picking), then sharing; price
  * level, status and the comment's visibility when filled, or in the detailed form, or after "More
  * details" (places/formMode.ts).
  */
@@ -79,7 +76,7 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, 
   const [commentFocus, setCommentFocus] = useState(false);
   const expanded = expandedProp ?? expandedHere;
   const mode = { detailed, expanded };
-  const optional = { rating: value.rating, priceLevel: value.priceLevel, status: value.status, commentVisibility: value.commentVisibility, inLists: !!inLists, inCommunity: !!inCommunity };
+  const optional = { priceLevel: value.priceLevel, status: value.status, commentVisibility: value.commentVisibility, inLists: !!inLists, inCommunity: !!inCommunity };
   const shown = visibleOptionalFields(optional, mode);
   const simple = simpleStatusOf(value.status);
   const byId = new Map(tags.map((tag) => [tag.id, tag]));
@@ -186,13 +183,6 @@ export function SaveEditor({ value, tags, onChange, onCommentCommit, languages, 
           />
         </>
       )}
-
-      {value.rating !== undefined && (community || shown.has('rating')) ? (
-        <>
-          <SectionTitle>{t('save.rating')}</SectionTitle>
-          <RatingStars value={value.rating} onChange={(rating) => onChange({ rating })} />
-        </>
-      ) : null}
 
       {!community && shown.has('price') && (
         <>

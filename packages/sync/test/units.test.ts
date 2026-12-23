@@ -138,37 +138,26 @@ describe('payload', () => {
     expect(() => parsePlaces(utf8(text.replace(' ', '')).slice(0, 10))).toThrow(PayloadError);
   });
 
-  it('places: a rating goes to friends only, under minor 2 (older readers read the pack without it)', () => {
+  it('places: star ratings are never written (0.9.0-beta.49); an earlier pack with one is read and the rating ignored', () => {
     const item: OwnItem = {
       placeId: 'osm:node/1', saveId: 's1', sharing: 'friends', comment: '', commentVisibility: 'friends', status: 'tried',
-      priceLevel: null, rating: 4, seenOpenAt: null, commentLang: null, commentTr: {}, createdAt: 0, updatedAt: 0, name: 'A', category: null, kind: 'place', edge: 'sharp',
+      priceLevel: null, seenOpenAt: null, commentLang: null, commentTr: {}, createdAt: 0, updatedAt: 0, name: 'A', category: null, kind: 'place', edge: 'sharp',
       geometry: { type: 'Point', coordinates: [2.35, 48.85] }, lat: 48.85, lon: 2.35, placeStatus: 'open', address: null, tags: [],
     };
     const friends = featureFor(item, 'friends');
-    expect(friends.properties).toMatchObject({ status: 'tried', rating: 4 });
-    // Lists packs and the public file: read strictly by every earlier version, so never there.
-    expect(featureFor(item, 'public').properties.rating).toBeUndefined();
-    const body = placesCollection([friends]);
-    const text = new TextDecoder().decode(body);
-    expect(text).toContain('"minor":2');
-    expect(parsePlaces(body)[0]!.feature.properties.rating).toBe(4);
-    // Without a rating, no minor 2 (photos alone stay minor 1, nothing at all stays minor 0).
-    expect(new TextDecoder().decode(placesCollection([featureFor({ ...item, rating: null }, 'friends')]))).not.toContain('minor');
-    // An earlier reader (minor 1) sees minor 2 > 1 and ignores what it does not know, as here with minor 4.
-    expect(parsePlaces(utf8(text.replace('"minor":2', '"minor":9').replace('"rating":4', '"rating":4,"future":1')))[0]!.feature.properties.rating).toBe(4);
-    for (const bad of ['0', '6', '2.5', '"4"']) {
-      expect(() => parsePlaces(utf8(text.replace('"rating":4', `"rating":${bad}`)))).toThrow(/bad rating/);
-    }
-    const lists = utf8(JSON.stringify({
-      type: 'FeatureCollection', triangulair: { kind: 'lists', version: 1, lists: [] }, features: [friends],
-    }));
-    expect(() => parseLists(lists)).toThrow(/rating is not allowed/);
+    expect(friends.properties).not.toHaveProperty('rating');
+    const text = new TextDecoder().decode(placesCollection([friends]));
+    expect(text).not.toContain('minor');
+    // A pack of an earlier version (minor 2, a rating): read, the place is kept.
+    const old = utf8(text.replace('"version":1}', '"version":1,"minor":2}').replace('"status":"tried"', '"status":"tried","rating":4'));
+    expect(parsePlaces(old)[0]!.feature.id).toBe('osm:node/1');
+    expect(toForeignSave('x', parsePlaces(old)[0]!.feature)).not.toHaveProperty('rating');
   });
 
   it('places: "seen open on site" goes to friends only, under minor 4 (older readers read the pack without it)', () => {
     const item: OwnItem = {
       placeId: 'local:abcd0001', saveId: 's1', sharing: 'friends', comment: '', commentVisibility: 'friends', status: null,
-      priceLevel: null, rating: null, seenOpenAt: Date.parse('2026-12-01T10:00:00.000Z'), commentLang: null, commentTr: {}, createdAt: 0, updatedAt: 0, name: 'A', category: null, kind: 'place', edge: 'sharp',
+      priceLevel: null, seenOpenAt: Date.parse('2026-12-01T10:00:00.000Z'), commentLang: null, commentTr: {}, createdAt: 0, updatedAt: 0, name: 'A', category: null, kind: 'place', edge: 'sharp',
       geometry: { type: 'Point', coordinates: [2.35, 48.85] }, lat: 48.85, lon: 2.35, placeStatus: 'open', address: null, tags: [],
     };
     const friends = featureFor(item, 'friends');
@@ -185,7 +174,7 @@ describe('payload', () => {
   it('places: "Read before going" goes to friends only, under minor 8 (older readers read the pack without it)', () => {
     const item: OwnItem = {
       placeId: 'local:abcd0009', saveId: 's9', sharing: 'friends', comment: 'Ring twice', commentVisibility: 'friends', status: null,
-      priceLevel: null, rating: null, seenOpenAt: null, warning: true, commentLang: null, commentTr: {}, createdAt: 0, updatedAt: 0, name: 'A', category: null, kind: 'place', edge: 'sharp',
+      priceLevel: null, seenOpenAt: null, warning: true, commentLang: null, commentTr: {}, createdAt: 0, updatedAt: 0, name: 'A', category: null, kind: 'place', edge: 'sharp',
       geometry: { type: 'Point', coordinates: [2.35, 48.85] }, lat: 48.85, lon: 2.35, placeStatus: 'open', address: null, tags: [],
     };
     const friends = featureFor(item, 'friends');
@@ -203,7 +192,7 @@ describe('payload', () => {
   it('places: tag labels per language go to friends only, under minor 5 (older readers read the pack without them)', () => {
     const item: OwnItem = {
       placeId: 'osm:node/2', saveId: 's2', sharing: 'friends', comment: '', commentVisibility: 'friends', status: null,
-      priceLevel: null, rating: null, seenOpenAt: null, commentLang: null, commentTr: {}, createdAt: 0, updatedAt: 0, name: 'B', category: null, kind: 'place', edge: 'sharp',
+      priceLevel: null, seenOpenAt: null, commentLang: null, commentTr: {}, createdAt: 0, updatedAt: 0, name: 'B', category: null, kind: 'place', edge: 'sharp',
       geometry: { type: 'Point', coordinates: [2.35, 48.85] }, lat: 48.85, lon: 2.35, placeStatus: 'open', address: null,
       tags: [{ name: 'Glaces', color: '#EF4444', labels: { fr: 'Glaces', en: 'Ice cream' } }, { name: 'Terrasse' }],
     };
@@ -227,7 +216,7 @@ describe('payload', () => {
   it('places and lists: the comment language and versions go with the comment, under minor 3 (lists: minor 1)', () => {
     const item: OwnItem = {
       placeId: 'osm:node/1', saveId: 's1', sharing: 'friends', comment: 'Super pizza', commentVisibility: 'friends', status: null,
-      priceLevel: null, rating: null, seenOpenAt: null, commentLang: 'fr', commentTr: { en: 'Great pizza', de: 'Tolle Pizza' }, createdAt: 0, updatedAt: 0,
+      priceLevel: null, seenOpenAt: null, commentLang: 'fr', commentTr: { en: 'Great pizza', de: 'Tolle Pizza' }, createdAt: 0, updatedAt: 0,
       name: 'A', category: null, kind: 'place', edge: 'sharp',
       geometry: { type: 'Point', coordinates: [2.35, 48.85] }, lat: 48.85, lon: 2.35, placeStatus: 'open', address: null, tags: [],
     };
@@ -273,7 +262,7 @@ describe('payload', () => {
     const merged: OwnItem = {
       placeId: 'osm:node/9', saveId: 's9', sharing: 'friends',
       comment: 'friends text\n\nprivate source words', commentVisibility: 'private', status: null,
-      priceLevel: null, rating: null, seenOpenAt: null, commentLang: 'fr', commentTr: { en: 'private translation' },
+      priceLevel: null, seenOpenAt: null, commentLang: 'fr', commentTr: { en: 'private translation' },
       createdAt: 0, updatedAt: 0, name: 'Merged place', category: null, kind: 'place', edge: 'sharp',
       geometry: { type: 'Point', coordinates: [2.35, 48.85] }, lat: 48.85, lon: 2.35,
       placeStatus: 'open', address: null, tags: [],

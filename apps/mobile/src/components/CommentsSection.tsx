@@ -1,8 +1,11 @@
 /**
  * Everyone's comments, together at the top of the card (right under the name): mine first, then
- * each friend who saved the place, most recent first, each under its author ("My comment",
- * "Commentaire d'Alex", with their colour dot) and their rating ("★ 4"). The same on my places and
- * on friends' places: on mine, my friends' comments on the same place are here too.
+ * each friend who saved the place, then the contributors of community maps, most recent first
+ * within each, each under its author ("My comment", "Commentaire d'Alex", with their colour dot).
+ * Comments only: no star ratings (gone in 0.9.0-beta.49), no community tags or history (those are
+ * on the community map's screen). On my own places, my friends' comments are here too, but not the
+ * community maps' reviews: a place of mine that is also in a map says so in one line ("Also in the
+ * map …", MyPlaceInMaps).
  *
  * A long comment is folded to a few lines, with "Show more". A friend's private comment never
  * reaches me, and one they marked private on their save is not shown. A friend's comment shows in
@@ -14,10 +17,11 @@
  *
  * `friendTags` (a friend's place saved by several friends): each friend's tags under their comment,
  * in their colours and with their path ("Restaurant › Thaï"), so whose tag is whose stays clear. A
- * friend with tags or a rating but no comment still gets a block then.
+ * friend with tags but no comment still gets a block then.
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { communityOfOwner } from '@triangulair/sync';
 import { ownerName } from '../sync/ownerName';
 
 import { useData } from '../data/DataProvider';
@@ -25,7 +29,6 @@ import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { friendCommentLabel, friendTagColor } from '../places/friendCard';
 import { useTags } from '../data/usePlaces';
-import { RatingBadge } from './RatingStars';
 import { useFriendColors } from '../sync/friendColors';
 import { FriendDot } from '../sync/FriendsPicker';
 import { friendSavesOf } from '../sync/FriendsSection';
@@ -43,8 +46,11 @@ export function CommentsSection({
   myLang = null,
   myWarning = false,
   friendTags = false,
+  minePlace = false,
 }: {
   placeId: string;
+  /** The place is one of mine: community maps' reviews stay off its card. */
+  minePlace?: boolean;
   myComment: string;
   myLang?: string | null;
   /** My "Read before going". */
@@ -70,11 +76,12 @@ export function CommentsSection({
   const friends = useMemo(
     () =>
       friendSavesOf(repo.savesForPlace(placeId), repo.meId)
-        .map((s) => ({ s, text: s.commentVisibility !== 'private' ? s.comment.trim() : '', tags: tagsBySave.get(s.id) ?? [] }))
-        .filter((x) => x.text || x.s.rating !== null || x.tags.length > 0)
-        // Warnings first (a stable sort keeps the most recent first otherwise).
-        .sort((a, b) => Number(!!b.s.warning && !!b.text) - Number(!!a.s.warning && !!a.text)),
-    [repo, placeId, version, tagsBySave],
+        .filter((s) => !(minePlace && communityOfOwner(s.ownerId)))
+        .map((s) => ({ s, text: s.commentVisibility !== 'private' ? s.comment.trim() : '', tags: tagsBySave.get(s.id) ?? [], community: !!communityOfOwner(s.ownerId) }))
+        .filter((x) => x.text || x.tags.length > 0)
+        // Warnings first, then friends before community contributors (a stable sort keeps the most recent first otherwise).
+        .sort((a, b) => Number(!!b.s.warning && !!b.text) - Number(!!a.s.warning && !!a.text) || Number(a.community) - Number(b.community)),
+    [repo, placeId, version, tagsBySave, minePlace],
   );
   const mine = myComment.trim();
   if (!mine && friends.length === 0) return null;
@@ -109,7 +116,6 @@ export function CommentsSection({
               <Text style={[styles.who, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="card-friend-comment-label">
                 {text ? friendCommentLabel(name, t, locale) : name}
               </Text>
-              {s.rating !== null ? <RatingBadge value={s.rating} testID="card-friend-rating" /> : null}
             </View>
             {text ? (
               <Folding text={text}>

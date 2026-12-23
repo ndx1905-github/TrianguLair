@@ -259,3 +259,20 @@ export async function openWhatsNew(page: Page): Promise<void> {
   }
   await expect(page.getByTestId('whatsnew')).toBeVisible();
 }
+
+/** Saves the recovery kit on the kit screen (shows the words, types the 3 asked). */
+export async function saveKitQuick(page: Page): Promise<void> {
+  await page.goto(autostart('/kit'));
+  await page.getByTestId('kit-reveal').click();
+  const cells = page.getByTestId('kit-words').locator('[aria-label^="Word "]');
+  await expect(cells).toHaveCount(12);
+  const words = (await cells.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''))).map((l) => l.replace(/^Word \d+: /, ''));
+  await page.getByTestId('kit-next').click();
+  const inputs = page.locator('[data-testid^="kit-word-"]');
+  for (let n = 0; n < 3; n++) {
+    const label = (await inputs.nth(n).getAttribute('aria-label'))!;
+    await inputs.nth(n).fill(words[Number(label.replace('Word ', '')) - 1]!);
+  }
+  await page.getByTestId('kit-confirm').click();
+  await expect(page.getByTestId('kit-done')).toBeVisible();
+}

@@ -12,13 +12,13 @@
  *   - their tags, as mine: a tag of mine with the same name (and the same parent when their tree
  *     says one, or the tag I already mapped theirs to) is used; a missing one is created with
  *     their colour and icon, under a parent of mine of the same name (created too when missing);
- *   - their rating and price level (the most recent friend who gave one);
+ *   - their price level (the most recent friend who gave one);
  *   - their shared photos, copied as mine and "Only me" (`copyFriendPhotos`, after the save: they
  *     are downloaded, then stored like a photo I add); their private photos never reached me.
  *   Their status ("Tried", "Favourite") is theirs, not copied. Website, phone and opening hours are
  *   the place's OpenStreetMap data: already the same for both of us.
  */
-import type { FriendTagRow, PriceLevel, Rating, SaveRecord, TagMappingRecord } from '@triangulair/data';
+import type { FriendTagRow, PriceLevel, SaveRecord, TagMappingRecord } from '@triangulair/data';
 
 import type { AppTag } from './model';
 import { friendTagGroupKey, normalizeTagName, resolveFriendTag } from '../tags/friendTags';
@@ -77,7 +77,6 @@ export interface AddFromFriendsPlan {
   commentVisibility: 'private';
   /** The language of the comment, when it is one friend's, in one language. */
   commentLang: string | null;
-  rating: Rating | null;
   priceLevel: PriceLevel | null;
   /** In order: tags of mine (`tagId`) and tags to create (`ref`); the first is the main tag. */
   tags: ({ tagId: string } | { ref: string })[];
@@ -100,7 +99,6 @@ export function planAddFromFriends(
     .map((f) => ({ f, text: f.save.commentVisibility !== 'private' ? f.save.comment.trim() : '' }))
     .filter((x) => x.text);
   const comment = quoted.map(({ f, text }) => `“${text}” — ${f.name}`).join('\n\n');
-  const rating = sorted.find((f) => f.save.rating !== null)?.save.rating ?? null;
   const priceLevel = sorted.find((f) => f.save.priceLevel !== null)?.save.priceLevel ?? null;
 
   const out: AddFromFriendsPlan['tags'] = [];
@@ -155,7 +153,7 @@ export function planAddFromFriends(
   }
   for (const id of categoryTagIds) push({ tagId: id });
   const lang = quoted.length === 1 ? (quoted[0]!.f.save.commentLang ?? null) : null;
-  return { comment, commentVisibility: 'private', commentLang: lang, rating, priceLevel, tags: out, create };
+  return { comment, commentVisibility: 'private', commentLang: lang, priceLevel, tags: out, create };
 }
 
 /** Creates the plan's missing tags (`createTag` of the store) and returns the place's tag ids, in order. */

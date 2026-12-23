@@ -21,9 +21,9 @@ export function fakeCommunityService(me = 'me', map = 'community:AAAAAAAAAAAAAAA
       places.set(p, { p, name: i.name, geom: i.geometry, cat: i.category ?? null, osm: i.osm ?? null, kind: i.kind ?? 'place', tags: [...(i.tags ?? [])], created: { at: '', by: me }, updated: { at: '', by: me }, reviews: i.review ? [{ member: me, name: 'Me', at: '', ...i.review } as never] : [], lat, lon });
       return p;
     },
-    review: (_m: string, p: string, r: { comment?: string; rating?: number | null }) => {
+    review: (_m: string, p: string, r: { comment?: string }) => {
       const pl = places.get(p)!;
-      pl.reviews = [...pl.reviews.filter((x) => x.member !== me), ...(r.comment || r.rating ? [{ member: me, name: 'Me', at: '', ...(r.comment && { comment: r.comment }), ...(r.rating && { rating: r.rating }) } as never] : [])];
+      pl.reviews = [...pl.reviews.filter((x) => x.member !== me), ...(r.comment ? [{ member: me, name: 'Me', at: '', comment: r.comment } as never] : [])];
     },
     setTag: (_m: string, p: string, t: CommunityTag, on: boolean) => {
       const pl = places.get(p)!;

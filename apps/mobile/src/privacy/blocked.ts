@@ -7,7 +7,7 @@
  * The blocked people are a vault value (`blocked`, signed, so all my devices block them) mirrored in the local sync
  * state for local-only mode. The contacts service asks `isBlocked` before opening an invitation or an answer.
  */
-import { publicListsUrl } from '@triangulair/sync';
+import { parseListLinkFragment, publicListUrl, publicListsUrl } from '@triangulair/sync';
 
 export const BLOCKED_VALUE = 'blocked';
 export const BLOCKED_STATE = 'app.blocked';
@@ -88,7 +88,17 @@ export function hostOf(location: string): string {
   }
 }
 
-/** The address of the public list file (what the host needs to find it). */
-export function reportTarget(location: string): string {
+/**
+ * The address of the public list's file (what the host needs to find it): its own file
+ * (0.9.0-beta.49, one file per list), from the followed link; the folder's index-listed file when
+ * the link cannot be read.
+ */
+export function reportTarget(location: string, owner?: string, link?: string): string {
+  try {
+    const l = link ? parseListLinkFragment(link) : null;
+    if (l && l.kind === 'public' && owner) return publicListUrl(location, owner, l.listId);
+  } catch {
+    // not a public link: the folder's file
+  }
   return publicListsUrl(location);
 }

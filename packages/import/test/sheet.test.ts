@@ -32,7 +32,6 @@ function seed() {
     mainTagId: thai,
     comment: 'Pad see ew',
     status: 'favorite',
-    rating: 4,
     priceLevel: 2,
   });
   const local = store.putSave({
@@ -67,7 +66,7 @@ describe('spreadsheet export', () => {
     const simple = sheetRows(store.repo);
     expect(simple.columns).toEqual(['id', 'name', 'custom_name', 'category', 'tags', 'comment', 'comment_lang', 'comment (en)', 'comment (fr)', 'favorite', 'not_tested', 'address', 'latitude', 'longitude', 'osm_url', 'existence', 'created_at', 'updated_at']);
     const detailed = sheetRows(store.repo, { detailed: true });
-    expect(detailed.columns).toContain('rating');
+    expect(detailed.columns).not.toContain('rating');
     expect(detailed.columns).toContain('price');
     expect(detailed.columns).toContain('status');
     const row = Object.fromEntries(detailed.columns.map((c, i) => [c, detailed.rows[0]![i]]));
@@ -78,7 +77,6 @@ describe('spreadsheet export', () => {
       comment: 'Pad see ew',
       favorite: 'yes',
       not_tested: '',
-      rating: 4,
       price: 2,
       status: 'favorite',
       latitude: 48.86,
@@ -246,14 +244,14 @@ describe('spreadsheet re-import', () => {
     g.set(local, 'favorite', 'yes');
     g.set(local, 'latitude', '48.8005');
     g.set(plain, 'name', 'New bakery');
-    g.set(plain, 'rating', '5');
+    g.set(plain, 'price', '3');
     const diff = diffSheet(store.repo, readSheet(g.bytes()));
     expect(diff.unchanged).toBe(0);
     expect(diff.newTagPaths).toEqual(['Restaurant › Lao']);
     const byId = Object.fromEntries(diff.updates.map((u) => [u.placeId, u.changes.map((c) => c.field)]));
     expect(byId[osm]).toEqual(['comment', 'tags']);
     expect(byId[local]).toEqual(['favorite', 'notTested', 'position']);
-    expect(byId[plain]).toEqual(['name', 'rating']);
+    expect(byId[plain]).toEqual(['name', 'price']);
     expect(diff.updates.find((u) => u.placeId === osm)!.changes[1]).toEqual({ field: 'tags', before: 'Restaurant › Thaï; Bar', after: 'Restaurant › Thaï; Restaurant › Lao' });
 
     // Only two rows chosen.

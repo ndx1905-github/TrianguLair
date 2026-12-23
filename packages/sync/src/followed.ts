@@ -12,7 +12,8 @@
  *    keys are never used here); the readable lists packs give the definition and the places;
  *    a tombstone means "This list no longer exists", nothing readable means "This link no longer
  *    works" (a new link was made, or the author stopped sharing it);
- *    public: `public/lists.geojson`, checked against the hash in the index, filtered by list id
+ *    public: `public/lists.geojson`, checked against the hash in the index; since 0.9.0-beta.49 it is
+ *    a manifest, and the list's own file (`publicListPath`) is checked against the hashes it lists
  *    (no such list any more: "This list no longer exists");
  * 3. the places go to my cache as foreign saves of the followed list (owner = its followed-list
  *    id, `list:…`), so they show like friends' places, never mix with a friend's own cache, and
@@ -26,6 +27,7 @@ import {
   StorageMovedError,
   indexAnchor,
   openPack,
+  packHash,
   verifyIndex,
   verifyPublicFile,
   type IndexAnchor,
@@ -45,12 +47,14 @@ import {
   parseListLinkFragment,
   parseLists,
   parsePublicList,
+  parsePublicManifest,
   type ListDef,
   type ListLink,
 } from './lists.ts';
 import { resolveLimits, type SyncLimits } from './limits.ts';
 import { parsePersonalLinkFragment, readLinkOf, type PersonalLink } from './personal-links.ts';
 import { decodePayload } from './payload.ts';
+import { publicListPath } from './public-lists.ts';
 import { READ_MAJORS, prunePlaces, type WhatsNew } from './reader.ts';
 import type { SyncStateStore } from './state.ts';
 import { ByteBudget, LimitError, Semaphore, mapLimit } from './util.ts';
@@ -474,7 +478,18 @@ export class ListReader {
     if (!g) throw new NotFound(index.public.file);
     budget.take(g.data.length, index.public.file);
     verifyPublicFile(g.data, index);
-    const r = parsePublicList(g.data, index.owner, listId);
+    let bytes = g.data;
+    const manifest = parsePublicManifest(g.data, index.owner);
+    if (manifest.version === 2) {
+      // One file per list (0.9.0-beta.49): the list's own file, listed by hash in the manifest.
+      const path = publicListPath(index.owner, listId);
+      const one = await adapter.get(path, { maxBytes: Math.max(1, Math.min(this.limits.packBytes, budget.remaining)) });
+      if (!one) return { ...base, packs: {}, features: new Map(), items: {}, meta: null, gone: 'deleted' };
+      budget.take(one.data.length, path);
+      if (!manifest.files.has(packHash(one.data))) throw new DecryptionError(`${path}: not listed by the index`, 'NOT_INDEXED');
+      bytes = one.data;
+    }
+    const r = parsePublicList(bytes, index.owner, listId);
     if (!r.def) return { ...base, packs: {}, features: new Map(), items: {}, meta: null, gone: 'deleted' };
     const features = new Map(r.features.map((x) => [x.feature.id, x.feature]));
     const items: Record<string, [string, string]> = {};

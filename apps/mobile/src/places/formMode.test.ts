@@ -7,7 +7,7 @@ import { officialStars } from './card';
 import { hasHiddenFields, quickToggles, visibleOptionalFields, type OptionalValues } from './formMode';
 import { defaultForm, manualCandidate, toSaveInput } from './add';
 
-const empty: OptionalValues = { rating: null, priceLevel: null, status: null, commentVisibility: 'friends' };
+const empty: OptionalValues = { priceLevel: null, status: null, commentVisibility: 'friends' };
 const simple = { detailed: false, expanded: false };
 
 describe('simple form: the "⚠ Read first" switch', () => {
@@ -28,23 +28,20 @@ describe('simple form: the "⚠ Read first" switch', () => {
 describe('simple form: which optional fields show', () => {
   it('hides the empty ones, shows the filled ones', () => {
     expect([...visibleOptionalFields(empty, simple)]).toEqual([]);
-    const filled = visibleOptionalFields({ rating: 4, priceLevel: 2, status: 'tried', commentVisibility: 'private', inLists: true, inCommunity: true }, simple);
-    expect([...filled].sort()).toEqual(['commentVisibility', 'community', 'lists', 'price', 'rating']);
+    const filled = visibleOptionalFields({ priceLevel: 2, status: 'tried', commentVisibility: 'private', inLists: true, inCommunity: true }, simple);
+    expect([...filled].sort()).toEqual(['commentVisibility', 'community', 'lists', 'price']);
     // The status beyond the two toggles is never "filled" in the simple form.
     expect(filled.has('status')).toBe(false);
   });
 
   it('shows everything in the detailed form and after "More details"', () => {
-    expect(visibleOptionalFields(empty, { detailed: true, expanded: false }).size).toBe(6);
-    expect(visibleOptionalFields(empty, { detailed: false, expanded: true }).size).toBe(6);
+    expect(visibleOptionalFields(empty, { detailed: true, expanded: false }).size).toBe(5);
+    expect(visibleOptionalFields(empty, { detailed: false, expanded: true }).size).toBe(5);
     expect(hasHiddenFields(empty, simple)).toBe(true);
     expect(hasHiddenFields(empty, { detailed: true, expanded: false })).toBe(false);
     expect(hasHiddenFields(empty, { detailed: false, expanded: true })).toBe(false);
   });
 
-  it('a rating-less zone (rating undefined) counts as empty', () => {
-    expect(visibleOptionalFields({ ...empty, rating: undefined }, simple).has('rating')).toBe(false);
-  });
 });
 
 describe('official hotel stars', () => {

@@ -21,12 +21,13 @@
  * `place` (snapshot: name, category, kind, edge, geometry, a point as
  * `[lon, lat]`; the OSM identity is the place id), `comment` (Y.Text),
  * `commentVisibility`, `commentLang` (BCP-47 tag of the comment's language),
- * `status`, `priceLevel`, `rating`, `customName` (my name for the place, an
+ * `status`, `priceLevel`, `customName` (my name for the place, an
  * OSM place's display name override), `osmAbsentAt` (when I marked it "not
  * on OpenStreetMap": never proposed again by the automatic matching),
  * `seenOpenAt` (when I saw it open on site), `warning` (true: "Read before going", the comment
  * is a warning; absent: no), `mainTagId`, `createdAt`,
- * `updatedAt`, and keyed elements: `t:<tagId>` (tag set), `tr:<lang>` (my
+ * `updatedAt` (a `rating` key, star ratings of versions before 0.9.0-beta.49, is removed by
+ * `dropRatings` and never written again), and keyed elements: `t:<tagId>` (tag set), `tr:<lang>` (my
  * version of the comment in that language, a plain string), `m:<mediaId>`
  * (photo metadata), `u:<mediaId>` (where that photo is on my storage, its key;
  * kept apart from `m:` so that an upload racing a removal cannot bring the
@@ -88,7 +89,6 @@ import type {
   PlaceKind,
   PlaceSnapshot,
   PriceLevel,
-  Rating,
   SaveStatus,
   Sharing,
   ZoneEdge,
@@ -112,7 +112,7 @@ const BASE_CLIENT = 0;
 const SEP = '\n';
 
 /** Scalar keys and element prefixes of a save entry that this version knows (others are preserved and copied). */
-const SAVE_KEYS = new Set(['place', 'comment', 'commentVisibility', 'commentLang', 'status', 'priceLevel', 'rating', 'customName', 'osmAbsentAt', 'seenOpenAt', 'warning', 'mainTagId', 'createdAt', 'updatedAt']);
+const SAVE_KEYS = new Set(['place', 'comment', 'commentVisibility', 'commentLang', 'status', 'priceLevel', 'customName', 'osmAbsentAt', 'seenOpenAt', 'warning', 'mainTagId', 'createdAt', 'updatedAt']);
 const TAG = 't:';
 /** My version of the comment in another language (`tr:<lang>`, a string; last writer wins per language). */
 const TRANSLATION = 'tr:';
@@ -139,6 +139,8 @@ const UPLOAD = 'u:';
 /** On a deleted sub-tag: what its deletion moved to its parent (`TagInheritance`). */
 const INHERITED = 'inherited';
 const SAVE_PREFIXES = [TAG, TRANSLATION, TR_OUTDATED, TR_AUTO, MEDIA, SHARING, DELETED, ABSORBED, UPLOAD];
+/** Star ratings (before 0.9.0-beta.49): removed from every save entry (`DocTx.dropRatings`), never copied. */
+export const LEGACY_RATING = 'rating';
 const isKnownSaveKey = (k: string) => SAVE_KEYS.has(k) || SAVE_PREFIXES.some((p) => k.startsWith(p));
 
 let baseUpdate: Uint8Array | null = null;
@@ -604,7 +606,7 @@ function cloneValue(v: unknown): unknown {
 }
 
 function copyUnknown(from: YMap, to: YMap): void {
-  for (const [k, v] of from.entries()) if (!isKnownSaveKey(k) && !to.has(k)) to.set(k, cloneValue(v));
+  for (const [k, v] of from.entries()) if (!isKnownSaveKey(k) && k !== LEGACY_RATING && !to.has(k)) to.set(k, cloneValue(v));
 }
 
 // ------------------------------------------------------------------ edits
@@ -622,8 +624,6 @@ export interface SaveInput {
   commentVisibility?: CommentVisibility;
   status?: SaveStatus | null;
   priceLevel?: PriceLevel | null;
-  /** My rating, 1 to 5 stars (null: none). */
-  rating?: Rating | null;
   /** My name for the place (an OSM place's display name override; null: none). */
   customName?: string | null;
   /** Language of the comment (BCP-47, see lang.ts; null: unknown). */
@@ -653,7 +653,6 @@ export interface SavePatch {
   commentVisibility?: CommentVisibility;
   status?: SaveStatus | null;
   priceLevel?: PriceLevel | null;
-  rating?: Rating | null;
   /**
    * My name for the place, shown instead of the OSM name (null or an empty
    * text: none, the key is removed). For a manual place, rename it (`name`).
@@ -849,10 +848,6 @@ function checkPrice(p: PriceLevel | null): PriceLevel | null {
   if (p !== null && ![1, 2, 3, 4].includes(p)) throw new TypeError(`invalid price level: ${String(p)}`);
   return p;
 }
-function checkRating(r: Rating | null): Rating | null {
-  if (r !== null && ![1, 2, 3, 4, 5].includes(r)) throw new TypeError(`invalid rating: ${String(r)}`);
-  return r;
-}
 function checkTime(v: number | null, what: string): number | null {
   if (v === null) return null;
   if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) throw new TypeError(`invalid ${what}: ${String(v)}`);
@@ -862,14 +857,6 @@ function checkTime(v: number | null, what: string): number | null {
 export function readTime(m: YMap, key: 'osmAbsentAt' | 'seenOpenAt'): number | null {
   const v = m.get(key);
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
-}
-/**
- * The rating of a save entry: a whole number of stars from 1 to 5, anything
- * else (absent, or a value this version cannot read) is "no rating".
- */
-export function readRating(m: YMap): Rating | null {
-  const v = m.get('rating');
-  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 5 ? (v as Rating) : null;
 }
 
 function checkCustomName(v: string | null): string | null {
@@ -1015,7 +1002,6 @@ export class DocTx {
       const commentVisibility = check(input.commentVisibility ?? 'friends', COMMENT_VIS, 'comment visibility');
       const status = input.status == null ? null : check(input.status, SAVE_STATUSES, 'status');
       const priceLevel = checkPrice(input.priceLevel ?? null);
-      const rating = checkRating(input.rating ?? null);
       const customName = checkCustomName(input.customName ?? null);
       const commentLang = checkLang(input.commentLang ?? null);
       const osmAbsentAt = checkTime(input.osmAbsentAt ?? null, 'osmAbsentAt');
@@ -1031,7 +1017,6 @@ export class DocTx {
       if (commentVisibility !== 'friends') e.set('commentVisibility', commentVisibility);
       if (status !== null) e.set('status', status);
       if (priceLevel !== null) e.set('priceLevel', priceLevel);
-      if (rating !== null) e.set('rating', rating);
       if (customName !== null) e.set('customName', customName);
       if (commentLang !== null) e.set('commentLang', commentLang);
       if (osmAbsentAt !== null) e.set('osmAbsentAt', osmAbsentAt);
@@ -1050,7 +1035,6 @@ export class DocTx {
       ...(input.commentVisibility !== undefined && { commentVisibility: input.commentVisibility }),
       ...(input.status !== undefined && { status: input.status }),
       ...(input.priceLevel !== undefined && { priceLevel: input.priceLevel }),
-      ...(input.rating !== undefined && { rating: input.rating }),
       ...(input.customName !== undefined && { customName: input.customName }),
       ...(input.commentLang !== undefined && { commentLang: input.commentLang }),
       ...(input.commentTr !== undefined && { commentTr: input.commentTr }),
@@ -1066,6 +1050,22 @@ export class DocTx {
     return snap.id;
   }
 
+  /**
+   * Removes the star ratings of earlier versions from every save entry (0.9.0-beta.49: ratings are
+   * gone from the app). A plain key deletion, so it syncs to my other devices and two devices doing
+   * it at once merge. Returns how many entries had one.
+   */
+  dropRatings(): number {
+    let n = 0;
+    for (const e of roots(this.doc).saves.values()) {
+      if (e instanceof Y.Map && e.has(LEGACY_RATING)) {
+        e.delete(LEGACY_RATING);
+        n++;
+      }
+    }
+    return n;
+  }
+
   updateSave(placeId: string, patch: SavePatch): void {
     const s = this.save(placeId);
     // Validate everything first: a refused edit writes nothing.
@@ -1074,7 +1074,6 @@ export class DocTx {
     const status =
       patch.status === undefined ? undefined : patch.status === null ? null : check(patch.status, SAVE_STATUSES, 'status');
     const priceLevel = patch.priceLevel === undefined ? undefined : checkPrice(patch.priceLevel);
-    const rating = patch.rating === undefined ? undefined : checkRating(patch.rating);
     const customName = patch.customName === undefined ? undefined : checkCustomName(patch.customName);
     const commentLang = patch.commentLang === undefined ? undefined : checkLang(patch.commentLang);
     const tr = patch.commentTr === undefined ? null : checkTr(s, patch.commentTr);
@@ -1116,12 +1115,6 @@ export class DocTx {
     if (commentVisibility !== undefined) s.set('commentVisibility', commentVisibility);
     if (status !== undefined) s.set('status', status);
     if (priceLevel !== undefined) s.set('priceLevel', priceLevel);
-    if (rating !== undefined) {
-      // No rating: the key is removed (absent means none, as when the save was created without one).
-      if (rating === null) {
-        if (s.has('rating')) s.delete('rating');
-      } else s.set('rating', rating);
-    }
     if (customName !== undefined) {
       if (customName === null) {
         if (s.has('customName')) s.delete('customName');
@@ -1294,7 +1287,6 @@ export class DocTx {
     const fromMain = getStrOrNull(from, 'mainTagId');
     const fromStatus = getStrOrNull(from, 'status') as SaveStatus | null;
     const fromPrice = getNum(from, 'priceLevel') as PriceLevel | null;
-    const fromRating = readRating(from);
     const fromLang = readCommentLang(from);
     // Seen open on site follows; "not on OpenStreetMap" does not (it is on OSM now).
     const fromSeen = readTime(from, 'seenOpenAt');
@@ -1308,7 +1300,6 @@ export class DocTx {
         commentVisibility: (getStrOrNull(from, 'commentVisibility') ?? 'friends') as CommentVisibility,
         status: fromStatus,
         priceLevel: fromPrice,
-        rating: fromRating,
         customName: fromCustom,
         commentLang: fromLang,
         seenOpenAt: fromSeen,
@@ -1329,7 +1320,6 @@ export class DocTx {
       if (fromComment && fromComment !== cur) updateText(textOf(t, 'comment'), cur ? `${cur}\n\n${fromComment}` : fromComment);
       if (getStrOrNull(t, 'status') === null && fromStatus !== null) t.set('status', fromStatus);
       if (getNum(t, 'priceLevel') === null && fromPrice !== null) t.set('priceLevel', fromPrice);
-      if (readRating(t) === null && fromRating !== null) t.set('rating', fromRating);
       if (readCustomName(t) === null && fromCustom !== null) t.set('customName', fromCustom);
       if (readCommentLang(t) === null && fromLang !== null) t.set('commentLang', fromLang);
       if (fromSeen !== null && (readTime(t, 'seenOpenAt') ?? 0) < fromSeen) t.set('seenOpenAt', fromSeen);
@@ -1689,7 +1679,7 @@ function fold(w: YMap, l: YMap, lk: string): void {
   const wc = getText(w, 'comment');
   const lc = getText(l, 'comment');
   if (lc && !wc.includes(lc)) w.set('comment', new Y.Text(wc ? `${wc}\n\n${lc}` : lc));
-  for (const k of ['status', 'priceLevel', 'rating', 'customName', 'osmAbsentAt', 'seenOpenAt', 'warning', 'mainTagId', 'commentVisibility', 'commentLang'] as const) {
+  for (const k of ['status', 'priceLevel', 'customName', 'osmAbsentAt', 'seenOpenAt', 'warning', 'mainTagId', 'commentVisibility', 'commentLang'] as const) {
     if (w.get(k) == null && l.get(k) != null) w.set(k, l.get(k));
   }
   const lc0 = getNum(l, 'createdAt');

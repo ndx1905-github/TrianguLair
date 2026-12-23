@@ -8,7 +8,7 @@
  *   {"type":"FeatureCollection","triangulair":{"kind":"places","version":1},"features":[
  *     {"type":"Feature","id":"osm:node/123","geometry":{"type":"Point","coordinates":[2.35,48.85]},
  *      "properties":{"name":"Chez Lili","category":"amenity=restaurant","comment":"…","comment_visibility":"friends",
- *                    "status":"tried","price_level":2,"rating":4,
+ *                    "status":"tried","price_level":2,
  *                    "tags":[{"name":"Pizza","color":"#EF4444","icon":"pizza","parent":"Restaurant"}],
  *                    "created":"2026-10-13T15:10:00.000Z","updated":"2026-10-14T09:00:00.000Z"}}]}
  *
@@ -19,9 +19,9 @@
  * spec's versioning: unknown fields are an error unless the collection
  * declares a higher minor than this reader's.
  *
- * `rating` (minor 2): the owner's rating, 1 to 5 stars. Only in friends'
- * packs (like photos): lists packs and the public file are read strictly by
- * every earlier version, which would refuse the whole file for it.
+ * `rating` (minor 2, before 0.9.0-beta.49): a star rating. Never written any
+ * more (ratings are gone from the app); a pack from an earlier version that has
+ * one is still read, and the rating is ignored.
  *
  * `comment_lang` and `comment_tr` (places minor 3, lists minor 1): the
  * language of the comment (BCP-47) and the author's own versions of it in
@@ -54,7 +54,6 @@ import {
   type ForeignTag,
   type PlaceGeometry,
   type PriceLevel,
-  type Rating,
   type Repository,
   MAX_COMMENT_TRANSLATIONS,
   MAX_TRANSLATION_CHARS,
@@ -77,10 +76,7 @@ export const PLACES_VERSION = 1;
  * Minor 1 (T-111b): `photos` on a place (photos.ts). A pack declares it only when one of its places
  * has photos, so an older reader (minor 0) reads such a pack leniently, without the photos.
  */
-/**
- * Minor 2: `rating` on a place. A pack declares it only when one of its places has a rating, so an
- * older reader reads such a pack leniently, without the ratings (and keeps reading the photos).
- */
+/** Minor 2: `rating` on a place (no longer written since 0.9.0-beta.49; read and ignored). */
 /**
  * Minor 3: `comment_lang` and `comment_tr` on a place (declared only when one of its places has
  * them; an older reader then reads the pack leniently, without them).
@@ -140,8 +136,6 @@ export interface PlaceFeature {
     comment_tr_auto?: string[];
     status?: SaveStatus;
     price_level?: PriceLevel;
-    /** The owner's rating, 1 to 5 stars (minor 2; friends' packs only). */
-    rating?: Rating;
     /** When the owner saw it open on site, ISO date (minor 4; friends' packs only). */
     seen_open?: string;
     /** "Read before going" (minor 8; friends' packs only). */
@@ -163,7 +157,6 @@ export interface OwnItem {
   commentVisibility: CommentVisibility;
   status: SaveStatus | null;
   priceLevel: PriceLevel | null;
-  rating: Rating | null;
   /** When I saw it open on site (ms; null: never). */
   seenOpenAt: number | null;
   /** "Read before going". */
@@ -235,11 +228,11 @@ export function readOwnItems(repo: Repository): OwnItem[] {
   return repo.db
     .all<{
       id: string; place_id: string; comment: string; comment_visibility: CommentVisibility; status: SaveStatus | null;
-      price_level: PriceLevel | null; rating: Rating | null; seen_open_at: number | null; warning: number | null; comment_lang: string | null; comment_tr: string | null; comment_tr_auto: string | null; custom_name: string | null; sharing: 'private' | 'friends'; created_at: number; updated_at: number;
+      price_level: PriceLevel | null; seen_open_at: number | null; warning: number | null; comment_lang: string | null; comment_tr: string | null; comment_tr_auto: string | null; custom_name: string | null; sharing: 'private' | 'friends'; created_at: number; updated_at: number;
       snap: string | null; osm_fields: string; name: string; category: string | null; kind: 'place' | 'zone';
       edge: 'sharp' | 'blurred'; geom: string; pstatus: string; address: string | null;
     }>(
-      `SELECT s.id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.rating, s.seen_open_at, s.warning, s.comment_lang, s.comment_tr, s.comment_tr_auto, s.custom_name, s.sharing, s.created_at,
+      `SELECT s.id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.seen_open_at, s.warning, s.comment_lang, s.comment_tr, s.comment_tr_auto, s.custom_name, s.sharing, s.created_at,
          s.updated_at, s.place_snapshot AS snap, p.osm_fields, p.name, p.category, p.kind, p.edge, p.geom, p.status AS pstatus, p.address
        FROM saves s JOIN places p ON p.id = s.place_id
        WHERE s.owner_id = ? AND s.deleted_at IS NULL ORDER BY s.place_id`,
@@ -265,7 +258,6 @@ export function readOwnItems(repo: Repository): OwnItem[] {
         commentVisibility: r.comment_visibility,
         status: r.status,
         priceLevel: r.price_level,
-        rating: r.rating,
         seenOpenAt: r.seen_open_at ?? null,
         ...(r.warning ? { warning: true } : {}),
         commentLang: normalizeLangTag(r.comment_lang),
@@ -346,7 +338,6 @@ export function featureFor(item: OwnItem, audience: 'friends' | 'public', opts: 
   }
   if (item.status) props.status = item.status;
   if (item.priceLevel) props.price_level = item.priceLevel;
-  if (audience === 'friends' && item.rating) props.rating = item.rating;
   if (audience === 'friends' && item.seenOpenAt) props.seen_open = iso(item.seenOpenAt);
   if (audience === 'friends' && item.warning) props.warning = true;
   if (item.tags.length && (audience === 'friends' || opts.tagNames)) {
@@ -419,11 +410,9 @@ export function placesCollection(features: PlaceFeature[], translate?: Translate
     ? { minor: 4 }
     : features.some(hasCommentLang)
     ? { minor: 3 }
-    : features.some((f) => f.properties.rating !== undefined)
-      ? { minor: 2 }
-      : features.some((f) => f.properties.photos?.length)
-        ? { minor: 1 }
-        : {};
+    : features.some((f) => f.properties.photos?.length)
+      ? { minor: 1 }
+      : {};
   return utf8(JSON.stringify({ type: 'FeatureCollection', triangulair: { kind: 'places', version: PLACES_VERSION, ...minor }, features }));
 }
 
@@ -542,11 +531,7 @@ export function parseFeatureArray(features: unknown, lenient: boolean, opts: { f
     }
     if (p.status !== undefined && !STATUSES.has(p.status as string)) fail('bad status');
     if (p.price_level !== undefined && ![1, 2, 3, 4].includes(p.price_level as number)) fail('bad price_level');
-    if (p.rating !== undefined) {
-      // Only friends' places packs carry ratings (lists packs and public files never do: older readers refuse them).
-      if (!opts.friendsPack) fail('rating is not allowed here');
-      if (![1, 2, 3, 4, 5].includes(p.rating as number)) fail('bad rating');
-    }
+    // `rating` (earlier versions' star ratings, friends' packs): tolerated and ignored.
     if (p.seen_open !== undefined) {
       if (!opts.friendsPack) fail('seen_open is not allowed here');
       date(p.seen_open, 'seen_open');
@@ -622,7 +607,6 @@ export function toForeignSave(owner: string, f: PlaceFeature, now: number = Date
     commentVisibility: p.comment_visibility ?? 'friends',
     status: p.status ?? null,
     priceLevel: p.price_level ?? null,
-    rating: p.rating ?? null,
     seenOpenAt: p.seen_open !== undefined ? clamp(p.seen_open) : null,
     ...(p.warning === true && { warning: true }),
     commentLang: p.comment_lang ?? null,

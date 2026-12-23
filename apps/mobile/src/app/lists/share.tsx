@@ -262,6 +262,16 @@ function ShareListScreen() {
             onChange={(on) => void run('public', () => ctl!.setPublicTagNames(on))}
             testID="share-tag-names"
           />
+          {list.visibility === 'public' && pub && (
+            <ToggleRow
+              label={t('sharing.details.showName')}
+              help={t('sharing.details.showNameHelp')}
+              value={ctl!.publicAuthorShown(list.id)}
+              disabled={!connected || busy !== null}
+              onChange={(on) => void run('public', () => ctl!.setPublicAuthorShown(list.id, on))}
+              testID="share-show-name"
+            />
+          )}
         </Section>
       )}
 

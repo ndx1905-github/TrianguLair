@@ -20,7 +20,7 @@
  *
  * What readers see goes to the local cache as foreign saves: one per place owned by the map
  * (`community:…`: name, position, tags, OSM link), and one per review owned by its author
- * (`community:…~…`: comment, rating, under their pseudonym), so community places show exactly like
+ * (`community:…~…`: their comment, under their pseudonym), so community places show exactly like
  * friends' places (same card, same filters, "Add to my places").
  */
 import {
@@ -38,7 +38,7 @@ import {
   type KeyPair,
   type SignedIndex,
 } from '@triangulair/crypto';
-import { saveIdFor, type DataStore, type PlaceGeometry, type Rating } from '@triangulair/data';
+import { saveIdFor, type DataStore, type PlaceGeometry } from '@triangulair/data';
 import { NotFound, TooLarge, fetchHighestIndex, indexPath, type StorageAdapter } from '@triangulair/storage';
 import { audienceOf, type Audience } from '../audience.ts';
 import { classifyError, type SyncProblem } from '../errors.ts';
@@ -115,7 +115,7 @@ export interface NewPlaceInput {
   osm?: string | null;
   kind?: 'place' | 'zone';
   tags?: CommunityTag[];
-  review?: { comment?: string; lang?: string | null; rating?: Rating | null };
+  review?: { comment?: string; lang?: string | null };
 }
 
 export interface PlacePatch {
@@ -133,8 +133,8 @@ export interface MyPlaceLink {
   via: 'added' | 'review';
   at: string;
   tags: string[];
-  /** The review I pushed last (comment, rating), to tell an edit made in the map. */
-  review?: { comment?: string; rating?: Rating };
+  /** The review I pushed last (its comment), to tell an edit made in the map. */
+  review?: { comment?: string };
 }
 
 const LINK_PREFIX = 'ln:';
@@ -145,7 +145,7 @@ function parseLink(map: string, v: string): MyPlaceLink | null {
     if (typeof o.p !== 'string' || !o.p || (o.via !== 'added' && o.via !== 'review') || typeof o.at !== 'string') return null;
     const tags = Array.isArray(o.tags) ? o.tags.filter((x): x is string => typeof x === 'string') : [];
     const r = o.review as Record<string, unknown> | undefined;
-    const review = r && typeof r === 'object' ? { ...(typeof r.comment === 'string' && r.comment && { comment: r.comment }), ...([1, 2, 3, 4, 5].includes(r.rating as number) && { rating: r.rating as Rating }) } : undefined;
+    const review = r && typeof r === 'object' ? { ...(typeof r.comment === 'string' && r.comment && { comment: r.comment }) } : undefined;
     return { map, p: o.p, via: o.via, at: o.at, tags, ...(review && { review }) };
   } catch {
     return null;
@@ -350,6 +350,12 @@ export class Communities {
 
   /** Reads the map from its link without subscribing (the preview before "Subscribe"). */
   async preview(fragment: string): Promise<CommunityPreview> {
+    const { id, link, state: s } = await this.readByLink(fragment);
+    return { id, name: s.name, creator: link.creator, places: s.places.size, members: s.members.filter((m) => m.role !== 'pending' && m.role !== 'excluded').length, known: !!this.local(id) };
+  }
+
+  /** The merged map read from its link alone (no local state is read or written). */
+  async readByLink(fragment: string): Promise<{ id: string; link: CommunityLink; state: CommunityState }> {
     await communityReady();
     const link = parseCommunityFragment(fragment);
     if (link.kind !== 'map') throw new CommunityError('bad-request', 'community: not a map link');
@@ -357,8 +363,7 @@ export class Communities {
     const l = this.temporary(id, link);
     const { state, gone } = await this.fetchAll(l, { members: {}, items: {}, proj: {}, gone: false, lastSuccess: null, lastError: null }, new ByteBudget(this.limits.friendReadBytes, 'read'));
     if (gone) throw new CommunityError('gone', 'community: this link no longer works');
-    const s = this.merge(l, state);
-    return { id, name: s.name, creator: link.creator, places: s.places.size, members: s.members.filter((m) => m.role !== 'pending' && m.role !== 'excluded').length, known: !!this.local(id) };
+    return { id, link, state: this.merge(l, state) };
   }
 
   private temporary(id: string, link: CommunityLink): LocalCommunity {
@@ -481,7 +486,7 @@ export class Communities {
     const ops: CommunityOp[] = [{ ...this.opBase(p), t: 'add', name, geom, ...(input.category && { cat: input.category }), ...(input.osm && { osm: input.osm }), ...(input.kind === 'zone' && { kind: 'zone' as const }) }];
     for (const tag of input.tags ?? []) ops.push({ ...this.opBase(p), t: 'tag', tag, on: true });
     const r = input.review;
-    if (r && (r.comment?.trim() || r.rating)) ops.push(this.reviewOp(p, r));
+    if (r && r.comment?.trim()) ops.push(this.reviewOp(p, r));
     this.writeOps(id, ops);
     return p;
   }
@@ -510,17 +515,17 @@ export class Communities {
     this.writeOps(id, [{ ...this.opBase(p), t: 'tag', tag: { ...tag, name: cleanLine(tag.name, 100).trim() }, on }]);
   }
 
-  /** My review of a place (comment and rating); empty removes mine. */
-  review(id: string, p: string, r: { comment?: string; lang?: string | null; rating?: Rating | null }): void {
+  /** My review of a place (a comment); empty removes mine. */
+  review(id: string, p: string, r: { comment?: string; lang?: string | null }): void {
     const l = this.need(id);
     this.canWrite(l);
     if (!this.merge(l, this.st(id)).places.has(p)) throw new CommunityError('no-place', 'community: no such place');
     this.writeOps(id, [this.reviewOp(p, r)]);
   }
 
-  private reviewOp(p: string, r: { comment?: string; lang?: string | null; rating?: Rating | null }): CommunityOp {
+  private reviewOp(p: string, r: { comment?: string; lang?: string | null }): CommunityOp {
     const comment = r.comment ? cleanText(r.comment, 5000).trim() : '';
-    return { ...this.opBase(p), t: 'review', ...(comment && { comment }), ...(comment && r.lang && { lang: r.lang }), ...(r.rating && { rating: r.rating }) };
+    return { ...this.opBase(p), t: 'review', ...(comment && { comment }), ...(comment && r.lang && { lang: r.lang }) };
   }
 
   /** "This place is already in the map": the duplicate of a place I am about to add, or null. */
@@ -604,15 +609,7 @@ export class Communities {
    * new. Each entry names its place as it is in the map now.
    */
   recent(id: string, limit = 100): (HistoryEntry & { p: string; place: string })[] {
-    const s = this.view(id);
-    const out: (HistoryEntry & { p: string; place: string })[] = [];
-    for (const [p, entries] of s.history) {
-      const pl = s.places.get(p);
-      if (!pl) continue;
-      for (const e of entries) if (!e.ignored) out.push({ ...e, p, place: pl.name });
-    }
-    out.sort((a, b) => (a.at > b.at ? -1 : a.at < b.at ? 1 : a.opId > b.opId ? -1 : 1));
-    return out.slice(0, limit);
+    return recentChanges(this.view(id), limit);
   }
 
   /** History of one place, oldest first (ignored operations included, marked). */
@@ -991,10 +988,18 @@ export class Communities {
     const used = new Set<string>();
     const places = [...s.places.values()].sort((a, b) => (a.created.at < b.created.at ? -1 : a.created.at > b.created.at ? 1 : a.p < b.p ? -1 : 1));
     const names = new Map<string, string>();
+    // A place of the map that is one of my own places (I added it, or reviewed it, from my place:
+    // `linksIn`) shows on my place: one pin, my card (0.9.0-beta.49), never a second copy.
+    const mineOf = new Map<string, string>();
+    for (const [myPlace, link] of this.linksIn(id)) {
+      const sv = this.o.store.repo.getMySaveForPlace(myPlace);
+      if (sv && sv.deletedAt === null && !mineOf.has(link.p)) mineOf.set(link.p, myPlace);
+    }
     for (const pl of places) {
       // A place linked to OSM shows on the OSM place (one card with friends' saves); two places of
       // the map linked to the same object: the older keeps it, the other stays on its own id.
-      const placeId = pl.osm && !used.has(pl.osm) ? pl.osm : pl.p;
+      const my = mineOf.get(pl.p);
+      const placeId = my && !used.has(my) ? my : pl.osm && !used.has(pl.osm) ? pl.osm : pl.p;
       used.add(placeId);
       proj[placeId] = pl.p;
       const props: PlaceFeature['properties'] = {
@@ -1021,7 +1026,6 @@ export class Communities {
               ...(pl.kind === 'zone' && { kind: 'zone' as const }),
               ...(r.comment && { comment: r.comment, comment_visibility: 'friends' as const }),
               ...(r.comment && r.lang && { comment_lang: r.lang }),
-              ...(r.rating && { rating: r.rating }),
               created: r.at,
               updated: r.at,
             },
@@ -1087,3 +1091,34 @@ function randomBytes(n: number): Uint8Array {
   return c.getRandomValues(new Uint8Array(n));
 }
 
+/** A merged map's "Recent changes", newest first (counted operations only). */
+export function recentChanges(s: CommunityState, limit = 100): (HistoryEntry & { p: string; place: string })[] {
+  const out: (HistoryEntry & { p: string; place: string })[] = [];
+  for (const [p, entries] of s.history) {
+    const pl = s.places.get(p);
+    if (!pl) continue;
+    for (const e of entries) if (!e.ignored) out.push({ ...e, p, place: pl.name });
+  }
+  out.sort((a, b) => (a.at > b.at ? -1 : a.at < b.at ? 1 : a.opId > b.opId ? -1 : 1));
+  return out.slice(0, limit);
+}
+
+/**
+ * The public, read-only page of a community map (`/v#c.<map link>`, 0.9.0-beta.49): the map read
+ * with the key of its link only, like a visitor's preview: no identity, no local database, nothing
+ * written anywhere. Throws CommunityError (`gone`, `bad-request`), CommunityLinkError or the read's error.
+ */
+export async function readCommunityByLink(
+  fragment: string,
+  o: { readAdapter: (location: string) => StorageAdapter; limits?: Partial<SyncLimits>; now?: () => Date },
+): Promise<{ id: string; link: CommunityLink; state: CommunityState; recent: (HistoryEntry & { p: string; place: string })[] }> {
+  const none = () => {
+    throw new Error('community: no local state on a public page');
+  };
+  const store = { community: () => null, communities: () => ({}), editCommunity: none } as unknown as DataStore;
+  const mem = new Map<string, unknown>();
+  const state = { get: (k: string) => mem.get(k) ?? null, set: (k: string, v: unknown) => void mem.set(k, v), delete: (k: string) => void mem.delete(k) } as unknown as SyncStateStore;
+  const svc = new Communities({ store, state, readAdapter: o.readAdapter, me: () => '', myLocation: () => null, ...(o.limits && { limits: o.limits }), ...(o.now && { now: o.now }) });
+  const r = await svc.readByLink(fragment);
+  return { ...r, recent: recentChanges(r.state, 30) };
+}

@@ -290,6 +290,7 @@ ALTER TABLE media ADD COLUMN upload TEXT;
  * the projection of my document after the upgrade (PROJECTION_VERSION), so a
  * rating written by a newer device of mine shows up right away.
  */
+// Unused since version 14 (ratings removed).
 const V4 = `
 ALTER TABLE saves ADD COLUMN rating INTEGER CHECK (rating BETWEEN 1 AND 5);
 `;
@@ -381,6 +382,15 @@ const V13 = `
 ALTER TABLE saves ADD COLUMN warning INTEGER NOT NULL DEFAULT 0;
 `;
 
+/**
+ * Version 14 (0.9.0-beta.49): star ratings are gone. The `rating` column of version 4 stays (SQLite
+ * cannot drop a column with a CHECK everywhere the app runs) but is emptied and never written or
+ * read again.
+ */
+const V14 = `
+UPDATE saves SET rating = NULL WHERE rating IS NOT NULL;
+`;
+
 const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -461,6 +471,12 @@ const MIGRATIONS: readonly Migration[] = [
     version: 13,
     up(db) {
       db.exec(V13);
+    },
+  },
+  {
+    version: 14,
+    up(db) {
+      db.exec(V14);
     },
   },
 ];

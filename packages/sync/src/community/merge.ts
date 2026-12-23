@@ -24,7 +24,7 @@
  * excluded author) is hidden, with everything others wrote on it, until that `add` counts again.
  * Operations dated more than 24 hours ahead are ignored until then (they would win every field).
  */
-import { haversineM, nameSimilarity, representativePoint, type PlaceGeometry, type Rating } from '@triangulair/data';
+import { haversineM, nameSimilarity, representativePoint, type PlaceGeometry } from '@triangulair/data';
 import { FUTURE_OP_MS, type AdminDoc, type CommunityFeed, type CommunityOp, type CommunityTag, type MemberRef, type RevertRule } from './feed.ts';
 
 export type MemberRole = 'creator' | 'moderator' | 'member' | 'pending' | 'excluded';
@@ -56,7 +56,6 @@ export interface CommunityReview {
   name: string;
   comment?: string;
   lang?: string;
-  rating?: Rating;
   at: string;
 }
 
@@ -85,7 +84,7 @@ export interface HistoryEntry {
   by: string;
   name: string;
   action: HistoryAction;
-  /** Short detail: the new name, the tag name, the rating… */
+  /** Short detail: the new name, the tag name… */
   detail?: string;
   ignored?: IgnoredBecause;
 }
@@ -280,13 +279,13 @@ export function mergeCommunity(input: MergeInput): CommunityState {
   }
   for (const [k, x] of [...reviewAt].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const op = x.op as Extract<CommunityOp, { t: 'review' }>;
-    if (op.comment === undefined && op.rating === undefined) continue;
+    // A review without a comment (an earlier version's rating alone) is no review.
+    if (op.comment === undefined) continue;
     places.get(k.slice(0, k.indexOf('\n')))?.reviews.push({
       member: x.by,
       name: nameOf(x.by),
       ...(op.comment !== undefined && { comment: op.comment }),
       ...(op.lang !== undefined && { lang: op.lang }),
-      ...(op.rating !== undefined && { rating: op.rating }),
       at: op.at,
     });
   }
@@ -314,7 +313,6 @@ function detailOf(op: CommunityOp): string | undefined {
   if (op.t === 'add') return op.name;
   if (op.t === 'set') return op.f === 'name' ? op.v : op.f === 'cat' || op.f === 'osm' ? (op.v ?? '') : undefined;
   if (op.t === 'tag') return op.tag.name;
-  if (op.rating !== undefined) return String(op.rating);
   return undefined;
 }
 

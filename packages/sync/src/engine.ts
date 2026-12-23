@@ -300,6 +300,12 @@ export class SyncEngine {
     this.saveBook();
   }
 
+  /** "Show my first name" on one public list (off by default). */
+  setPublicAuthorShown(listId: string, on: boolean): void {
+    this.book.setPublicAuthorShown(listId, on, this.nowMs());
+    this.saveBook();
+  }
+
   /** "Share my Ollama with my friends": the endpoint and token my packs carry (translate-share.ts). */
   translationShare(): TranslateShare | null {
     return this.book.translationShare();

@@ -45,7 +45,7 @@ function ReportScreen() {
   const author = authorLabel(t, { owner: info.owner, declared: info.author, contactName });
   const host = hostOf(info.location);
   // A link-only list is never pointed at by its key: the host gets the folder address only.
-  const where = info.kind === 'public' ? reportTarget(info.location) : info.location;
+  const where = info.kind === 'public' ? reportTarget(info.location, info.owner, info.link) : info.location;
   const text = t(info.kind === 'public' ? 'report.text.public' : 'report.text.link', { name: info.name, where, reason: reason.trim() || t('report.text.noReason') });
 
   return (

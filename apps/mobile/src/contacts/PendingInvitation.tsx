@@ -22,7 +22,15 @@ export function PendingInvitation() {
     const secrets = identity.secrets;
     void (async () => {
       const link = await secrets.get('pending-invitation');
-      if (!link) return;
+      if (!link) {
+        // A community map opened with "Contribute" on its public page: its preview, then contributing.
+        const map = await secrets.get('pending-community');
+        if (!map) return;
+        await secrets.remove('pending-community');
+        setPendingLink(map, false);
+        router.push('/community/open');
+        return;
+      }
       await secrets.remove('pending-invitation');
       setPendingLink(link, false, undefined, takeAcceptOnOpen());
       router.push('/invite/received');

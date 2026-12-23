@@ -17,7 +17,7 @@ export const searchFr: Messages = {
 
   'link.offer': 'Lier à {name} (OpenStreetMap)',
   'link.explain': 'Ce lieu semble être sur OpenStreetMap, à {distance} : le lier apporte ses horaires, son adresse et la détection de fermeture.',
-  'link.confirm': 'Lier mon lieu à « {name} » sur OpenStreetMap ? Mes tags, commentaire, statut, note et photos restent ; sa position devient celle d’OpenStreetMap.',
+  'link.confirm': 'Lier mon lieu à « {name} » sur OpenStreetMap ? Mes tags, commentaire, statut et photos restent ; sa position devient celle d’OpenStreetMap.',
   'link.do': 'Lier',
   'link.done': 'Lié à « {name} » (OpenStreetMap).',
 };

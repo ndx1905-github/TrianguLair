@@ -153,10 +153,9 @@ test('import a Mapstr ZIP: counts, tags matched, status, comment, date; a second
   await expect(preview).toContainText('Mapstr export · 4 places in mapstr.zip');
   await expect(page.getByTestId('unverified-banner')).toHaveCount(0);
   await expect(page.getByTestId('preview-counts')).toHaveText('New: 4 · Already in my places: 0 · Duplicates in this file: 0');
-  // Photos stay on Mapstr unless asked for (no photo store here, so not offered); ratings become my rating.
+  // Photos stay on Mapstr unless asked for (no photo store here, so not offered); ratings are left out (0.9.0-beta.49).
   await expect(page.getByTestId('preview-warning-remote-photos')).toHaveText('2 photos are on Mapstr’s server: they are imported only if you download them below.');
-  await expect(page.getByTestId('preview-ratings')).toHaveText('★ 2 places with a rating');
-  await expect(page.getByTestId('preview-warning-unreadable-ratings')).toHaveCount(0);
+  await expect(page.getByTestId('preview-ratings')).toHaveCount(0);
   // Categorized places OpenStreetMap does not know there: flagged, kept by default.
   await expect(page.getByTestId('preview-closure')).toContainText('3 places may no longer exist according to OpenStreetMap');
   await expect(page.getByTestId('preview-closure-keep')).toHaveAttribute('aria-checked', 'true');
@@ -175,7 +174,7 @@ test('import a Mapstr ZIP: counts, tags matched, status, comment, date; a second
   await expect(done).toBeVisible();
   await expect(done).toContainText('4 places imported');
 
-  // The original date is kept (local time of the export, Europe/Paris here), the rating is my rating, photos are not written.
+  // The original date is kept (local time of the export, Europe/Paris here), no rating, photos are not written.
   await page.getByText('Import another file').click();
   const download = page.waitForEvent('download');
   await page.getByTestId('export-all').click();
@@ -186,14 +185,12 @@ test('import a Mapstr ZIP: counts, tags matched, status, comment, date; a second
   expect(crepe?.properties.comment).toBe('Buckwheat crêpes, cider, friendly staff');
   expect(crepe?.properties.status).toBe('to_try');
   expect(text).not.toContain('images.example.invalid');
-  expect(crepe?.properties.rating).toBeNull();
-  expect(data.features.find((f) => f.properties.name === 'Le Comptoir Inventé')?.properties.rating).toBe(4);
+  expect(text).not.toContain('"rating"');
   expect(data.features.find((f) => f.properties.name === 'Le Comptoir Inventé')?.properties.comment).toBe('Natural wines; ask for the "wine of the day"');
 
   // The same file again: everything is already in my places, nothing is written.
   await pickFile(page, MAPSTR_ZIP);
   await expect(page.getByTestId('preview-counts')).toHaveText('New: 0 · Already in my places: 4 · Duplicates in this file: 0');
-  // Their ratings are already set: nothing to fill in either.
   await expect(page.getByTestId('import-confirm')).toBeDisabled();
   // What's new (from the map): the places the first import wrote "maybe closed", in one entry (not repeated).
   await page.getByTestId('back').filter({ visible: true }).click();
@@ -209,15 +206,12 @@ test('import a Mapstr ZIP: counts, tags matched, status, comment, date; a second
   await expect(news).toContainText('3 imported places may no longer exist according to OpenStreetMap');
   await expect(news.getByTestId('whatsnew-unseen')).toBeVisible();
 
-  // The card shows the imported rating as my stars.
+  // No stars on the card, in read or manage mode.
   await page.waitForTimeout(1500); // the database file is written after a short debounce
   await openCardBySearch(page, 'Le Comptoir Inventé', 'Comptoir Inventé');
-  // Read mode: my rating on one line; the stars are in manage mode.
-  await expect(page.getByTestId('place-card').filter({ visible: true }).getByTestId('card-my-rating')).toContainText('4');
+  await expect(page.getByTestId('place-card').filter({ visible: true }).getByTestId('card-my-rating')).toHaveCount(0);
   await manageCard(page.getByTestId('place-card').filter({ visible: true }));
-  const stars = page.getByTestId('place-card').filter({ visible: true }).getByTestId('rating');
-  await expect(stars.getByRole('radio', { name: '4 stars', exact: true })).toBeChecked();
-  await expect(stars.getByRole('radio', { name: '5 stars', exact: true })).not.toBeChecked();
+  await expect(page.getByTestId('place-card').filter({ visible: true }).getByTestId('rating')).toHaveCount(0);
 });
 
 test('import a Pin Drop export: verified, statuses, secret places private, missing tags counted, photos not fetched', async ({ page }) => {

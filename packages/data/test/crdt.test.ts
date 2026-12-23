@@ -621,7 +621,7 @@ describe('persistence', () => {
     newer.transact(() => {
       const r = roots(newer);
       const e = saveEntry(newer, P1)!;
-      e.set('rating', 4.5);
+      e.set('stars', 4.5);
       const review = new Y.Map<unknown>();
       e.set('review', review);
       review.set('text', new Y.Text('great dough'));
@@ -648,7 +648,7 @@ describe('persistence', () => {
     const r = DataStore.open({ driver: new NodeSqliteDriver(file), meId: ME, actor: hexActor(1) });
     const back = loadDataDoc(r.exportDoc());
     const e = saveEntry(back, P1)!;
-    expect(e.get('rating')).toBe(4.5);
+    expect(e.get('stars')).toBe(4.5);
     expect(((e.get('review') as Y.Map<unknown>).get('text') as Y.Text).toString()).toBe('great dough');
     expect(saveEntry(back, 'osm:node/2')!.get('visitedAt')).toBe(1234);
     expect(hasSave(back, 'local:manual01')).toBe(false);

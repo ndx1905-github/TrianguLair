@@ -14,7 +14,7 @@ import {
 } from '@triangulair/crypto';
 import { DataStore } from '@triangulair/data';
 import { MemoryAdapter, StorageError, type StorageAdapter } from '@triangulair/storage';
-import { MemoryStateStore, SqliteStateStore, SyncEngine, classifyError, type SyncProblem, type SyncStatus } from '@triangulair/sync';
+import { MemoryStateStore, SqliteStateStore, SyncEngine, classifyError, publicListPath, type SyncProblem, type SyncStatus } from '@triangulair/sync';
 
 import { SqlJsDriver } from '../data/sqljsDriver';
 import { createIdentity, type CreatedIdentity } from '../identity/create';
@@ -592,11 +592,18 @@ describe('SyncController: shared lists (T-211, T-212)', () => {
 
     await anna.ctl.setListVisibility(list, 'public');
     const pub = anna.ctl.publicList(list)!;
-    expect(pub.file).toBe(`${anna.location}public/lists.geojson`);
-    const g = await anna.storage.get('public/lists.geojson');
+    // The list's own file (one per list, 0.9.0-beta.49), with no name of mine (off by default).
+    const path = publicListPath(anna.created.record.owner, list);
+    expect(pub.file).toBe(`${anna.location}${path}`);
+    const g = await anna.storage.get(path);
     const geo = JSON.parse(new TextDecoder().decode(g!.data));
     expect(geo.features.map((f: { properties: { name: string } }) => f.properties.name)).toEqual(['Open']);
     expect(geo.attribution).toContain('OpenStreetMap');
+    expect(geo.triangulair.author).toBeUndefined();
+    expect(anna.ctl.publicAuthorShown(list)).toBe(false);
+    await anna.ctl.setPublicAuthorShown(list, true);
+    expect(anna.ctl.publicAuthorShown(list)).toBe(true);
+    expect(JSON.parse(new TextDecoder().decode((await anna.storage.get(path))!.data)).triangulair.author).toBe('anna-pub');
     // Ben can also follow it by its public link.
     const r = await ben.ctl.followList(pub.fragment);
     expect(theirPlaces(ben, r.id)).toEqual([{ name: 'Open', comment: '' }]);

@@ -12,6 +12,8 @@ import {
   createDataDoc,
   DocTx,
   healDoc,
+  LEGACY_RATING,
+  roots,
   loadDataDoc,
   saveEntry,
   savePlaceIds,
@@ -477,6 +479,12 @@ export class DataStore {
   }
   createList(input: ListInput): string {
     return this.change((tx) => tx.createList(input));
+  }
+  /** Removes the star ratings of earlier versions from my document (synced; see `DocTx.dropRatings`). */
+  dropRatings(): number {
+    // Nothing to remove (the usual case after the first launch): no change at all.
+    if (![...roots(this.doc).saves.values()].some((e) => e instanceof Y.Map && e.has(LEGACY_RATING))) return 0;
+    return this.change((tx) => tx.dropRatings(), 'drop ratings');
   }
   updateList(id: string, patch: ListPatch): void {
     this.change((tx) => tx.updateList(id, patch));

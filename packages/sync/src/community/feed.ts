@@ -25,7 +25,8 @@
  * - `set`: one field of the place: `f` = `name` | `geom` | `cat` | `osm`, `v` the new value (`null`
  *   removes `cat` or `osm`).
  * - `tag`: a tag of the place, `on` true or false (`tag`: name, colour, icon, parent).
- * - `review`: my comment (`comment`, `lang`) and rating (`rating`, 1 to 5) on the place; a review
+ * - `review`: my comment (`comment`, `lang`) on the place (a `rating` of earlier versions is read and
+ *   ignored, never written since 0.9.0-beta.49); a review
  *   without either removes mine.
  *
  * `admin` (creator and moderators; module merge.ts says whose counts):
@@ -42,7 +43,7 @@
  * Readers refuse a body that breaks any rule below (strict, like places payloads), unless it
  * declares a higher `minor` than theirs, in which case unknown fields are ignored.
  */
-import { assertValidGeometry, isLocalPlaceId, normalizeLangTag, parseOsmPlaceId, type PlaceGeometry, type Rating } from '@triangulair/data';
+import { assertValidGeometry, isLocalPlaceId, normalizeLangTag, parseOsmPlaceId, type PlaceGeometry } from '@triangulair/data';
 import { parseKey } from '@triangulair/crypto';
 import { PayloadError } from '../errors.ts';
 import { COLOR_RE, ICON_RE, MAX_FUTURE_MS } from '../features.ts';
@@ -77,7 +78,7 @@ export type CommunityOp =
   | (OpBase & { t: 'set'; f: 'geom'; v: PlaceGeometry })
   | (OpBase & { t: 'set'; f: 'cat' | 'osm'; v: string | null })
   | (OpBase & { t: 'tag'; tag: CommunityTag; on: boolean })
-  | (OpBase & { t: 'review'; comment?: string; lang?: string; rating?: Rating });
+  | (OpBase & { t: 'review'; comment?: string; lang?: string });
 
 export interface MemberRef {
   key: string;
@@ -146,7 +147,6 @@ function opOut(o: CommunityOp): Record<string, unknown> {
         ...base,
         ...(o.comment && { comment: cleanText(o.comment, MAX_COMMUNITY_COMMENT_CHARS) }),
         ...(o.comment && o.lang && { lang: o.lang }),
-        ...(o.rating !== undefined && { rating: o.rating }),
       };
   }
 }
@@ -318,10 +318,7 @@ function parseOp(v: unknown, lenient: boolean): CommunityOp {
         if (typeof v.lang !== 'string' || normalizeLangTag(v.lang) !== v.lang || o.comment === undefined) fail('bad lang');
         o.lang = v.lang;
       }
-      if (v.rating !== undefined) {
-        if (![1, 2, 3, 4, 5].includes(v.rating as number)) fail('bad rating');
-        o.rating = v.rating as Rating;
-      }
+      // `rating` (earlier versions): tolerated, ignored.
       return o;
     }
     default:
