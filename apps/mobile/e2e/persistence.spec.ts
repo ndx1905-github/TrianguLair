@@ -3,7 +3,7 @@
  * download of the changes kept in memory), and saved places that cannot be read are never replaced
  * by an empty database (an error with Retry instead).
  */
-import { autostart, expect, manageCard, openMap, showList, test } from './helpers';
+import { autostart, expect, manageCard, openCardBySearch, openMap, test } from './helpers';
 
 test('a failed save is shown, the changes are kept, Retry saves them', async ({ page }) => {
   await page.addInitScript(() => {
@@ -15,11 +15,10 @@ test('a failed save is shown, the changes are kept, Retry saves them', async ({ 
     };
   });
   await openMap(page);
-  await showList(page);
-  const row = page.locator('[data-testid^="row-"]').filter({ hasNotText: 'Favorite' }).first();
-  const name = (await row.getAttribute('data-testid'))!.slice('row-'.length);
-  await row.click();
-  const card = page.getByTestId('place-card').filter({ visible: true });
+  // An example place that is not a favourite yet ("to try").
+  const name = 'Musée d’Orsay';
+  const card = await openCardBySearch(page, name, 'Orsay', null);
+  await expect(card.getByTestId('card-favorite')).toHaveCount(0);
   await manageCard(card);
   await page.waitForTimeout(1500); // what opening the card wrote is saved
   await page.evaluate(() => {
@@ -40,8 +39,9 @@ test('a failed save is shown, the changes are kept, Retry saves them', async ({ 
   });
   await page.getByTestId('save-failed-retry').click();
   await expect(prompt).toHaveCount(0);
-  await page.goto(autostart('/list'));
-  await expect(page.getByTestId(`row-${name}`)).toContainText('Favorite');
+  await page.reload();
+  const again = await openCardBySearch(page, name, 'Orsay');
+  await expect(again.getByTestId('card-favorite')).toContainText('♥');
 });
 
 test('saved places that cannot be read are not replaced: an error, and Retry opens them', async ({ page }) => {
@@ -54,11 +54,10 @@ test('saved places that cannot be read are not replaced: an error, and Retry ope
       return get.apply(this, args);
     };
   });
-  await page.goto(autostart('/list'));
+  await page.goto(autostart('/'));
   const gate = page.getByTestId('data-gate');
   await expect(gate).toContainText('Your places could not be opened on this device. Nothing was replaced');
   await page.evaluate(() => sessionStorage.setItem('tl-read-ok', '1'));
   await page.getByTestId('data-retry').click();
-  await expect(page.getByTestId('place-list')).toBeVisible();
-  await expect(page.locator('[data-testid^="row-"]').first()).toBeVisible();
+  await expect(page.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
 });

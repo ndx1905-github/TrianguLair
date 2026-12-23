@@ -12,16 +12,32 @@ import { useI18n } from '../i18n';
  * "OpenFreeMap © OpenMapTiles, data © OpenStreetMap contributors" (opens the copyright page) and
  * "Report an error" (OpenStreetMap's page for fixing the map). A custom style keeps the
  * OpenStreetMap credit; one that fell back to OpenFreeMap credits OpenFreeMap.
+ *
+ * `centered` (the main map): centered between `left` and `right` at the very bottom, under the
+ * floating dock (nav/tabs.ts `attributionBottom`), small but still readable and clickable.
  */
-export function MapAttribution({ bottom, right, onHeight }: { bottom: number; right: number; /** Its height (it wraps with large text). */ onHeight?: (h: number) => void }) {
+export function MapAttribution({
+  bottom,
+  right,
+  left = 0,
+  centered = false,
+  onHeight,
+}: {
+  bottom: number;
+  right: number;
+  left?: number;
+  centered?: boolean;
+  /** Its height (it wraps with large text). */
+  onHeight?: (h: number) => void;
+}) {
   const c = useUiColors();
   const { t } = useI18n();
   const choice = useBaseMapChoice();
   const status = useSyncExternalStore(subscribeBaseMapStatus, baseMapStatus, baseMapStatus);
   const kind = attributionKind(choice, status === 'primary');
-  return (
+  const box = (
     <View
-      style={[styles.box, { bottom, right, backgroundColor: c.surface + 'D9' }]}
+      style={[styles.box, centered ? styles.inline : { position: 'absolute', bottom, right }, { backgroundColor: c.surface + 'D9' }]}
       onLayout={onHeight ? (e) => onHeight(Math.round(e.nativeEvent.layout.height)) : undefined}
       testID="map-attribution"
     >
@@ -36,16 +52,23 @@ export function MapAttribution({ bottom, right, onHeight }: { bottom: number; ri
       </Text>
     </View>
   );
+  if (!centered) return box;
+  return (
+    <View style={[styles.centered, { bottom, left, right }]} pointerEvents="box-none">
+      {box}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
   box: {
-    position: 'absolute',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
     maxWidth: '90%',
   },
-  text: { fontSize: 11 },
+  centered: { position: 'absolute', alignItems: 'center', paddingHorizontal: 8 },
+  inline: { maxWidth: '100%' },
+  text: { fontSize: 11, textAlign: 'center' },
   link: { textDecorationLine: 'underline' },
 });

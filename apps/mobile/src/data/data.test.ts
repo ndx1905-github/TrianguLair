@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
 import { DataStore, placeIdFromOsm } from '@triangulair/data';
 
-import { listQuery } from '../places/list';
 import { buildPin } from '../pins/build';
 import { placeFacts, toAppTag } from '../places/model';
 import {
@@ -185,21 +184,3 @@ describe('examples (beta feedback: the demo seed polluted real users\' data)', (
   });
 });
 
-describe('list query', () => {
-  it('passes the search text, sort and reference point', () => {
-    const from = { lat: 48.86, lon: 2.35 };
-    expect(listQuery({ text: '  pizza ', sort: 'name', from })).toMatchObject({ text: 'pizza', sort: 'name', from });
-    expect(listQuery({ text: ' ', sort: 'recent', from })).not.toHaveProperty('text');
-  });
-
-  it('sorts my places by distance and by name on the demo data', () => {
-    const { store } = openStore();
-    seedDemoData(store, { tagName: (id) => TAGS[id].label, fixtures: false });
-    const louvre = { lat: 48.8606, lon: 2.3376 };
-    const byDistance = store.repo.queryPlaces(listQuery({ text: '', sort: 'distance', from: louvre }));
-    expect(byDistance[0]!.name).toBe('Musée d’Orsay');
-    const byName = store.repo.queryPlaces(listQuery({ text: '', sort: 'name', from: louvre })).map((h) => h.name);
-    expect(byName[0]).toBe('Café de Flore');
-    expect(store.repo.queryPlaces(listQuery({ text: 'oysters', sort: 'recent', from: louvre })).map((h) => h.name)).toEqual(['Le Baron Rouge']);
-  });
-});

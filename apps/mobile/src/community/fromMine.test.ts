@@ -1,12 +1,11 @@
 /** My places into a community map (community/fromMine.ts): mapping, private handling, dedup, links, bulk. */
 import { describe, expect, it } from 'vitest';
-import type { CommunityPlace, CommunityTag, MyPlaceLink, NewPlaceInput } from '@triangulair/sync';
 
 import type { AppTag } from '../places/model';
-import { addMineToMap, bulkAddToMap, defaultReview, mineInput, planAdd, removeFromMap, replaceReview, reviewEditedInMap, updateInMap, type MinePlace } from './fromMine';
+import { fakeCommunityService as fakeService } from './fakeCommunity';
+import { addMineToMap, bulkAddToMap, mineInput, planAdd, removeFromMap, replaceReview, reviewEditedInMap, updateInMap, type MinePlace } from './fromMine';
 
 const MAP = 'community:AAAAAAAAAAAAAAAAAAAAAA';
-const ME = 'me';
 const NOW = new Date('2026-12-19T10:00:00Z');
 const TAGS: AppTag[] = [
   { id: 't1', name: 'Restaurant', color: '#B91C1C', icon: 'fallback', parentId: null, osmCategories: [] },
@@ -18,49 +17,6 @@ function mine(over: Partial<MinePlace['save']> = {}, place: Partial<MinePlace['p
     place: { id: 'osm:node/42', name: 'Baan Thai', osmType: 'node', osmId: 42, category: 'amenity=restaurant', kind: 'place', geometry: { type: 'Point', coordinates: [2.35, 48.85] }, lat: 48.85, lon: 2.35, ...place },
     save: { customName: 'Our Thai place', comment: 'Pad see ew!', commentVisibility: 'friends', sharing: 'friends', rating: 4, tagIds: ['t2'], ...over },
   };
-}
-
-/** A minimal community service: places, my reviews, my links. */
-function fakeService() {
-  const places = new Map<string, CommunityPlace>();
-  const links = new Map<string, MyPlaceLink>();
-  const others = new Set<string>();
-  let n = 0;
-  const svc = {
-    places,
-    links,
-    others,
-    view: () => ({ places }) as never,
-    addPlace: (_m: string, i: NewPlaceInput) => {
-      const p = `local:p${++n}`;
-      const [lon, lat] = (i.geometry as unknown as { coordinates: [number, number] }).coordinates;
-      places.set(p, { p, name: i.name, geom: i.geometry, cat: i.category ?? null, osm: i.osm ?? null, kind: i.kind ?? 'place', tags: [...(i.tags ?? [])], created: { at: '', by: ME }, updated: { at: '', by: ME }, reviews: i.review ? [{ member: ME, name: 'Me', at: '', ...i.review } as never] : [], lat, lon });
-      return p;
-    },
-    review: (_m: string, p: string, r: { comment?: string; rating?: number | null }) => {
-      const pl = places.get(p)!;
-      pl.reviews = [...pl.reviews.filter((x) => x.member !== ME), ...(r.comment || r.rating ? [{ member: ME, name: 'Me', at: '', ...(r.comment && { comment: r.comment }), ...(r.rating && { rating: r.rating }) } as never] : [])];
-    },
-    setTag: (_m: string, p: string, t: CommunityTag, on: boolean) => {
-      const pl = places.get(p)!;
-      pl.tags = on ? [...pl.tags.filter((x) => x.name !== t.name), t] : pl.tags.filter((x) => x.name !== t.name);
-    },
-    editPlace: (_m: string, p: string, patch: { name?: string }) => {
-      const pl = places.get(p)!;
-      if (patch.name) pl.name = patch.name;
-    },
-    setLink: (map: string, placeId: string, l: Omit<MyPlaceLink, 'map'> | null) => (l ? links.set(placeId, { map, ...l }) : links.delete(placeId)),
-    linksOf: (placeId: string) => (links.has(placeId) ? [links.get(placeId)!] : []),
-    withdraw: (_m: string, p: string) => {
-      if (others.has(p)) {
-        svc.review(MAP, p, {});
-        return 'kept' as const;
-      }
-      places.delete(p);
-      return 'removed' as const;
-    },
-  };
-  return svc;
 }
 
 describe('my place into a community map', () => {
@@ -75,12 +31,6 @@ describe('my place into a community map', () => {
     expect(z).not.toHaveProperty('osm');
     expect(z).not.toHaveProperty('review');
     expect(JSON.stringify(z)).not.toMatch(/sharing|status|price|friends/);
-  });
-
-  it('never prefills an "Only me" comment, nor any comment of a private place', () => {
-    expect(defaultReview(mine().save)).toEqual({ comment: 'Pad see ew!', rating: 4, held: null });
-    expect(defaultReview(mine({ commentVisibility: 'private' }).save)).toEqual({ comment: '', rating: 4, held: 'Pad see ew!' });
-    expect(defaultReview(mine({ sharing: 'private' }).save)).toEqual({ comment: '', rating: 4, held: 'Pad see ew!' });
   });
 
   it('adds it, then merges a second time as my review (no duplicate); the link is kept', () => {

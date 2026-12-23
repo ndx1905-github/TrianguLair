@@ -5,7 +5,7 @@
  * `?publicComputer=1` (`&lockAfter=<ms>` shortens the inactivity delay); on the Nextcloud app the
  * unlock screen's "Yes, public or shared" does the same.
  */
-import { expect, openMap, showList, test } from './helpers';
+import { expect, openCardBySearch, openMap, test } from './helpers';
 
 const stored = (page: import('@playwright/test').Page) =>
   page.evaluate(async () => ({
@@ -23,11 +23,7 @@ test('memory-only session: nothing kept in the browser, full editing, "Log out" 
   await expect(page.getByTestId('public-logout')).toHaveText('Log out');
 
   // An edit works (in memory, and to the storage when there is one).
-  await showList(page);
-  const row = page.locator('[data-testid^="row-"]').filter({ hasNotText: 'Favorite' }).first();
-  await row.click();
-  const card = page.getByTestId('place-card').filter({ visible: true });
-  await expect(card).toBeVisible();
+  await openCardBySearch(page, 'Musée d’Orsay', 'Orsay', null);
   await page.waitForTimeout(1500); // past the database's save delay
 
   expect(await stored(page)).toEqual({ databases: [], local: [], workers: 0, mark: '1' });

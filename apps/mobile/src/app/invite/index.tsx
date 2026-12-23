@@ -9,6 +9,7 @@
  * The invitations sent and still open follow, with their state in plain words and a cancel button.
  */
 import { useEffect, useState } from 'react';
+import { IosPasteAsk } from '../../links/ClipboardLinkPrompt';
 import { ActivityIndicator, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 
@@ -110,6 +111,8 @@ function AddFriendScreen() {
 
       {pending.length > 0 && (
         <Section title={t('friend.pendingTitle')}>
+          {/* Waiting for an answer: on an iPhone's installed app, the answer link is pasted here. */}
+          <IosPasteAsk />
           {pending.map((i) => (
             <PendingInvitationRow key={i.id} i={i} />
           ))}

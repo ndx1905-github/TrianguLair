@@ -1,5 +1,9 @@
 /**
- * /list: the map screen in list mode (the former Places tab; "Map / List" under the search field).
- * The address keeps working for links and bookmarks.
+ * /list: the former list of places. The map is the only view now: the address (links, bookmarks)
+ * opens the map.
  */
-export { ListModeRoute as default } from './index';
+import { Redirect } from 'expo-router';
+
+export default function ListRedirect() {
+  return <Redirect href="/" />;
+}

@@ -164,6 +164,8 @@ export interface SaveRecord {
   osmAbsentAt?: number | null;
   /** When its owner saw it open on site (ms; null or absent: never). */
   seenOpenAt?: number | null;
+  /** "Read before going": the comment is a warning (pin bubble, comment first on the card). Absent: no. */
+  warning?: boolean;
   sharing: Sharing;
   mainTagId: string | null;
   /** Main tag first, then the others by name. */

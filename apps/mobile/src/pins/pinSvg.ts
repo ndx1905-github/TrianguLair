@@ -21,17 +21,17 @@ const PIN_PATH =
 export const ICON_HALO = '#1F2937';
 const CLIP_ID ='tl-pin-clip'; // Same shape for every pin: duplicate ids are harmless on web.
 
-/** Grey disc with a white cross, top right of the head ("maybe closed"). */
-const CLOSED_BADGE =
-  `<circle cx="33" cy="6" r="5.6" fill="#6B7280" stroke="#FFFFFF" stroke-width="1.4"/>` +
-  `<path d="M30.6 3.6L35.4 8.4M35.4 3.6L30.6 8.4" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/>`;
 
 /**
  * My status on the pin (spec "Simple and detailed form"): "Not tested yet" (a "?") or "Favourite"
  * (a heart), in one bubble at the top right of the head, about 40 % of its width. White with a dark
  * ring and a dark mark in the light theme, inverted in the dark one: it reads on every tag colour
  * and on both maps. The two states exclude each other; if both are set (old data), the heart.
- * With the "maybe closed" cross (top right), the bubble moves to the top left.
+ * With a closure bubble (top right), the status bubble moves to the top left.
+ *
+ * Closure, in the same bubble style at the top right: "×" for a place temporarily closed; a
+ * lighter "×" (dashed ring, softer mark) for a place maybe closed, not confirmed. A place closed
+ * for good is not on the map at all (filters.ts: "hidden" unless "Show closed places").
  */
 export type StatusBadge = 'favorite' | 'notTested';
 export const STATUS_BADGE = { r: 6.5, right: { cx: 33, cy: 6.8 }, left: { cx: 7, cy: 6.8 } } as const;
@@ -55,16 +55,75 @@ function statusMarks(badge: StatusBadge, dark: boolean): string {
   return `<g class="tl-status tl-${badge === 'favorite' ? 'favorite' : 'not-tested'}"><circle cx="7.5" cy="7.5" r="${STATUS_BADGE.r}" fill="${c.fill}" stroke="${c.ring}" stroke-width="1.5"/>${mark}</g>`;
 }
 
-function statusBadgeOnPin(spec: PinSpec): string {
-  const badge = statusBadgeOf(spec);
-  if (!badge) return '';
-  const at = spec.maybeClosed ? STATUS_BADGE.left : STATUS_BADGE.right;
-  return `<g transform="translate(${at.cx - 7.5} ${at.cy - 7.5})">${statusMarks(badge, !!spec.dark)}</g>`;
+export type ClosureBadge = 'temporary' | 'maybe';
+
+/** The closure bubble of a pin: temporarily closed wins over "maybe closed". */
+export function closureBadgeOf(spec: Pick<PinSpec, 'tempClosed' | 'maybeClosed'>): ClosureBadge | null {
+  return spec.tempClosed ? 'temporary' : spec.maybeClosed ? 'maybe' : null;
 }
 
-/** The same bubble alone, `size` pixels wide (rows of the place list). */
-export function statusBadgeSvg(badge: StatusBadge, dark: boolean, size = 16): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 15 15">${statusMarks(badge, dark)}</svg>`;
+/**
+ * The bubbles on a pin's head, at most two: the first at the top right, the second at the top
+ * left. Priority: temporarily closed "×" and "⚠ Read before going" first, then the lighter "×"
+ * (maybe closed), then my status (heart or "?").
+ */
+export type PinBubble = 'temporary' | 'warning' | 'maybe' | StatusBadge;
+export const MAX_PIN_BUBBLES = 2;
+
+export function pinBubbles(spec: Pick<PinSpec, 'tempClosed' | 'maybeClosed' | 'warning' | 'favorite' | 'notTested'>): PinBubble[] {
+  const out: PinBubble[] = [];
+  const closure = closureBadgeOf(spec);
+  if (closure === 'temporary') out.push('temporary');
+  if (spec.warning) out.push('warning');
+  if (closure === 'maybe') out.push('maybe');
+  const status = statusBadgeOf(spec);
+  if (status) out.push(status);
+  return out.slice(0, MAX_PIN_BUBBLES);
+}
+
+/** The "⚠" bubble is slightly larger (its triangle must read at real pin size). */
+export const WARNING_BUBBLE_R = 7.1;
+
+/** The "×" bubble, in the status bubbles' 15 x 15 box: solid (temporary) or lighter (maybe). */
+function closureMarks(badge: ClosureBadge, dark: boolean): string {
+  const c = statusBadgeColors(dark);
+  const light = badge === 'maybe';
+  const ring = light ? `stroke-dasharray="2.2 1.6" stroke-opacity="0.8"` : '';
+  const mark = light ? `stroke-opacity="0.65"` : '';
+  return (
+    `<g class="tl-closure tl-closure-${badge}"><circle cx="7.5" cy="7.5" r="${STATUS_BADGE.r}" fill="${c.fill}" stroke="${c.ring}" stroke-width="1.5" ${ring}/>` +
+    `<path d="M5.3 5.3L9.7 9.7M9.7 5.3L5.3 9.7" stroke="${c.mark}" stroke-width="1.8" stroke-linecap="round" ${mark}/></g>`
+  );
+}
+
+/** "⚠": a filled triangle in the mark colour (rounded joins) with the "!" cut out in the fill colour. */
+function warningMarks(dark: boolean): string {
+  const c = statusBadgeColors(dark);
+  return (
+    `<g class="tl-warning"><circle cx="7.5" cy="7.5" r="${WARNING_BUBBLE_R}" fill="${c.fill}" stroke="${c.ring}" stroke-width="1.5"/>` +
+    `<path d="M7.5 3.3L11.5 10.6H3.5Z" fill="${c.mark}" stroke="${c.mark}" stroke-width="1.3" stroke-linejoin="round"/>` +
+    `<path d="M7.5 5.7V8.1" stroke="${c.fill}" stroke-width="1.4" stroke-linecap="round"/>` +
+    `<circle cx="7.5" cy="9.6" r="0.75" fill="${c.fill}"/></g>`
+  );
+}
+
+function bubbleMarks(b: PinBubble, dark: boolean): string {
+  if (b === 'temporary' || b === 'maybe') return closureMarks(b, dark);
+  if (b === 'warning') return warningMarks(dark);
+  return statusMarks(b, dark);
+}
+
+function bubblesOnPin(spec: PinSpec): string {
+  return pinBubbles(spec)
+    .map((b, i) => {
+      const at = i === 0 ? STATUS_BADGE.right : STATUS_BADGE.left;
+      // The larger "⚠" moves inward so it stays inside the pin's canvas.
+      const grow = b === 'warning' ? WARNING_BUBBLE_R - STATUS_BADGE.r : 0;
+      const cx = at.cx + (i === 0 ? -grow : grow);
+      const cy = at.cy + grow;
+      return `<g transform="translate(${cx - 7.5} ${cy - 7.5})">${bubbleMarks(b, !!spec.dark)}</g>`;
+    })
+    .join('');
 }
 
 export interface PinSpec {
@@ -76,8 +135,12 @@ export interface PinSpec {
   faded: boolean;
   /** Outside the active filter: grey and translucent (drawn smaller by the map). */
   greyed?: boolean;
-  /** Maybe closed: a small grey cross badge at the top right. */
+  /** Maybe closed (not confirmed): a lighter "×" bubble at the top right. */
   maybeClosed?: boolean;
+  /** Temporarily closed: a "×" bubble at the top right, like the status bubbles. */
+  tempClosed?: boolean;
+  /** "Read before going": a "⚠" bubble (pinBubbles: with "×", before my status). */
+  warning?: boolean;
   /** My place, not tested yet: a "?" bubble (statusBadgeOf). */
   notTested?: boolean;
   /** My favourite: a heart bubble, same place and look as "not tested yet". */
@@ -101,9 +164,9 @@ export interface PinLayout {
   scale: number;
 }
 
-export function pinLayout(spec: Pick<PinSpec, 'dots' | 'maybeClosed' | 'notTested' | 'favorite'>, scale = 1): PinLayout {
-  // Friends' dots start below whatever takes the top right: the cross, else the status bubble.
-  const topRight = !!spec.maybeClosed || statusBadgeOf(spec) !== null;
+export function pinLayout(spec: Pick<PinSpec, 'dots' | 'maybeClosed' | 'tempClosed' | 'warning' | 'notTested' | 'favorite'>, scale = 1): PinLayout {
+  // Friends' dots start below the bubble at the top right, when there is one.
+  const topRight = pinBubbles(spec).length > 0;
   const dots = spec.dots && (spec.dots.colors.length > 0 || spec.dots.more > 0) ? dotLayout(spec.dots, { scale, maybeClosed: topRight }) : null;
   const w = PIN_VIEWBOX.width + (dots?.padRight ?? 0);
   const h = PIN_VIEWBOX.height + (dots?.padTop ?? 0);
@@ -194,8 +257,7 @@ export function pinSvg(spec: PinSpec, size = { width: 40, height: 52 }): string 
     `<path d="${icon}" fill="none" stroke="${halo}" stroke-width="4" stroke-linejoin="round"/>` +
     `<path d="${icon}" fill="#FFFFFF"/>` +
     `</g>` +
-    (spec.maybeClosed ? CLOSED_BADGE : '') +
-    statusBadgeOnPin(spec) +
+    bubblesOnPin(spec) +
     (layout.dots ? dotsSvg(layout.dots) : '') +
     `</g></svg>`
   );

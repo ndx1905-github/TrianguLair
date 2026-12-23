@@ -263,7 +263,7 @@ test('review: "Delete this place" (confirmed) moves it to the trash; undo brings
   await expect(page.getByTestId('osm-review-list').getByTestId('osm-review-row-Le Baron Rouge')).toBeVisible();
 });
 
-test('review: "Not on OpenStreetMap" keeps it unlinked, never proposed again; the card: to check, add to OpenStreetMap (a note), I saw it open', async ({ page }) => {
+test('review: "Not on OpenStreetMap" keeps it unlinked, never proposed again; the card: no existence UI, "More": personal place, add to OpenStreetMap (a note)', async ({ page }) => {
   await world(page);
   const notes: string[] = [];
   await page.route('https://api.openstreetmap.org/api/0.6/notes.json', (r) => {
@@ -282,7 +282,16 @@ test('review: "Not on OpenStreetMap" keeps it unlinked, never proposed again; th
   await openMap(page);
   await openPin(page, BARON.id, BARON.lat, BARON.lon);
   const pc = page.getByTestId('place-card');
-  await expect(pc.getByTestId('card-existence')).toHaveText('Not found — to check');
+  // Not on OpenStreetMap (a personal place): no existence line, no "I saw it open", no checks.
+  await expect(pc.getByTestId('card-existence-section')).toHaveCount(0);
+  await expect(pc.getByTestId('card-saw-open')).toHaveCount(0);
+  await expect(pc.getByTestId('card-check-google')).toHaveCount(0);
+  await expect(pc.getByTestId('card-add-osm')).toHaveCount(0);
+  // The card's "More" (manage mode): it is a personal place; "It is a public place" offers "Add to OpenStreetMap".
+  await manageCard(pc);
+  await pc.getByTestId('card-more-toggle').click();
+  await expect(pc.getByTestId('card-personal-on')).toBeVisible();
+  await pc.getByTestId('card-personal-undo').click();
   await pc.getByTestId('card-add-osm').click();
   const add = pc.getByTestId('add-osm');
   await expect(add.getByTestId('add-osm-licence')).toContainText('Never copy anything from Google Maps');
@@ -294,6 +303,7 @@ test('review: "Not on OpenStreetMap" keeps it unlinked, never proposed again; th
   expect(decodeURIComponent(notes[0]!)).toContain('text=Missing place: Le Baron Rouge');
   expect(notes[0]).toContain(`lat=${BARON.lat.toFixed(7)}`);
 
-  await pc.getByTestId('card-saw-open').click();
-  await expect(pc.getByTestId('card-existence')).toHaveText(/^Seen on site on /);
+  // Personal again: out of the linking and re-checks for good.
+  await pc.getByTestId('card-personal').click();
+  await expect(pc.getByTestId('card-personal-on')).toBeVisible();
 });

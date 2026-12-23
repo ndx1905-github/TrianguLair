@@ -26,7 +26,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { autostart, expect, jump, manageCard, preparePage, test } from './helpers';
+import { autostart, expect, findMine, jump, manageCard, openCardBySearch, preparePage, test } from './helpers';
 // The QR decoder of expo-camera's web barcode scanner (barcode-detector), here in Node.
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
 
@@ -192,19 +192,16 @@ async function befriend(anna: Page, ben: Page): Promise<void> {
   await settle(anna);
 }
 
-/** Whether my list shows a place (search by name). */
-async function listed(page: Page, name: string, at = autostart('/list')): Promise<void> {
+/** Whether my places show a place (the map's search, by name). */
+async function listed(page: Page, name: string, at = autostart('/')): Promise<void> {
   await page.goto(at);
-  await page.getByTestId('list-search').fill(name);
-  await expect(page.getByTestId(`row-${name}`)).toBeVisible({ timeout: 30_000 });
+  await expect(await findMine(page, name, name, null)).toBeVisible({ timeout: 30_000 });
 }
 
-/** The card of `name`, opened from the list. */
-async function openCard(page: Page, name: string, at = autostart('/list')) {
+/** The card of `name`, opened from the map's search. */
+async function openCard(page: Page, name: string, at = autostart('/')) {
   await page.goto(at);
-  await page.getByTestId('list-search').fill(name.split(' ').slice(-2).join(' '));
-  await page.getByTestId(`row-${name}`).click();
-  return page.getByTestId('place-card').filter({ visible: true });
+  return openCardBySearch(page, name, name.split(' ').slice(-2).join(' '), null);
 }
 
 async function addPhoto(page: Page, file: string): Promise<void> {
@@ -348,10 +345,8 @@ async function checkRestored(p: Phone): Promise<void> {
   await sync(page, '/sync');
   await page.goto('/');
   await expect(page.locator('[data-pin-id]').first()).toBeAttached({ timeout: 60_000 });
-  await page.goto('/list');
-  await page.getByTestId('list-search').fill('Pendule');
-  await expect(page.getByTestId(`row-${PRIVATE}`)).toBeVisible({ timeout: 30_000 });
-  const card = await openCard(page, SHARED, '/list');
+  await expect(await findMine(page, 'Pendule', PRIVATE, null)).toBeVisible({ timeout: 30_000 });
+  const card = await openCard(page, SHARED, '/');
   await expect(card).toContainText(COMMENT);
   const mine = card.getByTestId('photos-mine');
   await expect(mine.getByTestId('photo-thumb-image')).toHaveCount(1, { timeout: 30_000 });
@@ -410,7 +405,7 @@ test('lost phone: the kit entry from the password manager pasted on a fresh laun
   await expect(page.getByTestId('device-me')).toContainText('Chrome', { timeout: 30_000 });
   // Friends came back with the vault: Ben's place is on the restored phone, and Ben still reads
   // Anna (same identity, nothing to re-invite): the place added after the restore reaches him.
-  await listed(page, BENS, '/list');
+  await listed(page, BENS, '/');
   // The name Anna gave him came back too (vault value), not just his key.
   await page.goto('/contacts');
   await expect(contacts(page)).toContainText(['Ben'], { timeout: 30_000 });

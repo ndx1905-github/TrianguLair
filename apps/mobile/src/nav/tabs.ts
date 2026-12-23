@@ -2,8 +2,8 @@
  * The floating dock (Map, Friends & lists, Settings): which tab a route is, how a tap moves there,
  * and where the dock sits. The tabs are ordinary routes of the root stack (their addresses and deep
  * links are unchanged): the map stays at the bottom of the stack, another tab sits on top of it, and
- * moving between two other tabs replaces the top one. The list of places is the map screen in list
- * mode (/list still opens it); What's new opens from the map's bell (/whatsnew is a plain screen).
+ * moving between two other tabs replaces the top one. The map is the only view of my places (/list
+ * redirects to it); What's new opens from the map's bell (/whatsnew is a plain screen).
  * Pure, unit-tested.
  */
 export type TabKey = 'map' | 'friends' | 'settings';
@@ -20,13 +20,10 @@ export const TABS: readonly TabDef[] = [
   { key: 'settings', href: '/settings', label: 'tab.settings' },
 ];
 
-/** Other addresses that are a tab: the list of places is the map screen in list mode. */
-const ALIASES: Record<string, TabKey> = { '/list': 'map' };
-
 /** The tab a route is (the dock shows on these routes only), from expo-router's pathname. */
 export function tabForPath(pathname: string | null | undefined): TabKey | null {
   const p = (pathname ?? '').replace(/\/+$/, '') || '/';
-  return TABS.find((tab) => tab.href === p)?.key ?? ALIASES[p] ?? null;
+  return TABS.find((tab) => tab.href === p)?.key ?? null;
 }
 
 export type TabMove = { kind: 'none' } | { kind: 'toMap' } | { kind: 'push'; href: TabDef['href'] } | { kind: 'replace'; href: TabDef['href'] };
@@ -54,8 +51,23 @@ export function dockHeightGuess(wide: boolean): number {
   return wide ? 54 : 58;
 }
 
-/** Distance of the dock from the screen's bottom: above the home indicator when there is one. */
-export function dockBottom(insetBottom: number): number {
+/** Space between the map's attribution line and the dock above it. */
+export const ATTRIBUTION_GAP = 4;
+
+/**
+ * The map's attribution line ("OpenFreeMap © OpenMapTiles… · Report an error"): at the very bottom,
+ * under the dock, just above the home indicator when there is one.
+ */
+export function attributionBottom(insetBottom: number): number {
+  return insetBottom > 0 ? insetBottom : 4;
+}
+
+/**
+ * Distance of the dock from the screen's bottom: above the home indicator when there is one; on
+ * the map, above the attribution line (`attribution`: its measured height), never over it.
+ */
+export function dockBottom(insetBottom: number, attribution?: number | null): number {
+  if (attribution != null && attribution > 0) return attributionBottom(insetBottom) + attribution + ATTRIBUTION_GAP;
   return insetBottom > 0 ? insetBottom + 6 : DOCK_MARGIN;
 }
 
@@ -63,9 +75,9 @@ export function dockBottom(insetBottom: number): number {
  * Room the dock takes at the bottom of a tab screen (its height, its distance from the bottom and a
  * gap): what the screen keeps free below its content and its floating buttons. 0 while hidden.
  */
-export function dockReserve(o: { insetBottom: number; height: number; hidden?: boolean }): number {
+export function dockReserve(o: { insetBottom: number; height: number; hidden?: boolean; attribution?: number | null }): number {
   if (o.hidden) return 0;
-  return dockBottom(o.insetBottom) + Math.max(0, o.height) + DOCK_GAP;
+  return dockBottom(o.insetBottom, o.attribution) + Math.max(0, o.height) + DOCK_GAP;
 }
 
 /** Phone: the label sits under the icon; wide windows: beside it. */

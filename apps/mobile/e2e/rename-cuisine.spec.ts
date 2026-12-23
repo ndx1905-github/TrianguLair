@@ -4,7 +4,7 @@
  * renamed itself. And the cuisine OpenStreetMap gives a restaurant, offered as sub-tags of my
  * "Restaurant" tag with a check box each, nothing ticked, added only when I tick and tap, never twice.
  */
-import { autostart, expect, manageCard, openMap, openPin, savedOnDevice, test } from './helpers';
+import { autostart, expect, findMine, manageCard, openMap, openPin, savedOnDevice, test } from './helpers';
 
 // The fixture place saved in fixture mode (src/data/demo.ts): cuisine=italian;pizza, my tags Pizza (a sub-tag of Restaurant) and Restaurant.
 const LUCIA = { id: 'osm:node/9123456702', name: 'Trattoria Da Lucia', lat: 48.8591004, lon: 2.3621507 };
@@ -24,14 +24,12 @@ test('rename an OpenStreetMap place (my name shown everywhere, the OSM name kept
   await card.getByTestId('card-done').click();
   await expect(card).toContainText('Chez Lucia');
 
-  // The list and its search show my name, and find the place by either name. The rename is
-  // saved on the device (debounced) before the page is left.
+  // The map's search shows my name, and finds the place by either name. The rename is saved on
+  // the device (debounced) before the page is left.
   await savedOnDevice(page);
-  await page.goto(autostart('/list'));
-  await expect(page.getByTestId('row-Chez Lucia')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId(`row-${LUCIA.name}`)).toHaveCount(0);
-  await page.getByTestId('list-search').fill('trattoria');
-  await expect(page.getByTestId('row-Chez Lucia')).toBeVisible();
+  await expect(await findMine(page, 'Lucia', 'Chez Lucia')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId(`search-mine-${LUCIA.name}`)).toHaveCount(0);
+  await expect(await findMine(page, 'trattoria', 'Chez Lucia', null)).toBeVisible();
 
   // Back to the OpenStreetMap name.
   await openMap(page);

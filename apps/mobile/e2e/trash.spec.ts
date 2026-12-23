@@ -3,7 +3,7 @@
  * its status, deleted forever after a confirmation, and purged at launch 30 days after its deletion.
  */
 import type { Page } from '@playwright/test';
-import { autostart, expect, manageCard, NOW, test } from './helpers';
+import { autostart, expect, findMine, manageCard, NOW, openCardBySearch, test } from './helpers';
 
 const NAME = 'Du Pain et des Idées';
 const OTHER = 'Musée d’Orsay';
@@ -13,16 +13,16 @@ const shot = async (page: Page, name: string) => {
   if (SHOTS) await page.screenshot({ path: `docs/${name}.png`, fullPage: true });
 };
 
-async function trashFromList(page: Page, name: string) {
-  const row = page.getByTestId(`row-${name}`);
-  await row.click();
-  const card = page.getByTestId('place-card').filter({ visible: true });
+/** Moves a place to the trash from its card (opened from the map's search). */
+async function trashFromCard(page: Page, name: string, lang = '') {
+  const query = name === OTHER ? 'Orsay' : 'Idées';
+  const card = await openCardBySearch(page, name, query, `/${lang}`);
   await expect(card).toHaveCount(1);
   await manageCard(card);
   await card.getByTestId('delete').click();
   await card.getByTestId('confirm-delete').click();
-  await expect(page.getByTestId('place-list')).toBeVisible();
-  await expect(row).toHaveCount(0);
+  await expect(page.getByTestId('trash-notice').filter({ visible: true })).toContainText(name);
+  await expect(await findMine(page, query, name, null)).toHaveCount(0);
 }
 
 async function openTrash(page: Page) {
@@ -35,10 +35,8 @@ async function openTrash(page: Page) {
 }
 
 test('trash: restore, delete forever, purge after 30 days', async ({ page }) => {
-  await page.goto(autostart('/list'));
-  await expect(page.getByTestId(`row-${NAME}`)).toBeVisible({ timeout: 30_000 });
-  await trashFromList(page, NAME);
-  await trashFromList(page, OTHER);
+  await trashFromCard(page, NAME);
+  await trashFromCard(page, OTHER);
   await page.waitForTimeout(1500); // the database file is written after a short debounce
 
   await openTrash(page);
@@ -54,8 +52,8 @@ test('trash: restore, delete forever, purge after 30 days', async ({ page }) => 
   await expect(page.getByTestId('trash-done')).toContainText(`“${NAME}” is back.`);
   await expect(items).toHaveCount(1);
   await page.waitForTimeout(1500);
-  await page.goto(autostart('/list'));
-  await expect(page.getByTestId(`row-${NAME}`)).toContainText('Favorite');
+  const card = await openCardBySearch(page, NAME, 'Idées');
+  await expect(card.getByTestId('card-favorite')).toContainText('♥');
 
   // Delete forever, after a confirmation.
   await openTrash(page);
@@ -68,22 +66,19 @@ test('trash: restore, delete forever, purge after 30 days', async ({ page }) => 
   await page.waitForTimeout(1500);
 
   // Purge at launch: an item deleted 31 days ago is gone.
-  await page.goto(autostart('/list'));
-  await trashFromList(page, NAME);
+  await trashFromCard(page, NAME);
   await page.waitForTimeout(1500);
   await page.clock.setSystemTime(new Date(NOW.getTime() + 31 * DAY));
   await openTrash(page);
   await expect(page.getByTestId('trash-empty')).toBeVisible();
-  await page.goto(autostart('/list'));
-  await expect(page.locator('[data-testid^="row-"]').first()).toBeVisible();
-  await expect(page.getByTestId(`row-${NAME}`)).toHaveCount(0);
+  await expect(await findMine(page, 'Orsay', OTHER)).toHaveCount(0);
+  await expect(await findMine(page, 'Idées', NAME)).toHaveCount(0);
+  await expect(await findMine(page, 'Baron', 'Le Baron Rouge', null)).toBeVisible();
 });
 
 test('trash: dark mode and French', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.goto(autostart('/list?lang=fr'));
-  await expect(page.getByTestId(`row-${NAME}`)).toBeVisible({ timeout: 30_000 });
-  await trashFromList(page, NAME);
+  await trashFromCard(page, NAME, '?lang=fr');
   await page.waitForTimeout(1500);
   await page.goto(autostart('/trash?lang=fr'));
   await expect(page.getByTestId('trash-screen')).toBeVisible({ timeout: 30_000 });

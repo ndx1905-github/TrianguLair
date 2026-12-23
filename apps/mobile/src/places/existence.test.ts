@@ -22,15 +22,18 @@ describe('existence of a place', () => {
     expect(existenceOf({ place: { ...linked, status: 'closed' } })).toEqual({ kind: 'closed', confirmed: true });
   });
 
-  it('not found, or marked not on OpenStreetMap: to check; not searched yet: nothing to say', () => {
+  it('not linked: to check only when the review found nothing and I did not set it aside; else nothing to say', () => {
     expect(existenceOf({ place: mine, notFound: true })).toEqual({ kind: 'unverified' });
-    expect(existenceOf({ place: { ...mine, osmAbsentAt: 5 } })).toEqual({ kind: 'unverified' });
+    // "Not on OpenStreetMap" / personal place, or kept as my point: never.
+    expect(existenceOf({ place: { ...mine, osmAbsentAt: 5 } })).toBeNull();
+    expect(existenceOf({ place: { ...mine, osmAbsentAt: 5 }, notFound: true })).toBeNull();
+    expect(existenceOf({ place: mine, notFound: true, kept: true })).toBeNull();
     expect(existenceOf({ place: mine })).toBeNull();
     expect(existenceOf({ place: { ...mine, kind: 'zone' }, notFound: true })).toBeNull();
   });
 
   it('seen open on site (mine or a friend’s, the latest) wins, unless a sign came after it or it is confirmed closed', () => {
-    expect(existenceOf({ place: { ...mine, osmAbsentAt: 5, seenOpenAt: OCT }, friendsSeenAt: DEC })).toEqual({ kind: 'seen', at: DEC });
+    expect(existenceOf({ place: { ...mine, seenOpenAt: OCT }, notFound: true, friendsSeenAt: DEC })).toEqual({ kind: 'seen', at: DEC });
     expect(existenceOf({ place: { ...linked, status: 'maybe_closed', seenOpenAt: DEC }, signals: [sig('deleted')] })).toEqual({ kind: 'seen', at: DEC });
     expect(existenceOf({ place: { ...linked, status: 'maybe_closed', seenOpenAt: OCT }, signals: [sig('deleted')] })!.kind).toBe('closed');
     expect(existenceOf({ place: { ...linked, status: 'closed', seenOpenAt: DEC } })!.kind).toBe('closed');
@@ -66,8 +69,9 @@ describe('"I saw it open" only when in doubt', () => {
     expect(isDoubtful({ place: linked, friendsSeenAt: DEC })).toBe(false);
     expect(isDoubtful({ place: { ...linked, status: 'closed' as const } })).toBe(true);
     expect(isDoubtful({ place: { ...linked, status: 'maybe_closed' as const, seenOpenAt: DEC }, signals: [sig('temporarily_closed')] })).toBe(true);
-    expect(isDoubtful({ place: mine })).toBe(true);
-    expect(isDoubtful({ place: { ...mine, seenOpenAt: DEC } })).toBe(true);
+    // Not linked: in doubt only when the review found nothing for it.
+    expect(isDoubtful({ place: mine, notFound: true })).toBe(true);
+    expect(isDoubtful({ place: { ...mine, seenOpenAt: DEC }, notFound: true })).toBe(true);
     expect(isDoubtful({ place: { ...linked, kind: 'zone' as const } })).toBe(false);
   });
 });
@@ -83,12 +87,38 @@ describe('never "Closed or gone" next to "Open, closes at…"', () => {
     // Hours unknown or closed right now: unchanged.
     expect(existenceOf({ place: flagged, signals: [s('lifecycle_prefix', 'medium')], openNow: null })!.kind).toBe('closed');
     expect(existenceOf({ place: flagged, signals: [s('lifecycle_prefix', 'medium')], openNow: false })!.kind).toBe('closed');
-    // Only "closed" is overridden: a point of mine not on OpenStreetMap stays "to check".
-    expect(existenceOf({ place: { ...mine, osmAbsentAt: 1 }, openNow: true })).toEqual({ kind: 'unverified' });
+    // Only "closed" is overridden: a point of mine not found by the review stays "to check".
+    expect(existenceOf({ place: mine, notFound: true, openNow: true })).toEqual({ kind: 'unverified' });
   });
   it('a strong sign (high reliability, a report from people) or my confirmation still says closed', () => {
     expect(existenceOf({ place: flagged, signals: [s('deleted', 'high')], openNow: true })!.kind).toBe('closed');
     expect(existenceOf({ place: flagged, signals: [s('friend_report', 'medium', 'friend')], openNow: true })!.kind).toBe('closed');
     expect(existenceOf({ place: { ...linked, status: 'closed' as const }, openNow: true })).toEqual({ kind: 'closed', confirmed: true });
+  });
+});
+
+describe('a place not linked to OpenStreetMap shows no existence UI by default (beta.45 regression)', () => {
+  // Someone's home, tagged "Hotel / Airbnb", never linked: the card offered "I saw it open",
+  // "Add to OpenStreetMap" and "Check on Google Maps" because "no existence" counted as doubtful.
+  const home = mine;
+  it('no status, not in doubt, not "to check"', () => {
+    expect(existenceOf({ place: home })).toBeNull();
+    expect(isDoubtful({ place: home })).toBe(false);
+    expect(needsVisit(existenceOf({ place: home }))).toBe(false);
+    // Closure signs or a status of mine on an unlinked place do not make it a public place to check.
+    expect(existenceOf({ place: { ...home, status: 'maybe_closed' as const }, signals: [sig('user_report')] })).toBeNull();
+    expect(isDoubtful({ place: { ...home, status: 'closed' as const } })).toBe(false);
+  });
+  it('the review ran and found nothing: to check, until I mark it personal / not on OpenStreetMap', () => {
+    expect(needsVisit(existenceOf({ place: home, notFound: true }))).toBe(true);
+    expect(isDoubtful({ place: home, notFound: true })).toBe(true);
+    expect(needsVisit(existenceOf({ place: { ...home, osmAbsentAt: 1 }, notFound: true }))).toBe(false);
+    expect(isDoubtful({ place: { ...home, osmAbsentAt: 1 }, notFound: true })).toBe(false);
+  });
+  it('a linked place: in doubt only with a closure or temporary-closure sign', () => {
+    expect(isDoubtful({ place: linked })).toBe(false);
+    expect(isDoubtful({ place: { ...linked, status: 'maybe_closed' as const }, signals: [sig('lifecycle_prefix')] })).toBe(true);
+    expect(isDoubtful({ place: { ...linked, status: 'maybe_closed' as const }, signals: [sig('temporarily_closed')] })).toBe(true);
+    expect(needsVisit(existenceOf({ place: { ...linked, status: 'maybe_closed' as const }, signals: [sig('deleted')] }))).toBe(true);
   });
 });

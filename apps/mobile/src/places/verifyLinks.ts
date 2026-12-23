@@ -10,12 +10,20 @@ type Linkable = Pick<PlaceRecord, 'name' | 'address' | 'lat' | 'lon'> & Partial<
 const coords = (p: Pick<PlaceRecord, 'lat' | 'lon'>) =>
   Number.isFinite(p.lat) && Number.isFinite(p.lon) ? `${Number(p.lat.toFixed(6))},${Number(p.lon.toFixed(6))}` : '';
 
-/** Google Maps search for the place: its name and address, or its name and position (lat,lon). */
+/**
+ * Google Maps search for the place, always anchored at its saved position (never around where I
+ * am: a name alone made Google search near the user): its name (and address when known) searched
+ * at `@lat,lon,17z`, which the web and the Google Maps app both follow; a nameless place, its
+ * position itself.
+ */
 export function googleMapsSearchUrl(p: Linkable): string {
   const name = (p.name ?? '').trim();
   const address = (p.address ?? '').trim();
-  const query = [name, address || coords(p)].filter(Boolean).join(address ? ', ' : ' ');
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+  const at = coords(p);
+  const text = [name, address].filter(Boolean).join(', ');
+  if (!at) return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(text)}`;
+  if (!name) return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(at)}`;
+  return `https://www.google.com/maps/search/${encodeURIComponent(text)}/@${at},17z`;
 }
 
 /** The OpenStreetMap page of the linked object, or null for a place not on OpenStreetMap. */

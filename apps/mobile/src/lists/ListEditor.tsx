@@ -5,6 +5,13 @@
  * color and the others faded, count); visibility (public / link). Sharing
  * itself comes in phase 2. Membership is decided by the data package's
  * evaluator; this screen explains it ("Private: never in a list").
+ *
+ * The output (a new list only): "List" or "Community map" (spec "Community maps" > "From a filter
+ * or a selection"). A community map is created (or one I contribute to is chosen) and the places
+ * are copied once (community/fromMine.ts `bulkAddToMap`); made from a saved filter, the filter is
+ * remembered for that map on this device (community/fromFilter.ts). Opened from the Filters panel
+ * ("Create a list with these N places…"), the draft is a manual selection of those places; from a
+ * community map ("Add places to this map"), the output is that map.
  */
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -42,7 +49,12 @@ import {
   type ListDraft,
   type Reason,
 } from './listLogic';
-import { StorageNeededIfMissing } from '../storage/useStorageForSharing';
+import { StorageNeededIfMissing, useStorageForSharing } from '../storage/useStorageForSharing';
+import { useMaybeSync } from '../sync/SyncProvider';
+import { useProfileName } from '../community/profile';
+import { bulkAddToMap } from '../community/fromMine';
+import { rememberFilter } from '../community/fromFilter';
+import { useWritableMaps } from '../community/useWritableMaps';
 import { ListMap } from './ListMap';
 import { PublicWarning } from './PublicWarning';
 import { homeLikePlaces } from './sharing';
@@ -58,7 +70,18 @@ export function reasonText(r: Reason, t: TFunction): string {
   return t(`why.out.${r.why}`);
 }
 
-export function ListEditor({ listId }: { listId: string | null }) {
+export type ListOutput = 'list' | 'community';
+
+export interface ListPreset {
+  /** A manual selection to start from (the places the filters show). */
+  items?: string[];
+  /** Start with this output. */
+  output?: ListOutput;
+  /** Add to this community map ("Add places to this map"): the output is fixed. */
+  mapId?: string;
+}
+
+export function ListEditor({ listId, preset }: { listId: string | null; preset?: ListPreset }) {
   const c = useUiColors();
   const tr = useI18n();
   const { t } = tr;
@@ -69,7 +92,22 @@ export function ListEditor({ listId }: { listId: string | null }) {
   const { tags } = useTags();
   const mine = useMyPlaces();
   const existing = useMemo(() => (listId ? repo.getList(listId) : null), [repo, listId]);
-  const [draft, setDraft] = useState<ListDraft>(() => (existing ? draftFromList(existing) : { ...EMPTY_DRAFT, name: '' }));
+  const [draft, setDraft] = useState<ListDraft>(() =>
+    existing ? draftFromList(existing) : preset?.items ? { ...EMPTY_DRAFT, name: '', kind: 'manual', items: [...preset.items] } : { ...EMPTY_DRAFT, name: '' },
+  );
+  // A list, or a community map (new lists only).
+  const sync = useMaybeSync();
+  const ctl = sync?.controller() ?? null;
+  const writable = useWritableMaps();
+  const storage = useStorageForSharing();
+  const profile = useProfileName();
+  const [output, setOutput] = useState<ListOutput>(preset?.mapId ? 'community' : (preset?.output ?? 'list'));
+  const [target, setTarget] = useState<string>(preset?.mapId ?? 'new');
+  const [pseudo, setPseudo] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const community = !listId && output === 'community';
+  const targetName = writable.find((m) => m.id === target)?.name || t('community.unnamed');
   const set = (patch: Partial<ListDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const [selected, setSelected] = useState<string | null>(null);
   const [fitKey, setFitKey] = useState(0);
@@ -157,7 +195,38 @@ export function ListEditor({ listId }: { listId: string | null }) {
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/lists'));
 
+  const canSaveNow = community ? (target !== 'new' || (canSave(draft) && !!(pseudo ?? profile).trim())) && inRows.length > 0 && !busy : canSave(draft) && !(goingPublic && !publicOk) && !homesPending;
+
+  // Community map: created (or the chosen one), the places copied once, the filter remembered.
+  const saveCommunity = async () => {
+    if (!canSaveNow) return;
+    if (!storage.ensure('community', '/lists/edit')) return;
+    if (!ctl) {
+      setFailed(true);
+      return;
+    }
+    setBusy(true);
+    setFailed(false);
+    try {
+      const mapId = target === 'new' ? await ctl.createCommunity(draft.name.trim(), (pseudo ?? profile).trim()) : target;
+      if (draft.kind === 'filter') rememberFilter(mapId, draftToFilter(draft));
+      const items = inRows.map((r) => ({ place: r.place, save: r.save }));
+      ctl.communityEdit((svc) => bulkAddToMap(svc, mapId, items, tags, { withComments: true, includePrivate: false }, new Date()));
+      // Back to the map's screen when opened from it ("Add places to this map"), else to the new map.
+      if (preset?.mapId && router.canGoBack()) router.back();
+      else router.replace({ pathname: '/community/[id]', params: { id: mapId } });
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const save = () => {
+    if (community) {
+      void saveCommunity();
+      return;
+    }
     if (!canSave(draft) || (goingPublic && !publicOk) || homesPending) return;
     // A filter list publishes the home-like places it takes only once confirmed (sync package,
     // M-02): what the author just confirmed here becomes an explicit "include".
@@ -225,9 +294,66 @@ export function ListEditor({ listId }: { listId: string | null }) {
     );
   };
 
+  const outputSection = !listId && (
+    <View testID="list-output-section">
+      {!preset?.mapId && (
+        <>
+          <SectionTitle>{t('listEdit.output')}</SectionTitle>
+          <Segmented
+            options={[
+              { value: 'list' as const, label: t('listEdit.output.list') },
+              { value: 'community' as const, label: t('listEdit.output.community') },
+            ]}
+            value={output}
+            onChange={setOutput}
+            testID="list-output"
+          />
+        </>
+      )}
+      {community && (
+        <View style={{ gap: 8, marginTop: 8 }}>
+          {!preset?.mapId && (
+            <View style={styles.wrap}>
+              <Pill label={t('listEdit.output.newMap')} selected={target === 'new'} onPress={() => setTarget('new')} testID="list-output-new" />
+              {writable.map((m) => (
+                <Pill key={m.id} label={m.name || t('community.unnamed')} selected={target === m.id} onPress={() => setTarget(m.id)} testID={`list-output-map-${m.name}`} />
+              ))}
+            </View>
+          )}
+          {target === 'new' && (
+            <>
+              <Text style={[styles.label, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
+                {t('community.myPseudo')}
+              </Text>
+              <TextInput
+                value={pseudo ?? profile}
+                onChangeText={setPseudo}
+                placeholderTextColor={c.textMuted}
+                style={[styles.input, { color: c.text, borderColor: c.border, backgroundColor: c.surfaceAlt }]}
+                accessibilityLabel={t('community.myPseudo')}
+                testID="list-output-pseudo"
+              />
+            </>
+          )}
+          <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
+            {t('listEdit.output.copyHint')}
+          </Text>
+          <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
+            {draft.kind === 'filter' ? t('listEdit.output.filterHint') : t('listEdit.output.manualHint')}
+          </Text>
+          <StorageNeededIfMissing reason="community" returnTo="/lists/edit" />
+          {failed && <Banner tone="warning" testID="list-output-failed">{t('community.mine.failed')}</Banner>}
+        </View>
+      )}
+    </View>
+  );
+
   const form = (
     <View>
-      <SectionTitle>{t('listEdit.name')}</SectionTitle>
+      {outputSection}
+      {!(community && target !== 'new') && (
+      <>
+      <SectionTitle>{community ? t('community.name') : t('listEdit.name')}</SectionTitle>
       <TextInput
         value={draft.name}
         onChangeText={(name) => set({ name })}
@@ -246,6 +372,8 @@ export function ListEditor({ listId }: { listId: string | null }) {
         style={[styles.input, { marginTop: 8, minHeight: 56, color: c.text, borderColor: c.border, backgroundColor: c.surfaceAlt }]}
         accessibilityLabel={t('listEdit.description')}
       />
+      </>
+      )}
 
       <SectionTitle>{t('listEdit.kind')}</SectionTitle>
       <Segmented
@@ -383,6 +511,8 @@ export function ListEditor({ listId }: { listId: string | null }) {
         </>
       )}
 
+      {!community && (
+      <>
       <SectionTitle>{t('listEdit.visibility')}</SectionTitle>
       <Segmented
         options={[
@@ -421,6 +551,8 @@ export function ListEditor({ listId }: { listId: string | null }) {
       <View style={{ marginTop: 8 }}>
         <StorageNeededIfMissing reason={draft.visibility === 'public' ? 'public-list' : 'link-list'} />
       </View>
+      </>
+      )}
     </View>
   );
 
@@ -472,13 +604,24 @@ export function ListEditor({ listId }: { listId: string | null }) {
         ) : (
           <Button kind="secondary" label={t('lists.delete')} onPress={() => setConfirmDelete(true)} testID="list-delete" />
         ))}
-      <Button label={t('listEdit.save')} onPress={save} disabled={!canSave(draft) || (goingPublic && !publicOk) || homesPending} testID="list-save" />
+      <Button
+        label={
+          community
+            ? target === 'new'
+              ? t('listEdit.output.create', { count: inRows.length })
+              : t('listEdit.output.copy', { count: inRows.length, map: targetName })
+            : t('listEdit.save')
+        }
+        onPress={save}
+        disabled={!canSaveNow}
+        testID="list-save"
+      />
     </View>
   );
 
   return (
     <View style={[styles.root, { backgroundColor: c.background }]}>
-      <ScreenHeader title={listId ? t('listEdit.titleEdit') : t('listEdit.titleNew')} onBack={back} />
+      <ScreenHeader title={listId ? t('listEdit.titleEdit') : preset?.mapId ? t('listEdit.titleAddToMap', { map: targetName }) : t('listEdit.titleNew')} onBack={back} />
       {wide ? (
         <View style={styles.split}>
           <View style={{ width: Math.min(520, width * 0.46) }}>

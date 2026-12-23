@@ -1,4 +1,4 @@
-import { autostart, expect, jump, manageCard, openMap, openWhatsNew, showList, test } from './helpers';
+import { autostart, expect, jump, findMine, manageCard, openCardBySearch, openMap, openWhatsNew, test } from './helpers';
 
 const NAME = 'Le Comptoir des Archives';
 
@@ -31,22 +31,17 @@ test('add a place from the nearby list, find it in the list, edit, trash and und
   await expect(card.getByText(NAME, { exact: true }).first()).toBeVisible();
   await page.getByTestId('card-close').click();
 
-  // List view: the place is there with its tags and status; the comment is searchable.
-  await showList(page);
-  await expect(page.getByTestId('place-list')).toBeVisible();
-  const row = page.getByTestId(`row-${NAME}`);
-  await expect(row).toBeVisible();
-  await expect(row).toContainText('Bar, Restaurant');
-  await expect(row).toContainText('Not tested yet');
-  await page.getByTestId('list-search').fill('cider');
-  await expect(page.locator('[data-testid^="row-"]')).toHaveCount(1);
-  await expect(row).toBeVisible();
+  // The map's search (the only list of my places): the comment is searchable.
+  const hit = await findMine(page, 'cider', NAME, null);
+  await expect(hit).toBeVisible();
+  await expect(page.locator('[data-testid^="search-mine-"]')).toHaveCount(1);
 
   // Edit the status from its card (saved immediately).
-  await row.click();
+  await hit.click();
   const page2 = page.getByTestId('place-card').filter({ visible: true });
   await expect(page2.getByTestId('card-my-comment')).toContainText('Terrace in the courtyard, ask for the cider.');
   await expect(page2).toBeVisible();
+  await expect(page2.getByTestId('card-not-tested')).toHaveText('Not tested yet');
   // Read mode first: only this place's tags, no tag picker; "Edit" opens everything.
   await expect(page2.getByTestId('card-tags')).toContainText('Bar');
   await expect(page2.getByTestId('card-tag-Restaurant')).toBeVisible();
@@ -70,34 +65,29 @@ test('add a place from the nearby list, find it in the list, edit, trash and und
   for (let n = 1; n <= 5; n++) await expect(star(n)).not.toBeChecked();
   await star(3).click();
   await expect(star(3)).toBeChecked();
-  await page.getByTestId('back').filter({ visible: true }).click();
-  await expect(row).toContainText('Favorite');
-  // The card's screen is gone (its closing transition can still be mounted under load).
-  await expect(page.getByTestId('place-card')).toHaveCount(0);
+  await page.getByTestId('card-close').filter({ visible: true }).click();
+  await expect(page.getByTestId('place-card').filter({ visible: true })).toHaveCount(0);
 
   // Move to trash, then undo.
-  await row.click();
-  const card2 = page.getByTestId('place-card').filter({ visible: true });
-  await expect(card2).toHaveCount(1);
+  const card2 = await openCardBySearch(page, NAME, 'cider', null);
   // Read mode: my status and rating on one line.
   await expect(card2.getByTestId('card-summary')).toContainText('Favorite');
   await expect(card2.getByTestId('card-my-rating')).toContainText('3');
   await manageCard(card2);
   await card2.getByTestId('delete').click();
   await card2.getByTestId('confirm-delete').click();
-  await expect(page.getByTestId('place-list')).toBeVisible();
-  await expect(row).toHaveCount(0);
   await expect(page.getByTestId('trash-notice').filter({ visible: true })).toContainText(NAME);
+  await expect(await findMine(page, 'cider', NAME, null)).toHaveCount(0);
+  await page.getByTestId('map-search-close').click();
   await page.getByTestId('trash-undo').filter({ visible: true }).click();
-  await expect(row).toBeVisible();
-  await expect(row).toContainText('Favorite');
+  await expect(await findMine(page, 'cider', NAME, null)).toBeVisible();
 
   // Saved on this device (IndexedDB): still there after a reload.
   await page.waitForTimeout(1500); // the database file is written after a short debounce
-  await page.goto(autostart('/list'));
-  await expect(page.getByTestId(`row-${NAME}`)).toContainText('Favorite');
-  await page.getByTestId(`row-${NAME}`).click();
-  await expect(page.getByTestId('place-card').filter({ visible: true }).getByTestId('card-my-rating')).toContainText('3');
+  await page.reload();
+  const card3 = await openCardBySearch(page, NAME, 'cider');
+  await expect(card3.getByTestId('card-summary')).toContainText('Favorite');
+  await expect(card3.getByTestId('card-my-rating')).toContainText('3');
 });
 
 test('a place of mine that may no longer exist shows up in What\'s new; its card asks', async ({ page }) => {

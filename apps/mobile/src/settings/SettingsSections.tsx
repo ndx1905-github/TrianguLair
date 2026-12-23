@@ -9,7 +9,7 @@
  * - Advanced: import and export, spreadsheet, OpenStreetMap, my content (trash, blocked,
  *   delete all), this device's keys and primary option, lock without sync, version.
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
@@ -26,6 +26,8 @@ import { keyFingerprint } from '../identity/kit';
 import { LOCK_DELAYS_MS, STALE_SYNC_DAYS, parseClockMark, staleDaysLeft, type StaleSyncSettings } from '../identity/lock';
 import { CLOCK_MARK_KEY, deviceName, setStaleSync, staleSync } from '../devices/local';
 import { getSetting } from '../data/deviceSettings';
+import { useMaybeData } from '../data/DataProvider';
+import { EmptyPlacesOffer } from '../firstLaunch/ImportOffer';
 import { useMaybeSync } from '../sync/SyncProvider';
 import { protocolOf } from '../storage/config';
 import { useStorage } from '../storage/StorageProvider';
@@ -259,11 +261,15 @@ function AppearanceSection() {
   );
 }
 
+/** Import and export, spreadsheet (the former list's tools); with no place yet, the import offer too. */
 function DataToolsSection() {
   const { t } = useI18n();
   const router = useRouter();
+  const data = useMaybeData();
+  const none = useMemo(() => (data ? data.repo.queryPlaces({ source: 'mine', limit: 1 }).length === 0 : false), [data, data?.version]);
   return (
     <Section title={t('settings.dataTools')} testID="settings-data-tools">
+      {none && <EmptyPlacesOffer />}
       <Button kind="secondary" label={t('settings.importExport')} onPress={() => router.push('/import')} testID="settings-import" />
       <Button kind="secondary" label={t('settings.spreadsheet')} onPress={() => router.push('/sheet')} testID="settings-sheet" />
     </Section>

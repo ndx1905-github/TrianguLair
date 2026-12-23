@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { Button, SectionTitle } from '../components/ui';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
+import { OsmToCheckLink } from './OsmToCheckLink';
 
 /** Settings › My places: link my places to OpenStreetMap in bulk, review those not linked, check the links. */
 export function OsmLinkSettings() {
@@ -19,6 +20,7 @@ export function OsmLinkSettings() {
       <Button kind="secondary" label={t('osmLink.title')} onPress={() => router.push('/osm-link')} testID="settings-osm-link" />
       <Button kind="secondary" label={t('osmLink.review')} onPress={() => router.push('/osm-review')} testID="settings-osm-review" />
       <Button kind="secondary" label={t('osmLink.audit')} onPress={() => router.push('/osm-audit')} testID="settings-osm-audit" />
+      <OsmToCheckLink />
     </View>
   );
 }

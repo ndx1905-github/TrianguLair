@@ -56,21 +56,33 @@ test('in iPhone Safari, the card is in French too', async ({ browser }) => {
   await ctx.close();
 });
 
-test('in the installed app, links open directly and a copied link is offered on a tap', async ({ page }) => {
+test('in the installed app, links open directly; "Copied a link?" never on the map, only where a link is expected', async ({ page }) => {
   await installedApp(page);
   await page.goto(`/l#${LIST}`);
   await expect(page.getByTestId('open-notice-setup-first')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('ios-link-warning')).toHaveCount(0);
 
+  // The plain map never asks (it did at every opening before).
   await openMap(page);
-  const ask = page.getByTestId('clipboard-ios-ask');
-  await expect(ask).toContainText('Copied a TrianguLair link?');
-  await page.evaluate((t) => navigator.clipboard.writeText(`Follow my list: ${t}`), `https://friends.example.net/l#${LIST}`);
-  await page.getByTestId('clipboard-ios-paste').click();
-  await expect(page.getByTestId('follow-list-screen')).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId('clipboard-ios-ask')).toHaveCount(0);
+  // "I have a link" in Friends & lists is always there.
+  await page.getByTestId('tab-friends').click();
+  await page.getByTestId('friends-open-link').click();
+  await expect(page.getByTestId('open-screen')).toBeVisible();
 
   // Settings › I have a link.
   await page.goto(autostart('/settings/sharing'));
   await page.getByTestId('settings-open-link').click();
   await expect(page.getByTestId('open-screen')).toBeVisible();
+});
+
+test('in the installed app, a fresh install’s first screen offers to paste a copied link', async ({ page }) => {
+  await installedApp(page);
+  await page.goto('/?demoSeed=0');
+  const ask = page.getByTestId('clipboard-ios-ask');
+  await expect(ask).toContainText('Copied a TrianguLair link?', { timeout: 30_000 });
+  await page.evaluate((t) => navigator.clipboard.writeText(`Follow my list: ${t}`), `https://friends.example.net/l#${LIST}`);
+  await page.getByTestId('clipboard-ios-paste').click();
+  await expect(page.getByTestId('open-notice-setup-first')).toBeVisible({ timeout: 30_000 });
 });

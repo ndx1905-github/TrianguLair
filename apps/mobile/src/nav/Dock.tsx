@@ -6,7 +6,9 @@
  * the web and in the native apps.
  *
  * Screens learn the room it takes from `useDockReserve()`; a screen that needs the bottom of the
- * screen for a while (a place sheet, the list's bulk bar) hides it with `useHideDock()`.
+ * screen for a while (a place sheet) hides it with `useHideDock()`. On the map, the attribution
+ * line sits under the dock: the map screen gives its height with `useDockAttribution()` and the
+ * dock (and the reserve) rise above it.
  */
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -24,11 +26,14 @@ import { NavIcon } from './icons';
 import { TABS, dockBottom, dockHeightGuess, dockLayout, dockReserve, tabForPath, tabMove, type TabKey } from './tabs';
 
 interface DockCtx {
-  /** Screens asking for the dock to step aside (a place sheet, the bulk bar). */
+  /** Screens asking for the dock to step aside (a place sheet). */
   hiders: ReadonlySet<string>;
   setHider: (id: string, on: boolean) => void;
   height: number | null;
   setHeight: (h: number) => void;
+  /** Height of the map's attribution line, under the dock on the map tab (null: none). */
+  attribution: number | null;
+  setAttribution: (h: number | null) => void;
 }
 
 const Ctx = createContext<DockCtx | null>(null);
@@ -36,6 +41,7 @@ const Ctx = createContext<DockCtx | null>(null);
 export function DockProvider({ children }: { children: ReactNode }) {
   const [hiders, setHiders] = useState<ReadonlySet<string>>(new Set());
   const [height, setHeight] = useState<number | null>(null);
+  const [attribution, setAttribution] = useState<number | null>(null);
   const setHider = useCallback((id: string, on: boolean) => {
     setHiders((prev) => {
       if (prev.has(id) === on) return prev;
@@ -45,7 +51,7 @@ export function DockProvider({ children }: { children: ReactNode }) {
       return next;
     });
   }, []);
-  const value = useMemo(() => ({ hiders, setHider, height, setHeight }), [hiders, setHider, height]);
+  const value = useMemo(() => ({ hiders, setHider, height, setHeight, attribution, setAttribution }), [hiders, setHider, height, attribution]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
@@ -59,6 +65,16 @@ export function useHideDock(on: boolean): void {
     setHider(id, on);
     return () => setHider(id, false);
   }, [setHider, id, on]);
+}
+
+/** The map screen: the height of its attribution line, which the dock leaves room for under it. */
+export function useDockAttribution(height: number | null): void {
+  const set = useContext(Ctx)?.setAttribution;
+  useEffect(() => {
+    if (!set) return;
+    set(height);
+    return () => set(null);
+  }, [set, height]);
 }
 
 /** The tab of the current route when the dock is shown, else null (onboarding, other screens). */
@@ -79,7 +95,12 @@ export function useDockReserve(): number {
   const insets = useSafeAreaInsets();
   const { wide } = useLayout();
   const tab = useShownTab();
-  return dockReserve({ insetBottom: insets.bottom, height: ctx?.height ?? dockHeightGuess(wide), hidden: !tab || (ctx?.hiders.size ?? 0) > 0 });
+  return dockReserve({
+    insetBottom: insets.bottom,
+    height: ctx?.height ?? dockHeightGuess(wide),
+    hidden: !tab || (ctx?.hiders.size ?? 0) > 0,
+    attribution: tab === 'map' ? ctx?.attribution : null,
+  });
 }
 
 export function Dock({ current }: { current: TabKey }) {
@@ -117,7 +138,7 @@ export function Dock({ current }: { current: TabKey }) {
   };
 
   return (
-    <View style={[styles.wrap, { bottom: dockBottom(insets.bottom), left: insets.left, right: insets.right }]} pointerEvents="box-none">
+    <View style={[styles.wrap, { bottom: dockBottom(insets.bottom, current === 'map' ? ctx?.attribution : null), left: insets.left, right: insets.right }]} pointerEvents="box-none">
       <View
         style={[styles.dock, { backgroundColor: c.surface, borderColor: c.border, shadowColor: c.shadow }]}
         onLayout={(e) => ctx?.setHeight(Math.round(e.nativeEvent.layout.height))}

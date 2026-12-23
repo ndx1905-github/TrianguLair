@@ -5,7 +5,7 @@
  * for the creator and moderators the moderation: undo someone's contributions (all, or since a
  * date: "cut a branch"), restore, exclude, let back in, name moderators; adding a contributor from
  * their request. Its places show on the map like friends' places; "Show only this map" picks it in
- * "Whose places".
+ * "Whose places". A contributor adds places by a filter or a selection (community/AddPlaces.tsx).
  */
 import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -16,6 +16,8 @@ import { DataGate } from '../../components/DataGate';
 import { Banner, Button } from '../../components/ui';
 import { Card, LinkActions, PasteField, QrCode, Strong, shortKey } from '../../contacts/ui';
 import { communityMeta, useCommunities } from '../../community/CommunityList';
+import { CommunityAddPlaces } from '../../community/AddPlaces';
+import { WRITER_ROLES } from '../../components/MyPlaceInMaps';
 import { communityFragmentOf, communityLink } from '../../community/links';
 import { useProfileName } from '../../community/profile';
 import { useData } from '../../data/DataProvider';
@@ -240,6 +242,7 @@ function CommunityMapScreen() {
         )}
         <Button kind="secondary" label={t('community.screen.refresh')} disabled={busy} onPress={() => void ctl?.refreshCommunity(id)} testID="community-map-refresh" />
       </View>
+      {WRITER_ROLES.has(role) && !info.gone && <CommunityAddPlaces mapId={id} places={state?.places ?? null} />}
 
       <Section title={t('community.screen.recent')}>
         <View testID="community-map-recent">

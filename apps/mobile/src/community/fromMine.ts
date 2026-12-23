@@ -43,13 +43,6 @@ export const isPrivatePlace = (save: MinePlace['save']): boolean => save.sharing
 /** My comment is for me only: "Only me", or the whole place is private. */
 export const commentOnlyMe = (save: MinePlace['save']): boolean => save.commentVisibility === 'private' || save.sharing === 'private';
 
-/** The dialog's starting review: my comment (unless it is mine only) and my rating. */
-export function defaultReview(save: MinePlace['save']): ReviewChoice & { held: string | null } {
-  const comment = save.comment.trim();
-  const held = commentOnlyMe(save) && comment ? comment : null;
-  return { comment: held ? '' : comment, rating: save.rating, held };
-}
-
 export function osmOf(place: MinePlace['place']): string | null {
   return place.osmType && place.osmId ? `osm:${place.osmType}/${place.osmId}` : null;
 }

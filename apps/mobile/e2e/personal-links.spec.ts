@@ -12,7 +12,7 @@
  */
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { autostart, expect, jump, preparePage, test } from './helpers';
+import { autostart, expect, jump, openCardBySearch, preparePage, test } from './helpers';
 import { startMiniDav, type MiniDav } from './minidav';
 
 const FRIENDS = 'https://friends.triangulair.test';
@@ -154,9 +154,7 @@ test('personal link: a viewer without an account suggests through the fallback l
   await a.getByTestId('suggestion-Café Oz').getByTestId('suggestion-refuse').click();
   await expect(a.getByTestId('suggestions-none')).toBeVisible({ timeout: 30_000 });
   await settle(a); // saved before the page is reloaded
-  await a.goto(autostart('/list'));
-  await a.getByTestId(`row-${PLACE}`).click();
-  await expect(a.getByTestId('place-card').filter({ visible: true })).toContainText('Try the pear cider (Léa).');
+  await expect(await openCardBySearch(a, PLACE)).toContainText('Try the pear cider (Léa).');
 
   // Revoke: Léa's page no longer opens the list.
   await a.goto(autostart(listPath));

@@ -16,7 +16,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { autostart, expect, jump, manageCard, openWhatsNew, preparePage, showList, test } from './helpers';
+import { autostart, expect, findMine, jump, manageCard, openCardBySearch, openWhatsNew, preparePage, test } from './helpers';
 
 const DAV = 'http://127.0.0.1:8081';
 const AUTH = 'Basic ' + Buffer.from('alice:s3cret').toString('base64');
@@ -207,8 +207,7 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   const returnLink = await answer(ben.page, link, 'Anna');
   const b = ben.page;
   await sync(ben);
-  await b.goto(autostart('/list'));
-  await expect(b.getByTestId(`row-${SHARED}`)).toBeVisible({ timeout: 30_000 });
+  await expect(await findMine(b, 'Comptoir des Archives', SHARED)).toBeVisible({ timeout: 30_000 });
   await accept(anna.page, returnLink, 'Ben');
   await sync(anna);
   await sync(ben);
@@ -216,14 +215,10 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   await expect(anna.page.getByTestId('sync-person-Ben')).toContainText('Sees your places');
 
   // Ben sees Anna's shared place, not her private one.
-  await b.goto(autostart('/list'));
-  const row = b.getByTestId(`row-${SHARED}`);
+  await expect(await findMine(b, 'Pendule', PRIVATE)).toHaveCount(0);
+  const row = await findMine(b, 'Comptoir des Archives', SHARED, null);
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await expect(row).toContainText('1 friend');
   await expect(row).toContainText('Friends’ place');
-  await b.getByTestId('list-search').fill('Pendule');
-  await expect(b.getByTestId(`row-${PRIVATE}`)).toHaveCount(0);
-  await b.getByTestId('list-search').fill('');
 
   // The card: "1 friend", which opens who saved it and her comment.
   await row.click();
@@ -251,10 +246,7 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   await b.getByTestId('tab-map').click();
 
   const a = anna.page;
-  await a.goto(autostart('/list'));
-  await a.getByTestId('list-search').fill('Comptoir des Archives');
-  await a.getByTestId(`row-${SHARED}`).click();
-  const aCard = a.getByTestId('place-card').filter({ visible: true });
+  const aCard = await openCardBySearch(a, SHARED, 'Comptoir des Archives');
   await manageCard(aCard);
   await aCard.getByTestId('comment').fill('Best cider in the Marais, ask for Paul.');
   await aCard.getByTestId('comment').press('Tab');
@@ -313,16 +305,14 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   await b.getByTestId('friends-person-Anna').click();
   await b.getByTestId('friends-done').click();
   await settle(b);
-  await b.goto(autostart('/list'));
-  await expect(b.getByTestId(`row-${SHARED}`)).toHaveCount(0);
+  await expect(await findMine(b, 'Comptoir des Archives', SHARED)).toHaveCount(0);
   await b.goto(autostart('/'));
   const bar = b.getByTestId('filter-toggle').filter({ visible: true });
   if ((await bar.getAttribute('aria-expanded')) === 'true') await bar.click();
   await expect(b.getByTestId('filter-pill-friends-shown')).toContainText('Me + 1 friend');
   await b.getByTestId('filter-pill-friends-shown').getByRole('button').click();
   await settle(b);
-  await b.goto(autostart('/list'));
-  await expect(b.getByTestId(`row-${SHARED}`)).toBeVisible();
+  await expect(await findMine(b, 'Comptoir des Archives', SHARED)).toBeVisible();
 
   if (SHOTS) {
     // French, dark and tablet variants of the same screens.
@@ -335,8 +325,7 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
     await shot(b, 'phone-dark-sync-status.png');
     await b.emulateMedia({ colorScheme: 'light' });
     await b.setViewportSize({ width: 834, height: 1112 });
-    await b.goto(autostart('/list?lang=fr'));
-    await b.getByTestId(`row-${SHARED}`).click();
+    await openCardBySearch(b, SHARED, 'Comptoir des Archives', '/?lang=fr');
     await b.getByTestId('card-friends-toggle').filter({ visible: true }).click();
     await shot(b, 'tablet-fr-card-friends.png');
     await b.setViewportSize({ width: 390, height: 844 });
@@ -347,15 +336,10 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   await expect(a.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
   await anna.ctx.setOffline(true);
   await a.evaluate(() => window.dispatchEvent(new Event('offline')));
-  await showList(a);
-  await a.getByTestId('list-search').fill('Comptoir des Archives');
-  await a.getByTestId(`row-${SHARED}`).click();
-  await manageCard(a.getByTestId('place-card').filter({ visible: true }));
+  await manageCard(await openCardBySearch(a, SHARED, 'Comptoir des Archives', null));
   // The simple form (default since the simple/detailed form): ♥ off = tried.
   await a.getByTestId('place-card').filter({ visible: true }).getByTestId('favorite-toggle').click();
-  await a.getByTestId('back').filter({ visible: true }).click();
-  // Places is a tab (no Back button): the Map tab.
-  await a.getByTestId('tab-map').click();
+  await a.getByTestId('card-close').filter({ visible: true }).click();
   await expect(a.getByTestId('sync-note-offline-pending')).toContainText('Offline · 1 change pending');
   const fold = a.getByTestId('filter-toggle').filter({ visible: true });
   if ((await fold.getAttribute('aria-expanded')) === 'true') await fold.click();
@@ -394,9 +378,7 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   await settle(a);
   await sync(anna);
   await sync(ben);
-  await b.goto(autostart('/list'));
-  await expect(b.getByTestId('place-list')).toBeVisible();
-  await expect(b.getByTestId(`row-${SHARED}`)).toHaveCount(0);
+  await expect(await findMine(b, 'Comptoir des Archives', SHARED)).toHaveCount(0);
   await b.goto(autostart('/sync'));
   await expect(b.getByTestId('sync-person-Anna')).toContainText('0 places');
 

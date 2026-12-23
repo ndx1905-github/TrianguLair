@@ -1,7 +1,8 @@
 /**
- * The list's "Select" mode (beta feedback: delete or edit many places at once). Pure: which rows
- * "Select all" takes, and which of the selected places are mine (only those can be edited; the
- * edit itself is `DataStore.bulkEdit`, one change for all of them).
+ * "The places the filters show are the selection" (the map is the only view; the Filters panel's
+ * "Create a list with these N places…" and "Edit these N places…"). Pure: which places are shown,
+ * and which of them are mine (only those can be edited; the edit itself is `DataStore.bulkEdit`,
+ * one change for all of them).
  */
 import type { Match } from './filters';
 
@@ -12,10 +13,7 @@ export interface SelectableRow {
   match: Match;
 }
 
-/**
- * The places "Select all" takes: those the list shows, so the search and the zone (already out of
- * the rows) and the active filters (non-matching rows are only faded) are respected.
- */
+/** The places shown: closed places stay out (unless asked for), and with a filter on, only the matching ones. */
 export function shownIds(rows: readonly SelectableRow[], filterActive: boolean): string[] {
   return rows.filter((r) => r.match !== 'hidden' && (!filterActive || r.match === 'match')).map((r) => r.id);
 }
@@ -37,18 +35,4 @@ export function splitSelection(selected: ReadonlySet<string>, rows: readonly Sel
     else friends++;
   }
   return { mine, friends };
-}
-
-/** Toggles one id; returns a new set. */
-export function toggle(selected: ReadonlySet<string>, id: string): Set<string> {
-  const next = new Set(selected);
-  if (next.has(id)) next.delete(id);
-  else next.add(id);
-  return next;
-}
-
-/** "Select all" when not everything shown is selected, else "Clear" (returns the new selection). */
-export function toggleAll(selected: ReadonlySet<string>, shown: readonly string[]): Set<string> {
-  const all = shown.length > 0 && shown.every((id) => selected.has(id));
-  return all ? new Set() : new Set(shown);
 }

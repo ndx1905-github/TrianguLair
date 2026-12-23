@@ -78,7 +78,7 @@ function glStyle(s: BaseMapStyle): string | StyleSpecification {
 function pinKey(pin: MapPin, selected: boolean, dark: boolean): string {
   const dots = dotsKeyOf(pin.dots);
   const chip = pin.chip ? `${pin.chip.text}+${pin.chip.label ? 1 : 0}` : '';
-  return [pin.lat, pin.lon, pin.colors.join(','), pin.iconPath.length, pin.faded, pin.greyed, !!pin.maybeClosed, !!pin.notTested, !!pin.favorite, dark, pin.badge, dots, pin.label, selected, chip, pin.caption ?? '', pin.kind ?? ''].join('|');
+  return [pin.lat, pin.lon, pin.colors.join(','), pin.iconPath.length, pin.faded, pin.greyed, !!pin.maybeClosed, !!pin.tempClosed, !!pin.warning, !!pin.notTested, !!pin.favorite, dark, pin.badge, dots, pin.label, selected, chip, pin.caption ?? '', pin.kind ?? ''].join('|');
 }
 
 function clusterKey(c: MapCluster): string {
@@ -93,7 +93,7 @@ function pinBox(pin: MapPin, selected: boolean): { width: number; height: number
   }
   const scale = pinScale(pin, selected);
   if (pin.badge) return { width: BADGE_VIEWBOX.width * scale, height: BADGE_VIEWBOX.height * scale, offset: [0, 0] };
-  return pinLayout({ dots: pin.dots ?? null, maybeClosed: !!pin.maybeClosed, notTested: !!pin.notTested, favorite: !!pin.favorite }, scale);
+  return pinLayout({ dots: pin.dots ?? null, maybeClosed: !!pin.maybeClosed, tempClosed: !!pin.tempClosed, warning: !!pin.warning, notTested: !!pin.notTested, favorite: !!pin.favorite }, scale);
 }
 
 /** A round marker with a number, or a small label (pins/chip.ts). */
@@ -142,6 +142,9 @@ function makePinElement(pin: MapPin, selected: boolean, onPress: (id: string) =>
   if (pin.greyed) el.dataset.greyed = '1';
   if (pin.badge) el.dataset.badge = '1';
   if (pin.notTested) el.dataset.notTested = '1';
+  if (pin.warning) el.dataset.warning = '1';
+  if (pin.tempClosed) el.dataset.closed = 'temporary';
+  else if (pin.maybeClosed) el.dataset.closed = 'maybe';
   if (pin.favorite) el.dataset.favorite = '1';
   if (pin.dots) el.dataset.dots = `${pin.dots.colors.length + pin.dots.more}`;
   if (pin.dots?.community?.some(Boolean)) el.dataset.community = '1';
@@ -150,7 +153,7 @@ function makePinElement(pin: MapPin, selected: boolean, onPress: (id: string) =>
   el.style.cssText =
     `width:${width}px;height:${height}px;padding:0;margin:0;border:0;background:none;` +
     `cursor:pointer;display:block;z-index:${pinZIndex(pin, selected)}`;
-  const spec = { colors: pin.colors, iconPath: pin.iconPath, faded: pin.faded, greyed: pin.greyed, maybeClosed: !!pin.maybeClosed, notTested: !!pin.notTested, favorite: !!pin.favorite, dark, dots: pin.dots ?? null };
+  const spec = { colors: pin.colors, iconPath: pin.iconPath, faded: pin.faded, greyed: pin.greyed, maybeClosed: !!pin.maybeClosed, tempClosed: !!pin.tempClosed, warning: !!pin.warning, notTested: !!pin.notTested, favorite: !!pin.favorite, dark, dots: pin.dots ?? null };
   el.innerHTML = pin.badge ? badgeSvg(spec, { width, height }) : pinSvg(spec, { width: PIN_VIEWBOX.width * scale, height: PIN_VIEWBOX.height * scale });
   if (pin.caption) {
     // Over the pin's head, outside its box (the marker's tip stays on the point).

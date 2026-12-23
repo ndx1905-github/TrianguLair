@@ -1,5 +1,5 @@
 /**
- * Link to OpenStreetMap (bulk): my selected places (the list's "Select" mode) or all of them, those
+ * Link to OpenStreetMap (bulk): my selected places ("Edit these N places…") or all of them, those
  * not linked to an OSM object, matched with the import's engine. The summary (confident, doubtful,
  * not found) fills in as the batches answer. The confident matches are listed to check before
  * linking: my name → the OSM name, the distance and the words in common, each ticked (untick a

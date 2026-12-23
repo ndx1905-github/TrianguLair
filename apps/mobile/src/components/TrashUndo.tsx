@@ -11,7 +11,7 @@ export const TRASH_UNDO_MS = 15_000;
 
 /**
  * "… moved to the trash. Undo": shown on the map and the list after a place card's "Move to trash",
- * or "12 places moved to the trash" after the list's "Select" mode.
+ * or "12 places moved to the trash" after "Edit these N places…".
  */
 export function TrashUndo() {
   const { t } = useI18n();
@@ -33,7 +33,7 @@ export function TrashUndo() {
         kind="secondary"
         label={t('card.undo')}
         onPress={() => {
-          // Several places (the list's "Select" mode): back in one change, as they left.
+          // Several places ("Edit these N places…"): back in one change, as they left.
           mutate((s) => (many ? s.bulkEdit(many, { kind: 'restore' }) : s.restoreSave(trashed.placeId)));
           setTrashed(null);
         }}

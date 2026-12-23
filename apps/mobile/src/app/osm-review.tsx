@@ -34,6 +34,7 @@ import { buildPin } from '../pins/build';
 import { categoryLabel, formatDistance } from '../places/card';
 import { categoryOf, EMPTY_FILTER } from '../places/filters';
 import { applyLinks, keptIds, linkRecordsOf, markNotOnOsm, matchWithTiles, placesInScope, searchByName, undoLinks, type LinkBatch, type LinkCandidate, type MatchKind } from '../osmLink/match';
+import { AddToOsm } from '../components/AddToOsm';
 import { PlaceActions } from '../osmLink/PlaceActions';
 import { TrashUndo } from '../components/TrashUndo';
 import { currentOf, forget, forgetLinks, keep, keepLinks, nextOf, progressOf, reconsider, recordLinks, refusedOf, reviewQueue, skip, withMatches, type StoredCandidate, type StoredMatch } from '../osmLink/review';
@@ -608,6 +609,8 @@ function ReviewQueue({
           <Button kind="secondary" label={t('osmReview.next')} onPress={() => onNext(current)} testID="osm-review-next" />
         </View>
         <PlaceActions place={place} testPrefix="osm-review" />
+        {/* Not found on OpenStreetMap: offer to add it there (never on the card by default). */}
+        {matches[current]?.kind === 'none' && <AddToOsm key={current} place={place} testID="osm-review-add-osm" />}
         {storedKind !== 'confident' &&
           (manual?.id === current ? (
             <ManualLink

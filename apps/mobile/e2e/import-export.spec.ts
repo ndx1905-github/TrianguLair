@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { autostart, diagnose, expect, manageCard, openFilters, openMap, openWhatsNew, preparePage, showList, test } from './helpers';
+import { autostart, diagnose, expect, findMine, manageCard, openCardBySearch, openFilters, openMap, openWhatsNew, preparePage, savedOnDevice, test } from './helpers';
 
 const SMALL = path.join(__dirname, 'fixtures/small.geojson');
 /** The import package's INVENTED Mapstr export (4 places, macOS junk included). */
@@ -10,18 +10,28 @@ const MAPSTR_ZIP = path.join(__dirname, '../../../packages/import/test/fixtures/
 const PINDROP = path.join(__dirname, '../../../packages/import/test/fixtures/pindrop/pindrop.json');
 const PINDROP_CUT = path.join(__dirname, '../../../packages/import/test/fixtures/pindrop/invalid.json');
 
+/** Import and export: Settings › Advanced (the list of places is gone). */
 async function openImport(page: Page): Promise<void> {
-  await showList(page);
-  await page.getByTestId('open-import').click();
+  await page.goto(autostart('/settings/advanced'));
+  await page.getByTestId('settings-import').click();
   await expect(page.getByTestId('import-pick')).toBeVisible();
 }
 
-/** From the import "done" step back to the list (import home first). */
-async function backToList(page: Page): Promise<void> {
+/** From the import "done" step back to the import home, then to the map. */
+async function backToMap(page: Page): Promise<void> {
   await page.getByTestId('back').filter({ visible: true }).click();
   await expect(page.getByTestId('import-pick')).toBeVisible();
-  await page.getByTestId('back').filter({ visible: true }).click();
-  await expect(page.getByTestId('list-search')).toBeVisible();
+  // What the import wrote is saved on the device before the page is reloaded.
+  await savedOnDevice(page);
+  await page.goto(autostart('/'));
+  await expect(page.getByTestId('open-search').filter({ visible: true })).toBeVisible({ timeout: 30_000 });
+}
+
+/** How many of my places the filters show (the Filters panel's "Create a list with these N places…"). */
+async function myPlacesShown(page: Page): Promise<number> {
+  await openFilters(page);
+  const text = await page.getByTestId('shown-create-list').filter({ visible: true }).innerText();
+  return Number(text.match(/\d+/)?.[0]);
 }
 
 async function pickFile(page: Page, file: string): Promise<void> {
@@ -51,10 +61,9 @@ test('import a small GeoJSON file: preview, then import', async ({ page }) => {
   await expect(done).toBeVisible();
   await expect(done).toContainText('2 places imported');
 
-  // Both are in my places, with the comment from the file.
-  await backToList(page);
-  await page.getByTestId('list-search').fill('pottery');
-  await expect(page.getByTestId('row-Atelier Céramique Test')).toBeVisible();
+  // Both are in my places, with the comment from the file (searchable).
+  await backToMap(page);
+  await expect(await findMine(page, 'pottery', 'Atelier Céramique Test', null)).toBeVisible();
 });
 
 test('export everything and re-import it on a fresh device', async ({ page, browser }) => {
@@ -84,9 +93,7 @@ test('export everything and re-import it on a fresh device', async ({ page, brow
   const other = await ctx.newPage();
   const errors = await preparePage(other);
   await openMap(other);
-  await openFilters(other);
-  const count = other.getByTestId('filter-count').filter({ visible: true });
-  const before = Number((await count.innerText()).match(/\d+/)?.[0]);
+  const before = await myPlacesShown(other);
   await openImport(other);
   await pickFile(other, file);
   const preview = other.getByTestId('import-preview');
@@ -94,13 +101,11 @@ test('export everything and re-import it on a fresh device', async ({ page, brow
   await expect(preview).toContainText(`${data.features.length} places`);
   await other.getByTestId('import-confirm').click();
   await expect(other.getByTestId('import-done')).toBeVisible();
-  await backToList(other);
+  await backToMap(other);
   // The demo places (same ids on both devices) are merged, not duplicated: only the two imported ones are new.
-  await expect(count).toHaveText(`${before + 2} places`);
-  await other.getByTestId('list-search').fill('pottery');
-  const row = other.getByTestId('row-Atelier Céramique Test');
-  await expect(row).toBeVisible();
-  await expect(row).toContainText('Workshops');
+  expect(await myPlacesShown(other)).toBe(before + 2);
+  const card = await openCardBySearch(other, 'Atelier Céramique Test', 'pottery');
+  await expect(card.getByTestId('card-tags')).toContainText('Workshops');
   expect(errors).toEqual([]);
   await ctx.close();
 });
@@ -193,8 +198,8 @@ test('import a Mapstr ZIP: counts, tags matched, status, comment, date; a second
   // What's new (from the map): the places the first import wrote "maybe closed", in one entry (not repeated).
   await page.getByTestId('back').filter({ visible: true }).click();
   await expect(page.getByTestId('import-pick')).toBeVisible();
-  await page.getByTestId('back').filter({ visible: true }).click();
-  await expect(page.getByTestId('list-search')).toBeVisible();
+  await savedOnDevice(page);
+  await page.goto(autostart('/'));
   await openWhatsNew(page);
   const news = page.getByTestId('whatsnew-item-closureImport');
   await expect(news).toHaveCount(1).catch(async (e: unknown) => {
@@ -206,8 +211,7 @@ test('import a Mapstr ZIP: counts, tags matched, status, comment, date; a second
 
   // The card shows the imported rating as my stars.
   await page.waitForTimeout(1500); // the database file is written after a short debounce
-  await page.goto(autostart('/list'));
-  await page.getByTestId('row-Le Comptoir Inventé').click();
+  await openCardBySearch(page, 'Le Comptoir Inventé', 'Comptoir Inventé');
   // Read mode: my rating on one line; the stars are in manage mode.
   await expect(page.getByTestId('place-card').filter({ visible: true }).getByTestId('card-my-rating')).toContainText('4');
   await manageCard(page.getByTestId('place-card').filter({ visible: true }));
