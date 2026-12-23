@@ -238,8 +238,8 @@ function TagsScreen() {
         </Text>
       )}
       {tree.map(({ tag, depth }) => {
+        const count = counts.get(tag.id) ?? 0;
         const meta = [
-          t('filters.places', { count: counts.get(tag.id) ?? 0 }),
           tag.osmCategories.length ? t('tags.osmCount', { count: tag.osmCategories.length }) : null,
           linkedCount.get(tag.id) ? t('tags.linkedCount', { count: linkedCount.get(tag.id)! }) : null,
         ].filter(Boolean);
@@ -259,9 +259,32 @@ function TagsScreen() {
                   {depth > 0 ? '› ' : ''}
                   {tag.name}
                 </Text>
-                <Text style={[styles.meta, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
-                  {meta.join(' · ')}
-                </Text>
+                <View style={styles.metaRow}>
+                  {count > 0 ? (
+                    // Opens the tag's places (its own tap target inside the row, which edits the tag).
+                    <Pressable
+                      onPress={() => router.push({ pathname: '/tag-places', params: { id: tag.id } })}
+                      accessibilityRole="link"
+                      accessibilityLabel={t('tagPlaces.openA11y', { name: tag.name, count })}
+                      hitSlop={6}
+                      testID={`tag-places-open-${tag.name}`}
+                    >
+                      <Text style={[styles.meta, { color: c.accent, textDecorationLine: 'underline' }]} maxFontSizeMultiplier={2}>
+                        {t('filters.places', { count })}
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <Text style={[styles.meta, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
+                      {t('filters.places', { count })}
+                    </Text>
+                  )}
+                  {meta.length > 0 && (
+                    <Text style={[styles.meta, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
+                      {' · '}
+                      {meta.join(' · ')}
+                    </Text>
+                  )}
+                </View>
               </View>
             </Pressable>
             <Pressable
@@ -384,6 +407,7 @@ const styles = StyleSheet.create({
   rowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, minHeight: 52 },
   name: { fontSize: 16, fontWeight: '700' },
   meta: { fontSize: 13, marginTop: 2 },
+  metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline' },
   addSub: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   friendRow: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, padding: 4, paddingBottom: 10, marginBottom: 8 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 10 },

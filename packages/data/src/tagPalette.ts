@@ -320,7 +320,7 @@ const ICON_FAMILIES: Readonly<Record<string, TagFamily>> = {
   theatre: 'culture', cinema: 'culture', museum: 'culture', palette: 'culture', book: 'culture', castle: 'culture', church: 'culture', monument: 'culture', mosque: 'culture', synagogue: 'culture', templeBuddhist: 'culture',
   view: 'outdoors', beach: 'outdoors', island: 'outdoors', lighthouse: 'outdoors', kayak: 'outdoors',
   park: 'nature', pine: 'nature', flower: 'nature', leaf: 'nature', hiking: 'nature', tent: 'nature', mountain: 'nature',
-  swim: 'sport', bike: 'sport', dumbbell: 'sport', sport: 'sport', ski: 'sport',
+  swim: 'sport', bike: 'sport', dumbbell: 'sport', sport: 'sport', ski: 'sport', activity: 'sport',
   lotus: 'wellness', scissors: 'wellness', lipstick: 'wellness',
   shop: 'shopping', storefront: 'shopping', cart: 'shopping', tshirt: 'shopping', gift: 'shopping', sofa: 'shopping',
   hotel: 'lodging',
