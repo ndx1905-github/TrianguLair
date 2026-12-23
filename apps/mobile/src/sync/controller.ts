@@ -86,6 +86,9 @@ import {
   type CommunityPreview,
   type CommunityReport,
   type TranslateShare,
+  newGuestInbox,
+  communityReady,
+  type GuestPending,
 } from '@triangulair/sync';
 import { MB, cacheCapMb } from '../photos/model';
 
@@ -1364,6 +1367,73 @@ export class SyncController implements StorageMoveHooks {
     const r = await engine.storeSuggestion(sealed);
     await this.refreshSuggestions().catch(() => undefined);
     return { list: r.link.list, linkName: r.link.name, suggestion: r.suggestion };
+  }
+
+  // ------------------------------------------------------------------ community maps: suggestions without an account
+
+  private guestPending = new Map<string, GuestPending[]>();
+
+  /**
+   * My guest inbox of a map, when I am its creator or a moderator and none exists yet: a new key
+   * and a drop on my storage (lists/drops.ts: Nextcloud upload-only share, S3 POST policy; none on
+   * other storages: visitors then send a suggestion link). Published at the next pass.
+   */
+  async ensureGuestInbox(mapId: string): Promise<boolean> {
+    await ready();
+    await communityReady();
+    const svc = this.communityService();
+    if (!svc || !svc.needsGuestInbox(mapId) || !this.d.access.config()) return false;
+    const g = newGuestInbox();
+    const drop = await makeDrop(this.d.access.config(), g.id);
+    if (!svc.needsGuestInbox(mapId)) {
+      await removeDrop(this.d.access.config(), drop ?? undefined);
+      return false;
+    }
+    svc.setGuestInbox(mapId, { ...g, ...(drop && { drop }) });
+    this.d.onData();
+    this.localChange();
+    return true;
+  }
+
+  /** Suggestions without an account read last for this map. */
+  pendingGuestSuggestions(mapId: string): GuestPending[] {
+    return this.guestPending.get(mapId) ?? [];
+  }
+
+  async refreshGuestSuggestions(mapId: string): Promise<GuestPending[]> {
+    await ready();
+    await communityReady();
+    const engine = await this.engineReady();
+    const r = await engine.readGuestSuggestions(mapId);
+    this.guestPending.set(mapId, r.find((x) => x.map === mapId)?.pending ?? []);
+    this.d.onChange();
+    return this.pendingGuestSuggestions(mapId);
+  }
+
+  /** Accepts (possibly edited) or refuses a suggestion without an account; its files go from my inbox. */
+  async processGuestSuggestion(mapId: string, g: GuestPending, accept: Suggestion | null): Promise<{ p: string; merged: boolean } | null> {
+    const engine = await this.engineReady();
+    const out = this.communityEdit((svc) => {
+      if (accept) return svc.acceptGuest(mapId, g.sid, accept);
+      svc.guestDone(mapId, g.sid);
+      return null;
+    });
+    await engine.dropGuestSuggestion(mapId, g.files).catch(() => undefined);
+    this.guestPending.set(mapId, this.pendingGuestSuggestions(mapId).filter((x) => x.sid !== g.sid));
+    this.d.onChange();
+    return out;
+  }
+
+  /** A suggestion link for one of my community maps' guest inboxes: stored there. Throws SuggestionError('notForMe'). */
+  async importGuestSuggestion(fragment: string): Promise<string> {
+    await ready();
+    await communityReady();
+    const sealed = parseSuggestionLinkFragment(fragment);
+    if (!sealed) throw new Error('not a suggestion link');
+    const engine = await this.engineReady();
+    const r = await engine.storeGuestSuggestion(sealed);
+    await this.refreshGuestSuggestions(r.map).catch(() => undefined);
+    return r.map;
   }
 
   /** Reads a list from its link, without following it (throws ListGoneError when it is gone). */

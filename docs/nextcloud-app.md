@@ -308,6 +308,28 @@ How the space works:
   invitation.
 - End-to-end encryption is unchanged: the owner and the server see file names (opaque) and sizes, never content.
 
+### Account requests
+
+A visitor of a public page served by this Nextcloud (a public list, a community map) can ask for a
+hosted space without any account: "Get TrianguLair" offers "Install and keep my data where I want"
+or "Ask for an account on this server" (lib/Service/AccountRequestService.php, src/hosted/requests.ts).
+
+- Open only while hosting is allowed and an administrator registered a **requests key**: the first
+  time an administrator opens "Invite someone on my server" with hosting allowed, their app makes an
+  X25519 key pair, keeps the secret on that device and registers the public key
+  (`PUT api/v1/hosting/requests/key`, administrators only).
+- `GET api/v1/request/open` (public): whether requests are open, and the key. `POST api/v1/request`
+  (public, 5 per hour per address): the request sealed in the browser (pseudonym, optional message,
+  the visitor's ephemeral public key); the server answers a random id and a polling secret, and
+  stores the sealed bytes, the id and the secret's SHA-256 only. At most 50 pending requests.
+- `POST api/v1/request/status` (public, brute-force protected): `pending`, `refused`, or `answered`
+  with the sealed answer. `POST api/v1/request/forget`: the visitor is done, the row goes.
+- Administrators: `GET api/v1/hosting/requests` (pending, sealed), `POST api/v1/hosting/requests/{id}/answer`
+  (the token of an invitation made with `POST api/v1/hosting/invites`, sealed to the visitor's
+  ephemeral key), `DELETE api/v1/hosting/requests/{id}` (refused: the sealed content is deleted).
+- Rows are deleted after 14 days, and with the app (uninstall step). Same origin only (the page is
+  served by this server): no CORS headers.
+
 ## Keys kept in Nextcloud
 
 TrianguLair can open from **any browser logged in to your Nextcloud**, without adding the device, without the 12

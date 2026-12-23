@@ -491,7 +491,7 @@ export const en: Messages = {
   'import.done.photosSkipped': { one: '{count} photo not added (not in the file, or not readable)', other: '{count} photos not added (not in the file, or not readable)' },
   'import.done.remotePhotos': { one: '{count} photo downloaded', other: '{count} photos downloaded' },
   'import.done.remotePhotosFailed': { one: '{count} photo could not be downloaded', other: '{count} photos could not be downloaded' },
-  'import.done.photosBlocked': 'Your places are imported, but this browser cannot download the photos from {app}. Photos can only be downloaded from the phone app (or a desktop build): import the same file there, with “Add the file’s tags and comments…” and the photo download.',
+  'import.done.photosBlocked': 'Your places are imported, but this browser cannot download the photos from {app}: that service does not let web pages read them. The places, their tags and comments are here; the photos stay in {app}.',
   'import.done.skipped': { one: '{count} left out', other: '{count} left out' },
   'import.done.undoHint': 'You can undo this import for {days} days from this screen.',
   'import.done.map': 'See them on the map',

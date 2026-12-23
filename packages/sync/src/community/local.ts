@@ -17,13 +17,20 @@
  *   ax:<key>                 an exclusion I made (JSON {at, lifted?})
  *   ar:<rule id>             a revert rule I made (JSON {key, since?, at, lifted?})
  *   mod:<key>                a moderator I named, creator only (JSON {loc, at})
+ *   guest                    my guest inbox, creator or moderator (JSON {id, secret, drop?}):
+ *                            suggestions without an account (guest.ts); its public key and drop
+ *                            are published in my feed
+ *   goff                     true: the creator turned suggestions without an account off
+ *   gd:<sid>                 a suggestion without an account I processed (accepted or refused; ISO)
  *
  * The keys of my operations and decisions are never rewritten (lifting a rule or an exclusion
  * rewrites that one record with `lifted`), so two devices of mine never lose each other's work.
  */
 import { formatKey, fromB64Url, toB64Url, type KeyPair } from '@triangulair/crypto';
 import type { CommunityEntry, CommunityValue } from '@triangulair/data';
-import { checkGeometry, type AdminDoc, type CommunityFeed, type CommunityOp, type Exclusion, type MemberRef, type RevertRule } from './feed.ts';
+import { checkDrop, type DropTarget } from '../personal-links.ts';
+import { guestKeyPair } from './guest.ts';
+import { MAX_GUEST_DONE, checkGeometry, type AdminDoc, type CommunityFeed, type CommunityOp, type Exclusion, type MemberRef, type RevertRule } from './feed.ts';
 import { mapKeyPair } from './link.ts';
 
 export interface LocalCommunity {
@@ -45,6 +52,22 @@ export interface LocalCommunity {
   excluded: Exclusion[];
   reverts: RevertRule[];
   moderators: MemberRef[];
+  guest: { id: string; secret: string; drop?: DropTarget } | null;
+  guestsOff: boolean;
+  /** Processed suggestions without an account (sid, when), oldest first. */
+  guestDone: { sid: string; at: string }[];
+}
+
+function guestOf(v: CommunityValue | undefined): LocalCommunity['guest'] {
+  const o = json(v);
+  if (!o || typeof o.id !== 'string' || !/^[A-Za-z0-9_-]{8,32}$/.test(o.id) || !secretOf(o.secret)) return null;
+  let drop: DropTarget | undefined;
+  try {
+    if (o.drop !== undefined) drop = checkDrop(o.drop);
+  } catch {
+    drop = undefined;
+  }
+  return { id: o.id, secret: o.secret as string, ...(drop && { drop }) };
 }
 
 function json(v: CommunityValue | undefined): Record<string, unknown> | null {
@@ -78,7 +101,12 @@ export function readLocal(id: string, e: CommunityEntry): LocalCommunity | null 
   const excluded: Exclusion[] = [];
   const reverts: RevertRule[] = [];
   const moderators: MemberRef[] = [];
+  const guestDone: { sid: string; at: string }[] = [];
   for (const [k, v] of Object.entries(e)) {
+    if (k.startsWith('gd:')) {
+      if (typeof v === 'string' && /^[A-Za-z0-9_-]{16,32}$/.test(k.slice(3))) guestDone.push({ sid: k.slice(3), at: v });
+      continue;
+    }
     if (k.startsWith('k:')) {
       const s = secretOf(k.slice(2));
       if (s && typeof v === 'number') known.push([v, s]);
@@ -118,6 +146,9 @@ export function readLocal(id: string, e: CommunityEntry): LocalCommunity | null 
     excluded: excluded.sort((a, b) => (a.key < b.key ? -1 : 1)),
     reverts: reverts.sort((a, b) => byDate(a, b) || (a.id < b.id ? -1 : 1)),
     moderators: moderators.sort((a, b) => byDate(a, b) || (a.key < b.key ? -1 : 1)),
+    guest: guestOf(e.guest),
+    guestsOff: e.goff === true,
+    guestDone: guestDone.sort((a, b) => byDate(a, b) || (a.sid < b.sid ? -1 : 1)),
   };
 }
 
@@ -151,6 +182,10 @@ export function localFeed(l: LocalCommunity, me: string): CommunityFeed {
   const member: CommunityFeed['member'] = {};
   if (l.pseudo !== null) member.name = l.pseudo;
   if (l.box) member.box = formatKey('x25519', mapKeyPair(l.box).publicKey);
+  if (l.guest) {
+    const done = l.guestDone.slice(-MAX_GUEST_DONE).map((d) => d.sid);
+    member.guest = { inbox: formatKey('x25519', guestKeyPair(l.guest.secret).publicKey), ...(l.guest.drop && { drop: l.guest.drop }), ...(done.length && { done }) };
+  }
   const feed: CommunityFeed = { map: l.uuid, creator: l.creator, member, ops: l.ops };
   const creator = l.creator === me;
   if (creator || l.admitted.length || l.excluded.length || l.reverts.length) {
@@ -159,6 +194,7 @@ export function localFeed(l: LocalCommunity, me: string): CommunityFeed {
       admin.name = l.name;
       admin.keys = l.keys.map((k) => toB64Url(k));
       admin.moderators = l.moderators;
+      if (l.guestsOff) admin.guests = false;
     }
     feed.admin = admin;
   }

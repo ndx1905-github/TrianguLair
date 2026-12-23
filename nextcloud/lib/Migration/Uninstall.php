@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace OCA\TrianguLair\Migration;
 
 use OCA\TrianguLair\AppInfo\Application;
+use OCA\TrianguLair\Service\AccountRequestService;
 use OCA\TrianguLair\Service\HostingService;
 use OCA\TrianguLair\Service\KeyService;
 use OCP\IConfig;
@@ -19,7 +20,8 @@ use OCP\Migration\IRepairStep;
  * Run when the app is disabled or removed (Nextcloud runs uninstall steps on both): deletes the app's settings and every
  * user's TrianguLair preferences (folder, Ollama server). The users' TrianguLair folders are their
  * own files (encrypted) and are kept, with their public links: each user decides what to delete.
- * The users' key copies ("Keys kept in Nextcloud", lib/Service/KeyService.php) are always deleted.
+ * The users' key copies ("Keys kept in Nextcloud", lib/Service/KeyService.php) and the account
+ * requests of visitors (lib/Service/AccountRequestService.php) are always deleted.
  * Phones' app passwords are Nextcloud's own (Settings › Security › Devices & sessions).
  *
  * Hosted guests (their tokens in the app's tables, their files in the owners' files) are kept, so
@@ -31,6 +33,7 @@ class Uninstall implements IRepairStep {
 		private IConfig $config,
 		private HostingService $hosting,
 		private KeyService $keys,
+		private AccountRequestService $requests,
 	) {
 	}
 
@@ -52,6 +55,12 @@ class Uninstall implements IRepairStep {
 			$this->keys->deleteAll();
 		} catch (\Throwable $e) {
 			$output->warning('TrianguLair: could not delete the users\' key copies: ' . $e->getMessage());
+		}
+		// Account requests (sealed, of visitors without an account): never kept.
+		try {
+			$this->requests->deleteAll();
+		} catch (\Throwable $e) {
+			$output->warning('TrianguLair: could not delete the account requests: ' . $e->getMessage());
 		}
 		$this->config->deleteAppFromAllUsers(Application::APP_ID);
 		$this->config->deleteAppValues(Application::APP_ID);

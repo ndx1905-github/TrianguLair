@@ -48,7 +48,8 @@ import { decodePayload } from '../payload.ts';
 import { READ_MAJORS, prunePlaces } from '../reader.ts';
 import type { SyncStateStore } from '../state.ts';
 import { ByteBudget, LimitError, Semaphore, mapLimit, randomLogicalId } from '../util.ts';
-import { feedBody, parseFeed, checkGeometry, cleanLine, cleanText, MAX_FEED_OPS, MAX_MAP_NAME_CHARS, MAX_PSEUDONYM_CHARS, type CommunityFeed, type CommunityOp, type CommunityTag } from './feed.ts';
+import type { DropTarget, Suggestion } from '../personal-links.ts';
+import { feedBody, parseFeed, checkGeometry, cleanLine, cleanText, MAX_COMMUNITY_COMMENT_CHARS, MAX_FEED_OPS, MAX_GUEST_DONE, MAX_MAP_NAME_CHARS, MAX_PSEUDONYM_CHARS, type CommunityFeed, type CommunityOp, type CommunityTag } from './feed.ts';
 import {
   checkJoinProof,
   communityIdOf,
@@ -367,7 +368,7 @@ export class Communities {
   }
 
   private temporary(id: string, link: CommunityLink): LocalCommunity {
-    return { id, creator: link.creator, uuid: link.uuid, loc: link.location, secret: link.secret, keys: [link.secret], name: '', pseudo: null, box: null, hidden: false, joined: null, ops: [], admitted: [], excluded: [], reverts: [], moderators: [] };
+    return { id, creator: link.creator, uuid: link.uuid, loc: link.location, secret: link.secret, keys: [link.secret], name: '', pseudo: null, box: null, hidden: false, joined: null, ops: [], admitted: [], excluded: [], reverts: [], moderators: [], guest: null, guestsOff: false, guestDone: [] };
   }
 
   /** Subscribes (read only, no account, nothing written anywhere but my document); read now. */
@@ -728,6 +729,75 @@ export class Communities {
     this.project(id);
   }
 
+  // ------------------------------------------------------------------ suggestions without an account (guest.ts)
+
+  /** Whether my app should make my guest inbox for this map: I am its creator or a moderator, they are on, I have none. */
+  needsGuestInbox(id: string): boolean {
+    try {
+      const a = this.authority(id);
+      return !a.l.guest && (a.creator ? !a.l.guestsOff : a.s.guests.on);
+    } catch {
+      return false;
+    }
+  }
+
+  /** Records my guest inbox (its key and drop are published in my feed). */
+  setGuestInbox(id: string, g: { id: string; secret: string; drop?: DropTarget }): void {
+    this.authority(id);
+    this.o.store.editCommunity({ [id]: { guest: JSON.stringify({ id: g.id, secret: g.secret, ...(g.drop && { drop: g.drop }) }) } });
+  }
+
+  /** Creator only: turns suggestions without an account on or off for the map (on by default). */
+  setGuestsOn(id: string, on: boolean): void {
+    const a = this.authority(id);
+    if (!a.creator) throw new CommunityError('not-allowed', 'community: only the creator turns suggestions without an account on or off');
+    this.o.store.editCommunity({ [id]: { goff: on ? null : true } as Record<string, string | boolean | null> });
+  }
+
+  /** A suggestion without an account processed (accepted or refused): published in my `done` list. */
+  guestDone(id: string, sid: string): void {
+    const a = this.authority(id);
+    const patch: Record<string, string | null> = { [`gd:${sid}`]: iso(this.nowMs()) };
+    const extra = a.l.guestDone.length + 1 - 2 * MAX_GUEST_DONE;
+    for (const d of a.l.guestDone.slice(0, Math.max(0, extra))) patch[`gd:${d.sid}`] = null;
+    this.o.store.editCommunity({ [id]: patch });
+  }
+
+  /**
+   * Accepts a suggestion without an account (possibly edited by me): operations of my own feed,
+   * marked with the visitor's pseudonym. A place already in the map (the duplicate rule) gets the
+   * visitor's note as their review instead of a second place. Returns the map's place id.
+   */
+  acceptGuest(id: string, sid: string, s: Suggestion): { p: string; merged: boolean } {
+    const a = this.authority(id);
+    this.canWrite(a.l);
+    const g = cleanLine(s.from ?? '', MAX_PSEUDONYM_CHARS).trim();
+    if (!g) throw new CommunityError('bad-request', 'community: a suggestion needs a pseudonym');
+    const text = s.text ? cleanText(s.text, MAX_COMMUNITY_COMMENT_CHARS).trim() : '';
+    const ops: CommunityOp[] = [];
+    let p: string;
+    let merged = false;
+    if (s.kind === 'place') {
+      if (s.lat === undefined || s.lon === undefined) throw new CommunityError('bad-request', 'community: a place needs its position');
+      const name = cleanLine(s.name, 500).trim();
+      const dup = findCommunityDuplicate(a.s.places.values(), { name, lat: s.lat, lon: s.lon });
+      if (dup) {
+        p = dup.place.p;
+        merged = true;
+      } else {
+        p = `local:${randomBytes(16).reduce((x, b) => x + (b % 36).toString(36), '')}`;
+        ops.push({ ...this.opBase(p), t: 'add', name, geom: checkGeometry({ type: 'Point', coordinates: [s.lon, s.lat] }), g });
+      }
+    } else {
+      p = s.place;
+      if (!a.s.places.has(p)) throw new CommunityError('no-place', 'community: no such place');
+    }
+    if (text) ops.push({ ...this.opBase(p), t: 'review', comment: text, g });
+    if (ops.length) this.writeOps(id, ops);
+    this.guestDone(id, sid);
+    return { p, merged };
+  }
+
   /**
    * "New invitation link" (creator only): a new map key. From the next publication every feed is
    * sealed to it; admitted contributors receive it through my feed; the old link no longer opens
@@ -1012,7 +1082,8 @@ export class Communities {
       };
       want.set(saveIdFor(id, placeId), { owner: id, feature: { type: 'Feature', id: placeId, geometry: pl.geom, properties: props } });
       for (const r of pl.reviews) {
-        const owner = communityMemberOwner(id, r.member);
+        // A visitor's review accepted by a moderator: a person of its own (their pseudonym), not the moderator.
+        const owner = communityMemberOwner(id, r.guest ? `${r.member}\nguest\n${r.name}` : r.member);
         names.set(owner, r.name);
         want.set(saveIdFor(owner, placeId), {
           owner,

@@ -28,7 +28,8 @@ import { saveIdFor, type DataStore } from '@triangulair/data';
 import { HttpsReadOnlyAdapter, fetchHighestIndex, type StorageAdapter } from '@triangulair/storage';
 import { ContactBook, type Contact, type PersonalLinkInfo, type SharePolicy } from './contacts.ts';
 import { clearInbox, dropSuggestion, readSuggestions, storeSuggestion, type ReceivedSuggestion } from './inbox.ts';
-import type { Suggestion } from './personal-links.ts';
+import { dropGuestFiles, readGuestInbox, storeGuestMessage, type GuestMessage, type GuestPending } from './community/guest.ts';
+import { SuggestionError, type Suggestion } from './personal-links.ts';
 import type { DeviceEntry, EntrySigner, TrustContext } from './devices.ts';
 import { DeviceRevokedError, classifyError, tagStage, type SyncProblem } from './errors.ts';
 import type { SyncLimits } from './limits.ts';
@@ -352,6 +353,49 @@ export class SyncEngine {
   storeSuggestion(sealed: Uint8Array): Promise<{ link: PersonalLinkInfo; file: string; suggestion: Suggestion }> {
     if (!this.o.storage) throw new Error('suggestions: no storage of mine');
     return storeSuggestion(this.book, this.o.storage, sealed, this.nowMs());
+  }
+
+  // ------------------------------------------------------------------ community maps: suggestions without an account
+
+  /**
+   * Suggestions without an account waiting in my guest inboxes (community/guest.ts), per map where
+   * I am the creator or a moderator. Files of suggestions another moderator already processed go.
+   */
+  async readGuestSuggestions(mapId?: string): Promise<{ map: string; pending: GuestPending[] }[]> {
+    const storage = this.o.storage;
+    if (!storage) return [];
+    const out: { map: string; pending: GuestPending[] }[] = [];
+    for (const l of this.communities.locals()) {
+      if (!l.guest || (mapId !== undefined && l.id !== mapId)) continue;
+      const s = this.communities.view(l.id);
+      const role = this.communities.roleIn(s, l);
+      if (role !== 'creator' && role !== 'moderator') continue;
+      const done = new Set([...s.guests.done, ...l.guestDone.map((d) => d.sid)]);
+      out.push({ map: l.id, pending: await readGuestInbox(storage, l.guest, l.uuid, done) });
+    }
+    return out;
+  }
+
+  /** A processed suggestion's files go from my guest inbox of that map. */
+  async dropGuestSuggestion(mapId: string, files: readonly string[]): Promise<void> {
+    const l = this.communities.local(mapId);
+    if (!this.o.storage || !l?.guest) return;
+    await dropGuestFiles(this.o.storage, l.guest.id, files);
+  }
+
+  /** A suggestion link opened here, for one of my guest inboxes: stored there. Throws SuggestionError('notForMe'). */
+  async storeGuestSuggestion(sealed: Uint8Array): Promise<{ map: string; message: GuestMessage }> {
+    if (!this.o.storage) throw new Error('suggestions: no storage of mine');
+    for (const l of this.communities.locals()) {
+      if (!l.guest) continue;
+      try {
+        return { map: l.id, message: await storeGuestMessage(this.o.storage, l.guest, l.uuid, sealed, this.nowMs()) };
+      } catch (e) {
+        if (e instanceof SuggestionError && e.problem === 'notForMe') continue;
+        throw e;
+      }
+    }
+    throw new SuggestionError('notForMe');
   }
 
   // ------------------------------------------------------------------ lists followed by link

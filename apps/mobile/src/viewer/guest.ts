@@ -1,0 +1,193 @@
+/**
+ * Suggestions without an account on a community map's public page (`/v#c.…`; @triangulair/sync
+ * community/guest.ts). The visitor types a pseudonym (required, remembered in this browser for next
+ * time) and a place or a comment; the page seals it to the creator's and moderators' guest inboxes
+ * (as published in their feeds) and uploads one file to each one's drop. Without any drop, or when
+ * every upload fails, it gives a suggestion link (`/s#…`) to send to the map's creator.
+ *
+ * This browser keeps each suggestion's id and token (localStorage, never sent anywhere but sealed
+ * inside the suggestion) so that the visitor can edit or withdraw it while it is pending, as long as
+ * this browser remembers it. Every storage access is wrapped: a browser that refuses storage still
+ * sends, without the edit and withdraw afterwards.
+ *
+ * Pure apart from `fetch` and the storage (both injectable), unit-tested.
+ */
+import {
+  MAX_GUEST_EDITS,
+  MAX_GUEST_INBOXES,
+  MAX_GUEST_PENDING,
+  SuggestionError,
+  newGuestTicket,
+  newInboxFile,
+  s3DropFields,
+  sealGuestMessage,
+  type GuestInboxes,
+  type GuestMessage,
+  type GuestOp,
+  type Suggestion,
+} from '@triangulair/sync';
+import type { FetchLike } from '@triangulair/storage';
+
+import { suggestionLink } from './personal';
+
+export const GUEST_PSEUDO_KEY = 'tl-guest-pseudo';
+const GUEST_KEY = (mapId: string) => `tl-guest:${mapId}`;
+/** A suggestion this browser keeps is forgotten after this long (it can no longer be edited). */
+export const GUEST_KEEP_MS = 90 * 86400_000;
+
+export interface KeptSuggestion {
+  sid: string;
+  tok: string;
+  s: Suggestion;
+  sent: number;
+  edits: number;
+}
+
+interface KV {
+  getItem(k: string): string | null;
+  setItem(k: string, v: string): void;
+  removeItem(k: string): void;
+}
+
+function store(kv?: KV): KV | null {
+  if (kv) return kv;
+  try {
+    return (globalThis as { localStorage?: KV }).localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberedPseudo(kv?: KV): string {
+  try {
+    return store(kv)?.getItem(GUEST_PSEUDO_KEY)?.slice(0, 60) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function rememberPseudo(pseudo: string, kv?: KV): void {
+  try {
+    store(kv)?.setItem(GUEST_PSEUDO_KEY, pseudo.trim().slice(0, 60));
+  } catch {
+    // storage refused: asked again next time
+  }
+}
+
+/** The suggestions this browser sent to this map and still remembers (newest first, expired ones dropped). */
+export function keptSuggestions(mapId: string, kv?: KV, now = Date.now()): KeptSuggestion[] {
+  try {
+    const raw = store(kv)?.getItem(GUEST_KEY(mapId));
+    if (!raw) return [];
+    const list = JSON.parse(raw) as unknown;
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((x): x is KeptSuggestion => !!x && typeof x === 'object' && typeof x.sid === 'string' && typeof x.tok === 'string' && typeof x.sent === 'number' && !!x.s && typeof x.s === 'object')
+      .filter((x) => now - x.sent < GUEST_KEEP_MS)
+      .slice(0, MAX_GUEST_PENDING);
+  } catch {
+    return [];
+  }
+}
+
+function saveKept(mapId: string, list: KeptSuggestion[], kv?: KV): void {
+  try {
+    const s = store(kv);
+    if (!s) return;
+    if (list.length) s.setItem(GUEST_KEY(mapId), JSON.stringify(list.slice(0, MAX_GUEST_PENDING)));
+    else s.removeItem(GUEST_KEY(mapId));
+  } catch {
+    // storage refused: this suggestion can no longer be edited from here
+  }
+}
+
+export type GuestSendResult =
+  | { kind: 'sent' }
+  | { kind: 'link'; url: string }
+  | { kind: 'tooLarge' }
+  | { kind: 'invalid' }
+  | { kind: 'tooMany' }
+  | { kind: 'off' };
+
+/** Uploads one sealed file to one drop; true when the storage took it. */
+async function upload(f: FetchLike, d: NonNullable<GuestInboxes['inboxes'][number]['drop']>, sealed: Uint8Array, now?: number): Promise<boolean> {
+  const file = newInboxFile(now);
+  try {
+    const body = new Blob([sealed as BlobPart], { type: 'application/octet-stream' });
+    let res: Response;
+    if (d.kind === 'webdav') {
+      res = await f(d.url + file, { method: 'PUT', body, credentials: 'omit', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/octet-stream' } });
+    } else {
+      const form = new FormData();
+      for (const [k, v] of s3DropFields(d, file)) form.append(k, v);
+      form.append('file', body, file);
+      res = await f(d.url, { method: 'POST', body: form, credentials: 'omit', referrerPolicy: 'no-referrer' });
+    }
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Seals one message to every inbox (at most MAX_GUEST_INBOXES, the creator's first) and uploads it
+ * to each drop. Sent when at least one drop took it; else a suggestion link sealed to the creator's
+ * inbox (the first one).
+ */
+async function deliver(guests: GuestInboxes, m: GuestMessage, appOrigin: string, opts: { fetch?: FetchLike; now?: number }): Promise<GuestSendResult> {
+  if (!guests.on || guests.inboxes.length === 0) return { kind: 'off' };
+  const targets = guests.inboxes.slice(0, MAX_GUEST_INBOXES);
+  let sealed: Uint8Array[];
+  try {
+    sealed = targets.map((t) => sealGuestMessage(m, t.inbox));
+  } catch (e) {
+    if (e instanceof SuggestionError) return { kind: e.problem === 'tooLarge' ? 'tooLarge' : 'invalid' };
+    throw e;
+  }
+  const f: FetchLike = opts.fetch ?? ((i, init) => globalThis.fetch(i, init));
+  const ok = await Promise.all(targets.map((t, i) => (t.drop ? upload(f, t.drop, sealed[i]!, opts.now) : Promise.resolve(false))));
+  if (ok.some(Boolean)) return { kind: 'sent' };
+  return { kind: 'link', url: suggestionLink(sealed[0]!, appOrigin) };
+}
+
+/** A new suggestion: sent, and remembered by this browser (to edit or withdraw it later). */
+export async function sendGuestSuggestion(
+  mapId: string,
+  uuid: string,
+  guests: GuestInboxes,
+  s: Suggestion,
+  appOrigin: string,
+  opts: { fetch?: FetchLike; now?: number; kv?: KV } = {},
+): Promise<GuestSendResult> {
+  const kept = keptSuggestions(mapId, opts.kv, opts.now).filter((k) => !guests.done.includes(k.sid));
+  if (kept.length >= MAX_GUEST_PENDING) return { kind: 'tooMany' };
+  const t = newGuestTicket();
+  const r = await deliver(guests, { v: 1, map: uuid, ...t, op: 'new', s }, appOrigin, opts);
+  if (r.kind === 'sent' || r.kind === 'link') {
+    if (s.from) rememberPseudo(s.from, opts.kv);
+    saveKept(mapId, [{ ...t, s, sent: opts.now ?? Date.now(), edits: 0 }, ...kept], opts.kv);
+  }
+  return r;
+}
+
+/** Edits (`s`) or withdraws (no `s`) a suggestion this browser remembers. */
+export async function changeGuestSuggestion(
+  mapId: string,
+  uuid: string,
+  guests: GuestInboxes,
+  sid: string,
+  s: Suggestion | null,
+  appOrigin: string,
+  opts: { fetch?: FetchLike; now?: number; kv?: KV } = {},
+): Promise<GuestSendResult> {
+  const kept = keptSuggestions(mapId, opts.kv, opts.now);
+  const k = kept.find((x) => x.sid === sid);
+  if (!k || guests.done.includes(sid)) return { kind: 'invalid' };
+  if (s && k.edits >= MAX_GUEST_EDITS) return { kind: 'tooMany' };
+  const op: GuestOp = s ? 'edit' : 'withdraw';
+  const r = await deliver(guests, { v: 1, map: uuid, sid, tok: k.tok, op, ...(s && { s }) }, appOrigin, opts);
+  if (r.kind === 'sent' || r.kind === 'link') {
+    saveKept(mapId, s ? kept.map((x) => (x.sid === sid ? { ...x, s, edits: x.edits + 1 } : x)) : kept.filter((x) => x.sid !== sid), opts.kv);
+  }
+  return r;
+}

@@ -16,7 +16,7 @@ export const firstLaunchFr: Messages = {
   'welcome.keysMissing.help': 'Rien n’est envoyé ni modifié tant que vous ne les avez pas restaurées. Saisissez les 12 mots de votre kit de récupération, ou ajoutez cet appareil depuis un autre des vôtres.',
   'welcome.keysMissing.restore': 'Restaurer avec mon kit de récupération',
   'welcome.invited': 'J’ai reçu un lien',
-  'welcome.webTest': 'Version web : vos clés restent dans ce navigateur, moins protégées que dans les apps pour téléphone. Gardez votre kit de récupération : il ramène tout si ce navigateur perd ses données.',
+  'welcome.webTest': 'Vos clés restent dans ce navigateur. Gardez votre kit de récupération : il ramène tout si ce navigateur perd ses données.',
   'welcome.webMemory': 'Ce navigateur n’autorise pas le stockage : votre identité et vos lieux durent jusqu’à la fermeture de la page.',
 
   'profile.title': 'Votre prénom',
@@ -171,7 +171,7 @@ export const firstLaunchFr: Messages = {
   'settings.lang.en': 'English',
   'settings.lang.fr': 'Français',
   'settings.secrets.keychain': 'Vos clés sont dans le coffre sécurisé du téléphone, lisibles seulement quand il est déverrouillé.',
-  'settings.secrets.web-wrapped': 'Version web : vos clés sont dans ce navigateur, chiffrées avec une clé du navigateur qu’un script exécuté sur cette page pourrait utiliser. Moins protégée que les apps pour téléphone ; gardez votre kit de récupération.',
+  'settings.secrets.web-wrapped': 'Vos clés sont dans ce navigateur, chiffrées avec une clé du navigateur qu’un script exécuté sur cette page pourrait utiliser. Gardez votre kit de récupération : il ramène tout si ce navigateur perd ses données.',
   'settings.secrets.web-plain': 'Cette adresse n’est pas en HTTPS : vos clés sont dans ce navigateur sans chiffrement. Ouvrez la version web en HTTPS avant de l’utiliser pour vos vrais lieux.',
   'settings.secrets.memory': 'Vos clés sont en mémoire seulement : elles disparaissent à la fermeture de la page.',
 

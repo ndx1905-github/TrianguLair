@@ -43,9 +43,14 @@ function SuggestionLinkScreen() {
   useEffect(() => {
     if (!ready || started.current) return;
     started.current = true;
+    // A personal link's suggestion, else one for a community map's guest inbox (suggestions without an account).
     void ctl!.importSuggestion(fragment).then(
       (r) => router.replace({ pathname: '/lists/suggestions', params: { id: r.list } }),
-      () => setProblem(true),
+      () =>
+        ctl!.importGuestSuggestion(fragment).then(
+          (map) => router.replace({ pathname: '/community/[id]', params: { id: map, guests: '1' } }),
+          () => setProblem(true),
+        ),
     );
   }, [ready, ctl, fragment, router]);
   return (

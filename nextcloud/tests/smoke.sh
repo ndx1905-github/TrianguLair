@@ -5,7 +5,8 @@
 # config with and without an account, the folder's public link read anonymously over public
 # WebDAV and its CORS for friends (reads of that link only), the personal setting and its French
 # translation, the installable app's manifest, hosted guests (invitation, the guest's storage with
-# its token, quota, media refused, public read with CORS, revocation), the translation proxy for
+# its token, quota, media refused, public read with CORS, revocation), account requests of visitors
+# (closed without a key, sealed request, polling secret hashed, answer, refusal, forget), the translation proxy for
 # friends (token, CORS, limits, rotation, a stub Ollama, nothing stored), WebDAV with an app password
 # on the Nextcloud origin (with and without the browser's session cookie), the users' key copies
 # ("Keys kept in Nextcloud": owner only, administrator default, opt-in, off deletes), and a clean removal. Not a required check (CI job "nextcloud app
@@ -444,6 +445,48 @@ code=$(curl -sS -o /dev/null -w '%{http_code}' -H "$T" "$H/files/index.json")
 [ "$code" = 401 ] && ok "revoked: the token is refused (401)" || ko "revoked: token answered $code"
 code=$(curl -sS -o /dev/null -w '%{http_code}' "$H/pub/index.json")
 [ "$code" = 404 ] && ok "revoked: nothing public left (404)" || ko "revoked: public read answered $code"
+
+# Account requests of visitors without an account (lib/Service/AccountRequestService.php).
+anon "$API/request/open" -o "$TMP/ro.json"
+check "requests: closed until an administrator registers a key" jq -e '.open == false and .key == null' "$TMP/ro.json"
+code=$(anon -o /dev/null -w '%{http_code}' -X PUT -d '{"key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}' "$API/hosting/requests/key")
+case "$code" in 401|403) ok "requests: an anonymous caller cannot set the key ($code)" ;; *) ko "requests: anonymous key answered $code" ;; esac
+rkey="$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n' | cut -c1-43)"
+owner -X PUT -d "{\"key\":\"$rkey\"}" "$API/hosting/requests/key" -o "$TMP/rk.json"
+check "requests: the administrator registers a key" jq -e --arg k "$rkey" '.key == $k' "$TMP/rk.json"
+anon "$API/request/open" -o "$TMP/ro.json"
+check "requests: open, with the key to seal to" jq -e --arg k "$rkey" '.open == true and .key == $k' "$TMP/ro.json"
+code=$(anon -o /dev/null -w '%{http_code}' -X POST -d '{"sealed":"short"}' "$API/request")
+[ "$code" = 400 ] && ok "requests: a malformed request refused (400)" || ko "requests: malformed answered $code"
+sealed="$(head -c 300 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')"
+anon -X POST -d "{\"sealed\":\"$sealed\"}" "$API/request" -o "$TMP/rq.json" -w '%{http_code}\n' > "$TMP/rq.code"
+check "requests: a sealed request taken (201)" grep -q 201 "$TMP/rq.code"
+rid=$(jq -r '.request.id // empty' "$TMP/rq.json")
+rpoll=$(jq -r '.request.poll // empty' "$TMP/rq.json")
+rstored=$(sql "select poll_hash from oc_triangulair_requests" 2>/dev/null)
+[ -n "$rstored" ] && ! echo "$rstored" | grep -q "$rpoll" && ok "requests: the polling secret is stored hashed only" || ko "requests: stored poll ($rstored)"
+code=$(anon -o /dev/null -w '%{http_code}' -X POST -d "{\"id\":\"$rid\",\"poll\":\"${rpoll}x\"}" "$API/request/status")
+[ "$code" = 404 ] && ok "requests: a wrong polling secret 404" || ko "requests: wrong poll answered $code"
+anon -X POST -d "{\"id\":\"$rid\",\"poll\":\"$rpoll\"}" "$API/request/status" -o "$TMP/rs.json"
+check "requests: pending for the visitor" jq -e '.status == "pending" and .answer == null' "$TMP/rs.json"
+code=$(anon -o /dev/null -w '%{http_code}' "$API/hosting/requests")
+case "$code" in 401|403) ok "requests: the list is not public ($code)" ;; *) ko "requests: anonymous list answered $code" ;; esac
+owner "$API/hosting/requests" -o "$TMP/rl.json"
+check "requests: the administrator lists the sealed request" jq -e --arg id "$rid" --arg s "$sealed" '.requests | map(select(.id == $id)) | .[0].sealed == $s' "$TMP/rl.json"
+answer="$(head -c 120 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')"
+owner -X POST -d "{\"answer\":\"$answer\"}" "$API/hosting/requests/$rid/answer" -o /dev/null
+anon -X POST -d "{\"id\":\"$rid\",\"poll\":\"$rpoll\"}" "$API/request/status" -o "$TMP/rs.json"
+check "requests: the visitor gets the sealed answer" jq -e --arg a "$answer" '.status == "answered" and .answer == $a' "$TMP/rs.json"
+anon -X POST -d "{\"id\":\"$rid\",\"poll\":\"$rpoll\"}" "$API/request/forget" -o /dev/null
+code=$(anon -o /dev/null -w '%{http_code}' -X POST -d "{\"id\":\"$rid\",\"poll\":\"$rpoll\"}" "$API/request/status")
+[ "$code" = 404 ] && ok "requests: forgotten by the visitor (404)" || ko "requests: forgotten answered $code"
+anon -X POST -d "{\"sealed\":\"$sealed\"}" "$API/request" -o "$TMP/rq2.json"
+rid2=$(jq -r '.request.id // empty' "$TMP/rq2.json"); rpoll2=$(jq -r '.request.poll // empty' "$TMP/rq2.json")
+owner -X DELETE "$API/hosting/requests/$rid2" -o /dev/null
+anon -X POST -d "{\"id\":\"$rid2\",\"poll\":\"$rpoll2\"}" "$API/request/status" -o "$TMP/rs2.json"
+check "requests: refused for the visitor" jq -e '.status == "refused"' "$TMP/rs2.json"
+rsealed=$(sql "select sealed from oc_triangulair_requests where req_id = '$rid2'" 2>/dev/null)
+[ -z "$rsealed" ] && ok "requests: a refused request's content is deleted" || ko "requests: refused content kept ($rsealed)"
 owner -X PUT -d '{"enabled":false}' "$API/hosting/admin" -o /dev/null
 
 # "Share my Ollama with my friends" (lib/Controller/TranslateController.php): a stub Ollama on the

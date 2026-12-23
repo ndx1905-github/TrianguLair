@@ -490,7 +490,7 @@ export const fr: Messages = {
   'import.done.photosSkipped': { one: '{count} photo non ajoutée (absente du fichier, ou illisible)', other: '{count} photos non ajoutées (absentes du fichier, ou illisibles)' },
   'import.done.remotePhotos': { one: '{count} photo téléchargée', other: '{count} photos téléchargées' },
   'import.done.remotePhotosFailed': { one: '{count} photo n’a pas pu être téléchargée', other: '{count} photos n’ont pas pu être téléchargées' },
-  'import.done.photosBlocked': 'Vos lieux sont importés, mais ce navigateur ne peut pas télécharger les photos depuis {app}. Les photos ne se téléchargent que depuis l’application du téléphone (ou une version de bureau) : importez-y le même fichier, avec « Ajouter les étiquettes et commentaires du fichier… » et le téléchargement des photos.',
+  'import.done.photosBlocked': 'Vos lieux sont importés, mais ce navigateur ne peut pas télécharger les photos depuis {app} : ce service ne permet pas aux pages web de les lire. Les lieux, leurs étiquettes et leurs commentaires sont là ; les photos restent dans {app}.',
   'import.done.skipped': { one: '{count} laissé de côté', other: '{count} laissés de côté' },
   'import.done.undoHint': 'Vous pouvez annuler cet import pendant {days} jours depuis cet écran.',
   'import.done.map': 'Les voir sur la carte',

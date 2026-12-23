@@ -23,7 +23,8 @@ export interface SecretStore {
  * `recovery-copy`: my current sharing key sealed with the phrase-derived key (TLSK mode 2), uploaded by the sync
  * controller to `keys/<owner>.bin` for a restore with the 12 words; T-206; `pending-move`: an identity move under way,
  * finished at the next launch if interrupted, devices review F-08; `db-key`: the local database's SQLCipher key,
- * erased first by a wipe so the database is unreadable at once, gap #7).
+ * erased first by a wipe so the database is unreadable at once, gap #7; `hosting-requests-key`: an administrator's
+ * X25519 secret that opens the account requests visitors send to this Nextcloud, src/hosted/requests.ts).
  */
 export type SecretKey =
   | 'identity'
@@ -40,6 +41,7 @@ export type SecretKey =
   | 'recovery-copy'
   | 'pending-move'
   | 'hosted-pending'
+  | 'hosting-requests-key'
   | 'db-key';
 
 export const SECRET_KEYS: readonly SecretKey[] = [
@@ -57,5 +59,6 @@ export const SECRET_KEYS: readonly SecretKey[] = [
   'recovery-copy',
   'pending-move',
   'hosted-pending',
+  'hosting-requests-key',
   'db-key',
 ];

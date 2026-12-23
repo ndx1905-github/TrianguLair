@@ -31,6 +31,15 @@ return [
 		['name' => 'hosting#admin', 'url' => '/api/v1/hosting/admin', 'verb' => 'PUT'],
 		['name' => 'hosting#joinInfo', 'url' => '/api/v1/join/info', 'verb' => 'POST'],
 		['name' => 'hosting#joinAccept', 'url' => '/api/v1/join/accept', 'verb' => 'POST'],
+		// Account requests of visitors without an account (public), and the administrators' side.
+		['name' => 'hosting#requestOpen', 'url' => '/api/v1/request/open', 'verb' => 'GET'],
+		['name' => 'hosting#requestCreate', 'url' => '/api/v1/request', 'verb' => 'POST'],
+		['name' => 'hosting#requestStatus', 'url' => '/api/v1/request/status', 'verb' => 'POST'],
+		['name' => 'hosting#requestForget', 'url' => '/api/v1/request/forget', 'verb' => 'POST'],
+		['name' => 'hosting#requestsKey', 'url' => '/api/v1/hosting/requests/key', 'verb' => 'PUT'],
+		['name' => 'hosting#requestsList', 'url' => '/api/v1/hosting/requests', 'verb' => 'GET'],
+		['name' => 'hosting#requestAnswer', 'url' => '/api/v1/hosting/requests/{id}/answer', 'verb' => 'POST'],
+		['name' => 'hosting#requestRefuse', 'url' => '/api/v1/hosting/requests/{id}', 'verb' => 'DELETE'],
 		// A hosted guest's storage (token) and its public read address (anonymous, read-only).
 		['name' => 'hosted#getFile', 'url' => '/hosted/{guestId}/files/{path}', 'verb' => 'GET', 'requirements' => ['path' => '.+']],
 		['name' => 'hosted#putFile', 'url' => '/hosted/{guestId}/files/{path}', 'verb' => 'PUT', 'requirements' => ['path' => '.+']],

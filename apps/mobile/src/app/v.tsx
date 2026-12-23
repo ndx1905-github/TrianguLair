@@ -20,7 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Map from '../components/map/Map';
 import { useBaseMap } from '../components/map/useBaseMap';
-import type { CameraTarget } from '../components/map/types';
+import type { CameraTarget, MapRegion } from '../components/map/types';
 import { MapAttribution } from '../components/MapAttribution';
 import { Banner, Button, Pill, Segmented } from '../components/ui';
 import { INITIAL_CENTER, INITIAL_ZOOM, PUBLIC_LISTS_GUIDE_URL } from '../config';
@@ -40,11 +40,16 @@ import { CommentText } from '../translation/CommentText';
 import { isPersonalFragment } from '@triangulair/sync';
 import { loadPersonal, type PersonalLoad } from '../viewer/personal';
 import { SuggestPanel } from '../viewer/SuggestPanel';
+import { GuestPanel } from '../viewer/GuestPanel';
+import { AccountChoice, PendingRequest, useAccountRequests } from '../viewer/AccountRequest';
+import { keptRequest } from '../hosted/requests';
 import { communityOfPageFragment, isCommunityPageFragment, loadCommunity, type CommunityLoad } from '../viewer/community';
 import { CONTRIBUTE_FLAG } from '../community/contributeFlag';
 import { currentInstallWay } from '../nextcloud/install';
 
 const WEB = Platform.OS === 'web';
+/** The header of public pages (title, toggles, buttons) on large screens; the map stays full width. */
+export const HEADER_MAX_WIDTH = 960;
 
 function webHash(): string {
   return WEB && typeof window !== 'undefined' ? window.location.hash : '';
@@ -115,14 +120,6 @@ function openExternal(url: string) {
   else void Linking.openURL(url).catch(() => undefined);
 }
 
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
-}
-
 /** The page's raw fragment (web: the address bar; phones: the link that opened the app). */
 function useRawFragment(): string {
   const native = ExpoLinking.useLinkingURL();
@@ -157,6 +154,9 @@ function CommunityViewer({ fragment }: { fragment: string }) {
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<CommunityLoad | null>(null);
   const [panel, setPanel] = useState<'none' | 'recent' | 'contribute'>('none');
+  // Suggestions without an account (viewer/guest.ts): a place goes at the centre of the map as shown.
+  const [guest, setGuest] = useState<'place' | 'comment' | null>(null);
+  const [center, setCenter] = useState<{ lat: number; lon: number } | null>(null);
   useEffect(() => {
     let cancelled = false;
     setLoad(null);
@@ -205,15 +205,22 @@ function CommunityViewer({ fragment }: { fragment: string }) {
           <GetApp />
         </Centered>
       ) : (
+        <View style={styles.root}>
         <Lists
           file={load.file}
           list={list}
-          fileUrl={load.location}
           onPickList={() => undefined}
+          onRegion={(r) => setCenter(r.center)}
           extra={
             <View style={{ gap: 8 }}>
               <View style={styles.row}>
-                <Button label={t('viewer.community.contribute')} onPress={() => setPanel(panel === 'contribute' ? 'none' : 'contribute')} testID="viewer-community-contribute" />
+                {load.guests.on && load.guests.inboxes.length > 0 && (
+                  <>
+                    <Button label={t('viewer.guest.propose')} onPress={() => setGuest('place')} testID="viewer-guest-place" />
+                    <Button kind="secondary" label={t('viewer.guest.comment')} onPress={() => setGuest('comment')} testID="viewer-guest-comment" />
+                  </>
+                )}
+                <Button kind={load.guests.on && load.guests.inboxes.length > 0 ? 'secondary' : 'primary'} label={t('viewer.community.contribute')} onPress={() => setPanel(panel === 'contribute' ? 'none' : 'contribute')} testID="viewer-community-contribute" />
                 <Button kind="secondary" label={t('viewer.community.recent')} onPress={() => setPanel(panel === 'recent' ? 'none' : 'recent')} testID="viewer-community-recent" />
               </View>
               {panel === 'recent' && (
@@ -223,7 +230,7 @@ function CommunityViewer({ fragment }: { fragment: string }) {
                   ) : (
                     load.recent.map((e, i) => (
                       <Text key={i} style={{ color: c.text, fontSize: 13, paddingVertical: 2 }} maxFontSizeMultiplier={2}>
-                        {`${date(e.at)} · ${e.place} · ${t(`community.history.${e.action}`, { name: e.name || t('community.member.noName'), detail: e.detail ?? '' })}`}
+                        {`${date(e.at)} · ${e.place} · ${t(`community.history.${e.action}`, { name: e.guest ? t('viewer.guest.by', { name: e.name }) : e.name || t('community.member.noName'), detail: e.detail ?? '' })}`}
                       </Text>
                     ))
                   )}
@@ -249,6 +256,8 @@ function CommunityViewer({ fragment }: { fragment: string }) {
             </View>
           }
         />
+        {guest && <GuestPanel target={{ mapId: load.id, uuid: load.uuid, guests: load.guests, places: load.places }} kind={guest} center={center} onClose={() => setGuest(null)} />}
+        </View>
       )}
     </View>
   );
@@ -298,7 +307,6 @@ function PersonalViewer({ fragment }: { fragment: string }) {
           <Lists
             file={load.file}
             list={list}
-            fileUrl={load.link.location}
             onPickList={() => undefined}
             extra={
               <View style={styles.row}>
@@ -355,14 +363,13 @@ function PublicViewerRoute() {
         </Centered>
       ) : load.kind !== 'ok' ? (
         <Centered>
-          <Problem load={load} fileUrl={fileUrl} onRetry={() => setAttempt((n) => n + 1)} />
+          <Problem load={load} onRetry={() => setAttempt((n) => n + 1)} />
           <GetApp />
         </Centered>
       ) : (
         <Lists
           file={load.file}
           list={list}
-          fileUrl={fileUrl}
           onPickList={setListId}
         />
       )}
@@ -379,7 +386,7 @@ function Centered({ children }: { children: ReactNode }) {
 }
 
 /** Why the file cannot be shown, and what its owner can do. */
-function Problem({ load, fileUrl, onRetry }: { load: Exclude<ViewerLoad, { kind: 'ok' }>; fileUrl: string; onRetry: () => void }) {
+function Problem({ load, onRetry }: { load: Exclude<ViewerLoad, { kind: 'ok' }>; onRetry: () => void }) {
   const c = useUiColors();
   const { t } = useI18n();
   const origin = WEB && typeof window !== 'undefined' ? window.location.origin : '';
@@ -394,9 +401,6 @@ function Problem({ load, fileUrl, onRetry }: { load: Exclude<ViewerLoad, { kind:
   return (
     <View style={{ gap: 10 }} testID={`viewer-problem-${load.kind}`}>
       <Banner tone="warning">{message}</Banner>
-      <Text selectable style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={1.6} numberOfLines={3} testID="viewer-file">
-        {t('viewer.file', { url: fileUrl })}
-      </Text>
       <View style={styles.row}>
         <Button label={t('viewer.retry')} onPress={onRetry} testID="viewer-retry" />
       </View>
@@ -411,12 +415,21 @@ function Problem({ load, fileUrl, onRetry }: { load: Exclude<ViewerLoad, { kind:
   );
 }
 
-/** "Get TrianguLair": this web app's own address (a full page load: the app, not this page). */
+/**
+ * "Get TrianguLair": this web app's own address (a full page load: the app, not this page). On a
+ * page served by a Nextcloud that takes account requests, two choices instead (viewer/AccountRequest.tsx);
+ * a request sent from this browser shows its state here until it is answered.
+ */
 function GetApp() {
   const c = useUiColors();
   const { t } = useI18n();
+  const { api, key } = useAccountRequests();
+  const [choosing, setChoosing] = useState(false);
+  const [kept, setKept] = useState(() => (api ? keptRequest() : null));
   if (!WEB) return null;
   const home = `${linkOrigin()}/`;
+  if (api && kept) return <PendingRequest api={api} kept={kept} onDone={() => setKept(null)} />;
+  if (api && choosing) return <AccountChoice api={api} requestsKey={key} onClose={() => setChoosing(false)} />;
   return (
     <View style={[styles.getApp, { borderColor: c.border, backgroundColor: c.surface }]} testID="viewer-get-app">
       <Text style={{ color: c.textMuted, fontSize: 13, flexShrink: 1 }} maxFontSizeMultiplier={2}>
@@ -425,7 +438,8 @@ function GetApp() {
       <Pressable
         accessibilityRole="link"
         onPress={() => {
-          globalThis.location.assign(home);
+          if (api && key) setChoosing(true);
+          else globalThis.location.assign(home);
         }}
         testID="viewer-get-app-link"
         aria-label={t('viewer.getApp')}
@@ -438,7 +452,7 @@ function GetApp() {
   );
 }
 
-function Lists({ file, list, fileUrl, onPickList, extra }: { file: ViewerFile; list: ViewerList | null; fileUrl: string; onPickList: (id: string) => void; extra?: ReactNode }) {
+function Lists({ file, list, onPickList, extra, onRegion }: { file: ViewerFile; list: ViewerList | null; onPickList: (id: string) => void; extra?: ReactNode; onRegion?: (r: MapRegion) => void }) {
   const c = useUiColors();
   const { t, locale } = useI18n();
   const insets = useSafeAreaInsets();
@@ -470,6 +484,7 @@ function Lists({ file, list, fileUrl, onPickList, extra }: { file: ViewerFile; l
   return (
     <View style={styles.root}>
       <View style={[styles.header, { borderColor: c.border, backgroundColor: c.surface, paddingLeft: 12 + insets.left, paddingRight: 12 + insets.right }]}>
+        <View style={styles.headerInner} testID="viewer-header">
         <Text style={[styles.title, { color: c.text }]} accessibilityRole="header" maxFontSizeMultiplier={1.8} testID="viewer-list-name">
           {list ? list.name || (list.name === null ? t('viewer.places') : t('viewer.untitled')) : t('viewer.title')}
         </Text>
@@ -478,9 +493,6 @@ function Lists({ file, list, fileUrl, onPickList, extra }: { file: ViewerFile; l
             {meta}
           </Text>
         ) : null}
-        <Text style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={1.6} numberOfLines={1} testID="viewer-source">
-          {t('viewer.from', { host: hostOf(fileUrl) })}
-        </Text>
         {list?.description ? (
           <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2} numberOfLines={4} testID="viewer-description">
             {list.description}
@@ -509,9 +521,11 @@ function Lists({ file, list, fileUrl, onPickList, extra }: { file: ViewerFile; l
             value={mode}
             onChange={setMode}
             testID="viewer-mode"
+            compact
           />
         )}
         {extra}
+        </View>
       </View>
 
       {file.lists.length === 0 ? (
@@ -520,7 +534,7 @@ function Lists({ file, list, fileUrl, onPickList, extra }: { file: ViewerFile; l
         </Centered>
       ) : mode === 'map' ? (
         <View style={styles.root}>
-          <ViewerMap places={places} selectedId={selected} focus={focus} onSelect={setSelected} />
+          <ViewerMap places={places} selectedId={selected} focus={focus} onSelect={setSelected} {...(onRegion && { onRegion })} />
           {place && <PlaceCard place={place} onClose={() => setSelected(null)} />}
         </View>
       ) : (
@@ -558,7 +572,7 @@ function Lists({ file, list, fileUrl, onPickList, extra }: { file: ViewerFile; l
             {t('viewer.skipped', { count: file.skipped })}
           </Text>
         )}
-        <Text style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={1.6} testID="viewer-odbl">
+        <Text style={{ color: c.textMuted, fontSize: 12, width: '100%', maxWidth: HEADER_MAX_WIDTH, alignSelf: 'center' }} maxFontSizeMultiplier={1.6} testID="viewer-odbl">
           <Text accessibilityRole="link" onPress={() => openExternal('https://www.openstreetmap.org/copyright')} style={{ textDecorationLine: 'underline' }}>
             {t('viewer.odbl')}
           </Text>
@@ -588,7 +602,7 @@ function PlaceLine({ place }: { place: ViewerPlace }) {
   );
 }
 
-function ViewerMap({ places, selectedId, focus, onSelect }: { places: readonly ViewerPlace[]; selectedId: string | null; focus: ViewerPlace | null; onSelect: (id: string | null) => void }) {
+function ViewerMap({ places, selectedId, focus, onSelect, onRegion }: { places: readonly ViewerPlace[]; selectedId: string | null; focus: ViewerPlace | null; onSelect: (id: string | null) => void; onRegion?: (r: MapRegion) => void }) {
   const c = useUiColors();
   const dark = useIsDark();
   const baseMap = useBaseMap(dark);
@@ -620,6 +634,7 @@ function ViewerMap({ places, selectedId, focus, onSelect }: { places: readonly V
           onPinPress={(id) => onSelect(id)}
           onShapePress={(id) => onSelect(id)}
           onMapPress={() => onSelect(null)}
+          {...(onRegion && { onRegionChange: onRegion })}
         />
       )}
       <MapAttribution bottom={6} right={6} />
@@ -663,7 +678,7 @@ function PlaceCard({ place, onClose }: { place: ViewerPlace; onClose: () => void
         {place.reviews?.map((r, i) => (
           <View key={i} style={{ gap: 2 }} testID="viewer-card-review">
             <Text style={{ color: c.textMuted, fontSize: 12, fontWeight: '600' }} maxFontSizeMultiplier={2}>
-              {r.name || t('community.member.noName')}
+              {r.guest ? t('viewer.guest.by', { name: r.name }) : r.name || t('community.member.noName')}
             </Text>
             <CommentText text={r.comment} lang={r.lang} style={{ color: c.text, fontSize: 15 }} testID="viewer-card-review-comment" />
           </View>
@@ -691,14 +706,15 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   centered: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 20 },
   column: { width: '100%', maxWidth: 560, gap: 14 },
-  header: { gap: 6, paddingTop: 10, paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth },
+  header: { paddingTop: 10, paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth },
+  headerInner: { gap: 6, width: '100%', maxWidth: HEADER_MAX_WIDTH, alignSelf: 'center' },
   title: { fontSize: 20, fontWeight: '700' },
   pills: { gap: 8, paddingVertical: 2 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   listBody: { gap: 8, paddingTop: 12, paddingBottom: 24 },
   placeRow: { padding: 12, borderRadius: 14, borderWidth: 1, gap: 2 },
   footer: { gap: 6, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth },
-  getApp: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: 10, borderRadius: 12, borderWidth: 1 },
+  getApp: { width: '100%', maxWidth: HEADER_MAX_WIDTH, alignSelf: 'center', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: 10, borderRadius: 12, borderWidth: 1 },
   card: {
     position: 'absolute',
     left: 10,

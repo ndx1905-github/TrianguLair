@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace OCA\TrianguLair\Controller;
 
 use OCA\TrianguLair\AppInfo\Application;
+use OCA\TrianguLair\Service\AccountRequestService;
 use OCA\TrianguLair\Service\HostingException;
 use OCA\TrianguLair\Service\HostingService;
 use OCA\TrianguLair\Service\WebAssets;
@@ -34,7 +35,12 @@ use OCP\IUserSession;
  *   `PUT hosting/guests/{guestId}` (quota), `DELETE hosting/guests/{guestId}` (delete their space);
  * - administrator: `PUT hosting/admin` (allow hosting, default and largest quota);
  * - guest (public, no account): `POST join/info` and `POST join/accept` with the invitation token in
- *   the body (never in the address, so it stays out of logs), rate limited and brute-force protected.
+ *   the body (never in the address, so it stays out of logs), rate limited and brute-force protected;
+ * - account requests (lib/Service/AccountRequestService.php): a visitor without an account asks
+ *   (`GET request/open`, `POST request`, `POST request/status`, `POST request/forget`: public, rate
+ *   limited, same origin only: the page is served by this server); administrators register their
+ *   requests key (`PUT hosting/requests/key`), list (`GET hosting/requests`), answer
+ *   (`POST hosting/requests/{id}/answer`) or refuse (`DELETE hosting/requests/{id}`).
  */
 class HostingController extends Controller {
 	public function __construct(
@@ -43,6 +49,7 @@ class HostingController extends Controller {
 		private HostingService $hosting,
 		private IURLGenerator $urlGenerator,
 		private WebAssets $assets,
+		private AccountRequestService $requests,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -176,5 +183,103 @@ class HostingController extends Controller {
 		$r = new DataResponse(['guest' => $g + $this->guestUrls($g['guestId'])], Http::STATUS_CREATED);
 		$r->addHeader('Cache-Control', 'no-store');
 		return $r;
+	}
+
+	// ---------------------------------------------------------------- account requests
+
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonRateLimit(limit: 60, period: 300)]
+	#[FrontpageRoute(verb: 'GET', url: '/api/v1/request/open')]
+	public function requestOpen(): DataResponse {
+		$r = new DataResponse($this->requests->openInfo());
+		$r->addHeader('Cache-Control', 'no-store');
+		return $r;
+	}
+
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonRateLimit(limit: 5, period: 3600)]
+	#[FrontpageRoute(verb: 'POST', url: '/api/v1/request')]
+	public function requestCreate(string $sealed = ''): DataResponse {
+		try {
+			$r = new DataResponse(['request' => $this->requests->create($sealed)], Http::STATUS_CREATED);
+		} catch (HostingException $e) {
+			return self::error($e);
+		}
+		$r->addHeader('Cache-Control', 'no-store');
+		return $r;
+	}
+
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonRateLimit(limit: 120, period: 3600)]
+	#[BruteForceProtection(action: 'triangulair-request')]
+	#[FrontpageRoute(verb: 'POST', url: '/api/v1/request/status')]
+	public function requestStatus(string $id = '', string $poll = ''): DataResponse {
+		$s = $this->requests->status($id, $poll);
+		if ($s === null) {
+			$r = new DataResponse(['error' => 'notFound'], Http::STATUS_NOT_FOUND);
+			$r->throttle(['action' => 'status']);
+			return $r;
+		}
+		$r = new DataResponse($s);
+		$r->addHeader('Cache-Control', 'no-store');
+		return $r;
+	}
+
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonRateLimit(limit: 30, period: 3600)]
+	#[BruteForceProtection(action: 'triangulair-request')]
+	#[FrontpageRoute(verb: 'POST', url: '/api/v1/request/forget')]
+	public function requestForget(string $id = '', string $poll = ''): DataResponse {
+		if (!$this->requests->forget($id, $poll)) {
+			$r = new DataResponse(['error' => 'notFound'], Http::STATUS_NOT_FOUND);
+			$r->throttle(['action' => 'forget']);
+			return $r;
+		}
+		return new DataResponse([]);
+	}
+
+	/** Administrators only (no #[NoAdminRequired]): the key requests are sealed to (its secret stays in their app). */
+	#[FrontpageRoute(verb: 'PUT', url: '/api/v1/hosting/requests/key')]
+	public function requestsKey(?string $key = null): DataResponse {
+		try {
+			$this->requests->setKey($key);
+		} catch (HostingException $e) {
+			return self::error($e);
+		}
+		return new DataResponse(['key' => $this->requests->key()]);
+	}
+
+	/** Administrators only. */
+	#[FrontpageRoute(verb: 'GET', url: '/api/v1/hosting/requests')]
+	public function requestsList(): DataResponse {
+		$r = new DataResponse(['key' => $this->requests->key(), 'requests' => $this->requests->list()]);
+		$r->addHeader('Cache-Control', 'no-store');
+		return $r;
+	}
+
+	/** Administrators only: the invitation (made with `POST hosting/invites`) sealed to the visitor. */
+	#[FrontpageRoute(verb: 'POST', url: '/api/v1/hosting/requests/{id}/answer')]
+	public function requestAnswer(string $id, string $answer = ''): DataResponse {
+		try {
+			$this->requests->answer($id, $answer);
+		} catch (HostingException $e) {
+			return self::error($e);
+		}
+		return new DataResponse([]);
+	}
+
+	/** Administrators only. */
+	#[FrontpageRoute(verb: 'DELETE', url: '/api/v1/hosting/requests/{id}')]
+	public function requestRefuse(string $id): DataResponse {
+		try {
+			$this->requests->refuse($id);
+		} catch (HostingException $e) {
+			return self::error($e);
+		}
+		return new DataResponse([]);
 	}
 }

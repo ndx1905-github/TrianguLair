@@ -40,6 +40,14 @@
  * creator's feed (holders of the current key, and contributors through their own key) can read
  * feeds still sealed to an older key.
  *
+ * **Suggestions without an account** (minor 1, 0.9.0-beta.50; module guest.ts): the creator and
+ * each moderator may publish `member.guest` = {"inbox":"x25519:…","drop":{…},"done":["<sid>",…]}:
+ * the public key a visitor seals a suggestion to, the drop where it is uploaded (a Nextcloud
+ * upload-only share or an S3 POST policy of `inbox/<id>/` on their own storage), and the
+ * suggestions they already processed (accepted or refused). The creator's `admin.guests: false`
+ * turns the feature off for the whole map. An `add` or `review` accepted from such a suggestion
+ * carries `g`: the visitor's pseudonym (self-declared); it is published by the moderator's feed.
+ *
  * Readers refuse a body that breaks any rule below (strict, like places payloads), unless it
  * declares a higher `minor` than theirs, in which case unknown fields are ignored.
  */
@@ -48,9 +56,15 @@ import { parseKey } from '@triangulair/crypto';
 import { PayloadError } from '../errors.ts';
 import { COLOR_RE, ICON_RE, MAX_FUTURE_MS } from '../features.ts';
 import { parseJsonBody, utf8 } from '../payload.ts';
+import { ListLinkError } from '../lists.ts';
+import { checkDrop, type DropTarget } from '../personal-links.ts';
 
 export const COMMUNITY_VERSION = 1;
-export const COMMUNITY_MINOR = 0;
+/** 1 (0.9.0-beta.50): `member.guest`, `admin.guests` and the `g` of accepted suggestions without an account. */
+export const COMMUNITY_MINOR = 1;
+/** Processed suggestions without an account kept in a feed (the newest). */
+export const MAX_GUEST_DONE = 200;
+const SID_RE = /^[A-Za-z0-9_-]{16,32}$/;
 /** Operations in one feed (a contributor who needs more starts losing their oldest reviews: see the README). */
 export const MAX_FEED_OPS = 5000;
 export const MAX_ADMIN_ENTRIES = 2000;
@@ -73,12 +87,12 @@ interface OpBase {
   p: string;
 }
 export type CommunityOp =
-  | (OpBase & { t: 'add'; name: string; geom: PlaceGeometry; cat?: string; osm?: string; kind?: 'zone' })
+  | (OpBase & { t: 'add'; name: string; geom: PlaceGeometry; cat?: string; osm?: string; kind?: 'zone'; g?: string })
   | (OpBase & { t: 'set'; f: 'name'; v: string })
   | (OpBase & { t: 'set'; f: 'geom'; v: PlaceGeometry })
   | (OpBase & { t: 'set'; f: 'cat' | 'osm'; v: string | null })
   | (OpBase & { t: 'tag'; tag: CommunityTag; on: boolean })
-  | (OpBase & { t: 'review'; comment?: string; lang?: string });
+  | (OpBase & { t: 'review'; comment?: string; lang?: string; g?: string });
 
 export interface MemberRef {
   key: string;
@@ -105,12 +119,21 @@ export interface AdminDoc {
   members: MemberRef[];
   excluded: Exclusion[];
   reverts: RevertRule[];
+  /** Creator only: false turns suggestions without an account off for the map (absent: on). */
+  guests?: false;
+}
+
+/** Where a visitor without an account sends a suggestion to this member (creator or moderator). */
+export interface GuestInbox {
+  inbox: string;
+  drop?: DropTarget;
+  done?: string[];
 }
 
 export interface CommunityFeed {
   map: string;
   creator: string;
-  member: { name?: string; box?: string };
+  member: { name?: string; box?: string; guest?: GuestInbox };
   ops: CommunityOp[];
   admin?: AdminDoc;
 }
@@ -119,11 +142,15 @@ export interface CommunityFeed {
 
 /** The body of a feed, in its written form (fixed key order; what readers check). */
 export function feedBody(f: CommunityFeed): Uint8Array {
-  const member: Record<string, string> = {};
+  const member: Record<string, unknown> = {};
   if (f.member.name !== undefined) member.name = cleanLine(f.member.name, MAX_PSEUDONYM_CHARS);
   if (f.member.box !== undefined) member.box = f.member.box;
+  if (f.member.guest) {
+    const g = f.member.guest;
+    member.guest = { inbox: g.inbox, ...(g.drop && { drop: g.drop }), ...(g.done?.length && { done: g.done.slice(-MAX_GUEST_DONE) }) };
+  }
   const doc: Record<string, unknown> = {
-    triangulair: { kind: 'community', version: COMMUNITY_VERSION },
+    triangulair: { kind: 'community', version: COMMUNITY_VERSION, minor: COMMUNITY_MINOR },
     map: f.map,
     creator: f.creator,
     member,
@@ -137,7 +164,7 @@ function opOut(o: CommunityOp): Record<string, unknown> {
   const base = { id: o.id, at: o.at, t: o.t, p: o.p };
   switch (o.t) {
     case 'add':
-      return { ...base, name: cleanLine(o.name, 500), geom: o.geom, ...(o.cat && { cat: cleanLine(o.cat, 200) }), ...(o.osm && { osm: o.osm }), ...(o.kind === 'zone' && { kind: 'zone' }) };
+      return { ...base, name: cleanLine(o.name, 500), geom: o.geom, ...(o.cat && { cat: cleanLine(o.cat, 200) }), ...(o.osm && { osm: o.osm }), ...(o.kind === 'zone' && { kind: 'zone' }), ...(o.g && { g: cleanLine(o.g, MAX_PSEUDONYM_CHARS) }) };
     case 'set':
       return { ...base, f: o.f, v: typeof o.v === 'string' ? cleanLine(o.v, o.f === 'name' ? 500 : 200) : o.v };
     case 'tag':
@@ -147,6 +174,7 @@ function opOut(o: CommunityOp): Record<string, unknown> {
         ...base,
         ...(o.comment && { comment: cleanText(o.comment, MAX_COMMUNITY_COMMENT_CHARS) }),
         ...(o.comment && o.lang && { lang: o.lang }),
+        ...(o.g && { g: cleanLine(o.g, MAX_PSEUDONYM_CHARS) }),
       };
   }
 }
@@ -169,6 +197,7 @@ function adminOut(a: AdminDoc): Record<string, unknown> {
     members: a.members.map(ref),
     excluded: a.excluded.map((x) => ({ key: x.key, at: x.at, ...(x.lifted && { lifted: x.lifted }) })),
     reverts: a.reverts.map((r) => ({ id: r.id, key: r.key, ...(r.since && { since: r.since }), at: r.at, ...(r.lifted && { lifted: r.lifted }) })),
+    ...(a.guests === false && { guests: false }),
   };
 }
 
@@ -278,7 +307,7 @@ function parseOp(v: unknown, lenient: boolean): CommunityOp {
   const base = { id: v.id, at: date(v.at, 'at'), p: placeId(v.p) };
   switch (v.t) {
     case 'add': {
-      keys(v, ['id', 'at', 't', 'p', 'name', 'geom', 'cat', 'osm', 'kind'], lenient, 'add.');
+      keys(v, ['id', 'at', 't', 'p', 'name', 'geom', 'cat', 'osm', 'kind', 'g'], lenient, 'add.');
       const name = str(v.name, 500, 'name');
       if (!name.trim()) fail('empty name');
       const o: CommunityOp = { ...base, t: 'add', name, geom: checkGeometry(v.geom) };
@@ -288,6 +317,7 @@ function parseOp(v: unknown, lenient: boolean): CommunityOp {
         if (v.kind !== 'zone') fail('bad kind');
         o.kind = 'zone';
       }
+      if (v.g !== undefined) o.g = guestName(v.g);
       return o;
     }
     case 'set': {
@@ -308,7 +338,7 @@ function parseOp(v: unknown, lenient: boolean): CommunityOp {
       return { ...base, t: 'tag', tag: tagOf(v.tag, lenient), on: v.on };
     }
     case 'review': {
-      keys(v, ['id', 'at', 't', 'p', 'comment', 'lang', 'rating'], lenient, 'review.');
+      keys(v, ['id', 'at', 't', 'p', 'comment', 'lang', 'rating', 'g'], lenient, 'review.');
       const o: CommunityOp = { ...base, t: 'review' };
       if (v.comment !== undefined) {
         o.comment = str(v.comment, MAX_COMMUNITY_COMMENT_CHARS, 'comment', true);
@@ -318,6 +348,7 @@ function parseOp(v: unknown, lenient: boolean): CommunityOp {
         if (typeof v.lang !== 'string' || normalizeLangTag(v.lang) !== v.lang || o.comment === undefined) fail('bad lang');
         o.lang = v.lang;
       }
+      if (v.g !== undefined) o.g = guestName(v.g);
       // `rating` (earlier versions): tolerated, ignored.
       return o;
     }
@@ -328,6 +359,37 @@ function parseOp(v: unknown, lenient: boolean): CommunityOp {
 }
 
 class UnknownOp extends Error {}
+
+function guestName(v: unknown): string {
+  const s = str(v, MAX_PSEUDONYM_CHARS, 'g');
+  if (!s.trim()) fail('empty g');
+  return s;
+}
+
+function guestOf(v: unknown, lenient: boolean): GuestInbox {
+  if (!isObj(v)) fail('bad guest');
+  keys(v, ['inbox', 'drop', 'done'], lenient, 'guest.');
+  if (typeof v.inbox !== 'string') fail('bad guest inbox');
+  try {
+    parseKey('x25519', v.inbox, 'guest inbox');
+  } catch {
+    fail('bad guest inbox');
+  }
+  const g: GuestInbox = { inbox: v.inbox };
+  if (v.drop !== undefined) {
+    try {
+      g.drop = checkDrop(v.drop);
+    } catch (e) {
+      if (e instanceof ListLinkError) fail('bad guest drop');
+      throw e;
+    }
+  }
+  if (v.done !== undefined) {
+    if (!Array.isArray(v.done) || v.done.length > MAX_GUEST_DONE || !v.done.every((x) => typeof x === 'string' && SID_RE.test(x))) fail('bad guest done');
+    g.done = v.done as string[];
+  }
+  return g;
+}
 
 function refs(v: unknown, what: string, lenient: boolean): MemberRef[] {
   if (!Array.isArray(v) || v.length > MAX_ADMIN_ENTRIES) fail(`${what} must be an array (bounded)`);
@@ -340,7 +402,7 @@ function refs(v: unknown, what: string, lenient: boolean): MemberRef[] {
 
 function parseAdmin(v: unknown, lenient: boolean): AdminDoc {
   if (!isObj(v)) fail('bad admin');
-  keys(v, ['name', 'keys', 'moderators', 'members', 'excluded', 'reverts'], lenient, 'admin.');
+  keys(v, ['name', 'keys', 'moderators', 'members', 'excluded', 'reverts', 'guests'], lenient, 'admin.');
   const a: AdminDoc = { members: refs(v.members, 'members', lenient), excluded: [], reverts: [] };
   if (v.name !== undefined) a.name = str(v.name, MAX_MAP_NAME_CHARS, 'name');
   if (v.keys !== undefined) {
@@ -351,6 +413,10 @@ function parseAdmin(v: unknown, lenient: boolean): AdminDoc {
     });
   }
   if (v.moderators !== undefined) a.moderators = refs(v.moderators, 'moderators', lenient);
+  if (v.guests !== undefined) {
+    if (v.guests !== false) fail('bad guests');
+    a.guests = false;
+  }
   if (!Array.isArray(v.excluded) || v.excluded.length > MAX_ADMIN_ENTRIES) fail('bad excluded');
   a.excluded = v.excluded.map((x) => {
     if (!isObj(x)) fail('bad exclusion');
@@ -388,7 +454,7 @@ export function parseFeed(body: Uint8Array): CommunityFeed {
   if (typeof doc.map !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(doc.map)) fail('bad map');
   const creator = keyOf(doc.creator, 'creator');
   if (!isObj(doc.member)) fail('bad member');
-  keys(doc.member, ['name', 'box'], lenient, 'member.');
+  keys(doc.member, ['name', 'box', 'guest'], lenient, 'member.');
   const member: CommunityFeed['member'] = {};
   if (doc.member.name !== undefined) member.name = str(doc.member.name, MAX_PSEUDONYM_CHARS, 'pseudonym');
   if (doc.member.box !== undefined) {
@@ -400,6 +466,7 @@ export function parseFeed(body: Uint8Array): CommunityFeed {
     }
     member.box = doc.member.box;
   }
+  if (doc.member.guest !== undefined) member.guest = guestOf(doc.member.guest, lenient);
   if (!Array.isArray(doc.ops) || doc.ops.length > MAX_FEED_OPS) fail('ops must be an array (bounded)');
   const ops: CommunityOp[] = [];
   const seen = new Set<string>();
