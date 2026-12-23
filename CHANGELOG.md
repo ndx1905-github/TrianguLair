@@ -7,6 +7,9 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **See a tag's places** (French « Lieux du tag »): in tag management, the "N places" of a tag's row opens the list of its places, sorted by name, with the places of its sub-tags labelled by sub-tag, their address or town when known, and a search field past 20 places (virtualized, for tags with hundreds of places). When OSM categories are linked to the tag, the places whose OpenStreetMap category is one of them are marked "OSM category". A tap on a place opens its card on the map; "Show on the map" (« Afficher sur la carte ») filters the map on the tag.
+- **New tag icon "Activity"**: a person with raised arms (Material Design Icons `mdiHumanHandsup`), in the "Nature & sport" group before the ball; suggested for tags named like activité, activity, loisirs or leisure.
+
 ## [0.9.0-beta.53] - 2026-12-23
 
 Zooming with one finger (or double-tap) inside a zone no longer opens it; links in comments are clickable.

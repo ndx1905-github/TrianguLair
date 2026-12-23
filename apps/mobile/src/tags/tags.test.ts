@@ -109,6 +109,8 @@ describe('suggested color and icon', () => {
     expect(suggestIcon({ name: 'Coins secrets', osmCategories: ['shop=laundry'] })).toBe('laundry');
     expect(suggestIcon({ name: 'Détente', osmCategories: ['leisure=spa'] })).toBe('lotus');
     expect(suggestIcon({ name: 'Coins secrets' })).toBeNull();
+    for (const name of ['Activités', 'Activity', 'Activities', 'Loisirs', 'Leisure']) expect(suggestIcon({ name })).toBe('activity');
+    expect(suggestIcon({ name: 'Activités sportives' })).toBe('sport');
   });
 });
 
@@ -150,7 +152,7 @@ describe('"Suggest colors": the preview', () => {
 
 describe('icon set', () => {
   it('offers the new icons in the picker, each once', () => {
-    for (const i of ['lotus', 'laundry', 'steak', 'cake', 'mountain', 'pharmacy', 'airplane', 'friends'] as const) expect(ALL_TAG_ICONS).toContain(i);
+    for (const i of ['activity', 'lotus', 'laundry', 'steak', 'cake', 'mountain', 'pharmacy', 'airplane', 'friends'] as const) expect(ALL_TAG_ICONS).toContain(i);
     expect(new Set(ALL_TAG_ICONS).size).toBe(ALL_TAG_ICONS.length);
     expect(ICON_GROUPS.find((g) => g.id === 'wellness')?.icons[0]).toBe('lotus');
     expect(ICON_GROUPS.find((g) => g.id === 'services')?.icons[0]).toBe('laundry');
