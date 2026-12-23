@@ -11,7 +11,7 @@ export const ICON_GROUPS: { id: string; icons: IconName[] }[] = [
   { id: 'drink', icons: ['cafe', 'tea', 'mug', 'bar', 'beer', 'wine', 'bottleWine'] },
   { id: 'out', icons: ['music', 'microphone', 'dance', 'theatre', 'cinema', 'ticket', 'ferrisWheel'] },
   { id: 'culture', icons: ['museum', 'palette', 'book', 'monument', 'castle', 'church', 'mosque', 'synagogue', 'templeBuddhist', 'lighthouse'] },
-  { id: 'nature', icons: ['park', 'pine', 'flower', 'leaf', 'mountain', 'view', 'beach', 'island', 'hiking', 'tent', 'swim', 'kayak', 'bike', 'ski', 'sport', 'dumbbell'] },
+  { id: 'nature', icons: ['park', 'pine', 'flower', 'leaf', 'mountain', 'view', 'beach', 'island', 'hiking', 'tent', 'swim', 'kayak', 'bike', 'ski', 'activity', 'sport', 'dumbbell'] },
   { id: 'wellness', icons: ['lotus', 'scissors', 'lipstick', 'pharmacy', 'hospital'] },
   { id: 'shopping', icons: ['shop', 'storefront', 'cart', 'tshirt', 'gift', 'sofa'] },
   { id: 'services', icons: ['laundry', 'wrench', 'cash', 'gasStation', 'paw', 'kids', 'school', 'briefcase'] },
