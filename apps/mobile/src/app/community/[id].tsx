@@ -267,8 +267,14 @@ function CommunityMapScreen() {
             places.map((pl) => {
               const comments = pl.reviews.filter((r) => r.comment);
               const open = openPlace === pl.p;
+              // Added while nobody admitted me yet: only my app shows it (dashed, like the public page's suggestions).
+              const waiting = role === 'pending' && pl.created.by === me;
               return (
-                <View key={pl.p} style={{ paddingVertical: 6, gap: 4 }} testID="community-map-place">
+                <View
+                  key={pl.p}
+                  style={[{ paddingVertical: 6, gap: 4 }, waiting && { borderWidth: 1.5, borderStyle: 'dashed', borderColor: c.textMuted, borderRadius: 10, paddingHorizontal: 8 }]}
+                  testID="community-map-place"
+                >
                   <Pressable accessibilityRole="button" onPress={() => setOpenPlace(open ? null : pl.p)} testID={`community-map-place-${pl.p}`}>
                     <Text style={{ color: c.text, fontSize: 15, fontWeight: '600' }} maxFontSizeMultiplier={2}>
                       {pl.kind === 'zone' ? `◱ ${pl.name}` : pl.name}
@@ -276,6 +282,11 @@ function CommunityMapScreen() {
                     <Text style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={2}>
                       {t('community.screen.comments', { count: comments.length })}
                     </Text>
+                    {waiting && (
+                      <Text style={{ color: c.textMuted, fontSize: 12, fontStyle: 'italic' }} maxFontSizeMultiplier={2} testID="community-map-place-pending">
+                        {t('community.screen.pending')}
+                      </Text>
+                    )}
                   </Pressable>
                   {open && (
                     <View style={{ gap: 6, paddingLeft: 8 }}>

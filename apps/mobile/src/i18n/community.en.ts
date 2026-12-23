@@ -82,6 +82,7 @@ export const communityEn: Messages = {
   'community.screen.places': { one: '{count} place', other: '{count} places' },
   'community.screen.placesNone': 'No place on this map yet.',
   'community.screen.comments': { one: '{count} comment', other: '{count} comments' },
+  'community.screen.pending': 'Awaiting moderation: only you see it until the creator or a moderator adds you',
   'community.screen.placeOnMap': 'See on the map',
   'community.screen.kitTitle': 'First, save your recovery kit',
   'community.screen.kitLead': 'Mandatory before contributing: without your kit, your contributions will be lost if you change devices.',

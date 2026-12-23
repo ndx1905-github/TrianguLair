@@ -7,6 +7,11 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Community maps' public page, contributing inline like the app's map** (French « Ajouter un lieu ici », « Ajouter un commentaire »): the page is the map only (no "Map / List" toggle, no list), and the "Suggest a place", "Add a comment" and "Contribute" buttons are gone. A long press (or a right click) on an empty spot, or a tap on a named place of the base map, opens "Add a place here" at that spot; a place's card has "Add a comment". Both ask for the pseudonym (required, remembered in this browser). "Recent changes" is a discreet link, and "Contribute with the app" (install, identity, recovery kit) is in the footer's "Get TrianguLair".
+- **Suggestions waiting, seen by their sender only**: a place this browser suggested shows as a lighter pin with a dashed outline, its card "Awaiting approval" with "Edit" and "Withdraw"; a comment waits in its place's card with the same label. Nothing of it reaches another browser. Once a moderator processed it, the page finds it in the published map: accepted, it shows like any community content (the dashed state goes); refused, the page says "Not accepted by the moderators" once, then forgets it.
+- **Community maps in the app: contributions awaiting moderation**: until the creator or a moderator adds me, the places I add to a map (which only my app shows) have the same dashed pin on the main map, and a dashed row "Awaiting moderation" on the map's screen.
+- **Fixed: a stray letter above comments on a community map's public page**: the line above each comment is its author's community pseudonym, and a one-letter pseudonym (an initial such as "N", the profile's first name or what was typed when the map was made) showed as a bare "N". Public pages now show a visitor's pseudonym as "Zoé (no account)" and a contributor's pseudonym only when it is a name: no initial, no "Not read yet" placeholder, and no author line otherwise.
+
 ## [0.9.0-beta.50] - 2026-12-23
 
 Suggestions without an account on community maps, account requests on hosting instances, centred public page layout, no storage host on public pages, phone-app wording removed.

@@ -20,7 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Map from '../components/map/Map';
 import { useBaseMap } from '../components/map/useBaseMap';
-import type { CameraTarget, MapRegion } from '../components/map/types';
+import type { CameraTarget } from '../components/map/types';
 import { MapAttribution } from '../components/MapAttribution';
 import { Banner, Button, Pill, Segmented } from '../components/ui';
 import { INITIAL_CENTER, INITIAL_ZOOM, PUBLIC_LISTS_GUIDE_URL } from '../config';
@@ -40,10 +40,14 @@ import { CommentText } from '../translation/CommentText';
 import { isPersonalFragment } from '@triangulair/sync';
 import { loadPersonal, type PersonalLoad } from '../viewer/personal';
 import { SuggestPanel } from '../viewer/SuggestPanel';
-import { GuestPanel } from '../viewer/GuestPanel';
+import { AddHereSheet, CardGuestSection, PendingPlaceCard, RefusedNotice, useGuest, type GuestTarget } from '../viewer/GuestPanel';
+import type { KeptSuggestion } from '../viewer/guest';
+import type { Suggestion } from '@triangulair/sync';
+import type { LatLon, MapPin } from '../components/map/types';
+import type { BasePoi } from '../places/basePoi';
 import { AccountChoice, PendingRequest, useAccountRequests } from '../viewer/AccountRequest';
 import { keptRequest } from '../hosted/requests';
-import { communityOfPageFragment, isCommunityPageFragment, loadCommunity, type CommunityLoad } from '../viewer/community';
+import { communityOfPageFragment, isCommunityPageFragment, loadCommunity, publicAuthor, type CommunityLoad } from '../viewer/community';
 import { CONTRIBUTE_FLAG } from '../community/contributeFlag';
 import { currentInstallWay } from '../nextcloud/install';
 
@@ -143,20 +147,19 @@ export default function ViewerRoute() {
 }
 
 /**
- * `/v#c.<map link>`: a community map, read-only, for anyone without the app (viewer/community.ts):
- * its places with the contributors' comments, its recent changes, and "Contribute", which explains
- * the three steps (install, identity, recovery kit) before opening the app with the map's link.
+ * `/v#c.<map link>`: a community map, for anyone without the app (viewer/community.ts): its places
+ * on the map only (no list), with the contributors' comments, and a discreet "Recent changes". Like
+ * the app's map, suggestions without an account are inline (viewer/GuestPanel.tsx): a long press on
+ * an empty spot (or a tap on a named place of the base map) opens "Add a place here", a place's card
+ * has "Add a comment"; what this browser sent shows to this visitor only, dashed, until processed.
+ * Contributing with the app (install, identity, recovery kit) is in the footer's "Get TrianguLair".
  */
 function CommunityViewer({ fragment }: { fragment: string }) {
   const c = useUiColors();
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<CommunityLoad | null>(null);
-  const [panel, setPanel] = useState<'none' | 'recent' | 'contribute'>('none');
-  // Suggestions without an account (viewer/guest.ts): a place goes at the centre of the map as shown.
-  const [guest, setGuest] = useState<'place' | 'comment' | null>(null);
-  const [center, setCenter] = useState<{ lat: number; lon: number } | null>(null);
   useEffect(() => {
     let cancelled = false;
     setLoad(null);
@@ -169,21 +172,6 @@ function CommunityViewer({ fragment }: { fragment: string }) {
   }, [fragment, attempt]);
   const list = load?.kind === 'ok' ? (load.file.lists[0] ?? null) : null;
   useWebHead(list?.name ? `${list.name} · TrianguLair` : `${t('viewer.community.title')} · TrianguLair`);
-  const contribute = () => {
-    try {
-      globalThis.sessionStorage?.setItem(CONTRIBUTE_FLAG, '1');
-    } catch {
-      // no session storage: the app opens the map's preview after the first launch anyway
-    }
-    globalThis.location.assign(`${linkOrigin()}/c#${fragment}`);
-  };
-  const date = (iso: string) => {
-    try {
-      return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).format(new Date(iso));
-    } catch {
-      return iso.slice(0, 10);
-    }
-  };
   return (
     <View style={[styles.root, { backgroundColor: c.background, paddingTop: insets.top }]} testID="viewer" data-community="1">
       {!load ? (
@@ -205,63 +193,110 @@ function CommunityViewer({ fragment }: { fragment: string }) {
           <GetApp />
         </Centered>
       ) : (
-        <View style={styles.root}>
-        <Lists
-          file={load.file}
-          list={list}
-          onPickList={() => undefined}
-          onRegion={(r) => setCenter(r.center)}
-          extra={
-            <View style={{ gap: 8 }}>
-              <View style={styles.row}>
-                {load.guests.on && load.guests.inboxes.length > 0 && (
-                  <>
-                    <Button label={t('viewer.guest.propose')} onPress={() => setGuest('place')} testID="viewer-guest-place" />
-                    <Button kind="secondary" label={t('viewer.guest.comment')} onPress={() => setGuest('comment')} testID="viewer-guest-comment" />
-                  </>
-                )}
-                <Button kind={load.guests.on && load.guests.inboxes.length > 0 ? 'secondary' : 'primary'} label={t('viewer.community.contribute')} onPress={() => setPanel(panel === 'contribute' ? 'none' : 'contribute')} testID="viewer-community-contribute" />
-                <Button kind="secondary" label={t('viewer.community.recent')} onPress={() => setPanel(panel === 'recent' ? 'none' : 'recent')} testID="viewer-community-recent" />
-              </View>
-              {panel === 'recent' && (
-                <ScrollView style={{ maxHeight: 220 }} testID="viewer-community-recent-list">
-                  {load.recent.length === 0 ? (
-                    <Text style={{ color: c.textMuted, fontSize: 13 }}>{t('community.screen.recentNone')}</Text>
-                  ) : (
-                    load.recent.map((e, i) => (
-                      <Text key={i} style={{ color: c.text, fontSize: 13, paddingVertical: 2 }} maxFontSizeMultiplier={2}>
-                        {`${date(e.at)} · ${e.place} · ${t(`community.history.${e.action}`, { name: e.guest ? t('viewer.guest.by', { name: e.name }) : e.name || t('community.member.noName'), detail: e.detail ?? '' })}`}
-                      </Text>
-                    ))
-                  )}
-                </ScrollView>
-              )}
-              {panel === 'contribute' && (
-                <View style={[styles.contribute, { borderColor: c.border, backgroundColor: c.surfaceAlt }]} testID="viewer-community-steps">
-                  <Text style={{ color: c.text, fontSize: 15, fontWeight: '700' }} maxFontSizeMultiplier={2}>
-                    {t('viewer.community.stepsTitle')}
-                  </Text>
-                  <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2} testID="viewer-community-step-install">
-                    {`1. ${t('viewer.community.stepInstall')} ${t(`viewer.community.install.${WEB ? currentInstallWay() : 'installed'}`)}`}
-                  </Text>
-                  <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2}>
-                    {`2. ${t('viewer.community.stepIdentity')}`}
-                  </Text>
-                  <Text style={{ color: c.text, fontSize: 14, fontWeight: '600' }} maxFontSizeMultiplier={2} testID="viewer-community-step-kit">
-                    {`3. ${t('viewer.community.stepKit')}`}
-                  </Text>
-                  <Button label={t('viewer.community.start')} onPress={contribute} testID="viewer-community-start" />
-                </View>
-              )}
-            </View>
-          }
-        />
-        {guest && <GuestPanel target={{ mapId: load.id, uuid: load.uuid, guests: load.guests, places: load.places }} kind={guest} center={center} onClose={() => setGuest(null)} />}
-        </View>
+        <CommunityMap load={load} fragment={fragment} list={list} />
       )}
     </View>
   );
 }
+
+const GUEST_PIN = 'guest:';
+
+function CommunityMap({ load, fragment, list }: { load: Extract<CommunityLoad, { kind: 'ok' }>; fragment: string; list: ViewerList | null }) {
+  const c = useUiColors();
+  const { t, locale } = useI18n();
+  const target = useMemo<GuestTarget>(() => ({ mapId: load.id, uuid: load.uuid, guests: load.guests, published: load.published }), [load]);
+  const guest = useGuest(target);
+  const [recentOpen, setRecentOpen] = useState(false);
+  // "Add a place here": a new one at a spot, or one of this browser's to change.
+  const [adding, setAdding] = useState<{ at: { lat: number; lon: number; name?: string }; editing?: KeptSuggestion } | null>(null);
+  const [sent, setSent] = useState(false);
+  const pendingPlaces = useMemo(() => guest.kept.filter((k) => k.s.kind === 'place' && k.s.lat !== undefined && k.s.lon !== undefined), [guest.kept]);
+  const extraPins = useMemo(
+    () =>
+      viewerPins(
+        pendingPlaces.map((k) => {
+          const s = k.s as Extract<Suggestion, { kind: 'place' }>;
+          return { id: `${GUEST_PIN}${k.sid}`, name: s.name, kind: 'place' as const, geometry: { type: 'Point' as const, coordinates: [s.lon!, s.lat!] }, lat: s.lat!, lon: s.lon!, tags: [] };
+        }),
+      ).map((pin) => ({ ...pin, pending: true, kind: 'guest-pending' })),
+    [pendingPlaces],
+  );
+  const contribute = () => {
+    try {
+      globalThis.sessionStorage?.setItem(CONTRIBUTE_FLAG, '1');
+    } catch {
+      // no session storage: the app opens the map's preview after the first launch anyway
+    }
+    globalThis.location.assign(`${linkOrigin()}/c#${fragment}`);
+  };
+  const date = (iso: string) => {
+    try {
+      return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).format(new Date(iso));
+    } catch {
+      return iso.slice(0, 10);
+    }
+  };
+  const press = guest.on
+    ? (at: { lat: number; lon: number; name?: string }) => {
+        setSent(false);
+        setAdding({ at });
+      }
+    : undefined;
+  return (
+    <View style={styles.root}>
+      <Lists
+        file={load.file}
+        list={list}
+        onPickList={() => undefined}
+        mapOnly
+        extraPins={extraPins}
+        {...(press && { onMapLongPress: press })}
+        onSelectionChange={() => setAdding(null)}
+        renderExtraCard={(id, close) => {
+          const k = pendingPlaces.find((x) => `${GUEST_PIN}${x.sid}` === id);
+          if (!k) return null;
+          return <PendingPlaceCard guest={guest} k={k} onClose={close} onEdit={() => { close(); setAdding({ at: { lat: (k.s as { lat: number }).lat, lon: (k.s as { lon: number }).lon }, editing: k }); }} />;
+        }}
+        // A place's id on this page is the map's place id (publicFile.ts drops the list's prefix).
+        cardExtra={(place) => <CardGuestSection guest={guest} place={{ p: place.id, name: place.name }} />}
+        overlay={adding ? <AddHereSheet key={`${adding.at.lat},${adding.at.lon},${adding.editing?.sid ?? ''}`} guest={guest} at={adding.at} editing={adding.editing ?? null} onClose={(ok) => { setAdding(null); setSent(ok); }} /> : null}
+        onContribute={contribute}
+        extra={
+          <View style={{ gap: 6 }}>
+            <View style={[styles.row, { alignItems: 'center' }]}>
+              <Pressable accessibilityRole="button" aria-expanded={recentOpen} onPress={() => setRecentOpen((o) => !o)} testID="viewer-community-recent">
+                <Text style={{ color: c.accent, fontSize: 13, textDecorationLine: 'underline' }} maxFontSizeMultiplier={2}>
+                  {t('viewer.community.recent')}
+                </Text>
+              </Pressable>
+              {guest.on && (
+                <Text style={{ color: c.textMuted, fontSize: 13, flexShrink: 1 }} maxFontSizeMultiplier={2} testID="viewer-guest-hint">
+                  {t('viewer.guest.hint')}
+                </Text>
+              )}
+            </View>
+            {recentOpen && (
+              <ScrollView style={{ maxHeight: 220 }} testID="viewer-community-recent-list">
+                {load.recent.length === 0 ? (
+                  <Text style={{ color: c.textMuted, fontSize: 13 }}>{t('community.screen.recentNone')}</Text>
+                ) : (
+                  load.recent.map((e, i) => (
+                    <Text key={i} style={{ color: c.text, fontSize: 13, paddingVertical: 2 }} maxFontSizeMultiplier={2}>
+                      {`${date(e.at)} · ${e.place} · ${t(`community.history.${e.action}`, { name: publicAuthor(e, t) ?? t('viewer.community.someone'), detail: e.detail ?? '' })}`}
+                    </Text>
+                  ))
+                )}
+              </ScrollView>
+            )}
+            {sent && <Banner testID="guest-sent">{t('viewer.guest.sentPending')}</Banner>}
+            <RefusedNotice guest={guest} />
+          </View>
+        }
+      />
+    </View>
+  );
+}
+
 
 function PersonalViewer({ fragment }: { fragment: string }) {
   const c = useUiColors();
@@ -420,11 +455,12 @@ function Problem({ load, onRetry }: { load: Exclude<ViewerLoad, { kind: 'ok' }>;
  * page served by a Nextcloud that takes account requests, two choices instead (viewer/AccountRequest.tsx);
  * a request sent from this browser shows its state here until it is answered.
  */
-function GetApp() {
+function GetApp({ onContribute }: { onContribute?: () => void } = {}) {
   const c = useUiColors();
   const { t } = useI18n();
   const { api, key } = useAccountRequests();
   const [choosing, setChoosing] = useState(false);
+  const [steps, setSteps] = useState(false);
   const [kept, setKept] = useState(() => (api ? keptRequest() : null));
   if (!WEB) return null;
   const home = `${linkOrigin()}/`;
@@ -448,16 +484,70 @@ function GetApp() {
           {t('viewer.getApp')}
         </Text>
       </Pressable>
+      {onContribute && (
+        // A community map: contributing with the app (install, identity, recovery kit), discreetly.
+        <Pressable accessibilityRole="button" aria-expanded={steps} onPress={() => setSteps((x) => !x)} testID="viewer-community-contribute">
+          <Text style={{ color: c.accent, fontSize: 13, textDecorationLine: 'underline' }} maxFontSizeMultiplier={2}>
+            {t('viewer.community.contributeApp')}
+          </Text>
+        </Pressable>
+      )}
+      {onContribute && steps && (
+        <View style={[styles.contribute, { borderColor: c.border, backgroundColor: c.surfaceAlt, width: '100%' }]} testID="viewer-community-steps">
+          <Text style={{ color: c.text, fontSize: 15, fontWeight: '700' }} maxFontSizeMultiplier={2}>
+            {t('viewer.community.stepsTitle')}
+          </Text>
+          <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2} testID="viewer-community-step-install">
+            {`1. ${t('viewer.community.stepInstall')} ${t(`viewer.community.install.${WEB ? currentInstallWay() : 'installed'}`)}`}
+          </Text>
+          <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2}>
+            {`2. ${t('viewer.community.stepIdentity')}`}
+          </Text>
+          <Text style={{ color: c.text, fontSize: 14, fontWeight: '600' }} maxFontSizeMultiplier={2} testID="viewer-community-step-kit">
+            {`3. ${t('viewer.community.stepKit')}`}
+          </Text>
+          <View style={styles.row}>
+            <Button label={t('viewer.community.start')} onPress={onContribute} testID="viewer-community-start" />
+          </View>
+        </View>
+      )}
     </View>
   );
 }
 
-function Lists({ file, list, onPickList, extra, onRegion }: { file: ViewerFile; list: ViewerList | null; onPickList: (id: string) => void; extra?: ReactNode; onRegion?: (r: MapRegion) => void }) {
+interface ListsProps {
+  file: ViewerFile;
+  list: ViewerList | null;
+  onPickList: (id: string) => void;
+  extra?: ReactNode;
+  /** The map only, no Map / List toggle (a community map's page). */
+  mapOnly?: boolean;
+  /** More pins (a community map's suggestions waiting, seen by their sender only). */
+  extraPins?: readonly MapPin[];
+  /** The card of an extra pin when it is tapped. */
+  renderExtraCard?: (id: string, close: () => void) => ReactNode;
+  /** A long press (or right click) on the map, or a tap on a named place of the base map. */
+  onMapLongPress?: (at: { lat: number; lon: number; name?: string }) => void;
+  onSelectionChange?: (id: string | null) => void;
+  /** More in a place's card (a community map: comments waiting, "Add a comment"). */
+  cardExtra?: (place: ViewerPlace) => ReactNode;
+  /** Over the map (a community map: "Add a place here"). */
+  overlay?: ReactNode;
+  /** A community map: "Contribute with the app" in the footer's "Get TrianguLair". */
+  onContribute?: () => void;
+}
+
+function Lists({ file, list, onPickList, extra, mapOnly, extraPins, renderExtraCard, onMapLongPress, onSelectionChange, cardExtra, overlay, onContribute }: ListsProps) {
   const c = useUiColors();
   const { t, locale } = useI18n();
   const insets = useSafeAreaInsets();
-  const [mode, setMode] = useState<'map' | 'list'>('map');
-  const [selected, setSelected] = useState<string | null>(null);
+  const [modeState, setMode] = useState<'map' | 'list'>('map');
+  const mode = mapOnly ? 'map' : modeState;
+  const [selected, setSelectedState] = useState<string | null>(null);
+  const setSelected = (id: string | null) => {
+    setSelectedState(id);
+    onSelectionChange?.(id);
+  };
   const [focus, setFocus] = useState<ViewerPlace | null>(null);
   const places = list?.places ?? [];
   const place = places.find((p) => p.id === selected) ?? null;
@@ -512,7 +602,7 @@ function Lists({ file, list, onPickList, extra, onRegion }: { file: ViewerFile; 
             ))}
           </ScrollView>
         )}
-        {file.lists.length > 0 && (
+        {file.lists.length > 0 && !mapOnly && (
           <Segmented
             options={[
               { value: 'map' as const, label: t('viewer.showMap') },
@@ -534,8 +624,26 @@ function Lists({ file, list, onPickList, extra, onRegion }: { file: ViewerFile; 
         </Centered>
       ) : mode === 'map' ? (
         <View style={styles.root}>
-          <ViewerMap places={places} selectedId={selected} focus={focus} onSelect={setSelected} {...(onRegion && { onRegion })} />
-          {place && <PlaceCard place={place} onClose={() => setSelected(null)} />}
+          <ViewerMap
+            places={places}
+            extraPins={extraPins}
+            selectedId={selected}
+            focus={focus}
+            onSelect={setSelected}
+            {...(onMapLongPress && {
+              onLongPress: (at: LatLon) => {
+                setSelected(null);
+                onMapLongPress(at);
+              },
+              onBasePoiPress: (poi: BasePoi) => {
+                setSelected(null);
+                onMapLongPress({ lat: poi.lat, lon: poi.lon, ...(poi.name && { name: poi.name }) });
+              },
+            })}
+          />
+          {place && <PlaceCard place={place} onClose={() => setSelected(null)} extra={cardExtra?.(place)} />}
+          {!place && selected && renderExtraCard?.(selected, () => setSelected(null))}
+          {overlay}
         </View>
       ) : (
         <ScrollView contentContainerStyle={[styles.listBody, { paddingLeft: 12 + insets.left, paddingRight: 12 + insets.right }]} testID="viewer-place-list">
@@ -579,7 +687,7 @@ function Lists({ file, list, onPickList, extra, onRegion }: { file: ViewerFile; 
           {' · '}
           {t('viewer.readOnly')}
         </Text>
-        <GetApp />
+        <GetApp {...(onContribute && { onContribute })} />
       </View>
     </View>
   );
@@ -602,12 +710,29 @@ function PlaceLine({ place }: { place: ViewerPlace }) {
   );
 }
 
-function ViewerMap({ places, selectedId, focus, onSelect, onRegion }: { places: readonly ViewerPlace[]; selectedId: string | null; focus: ViewerPlace | null; onSelect: (id: string | null) => void; onRegion?: (r: MapRegion) => void }) {
+function ViewerMap({
+  places,
+  extraPins,
+  selectedId,
+  focus,
+  onSelect,
+  onLongPress,
+  onBasePoiPress,
+}: {
+  places: readonly ViewerPlace[];
+  extraPins?: readonly MapPin[] | undefined;
+  selectedId: string | null;
+  focus: ViewerPlace | null;
+  onSelect: (id: string | null) => void;
+  onLongPress?: (at: LatLon) => void;
+  onBasePoiPress?: (poi: BasePoi) => void;
+}) {
   const c = useUiColors();
   const dark = useIsDark();
   const baseMap = useBaseMap(dark);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const pins = useMemo(() => viewerPins(places), [places]);
+  const shown = useMemo(() => (extraPins?.length ? [...pins, ...extraPins] : pins), [pins, extraPins]);
   const shapes = useMemo(() => viewerShapes(places, pins, selectedId), [places, pins, selectedId]);
   const camera = useMemo<CameraTarget | null>(() => {
     if (size.width === 0) return null;
@@ -628,13 +753,14 @@ function ViewerMap({ places, selectedId, focus, onSelect, onRegion }: { places: 
           center={camera.center}
           zoom={camera.zoom}
           camera={camera}
-          pins={pins}
+          pins={shown}
           shapes={shapes}
           selectedPinId={selectedId}
           onPinPress={(id) => onSelect(id)}
           onShapePress={(id) => onSelect(id)}
           onMapPress={() => onSelect(null)}
-          {...(onRegion && { onRegionChange: onRegion })}
+          {...(onLongPress && { onLongPress })}
+          {...(onBasePoiPress && { onBasePoiPress })}
         />
       )}
       <MapAttribution bottom={6} right={6} />
@@ -643,7 +769,7 @@ function ViewerMap({ places, selectedId, focus, onSelect, onRegion }: { places: 
 }
 
 /** The compact card of a place: name, tags, public comment, address and hours, Directions. */
-function PlaceCard({ place, onClose }: { place: ViewerPlace; onClose: () => void }) {
+function PlaceCard({ place, onClose, extra }: { place: ViewerPlace; onClose: () => void; extra?: ReactNode }) {
   const c = useUiColors();
   const { t } = useI18n();
   const onDirections = () => {
@@ -675,14 +801,20 @@ function PlaceCard({ place, onClose }: { place: ViewerPlace; onClose: () => void
         {place.comment ? (
           <CommentText text={place.comment} lang={place.commentLang} versions={place.commentTr} style={{ color: c.text, fontSize: 15 }} testID="viewer-card-comment" />
         ) : null}
-        {place.reviews?.map((r, i) => (
-          <View key={i} style={{ gap: 2 }} testID="viewer-card-review">
-            <Text style={{ color: c.textMuted, fontSize: 12, fontWeight: '600' }} maxFontSizeMultiplier={2}>
-              {r.guest ? t('viewer.guest.by', { name: r.name }) : r.name || t('community.member.noName')}
-            </Text>
-            <CommentText text={r.comment} lang={r.lang} style={{ color: c.text, fontSize: 15 }} testID="viewer-card-review-comment" />
-          </View>
-        ))}
+        {place.reviews?.map((r, i) => {
+          const author = publicAuthor(r, t);
+          return (
+            <View key={i} style={{ gap: 2 }} testID="viewer-card-review">
+              {author ? (
+                <Text style={{ color: c.textMuted, fontSize: 12, fontWeight: '600' }} maxFontSizeMultiplier={2} testID="viewer-card-review-author">
+                  {author}
+                </Text>
+              ) : null}
+              <CommentText text={r.comment} lang={r.lang} style={{ color: c.text, fontSize: 15 }} testID="viewer-card-review-comment" />
+            </View>
+          );
+        })}
+        {extra}
         {place.address ? (
           <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2} testID="viewer-card-address">
             {`${t('viewer.address')}: ${place.address}`}

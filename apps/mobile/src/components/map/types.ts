@@ -35,6 +35,8 @@ export interface MapPin extends LatLon {
   notTested?: boolean;
   /** My favourite: a heart bubble in the same place; drawn above other pins (markerOrder.ts). */
   favorite?: boolean;
+  /** Awaiting moderation, seen only by its author: lighter, with a dashed outline (pins/pinSvg.ts; web: `data-pending`). */
+  pending?: boolean;
   /** Zone badge: a rounded square without a tip, centred on the point (spec "Zones"). */
   badge?: boolean;
   /** Friends shown who saved it: their coloured dots at the head's top right (spec "Pins" > "Whose map"). */

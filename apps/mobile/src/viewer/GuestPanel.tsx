@@ -1,191 +1,318 @@
 /**
- * "Suggest a place" / "Add a comment" on a community map's public page, without an account
- * (viewer/guest.ts): a required pseudonym (remembered in this browser), the place (at the centre of
- * the map as shown) or the comment, sealed to the map's creator and moderators and dropped in their
- * inboxes; without a drop, "Send my suggestion" gives a link. Below, the suggestions this browser
- * still remembers, editable or withdrawable while they are pending.
+ * Suggestions without an account on a community map's public page (viewer/guest.ts), inline like
+ * the app's map: a long press (or a right click) on an empty spot, or a tap on a named place of the
+ * base map, opens "Add a place here"; a place's card has "Add a comment". Both ask for a pseudonym
+ * (required, remembered in this browser).
+ *
+ * What this browser sent and the moderators have not processed yet shows to this visitor only: a
+ * dashed pin for a place (its card: "Awaiting approval", edit, withdraw), the comment in its place's
+ * card with the same label. Processed: approved ones show like any community content, refused ones
+ * are said once ("not accepted"), then forgotten (`reconcileKept`).
  */
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { GuestInboxes, Suggestion } from '@triangulair/sync';
 
-import { Banner, Button, Segmented } from '../components/ui';
+import { Banner, Button } from '../components/ui';
 import { LinkActions } from '../contacts/ui';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { linkOrigin } from '../links/origin';
 import { Field } from '../storage/components';
-import { changeGuestSuggestion, keptSuggestions, rememberedPseudo, sendGuestSuggestion, type GuestSendResult, type KeptSuggestion } from './guest';
+import { changeGuestSuggestion, keptSuggestions, reconcileKept, rememberedPseudo, sendGuestSuggestion, type GuestPublished, type GuestSendResult, type KeptSuggestion } from './guest';
 
 export interface GuestTarget {
   mapId: string;
   uuid: string;
   guests: GuestInboxes;
-  places: readonly { p: string; name: string }[];
+  published: GuestPublished[];
 }
 
-export function GuestPanel({ target, kind: initialKind, center, onClose }: { target: GuestTarget; kind: 'place' | 'comment'; center: { lat: number; lon: number } | null; onClose: () => void }) {
+export interface Guest {
+  /** Whether this map takes suggestions without an account (on, with at least one inbox). */
+  on: boolean;
+  /** This browser's suggestions still waiting for the moderators. */
+  kept: KeptSuggestion[];
+  /** Refused since this browser last looked: said once. */
+  refused: KeptSuggestion[];
+  dismissRefused: () => void;
+  /** A new suggestion, or a change of one of this browser's (`sid`). */
+  send: (s: Suggestion, sid?: string) => Promise<GuestSendResult>;
+  withdraw: (sid: string) => Promise<GuestSendResult>;
+}
+
+export function useGuest(target: GuestTarget): Guest {
+  const [kept, setKept] = useState<KeptSuggestion[]>([]);
+  const [refused, setRefused] = useState<KeptSuggestion[]>([]);
+  useEffect(() => {
+    const r = reconcileKept(target.mapId, target.guests.done, target.published);
+    setKept(r.pending);
+    setRefused(r.refused);
+  }, [target.mapId, target.guests, target.published]);
+  const refresh = useCallback(() => setKept(keptSuggestions(target.mapId).filter((k) => !target.guests.done.includes(k.sid))), [target.mapId, target.guests]);
+  const after = useCallback(
+    (r: GuestSendResult) => {
+      if (r.kind === 'sent' || r.kind === 'link') refresh();
+      return r;
+    },
+    [refresh],
+  );
+  return {
+    on: target.guests.on && target.guests.inboxes.length > 0,
+    kept,
+    refused,
+    dismissRefused: () => setRefused([]),
+    send: (s, sid) =>
+      (sid ? changeGuestSuggestion(target.mapId, target.uuid, target.guests, sid, s, linkOrigin()) : sendGuestSuggestion(target.mapId, target.uuid, target.guests, s, linkOrigin())).then(after),
+    withdraw: (sid) => changeGuestSuggestion(target.mapId, target.uuid, target.guests, sid, null, linkOrigin()).then(after),
+  };
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+/** What sending gave: the link to send (no drop answered), or why it was not sent. */
+function SendResult({ result }: { result: GuestSendResult | null }) {
+  const { t } = useI18n();
+  if (!result || result.kind === 'sent') return null;
+  if (result.kind === 'link') {
+    return (
+      <View style={{ gap: 8 }} testID="guest-link">
+        <Banner tone="warning">{t('viewer.guest.noDrop')}</Banner>
+        <LinkActions link={result.url} message={t('viewer.guest.linkSentence')} shareLabel={t('viewer.guest.sendLink')} testID="guest-link" />
+      </View>
+    );
+  }
+  return (
+    <Banner tone="warning" testID={`guest-${result.kind}`}>
+      {t(`viewer.guest.${result.kind}`)}
+    </Banner>
+  );
+}
+
+function Lead() {
   const c = useUiColors();
   const { t } = useI18n();
-  const insets = useSafeAreaInsets();
-  const [kind, setKind] = useState(initialKind);
-  const [editing, setEditing] = useState<KeptSuggestion | null>(null);
-  const [name, setName] = useState('');
-  const [where, setWhere] = useState('');
-  const [text, setText] = useState('');
-  const [from, setFrom] = useState(rememberedPseudo);
-  const [placeId, setPlaceId] = useState<string | null>(null);
+  return (
+    <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2}>
+      {t('viewer.guest.lead')}
+    </Text>
+  );
+}
+
+/**
+ * "Add a place here": at the spot pressed on the map (or a base map place, its name filled in), or
+ * a change of one of this browser's place suggestions. A sheet over the map, like a place's card.
+ */
+export function AddHereSheet({ guest, at, editing, onClose }: { guest: Guest; at: { lat: number; lon: number; name?: string }; editing?: KeptSuggestion | null; onClose: (sent: boolean) => void }) {
+  const c = useUiColors();
+  const { t } = useI18n();
+  const prev = editing?.s.kind === 'place' ? editing.s : null;
+  const [from, setFrom] = useState(() => prev?.from ?? rememberedPseudo());
+  const [name, setName] = useState(prev?.name ?? at.name ?? '');
+  const [where, setWhere] = useState(prev?.where ?? '');
+  const [text, setText] = useState(prev?.text ?? '');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<GuestSendResult | null>(null);
-  const [kept, setKept] = useState(() => keptSuggestions(target.mapId));
-  const pos = editing?.s.kind === 'place' && editing.s.lat !== undefined ? { lat: editing.s.lat, lon: editing.s.lon! } : center;
-  const about = target.places.find((p) => p.p === placeId) ?? null;
-  const ready = !!from.trim() && (kind === 'place' ? !!name.trim() && !!pos : !!about && !!text.trim());
-
-  const build = (): Suggestion => {
-    const at = new Date().toISOString().slice(0, 10);
-    return kind === 'place'
-      ? { v: 1, kind: 'place', name, ...(where && { where }), lat: Number(pos!.lat.toFixed(6)), lon: Number(pos!.lon.toFixed(6)), ...(text && { text }), from, at }
-      : { v: 1, kind: 'comment', place: about!.p, placeName: about!.name, text, from, at };
-  };
-  const reset = () => {
-    setEditing(null);
-    setName('');
-    setWhere('');
-    setText('');
-    setPlaceId(null);
-  };
-  const run = async (fn: () => Promise<GuestSendResult>) => {
+  const pos = prev?.lat !== undefined && prev.lon !== undefined ? { lat: prev.lat, lon: prev.lon } : at;
+  const ready = !!from.trim() && !!name.trim() && result?.kind !== 'link';
+  const send = async () => {
     setBusy(true);
     try {
-      const r = await fn();
+      const s: Suggestion = { v: 1, kind: 'place', name, ...(where && { where }), lat: Number(pos.lat.toFixed(6)), lon: Number(pos.lon.toFixed(6)), ...(text && { text }), from, at: today() };
+      const r = await guest.send(s, editing?.sid);
       setResult(r);
-      if (r.kind === 'sent' || r.kind === 'link') {
-        reset();
-        setKept(keptSuggestions(target.mapId));
-      }
+      if (r.kind === 'sent') onClose(true);
     } finally {
       setBusy(false);
     }
   };
-  const send = () => run(() => (editing ? changeGuestSuggestion(target.mapId, target.uuid, target.guests, editing.sid, build(), linkOrigin()) : sendGuestSuggestion(target.mapId, target.uuid, target.guests, build(), linkOrigin())));
-  const withdraw = (k: KeptSuggestion) => run(() => changeGuestSuggestion(target.mapId, target.uuid, target.guests, k.sid, null, linkOrigin()));
-  const edit = (k: KeptSuggestion) => {
-    setResult(null);
-    setEditing(k);
-    setKind(k.s.kind);
-    setFrom(k.s.from ?? from);
-    setText(k.s.text ?? '');
-    if (k.s.kind === 'place') {
-      setName(k.s.name);
-      setWhere(k.s.where ?? '');
-    } else setPlaceId(k.s.place);
-  };
-
   return (
-    <View style={[StyleSheet.absoluteFill, { backgroundColor: c.background }]} testID="guest-panel">
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 + insets.bottom, gap: 12, maxWidth: 560, width: '100%', alignSelf: 'center' }}>
-        <Text style={{ color: c.text, fontSize: 20, fontWeight: '700' }} accessibilityRole="header" maxFontSizeMultiplier={1.8}>
-          {editing ? t('viewer.guest.editTitle') : t(kind === 'place' ? 'viewer.guest.propose' : 'viewer.guest.comment')}
-        </Text>
-        <Text style={{ color: c.textMuted, fontSize: 14 }} maxFontSizeMultiplier={2}>
-          {t('viewer.guest.lead')}
-        </Text>
-        {result?.kind === 'sent' && <Banner testID="guest-sent">{t('viewer.guest.sent')}</Banner>}
-        {result?.kind === 'link' && (
-          <View style={{ gap: 8 }} testID="guest-link">
-            <Banner tone="warning">{t('viewer.guest.noDrop')}</Banner>
-            <LinkActions link={result.url} message={t('viewer.guest.linkSentence')} shareLabel={t('viewer.guest.sendLink')} testID="guest-link" />
-          </View>
-        )}
-        {result && result.kind !== 'sent' && result.kind !== 'link' && (
-          <Banner tone="warning" testID={`guest-${result.kind}`}>
-            {t(`viewer.guest.${result.kind}`)}
-          </Banner>
-        )}
-        {!editing && (
-          <Segmented
-            compact
-            options={[
-              { value: 'place' as const, label: t('viewer.guest.kindPlace') },
-              { value: 'comment' as const, label: t('viewer.guest.kindComment') },
-            ]}
-            value={kind}
-            onChange={setKind}
-            testID="guest-kind"
-          />
-        )}
-        <Field label={t('viewer.guest.pseudo')} value={from} onChange={setFrom} help={t('viewer.guest.pseudoHelp')} testID="guest-pseudo" />
-        {kind === 'place' ? (
-          <>
-            <Field label={t('viewer.guest.name')} value={name} onChange={setName} testID="guest-name" />
-            <Field label={t('viewer.guest.where')} value={where} onChange={setWhere} testID="guest-where" />
-            <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2} testID="guest-position">
-              {pos ? t(editing ? 'viewer.guest.positionKept' : 'viewer.guest.position', { lat: pos.lat.toFixed(5), lon: pos.lon.toFixed(5) }) : t('viewer.guest.noPosition')}
+    <View style={[styles.sheet, { backgroundColor: c.surface, borderColor: c.border, shadowColor: c.shadow }]} testID="guest-add-here">
+      <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: 10 }} keyboardShouldPersistTaps="handled">
+        <View style={styles.head}>
+          <Text style={{ color: c.text, fontSize: 18, fontWeight: '700', flex: 1 }} accessibilityRole="header" maxFontSizeMultiplier={1.8}>
+            {editing ? t('viewer.guest.editTitle') : t('viewer.guest.addHere')}
+          </Text>
+          <Pressable onPress={() => onClose(false)} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('viewer.close')} testID="guest-add-close">
+            <Text style={{ color: c.textMuted, fontSize: 18 }} maxFontSizeMultiplier={1.4}>
+              ✕
             </Text>
-          </>
-        ) : (
-          <View style={{ gap: 6 }} testID="guest-places">
-            <Text style={{ color: c.text, fontSize: 14, fontWeight: '600' }} maxFontSizeMultiplier={2}>
-              {t('viewer.guest.aboutPlace')}
-            </Text>
-            {target.places.length === 0 && <Text style={{ color: c.textMuted }}>{t('viewer.guest.noPlaces')}</Text>}
-            {target.places.map((p) => (
-              <Pressable
-                key={p.p}
-                accessibilityRole="radio"
-                aria-checked={p.p === placeId}
-                onPress={() => setPlaceId(p.p)}
-                style={{ padding: 10, borderRadius: 10, borderWidth: 1, borderColor: p.p === placeId ? c.accent : c.border, backgroundColor: c.surface }}
-                testID={`guest-place-${p.name}`}
-              >
-                <Text style={{ color: c.text, fontSize: 15 }} maxFontSizeMultiplier={2}>
-                  {p.name}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        )}
-        <Field label={t(kind === 'place' ? 'viewer.guest.note' : 'viewer.guest.commentField')} value={text} onChange={setText} testID="guest-text" />
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <Button label={busy ? t('viewer.guest.sending') : editing ? t('viewer.guest.save') : t('viewer.guest.send')} disabled={!ready || busy} onPress={() => void send()} testID="guest-send" />
-          {editing && <Button kind="secondary" label={t('viewer.guest.cancel')} onPress={reset} testID="guest-cancel" />}
+          </Pressable>
         </View>
-
-        {kept.length > 0 && (
-          <View style={{ gap: 8, marginTop: 8 }} testID="guest-mine">
-            <Text style={{ color: c.text, fontSize: 16, fontWeight: '700' }} accessibilityRole="header" maxFontSizeMultiplier={1.8}>
-              {t('viewer.guest.mine')}
-            </Text>
-            <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2}>
-              {t('viewer.guest.mineLead')}
-            </Text>
-            {kept.map((k) => {
-              const done = target.guests.done.includes(k.sid);
-              return (
-                <View key={k.sid} style={{ padding: 10, borderRadius: 10, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface, gap: 6 }} testID="guest-mine-item">
-                  <Text style={{ color: c.text, fontSize: 15, fontWeight: '600' }} maxFontSizeMultiplier={2}>
-                    {k.s.kind === 'place' ? k.s.name : t('viewer.guest.commentOn', { name: k.s.placeName ?? '' })}
-                  </Text>
-                  {k.s.text ? <Text style={{ color: c.textMuted, fontSize: 13 }}>{k.s.text}</Text> : null}
-                  {done ? (
-                    <Text style={{ color: c.textMuted, fontSize: 13 }} testID="guest-mine-done">
-                      {t('viewer.guest.processed')}
-                    </Text>
-                  ) : (
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                      <Button kind="secondary" label={t('viewer.guest.edit')} disabled={busy} onPress={() => edit(k)} testID="guest-mine-edit" />
-                      <Button kind="secondary" label={t('viewer.guest.withdraw')} disabled={busy} onPress={() => void withdraw(k)} testID="guest-mine-withdraw" />
-                    </View>
-                  )}
-                </View>
-              );
-            })}
-          </View>
-        )}
-        <Button kind="secondary" label={t('viewer.guest.close')} onPress={onClose} testID="guest-close" />
+        <Lead />
+        <Field label={t('viewer.guest.pseudo')} value={from} onChange={setFrom} help={t('viewer.guest.pseudoHelp')} testID="guest-pseudo" />
+        <Field label={t('viewer.guest.name')} value={name} onChange={setName} testID="guest-name" />
+        <Field label={t('viewer.guest.where')} value={where} onChange={setWhere} testID="guest-where" />
+        <Field label={t('viewer.guest.note')} value={text} onChange={setText} testID="guest-text" />
+        <Text style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={2} testID="guest-position">
+          {t('viewer.guest.positionHere', { lat: pos.lat.toFixed(5), lon: pos.lon.toFixed(5) })}
+        </Text>
+        <SendResult result={result} />
+        <View style={styles.row}>
+          <Button label={busy ? t('viewer.guest.sending') : editing ? t('viewer.guest.save') : t('viewer.guest.send')} disabled={!ready || busy} onPress={() => void send()} testID="guest-send" />
+          <Button kind="secondary" label={result?.kind === 'link' ? t('viewer.guest.close') : t('viewer.guest.cancel')} onPress={() => onClose(result?.kind === 'link')} testID="guest-cancel" />
+        </View>
       </ScrollView>
     </View>
   );
 }
+
+/** "Add a comment" on a place's card (or a change of one of this browser's comments). */
+export function CommentBox({ guest, place, editing, onDone }: { guest: Guest; place: { p: string; name: string }; editing?: KeptSuggestion | null; onDone: () => void }) {
+  const { t } = useI18n();
+  const prev = editing?.s.kind === 'comment' ? editing.s : null;
+  const [from, setFrom] = useState(() => prev?.from ?? rememberedPseudo());
+  const [text, setText] = useState(prev?.text ?? '');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<GuestSendResult | null>(null);
+  const ready = !!from.trim() && !!text.trim() && result?.kind !== 'link';
+  const send = async () => {
+    setBusy(true);
+    try {
+      const r = await guest.send({ v: 1, kind: 'comment', place: place.p, placeName: place.name, text, from, at: today() }, editing?.sid);
+      setResult(r);
+      if (r.kind === 'sent') onDone();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View style={{ gap: 8 }} testID="guest-comment-box">
+      <Lead />
+      <Field label={t('viewer.guest.pseudo')} value={from} onChange={setFrom} help={t('viewer.guest.pseudoHelp')} testID="guest-pseudo" />
+      <Field label={t('viewer.guest.commentField')} value={text} onChange={setText} testID="guest-text" />
+      <SendResult result={result} />
+      <View style={styles.row}>
+        <Button label={busy ? t('viewer.guest.sending') : editing ? t('viewer.guest.save') : t('viewer.guest.send')} disabled={!ready || busy} onPress={() => void send()} testID="guest-send" />
+        <Button kind="secondary" label={result?.kind === 'link' ? t('viewer.guest.close') : t('viewer.guest.cancel')} onPress={onDone} testID="guest-cancel" />
+      </View>
+    </View>
+  );
+}
+
+/** One of this browser's suggestions, waiting: the label, and Edit / Withdraw. */
+function PendingActions({ guest, k, onEdit }: { guest: Guest; k: KeptSuggestion; onEdit: () => void }) {
+  const c = useUiColors();
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<GuestSendResult | null>(null);
+  const withdraw = async () => {
+    setBusy(true);
+    try {
+      setResult(await guest.withdraw(k.sid));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={{ color: c.textMuted, fontSize: 12, fontStyle: 'italic' }} maxFontSizeMultiplier={2} testID="guest-pending-label">
+        {t('viewer.guest.pending')}
+      </Text>
+      <SendResult result={result} />
+      <View style={styles.row}>
+        <Button kind="secondary" label={t('viewer.guest.edit')} disabled={busy} onPress={onEdit} testID="guest-pending-edit" />
+        <Button kind="secondary" label={t('viewer.guest.withdraw')} disabled={busy} onPress={() => void withdraw()} testID="guest-pending-withdraw" />
+      </View>
+    </View>
+  );
+}
+
+/** The comments this browser sent about a place, waiting (in that place's card), and "Add a comment". */
+export function CardGuestSection({ guest, place }: { guest: Guest; place: { p: string; name: string } }) {
+  const c = useUiColors();
+  const { t } = useI18n();
+  const [writing, setWriting] = useState<KeptSuggestion | 'new' | null>(null);
+  useEffect(() => setWriting(null), [place.p]);
+  const mine = guest.kept.filter((k) => k.s.kind === 'comment' && k.s.place === place.p);
+  return (
+    <View style={{ gap: 8 }}>
+      {mine.map((k) =>
+        writing !== 'new' && writing?.sid === k.sid ? null : (
+          <View key={k.sid} style={[styles.pending, { borderColor: c.textMuted }]} testID="guest-pending-comment">
+            <Text style={{ color: c.textMuted, fontSize: 12, fontWeight: '600' }} maxFontSizeMultiplier={2}>
+              {t('viewer.guest.by', { name: k.s.from ?? '' })}
+            </Text>
+            <Text style={{ color: c.text, fontSize: 15 }} maxFontSizeMultiplier={2}>
+              {k.s.text}
+            </Text>
+            <PendingActions guest={guest} k={k} onEdit={() => setWriting(k)} />
+          </View>
+        ),
+      )}
+      {writing ? (
+        <CommentBox guest={guest} place={place} editing={writing === 'new' ? null : writing} onDone={() => setWriting(null)} />
+      ) : (
+        guest.on && (
+          <Pressable accessibilityRole="button" onPress={() => setWriting('new')} testID="guest-add-comment">
+            <Text style={{ color: c.accent, fontSize: 15, fontWeight: '600' }} maxFontSizeMultiplier={2}>
+              {`+ ${t('viewer.guest.comment')}`}
+            </Text>
+          </Pressable>
+        )
+      )}
+    </View>
+  );
+}
+
+/** The card of one of this browser's place suggestions, waiting (its dashed pin tapped). */
+export function PendingPlaceCard({ guest, k, onEdit, onClose }: { guest: Guest; k: KeptSuggestion; onEdit: () => void; onClose: () => void }) {
+  const c = useUiColors();
+  const { t } = useI18n();
+  if (k.s.kind !== 'place') return null;
+  return (
+    <View style={[styles.sheet, styles.pendingCard, { backgroundColor: c.surface, borderColor: c.textMuted, shadowColor: c.shadow }]} testID="guest-pending-card">
+      <View style={styles.head}>
+        <Text style={{ color: c.text, fontSize: 18, fontWeight: '700', flex: 1 }} accessibilityRole="header" maxFontSizeMultiplier={1.8} testID="guest-pending-name">
+          {k.s.name}
+        </Text>
+        <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('viewer.close')} testID="guest-pending-close">
+          <Text style={{ color: c.textMuted, fontSize: 18 }} maxFontSizeMultiplier={1.4}>
+            ✕
+          </Text>
+        </Pressable>
+      </View>
+      {k.s.where ? <Text style={{ color: c.textMuted, fontSize: 13 }}>{k.s.where}</Text> : null}
+      <Text style={{ color: c.textMuted, fontSize: 12, fontWeight: '600' }} maxFontSizeMultiplier={2}>
+        {t('viewer.guest.by', { name: k.s.from ?? '' })}
+      </Text>
+      {k.s.text ? <Text style={{ color: c.text, fontSize: 15 }}>{k.s.text}</Text> : null}
+      <PendingActions guest={guest} k={k} onEdit={onEdit} />
+    </View>
+  );
+}
+
+/** "Not accepted": the suggestions refused since this browser last looked, said once. */
+export function RefusedNotice({ guest }: { guest: Guest }) {
+  const { t } = useI18n();
+  if (guest.refused.length === 0) return null;
+  const names = guest.refused.map((k) => (k.s.kind === 'place' ? k.s.name : t('viewer.guest.commentOn', { name: k.s.placeName ?? '' }))).join(', ');
+  return (
+    <View style={styles.row} testID="guest-refused">
+      <Banner tone="warning">{t('viewer.guest.refused', { count: guest.refused.length, names })}</Banner>
+      <Button kind="secondary" label={t('viewer.guest.ok')} onPress={guest.dismissRefused} testID="guest-refused-ok" />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
+  head: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  pending: { gap: 4, padding: 8, borderRadius: 10, borderWidth: 1.5, borderStyle: 'dashed' },
+  pendingCard: { borderWidth: 1.5, borderStyle: 'dashed', gap: 6 },
+  sheet: {
+    position: 'absolute',
+    left: 10,
+    right: 10,
+    bottom: 28,
+    maxWidth: 560,
+    alignSelf: 'center',
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+});

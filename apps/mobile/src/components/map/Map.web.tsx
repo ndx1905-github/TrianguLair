@@ -78,7 +78,7 @@ function glStyle(s: BaseMapStyle): string | StyleSpecification {
 function pinKey(pin: MapPin, selected: boolean, dark: boolean): string {
   const dots = dotsKeyOf(pin.dots);
   const chip = pin.chip ? `${pin.chip.text}+${pin.chip.label ? 1 : 0}` : '';
-  return [pin.lat, pin.lon, pin.colors.join(','), pin.iconPath.length, pin.faded, pin.greyed, !!pin.maybeClosed, !!pin.tempClosed, !!pin.warning, !!pin.notTested, !!pin.favorite, dark, pin.badge, dots, pin.label, selected, chip, pin.caption ?? '', pin.kind ?? ''].join('|');
+  return [pin.lat, pin.lon, pin.colors.join(','), pin.iconPath.length, pin.faded, pin.greyed, !!pin.maybeClosed, !!pin.tempClosed, !!pin.warning, !!pin.notTested, !!pin.favorite, !!pin.pending, dark, pin.badge, dots, pin.label, selected, chip, pin.caption ?? '', pin.kind ?? ''].join('|');
 }
 
 function clusterKey(c: MapCluster): string {
@@ -146,6 +146,7 @@ function makePinElement(pin: MapPin, selected: boolean, onPress: (id: string) =>
   if (pin.tempClosed) el.dataset.closed = 'temporary';
   else if (pin.maybeClosed) el.dataset.closed = 'maybe';
   if (pin.favorite) el.dataset.favorite = '1';
+  if (pin.pending) el.dataset.pending = '1';
   if (pin.dots) el.dataset.dots = `${pin.dots.colors.length + pin.dots.more}`;
   if (pin.dots?.community?.some(Boolean)) el.dataset.community = '1';
   if (pin.kind) el.dataset.kind = pin.kind;
@@ -153,7 +154,7 @@ function makePinElement(pin: MapPin, selected: boolean, onPress: (id: string) =>
   el.style.cssText =
     `width:${width}px;height:${height}px;padding:0;margin:0;border:0;background:none;` +
     `cursor:pointer;display:block;z-index:${pinZIndex(pin, selected)}`;
-  const spec = { colors: pin.colors, iconPath: pin.iconPath, faded: pin.faded, greyed: pin.greyed, maybeClosed: !!pin.maybeClosed, tempClosed: !!pin.tempClosed, warning: !!pin.warning, notTested: !!pin.notTested, favorite: !!pin.favorite, dark, dots: pin.dots ?? null };
+  const spec = { colors: pin.colors, iconPath: pin.iconPath, faded: pin.faded, greyed: pin.greyed, maybeClosed: !!pin.maybeClosed, tempClosed: !!pin.tempClosed, warning: !!pin.warning, notTested: !!pin.notTested, favorite: !!pin.favorite, pending: !!pin.pending, dark, dots: pin.dots ?? null };
   el.innerHTML = pin.badge ? badgeSvg(spec, { width, height }) : pinSvg(spec, { width: PIN_VIEWBOX.width * scale, height: PIN_VIEWBOX.height * scale });
   if (pin.caption) {
     // Over the pin's head, outside its box (the marker's tip stays on the point).

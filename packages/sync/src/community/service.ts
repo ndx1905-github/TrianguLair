@@ -187,6 +187,8 @@ interface MapReadState {
   items: Record<string, string>;
   /** projected place id → community place id. */
   proj: Record<string, string>;
+  /** Projected place ids of the places I added while nobody admitted me yet (only my app shows them). */
+  pending?: string[];
   gone: boolean;
   lastSuccess: number | null;
   lastError: number | null;
@@ -295,6 +297,32 @@ export class Communities {
         lastError: st.lastError,
       };
     });
+  }
+
+  /**
+   * The places of a map that I added while I am still pending (nobody admitted me yet): only my app
+   * shows them until the creator or a moderator adds me. Community place ids; empty otherwise.
+   */
+  pendingPlaces(id: string): Set<string> {
+    const l = this.local(id);
+    if (!l) return new Set();
+    return this.pendingIn(this.merge(l, this.st(id)), l);
+  }
+
+  private pendingIn(s: CommunityState, l: LocalCommunity): Set<string> {
+    const me = this.o.me();
+    if (this.roleIn(s, l) !== 'pending') return new Set();
+    return new Set([...s.places.values()].filter((pl) => pl.created.by === me).map((pl) => pl.p));
+  }
+
+  /**
+   * The place ids of my cache where a place of a map I added while pending shows (main map pins:
+   * drawn with a dashed outline). From the read state only, like `placesAt`.
+   */
+  pendingPlaceIds(): Set<string> {
+    const out = new Set<string>();
+    for (const k of this.o.state.keys('community:')) for (const placeId of this.o.state.get<MapReadState>(k)?.pending ?? []) out.add(placeId);
+    return out;
   }
 
   // ------------------------------------------------------------------ links
@@ -1058,6 +1086,8 @@ export class Communities {
     const used = new Set<string>();
     const places = [...s.places.values()].sort((a, b) => (a.created.at < b.created.at ? -1 : a.created.at > b.created.at ? 1 : a.p < b.p ? -1 : 1));
     const names = new Map<string, string>();
+    const mine = this.pendingIn(s, l);
+    const pending: string[] = [];
     // A place of the map that is one of my own places (I added it, or reviewed it, from my place:
     // `linksIn`) shows on my place: one pin, my card (0.9.0-beta.49), never a second copy.
     const mineOf = new Map<string, string>();
@@ -1072,6 +1102,7 @@ export class Communities {
       const placeId = my && !used.has(my) ? my : pl.osm && !used.has(pl.osm) ? pl.osm : pl.p;
       used.add(placeId);
       proj[placeId] = pl.p;
+      if (mine.has(pl.p) && placeId !== my) pending.push(placeId);
       const props: PlaceFeature['properties'] = {
         name: pl.name,
         ...(pl.cat && { category: pl.cat }),
@@ -1138,7 +1169,9 @@ export class Communities {
       // Contributors without a review any more leave the people table.
       repo.db.run(`DELETE FROM people WHERE id LIKE ? AND is_me = 0 AND NOT EXISTS (SELECT 1 FROM saves s WHERE s.owner_id = people.id)`, [`${id}~%`]);
     });
-    this.setSt(id, { ...this.st(id), items: hashes, proj });
+    const { pending: before, ...rest } = this.st(id);
+    if ((before ?? []).join('\n') !== pending.join('\n')) changed = true;
+    this.setSt(id, { ...rest, items: hashes, proj, ...(pending.length > 0 && { pending }) });
     return changed;
   }
 

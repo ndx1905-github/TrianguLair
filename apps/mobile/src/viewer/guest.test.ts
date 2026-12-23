@@ -3,7 +3,7 @@ import { formatKey, generateX25519KeyPair, ready } from '@triangulair/crypto';
 import { communityReady, openGuestMessage, parseSuggestionLinkFragment, type GuestInboxes, type Suggestion } from '@triangulair/sync';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { GUEST_KEEP_MS, GUEST_PSEUDO_KEY, changeGuestSuggestion, keptSuggestions, rememberedPseudo, sendGuestSuggestion } from './guest';
+import { GUEST_KEEP_MS, GUEST_PSEUDO_KEY, changeGuestSuggestion, keptSuggestions, reconcileKept, rememberedPseudo, sendGuestSuggestion, type GuestPublished } from './guest';
 
 beforeAll(async () => {
   await ready();
@@ -96,5 +96,39 @@ describe('suggestions without an account (public page)', () => {
     const { f } = mock();
     expect((await sendGuestSuggestion(MAP, UUID, guests(), s, 'https://app.example/', { fetch: f, kv: throwing })).kind).toBe('sent');
     expect(rememberedPseudo(throwing)).toBe('');
+  });
+
+  it('pending until processed; approved once published under the pseudonym, refused otherwise (both forgotten); withdrawn at once', async () => {
+    const kv = memory();
+    const { f } = mock();
+    const place = { ...s, name: 'Chez Zoé' };
+    const comment: Suggestion = { v: 1, kind: 'comment', place: 'local:p1', placeName: 'Le Bistrot', text: 'Great terrace.', from: 'Zoé', at: '2026-12-23' };
+    const refused: Suggestion = { ...s, name: 'Nope', lat: 45.8, lon: 4.9 };
+    const withdrawn: Suggestion = { ...s, name: 'Changed my mind', lat: 45.7, lon: 4.7 };
+    for (const x of [place, comment, refused, withdrawn]) await sendGuestSuggestion(MAP, UUID, guests(), x, 'https://app.example/', { fetch: f, kv });
+    const sid = (name: string) => keptSuggestions(MAP, kv).find((k) => (k.s.kind === 'place' ? k.s.name : k.s.text) === name)!.sid;
+    const [pSid, cSid, rSid, wSid] = [sid('Chez Zoé'), sid('Great terrace.'), sid('Nope'), sid('Changed my mind')];
+
+    // Nothing processed yet: all four pending, shown to this browser only.
+    expect(reconcileKept(MAP, [], [], kv).pending).toHaveLength(4);
+
+    // Withdrawn from the card: gone at once.
+    await changeGuestSuggestion(MAP, UUID, guests(), wSid, null, 'https://app.example/', { fetch: f, kv });
+    expect(reconcileKept(MAP, [], [], kv).pending.map((k) => k.sid).sort()).toEqual([pSid, cSid, rSid].sort());
+
+    // Processed: the place accepted (moved 40 m), the comment accepted, the third refused.
+    const published: GuestPublished[] = [
+      { kind: 'add', p: 'local:new1', name: 'Zoé', lat: 45.76036, lon: 4.83 },
+      { kind: 'review', p: 'local:p1', name: 'Zoé', lat: 45.7, lon: 4.8 },
+      // Another visitor's accepted place at the refused one's position: not this visitor's.
+      { kind: 'add', p: 'local:new2', name: 'Léa', lat: 45.8, lon: 4.9 },
+    ];
+    const r = reconcileKept(MAP, [pSid, cSid, rSid], published, kv);
+    expect(r.approved.map((k) => k.sid).sort()).toEqual([pSid, cSid].sort());
+    expect(r.refused.map((k) => k.sid)).toEqual([rSid]);
+    expect(r.pending).toEqual([]);
+    // Forgotten: "refused" is said once only, and nothing stays dashed.
+    expect(keptSuggestions(MAP, kv)).toEqual([]);
+    expect(reconcileKept(MAP, [pSid, cSid, rSid], published, kv)).toEqual({ pending: [], approved: [], refused: [] });
   });
 });
