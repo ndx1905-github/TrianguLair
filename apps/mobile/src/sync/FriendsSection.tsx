@@ -20,6 +20,7 @@ import { onlyFriend, setSelection } from './friendsSelection';
 import { Avatar, FriendDot } from './FriendsPicker';
 import { langProps } from '../translation/CommentText';
 import { readerLanguage } from '../translation/languages';
+import { LinkifiedText } from '../components/LinkifiedText';
 
 /** "Léa", "Léa and Sam", "Léa, Sam and 2 others". */
 export function namesPreview(names: readonly string[], t: (k: string, p?: Record<string, string | number>) => string): string {
@@ -142,7 +143,7 @@ export function FriendsSection({ placeId, initiallyOpen = false }: { placeId: st
               </View>
               {comment ? (
                 <Text style={[styles.comment, { color: c.text }]} maxFontSizeMultiplier={2} testID="card-friend-comment" {...langProps(shown.lang)}>
-                  “{comment}”
+                  “<LinkifiedText text={comment} />”
                 </Text>
               ) : null}
               {theirTags.length > 0 && (

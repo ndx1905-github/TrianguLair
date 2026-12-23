@@ -20,6 +20,7 @@ import { useI18n } from '../i18n';
 import { linkOrigin } from '../links/origin';
 import { Field } from '../storage/components';
 import { changeGuestSuggestion, keptSuggestions, reconcileKept, rememberedPseudo, sendGuestSuggestion, type GuestPublished, type GuestSendResult, type KeptSuggestion } from './guest';
+import { LinkifiedText } from '../components/LinkifiedText';
 
 export interface GuestTarget {
   mapId: string;
@@ -234,7 +235,7 @@ export function CardGuestSection({ guest, place }: { guest: Guest; place: { p: s
               {t('viewer.guest.by', { name: k.s.from ?? '' })}
             </Text>
             <Text style={{ color: c.text, fontSize: 15 }} maxFontSizeMultiplier={2}>
-              {k.s.text}
+              <LinkifiedText text={k.s.text ?? ''} />
             </Text>
             <PendingActions guest={guest} k={k} onEdit={() => setWriting(k)} />
           </View>

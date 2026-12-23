@@ -35,6 +35,7 @@ import { friendSavesOf } from '../sync/FriendsSection';
 import { CommentText, langProps } from '../translation/CommentText';
 import { friendTagPath } from '../tags/friendTags';
 import { Pill } from './ui';
+import { LinkifiedText } from './LinkifiedText';
 
 /** Comments longer than this are folded (to FOLDED_LINES lines) until "Show more". */
 export const FOLD_CHARS = 280;
@@ -96,7 +97,7 @@ export function CommentsSection({
           <Folding text={mine} never={myWarning}>
             {(lines) => (
               <Text style={[styles.text, { color: c.text }]} maxFontSizeMultiplier={2} numberOfLines={lines} {...langProps(myLang)}>
-                {mine}
+                <LinkifiedText text={mine} />
               </Text>
             )}
           </Folding>
