@@ -14,7 +14,7 @@ import {
 } from '@triangulair/crypto';
 import { DataStore } from '@triangulair/data';
 import { MemoryAdapter, StorageError, type StorageAdapter } from '@triangulair/storage';
-import { MemoryStateStore, SqliteStateStore, SyncEngine, classifyError, publicListPath, type SyncProblem, type SyncStatus } from '@triangulair/sync';
+import { MemoryStateStore, SqliteStateStore, SyncEngine, classifyError, publicListPath, readCommunityByLink, type SyncProblem, type SyncStatus } from '@triangulair/sync';
 
 import { SqlJsDriver } from '../data/sqljsDriver';
 import { createIdentity, type CreatedIdentity } from '../identity/create';
@@ -618,5 +618,80 @@ describe('SyncController: shared lists (T-211, T-212)', () => {
     // Ben can also follow it by its public link.
     const r = await ben.ctl.followList(pub.fragment);
     expect(theirPlaces(ben, r.id)).toEqual([{ name: 'Open', comment: '' }]);
+  });
+});
+
+describe('SyncController: my guest inbox’s drop heals itself', () => {
+  /** A Nextcloud's OCS and public WebDAV, as far as drops go; `down`: no answer (the web app on another origin). */
+  function fakeNextcloud() {
+    const st = { down: false, n: 0, shares: new Map<string, { id: string; token: string; path: string; permissions: number }>(), probes: 0 };
+    const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const url = new URL(String(input));
+      const m = init?.method ?? 'GET';
+      const json = (v: unknown, status = 200) => new Response(JSON.stringify({ ocs: { meta: { statuscode: status }, data: v } }), { status });
+      if (url.pathname.startsWith('/ocs/') && st.down) throw new TypeError('Failed to fetch');
+      if (url.pathname.endsWith('/cloud/capabilities')) return json({ version: { major: 31 }, capabilities: { files_sharing: { public: { enabled: true, upload: true } } } });
+      if (m === 'MKCOL') return new Response(null, { status: 201 });
+      const shareId = /\/shares\/(\d+)$/.exec(url.pathname)?.[1];
+      if (url.pathname.endsWith('/shares') && m === 'POST') {
+        const f = new URLSearchParams(String(init?.body));
+        const id = String(++st.n);
+        st.shares.set(id, { id, token: `Tok${id}`, path: f.get('path')!, permissions: Number(f.get('permissions')) });
+        return json({ id: Number(id), token: `Tok${id}` });
+      }
+      if (url.pathname.endsWith('/shares') && m === 'GET') return json([...st.shares.values()].filter((s) => s.path === url.searchParams.get('path')).map((s) => ({ ...s, id: Number(s.id), expiration: null })));
+      if (shareId && m === 'DELETE') return st.shares.delete(shareId) ? json([]) : json([], 404);
+      if (url.pathname.startsWith('/public.php/dav/files/') && m === 'PUT') {
+        st.probes++;
+        return new Response(null, { status: [...st.shares.values()].some((s) => url.pathname.includes(`/${s.token}/`)) ? 201 : 404 });
+      }
+      if (m === 'DELETE') return new Response(null, { status: 204 });
+      return new Response(null, { status: 404 });
+    };
+    return { st, answer };
+  }
+
+  it('made again when the first attempt got no answer (map screen, then sync passes with a delay), re-made when its share is deleted', async () => {
+    let clock = Date.UTC(2026, 11, 23, 10);
+    const u = makeUser('nora-guest', { now: () => clock });
+    u.config = { kind: 'webdav', flavor: 'nextcloud', url: 'https://cloud.example/remote.php/dav/files/nora/TrianguLair/', username: 'nora', password: 'pw', readUrl: u.location, conditionalWrites: true, nextcloud: { server: 'https://cloud.example', user: 'nora', shareLink: '' } } as StorageConfig;
+    const nc = fakeNextcloud();
+    const real = globalThis.fetch;
+    globalThis.fetch = nc.answer as typeof fetch;
+    try {
+      await u.ctl.refresh();
+      const id = await u.ctl.createCommunity('Bouchons', 'Admin');
+      const svc = () => u.ctl.communityService()!;
+      nc.st.down = true;
+      expect(await u.ctl.ensureGuestInbox(id, { force: true })).toBe(true); // the inbox, without a drop
+      expect(svc().local(id)!.guest!.drop).toBeUndefined();
+      expect(u.ctl.guestDropStatus(id)).toMatchObject({ state: 'none', problem: { code: 'unreachable' } });
+      nc.st.down = false;
+      // A sync pass within the delay does not try; after it, it does (and the drop is published).
+      clock += 30_000;
+      expect(await u.ctl.ensureGuestInbox(id)).toBe(false);
+      expect(nc.st.shares.size).toBe(0);
+      clock += 31_000;
+      expect(await u.ctl.ensureGuestInbox(id)).toBe(true);
+      expect(svc().local(id)!.guest!.drop).toEqual({ kind: 'webdav', url: 'https://cloud.example/public.php/dav/files/Tok1/', share: '1' });
+      expect(u.ctl.guestDropStatus(id)).toEqual({ state: 'ready' });
+      expect(nc.st.probes).toBe(1); // the new drop's upload test
+      // Working: the next pass does not check again before 12 hours; the map screen does.
+      expect(await u.ctl.ensureGuestInbox(id)).toBe(false);
+      clock += 10_000;
+      expect(await u.ctl.ensureGuestInbox(id, { force: true })).toBe(false);
+      expect(nc.st.probes).toBe(2);
+      // Its share deleted in Files: the next check makes a new one.
+      nc.st.shares.clear();
+      clock += 10_000;
+      expect(await u.ctl.ensureGuestInbox(id, { force: true })).toBe(true);
+      expect(svc().local(id)!.guest!.drop).toMatchObject({ url: 'https://cloud.example/public.php/dav/files/Tok2/', share: '2' });
+      // Published without its share id.
+      await u.ctl.publishNow();
+      const page = await readCommunityByLink(svc().linkOf(id), { readAdapter });
+      expect(page.state.guests.inboxes[0]!.drop).toEqual({ kind: 'webdav', url: 'https://cloud.example/public.php/dav/files/Tok2/' });
+    } finally {
+      globalThis.fetch = real;
+    }
   });
 });

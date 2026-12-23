@@ -184,9 +184,14 @@ class FolderService {
 
 	/**
 	 * The inbox folder of a TrianguLair file drop, or null: an upload-only (create permission
-	 * only), password-less, unexpired public link that the owner's app made for a personal link's
-	 * inbox, `<TrianguLair folder>/inbox/<link id>/` (recognised like the read links: by the
-	 * owner's TrianguLair folder). Any other link (another folder, more permissions) is not one.
+	 * only), unexpired public link that the owner's app made for a personal link's inbox,
+	 * `<TrianguLair folder>/inbox/<link id>/` (recognised like the read links: by the owner's
+	 * TrianguLair folder). Any other link (another folder, more permissions) is not one.
+	 *
+	 * A password on it is fine: where the administrator enforces link passwords, the owner's app
+	 * sets a random one and publishes it with the drop (sealed, in its feed), and the page sends it
+	 * as Basic auth; Nextcloud checks it (public WebDAV's own authentication), as for any link. An
+	 * enforced expiry date is fine too (the owner's app renews it).
 	 */
 	public function dropFolder(string $token): ?Folder {
 		try {
@@ -197,7 +202,6 @@ class FolderService {
 		$expires = $share->getExpirationDate();
 		if ($share->getShareType() !== IShare::TYPE_LINK
 			|| $share->getPermissions() !== Constants::PERMISSION_CREATE
-			|| ($share->getPassword() !== null && $share->getPassword() !== '')
 			|| ($expires !== null && $expires <= new \DateTime())) {
 			return null;
 		}

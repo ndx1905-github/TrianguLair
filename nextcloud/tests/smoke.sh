@@ -9,8 +9,9 @@
 # (closed without a key, sealed request, polling secret hashed, answer, refusal, forget), the translation proxy for
 # friends (token, CORS, limits, rotation, a stub Ollama, nothing stored), WebDAV with an app password
 # on the Nextcloud origin (with and without the browser's session cookie), the users' key copies
-# ("Keys kept in Nextcloud": owner only, administrator default, opt-in, off deletes), the
-# « New content to moderate » notifications (drop, account request: coalesced, cleared; Web Push
+# ("Keys kept in Nextcloud": owner only, administrator default, opt-in, off deletes), drops with
+# a password and with outgoing federation off, the end-to-end flow of a suggestion without an
+# account (TL_E2E_APP), the « New content to moderate » notifications (drop, account request: coalesced, cleared; Web Push
 # subscriptions), and a clean removal. Not a required check (CI job "nextcloud app
 # (docker)"); run it by hand with Docker:
 #
@@ -311,6 +312,53 @@ if [ "${version:-0}" -ge 29 ]; then
       check "push: a subscription is kept" jq -e '.subscriptions == 1' "$TMP/wp.json"
       wp -X DELETE -d '{"endpoint":"https://fcm.googleapis.com/fcm/send/smoke"}' "$BASE/index.php/apps/triangulair/api/v1/notify/push" -o "$TMP/wp.json"
       check "push: and removed" jq -e '.subscriptions == 0' "$TMP/wp.json"
+      # The owner's app's upload test (tlprobe-…): taken, but nobody is notified.
+      cors PUT "$D/tlprobe-0123456789abcdef01.tls" -H 'Content-Type: application/octet-stream' -H 'X-Requested-With: XMLHttpRequest' --data-binary "@$TMP/s.tls"
+      notes drop > "$TMP/n.json"
+      grep -Eq '^HTTP/[0-9.]+ 20[1-4]' "$TMP/c" && jq -e 'length == 0' "$TMP/n.json" >/dev/null && ok "drop: the owner's upload test is taken and notifies nobody" || ko "drop: upload test ($(head -n1 "$TMP/c"), $(cat "$TMP/n.json"))"
+      # Outgoing federated shares off: public WebDAV refuses every PUT without X-Requested-With
+      # (401), the cause of « the map's drop did not answer » in 0.9.0-beta.54; the page sends it.
+      occ config:app:set files_sharing outgoing_server2server_share_enabled --value=no >/dev/null
+      outgoing_is() { # <true|false>: wait until the server applies it (recent versions cache app settings for a few seconds)
+        for _ in $(seq 1 30); do
+          [ "$(curl -fsS -u "$ADMIN:$PASS" -H 'OCS-APIRequest: true' -H 'Accept: application/json' "$BASE/ocs/v2.php/cloud/capabilities" | jq -r '.ocs.data.capabilities.files_sharing.federation.outgoing')" = "$1" ] && return 0
+          sleep 1
+        done
+        return 1
+      }
+      outgoing_is false || echo "  note drop: outgoing federation still on after 30 s"
+      code=$(curl -sS -o /dev/null -w '%{http_code}' -X PUT -H "Origin: $FRIEND" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/s.tls" "$D/lz0abg-AAAAAAAAAAAA.tls")
+      [ "$code" = 401 ] && ok "drop: federation off, a PUT without X-Requested-With is refused by Nextcloud (401)" || ko "drop: federation off, a PUT without X-Requested-With answered $code (expected 401)"
+      cors PUT "$D/lz0abh-AAAAAAAAAAAA.tls" -H 'Content-Type: application/octet-stream' -H 'X-Requested-With: XMLHttpRequest' --data-binary "@$TMP/s.tls"
+      check "drop: federation off, the page's PUT (X-Requested-With) 2xx with ACAO *" sh -c "grep -Eq '^HTTP/[0-9.]+ 20[1-4]' $TMP/c && grep -qi '^access-control-allow-origin: \\*' $TMP/c"
+      occ config:app:delete files_sharing outgoing_server2server_share_enabled >/dev/null
+      outgoing_is true || echo "  note drop: outgoing federation still off after 30 s"
+      # A drop with a password (an administrator who enforces link passwords: the owner's app sets a
+      # random one and publishes it with the drop): still a TrianguLair drop; the preflight allows
+      # Authorization; the page's PUT with Basic <token>:<password> goes in; without it, refused.
+      curl -fsS -u "$ADMIN:$PASS" -X MKCOL "$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox/pwslot123456" >/dev/null || true
+      DPW='Xy7-kq.P2m!Zr8tLw4@Hn9cV'
+      pdrop=$(curl -fsS -u "$ADMIN:$PASS" -H 'OCS-APIRequest: true' -H 'Accept: application/json' -X POST \
+        --data-urlencode 'path=/TrianguLair/inbox/pwslot123456' -d 'shareType=3&permissions=4' --data-urlencode "password=$DPW" "$BASE/ocs/v2.php/apps/files_sharing/api/v1/shares" | jq -r '.ocs.data.token // empty')
+      if [ -n "$pdrop" ]; then
+        P="$BASE/public.php/dav/files/$pdrop"
+        cors OPTIONS "$P/lz0abi-AAAAAAAAAAAA.tls" -H 'Access-Control-Request-Method: PUT' -H 'Access-Control-Request-Headers: authorization, content-type, x-requested-with'
+        if [ "${version:-0}" -ge 31 ]; then
+          check "password drop: preflight answered with ACAO * (before authentication)" sh -c "grep -Eq '^HTTP/[0-9.]+ 20[04]' $TMP/c && grep -qi '^access-control-allow-origin: \\*' $TMP/c"
+          check "password drop: preflight allows Authorization and X-Requested-With" sh -c "grep -i '^access-control-allow-headers:' $TMP/c | grep -qi 'X-Requested-With, Authorization'"
+        else
+          echo "  note password drop: Nextcloud $version answers the preflight after authentication ($(head -n1 "$TMP/c" | tr -d '\r')): same-origin pages and the phone apps only"
+        fi
+        cors PUT "$P/lz0abi-AAAAAAAAAAAA.tls" -H 'Content-Type: application/octet-stream' -H 'X-Requested-With: XMLHttpRequest' -u "$pdrop:$DPW" --data-binary "@$TMP/s.tls"
+        check "password drop: PUT with Basic token:password 2xx, ACAO *" sh -c "grep -Eq '^HTTP/[0-9.]+ 20[1-4]' $TMP/c && grep -qi '^access-control-allow-origin: \\*' $TMP/c"
+        check "password drop: the suggestion is in the owner's inbox" sh -c "curl -fsS -u '$ADMIN:$PASS' -o /dev/null '$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox/pwslot123456/lz0abi-AAAAAAAAAAAA.tls'"
+        code=$(curl -sS -o /dev/null -w '%{http_code}' -X PUT -H 'X-Requested-With: XMLHttpRequest' --data-binary "@$TMP/s.tls" "$P/lz0abj-AAAAAAAAAAAA.tls")
+        [ "$code" = 401 ] && ok "password drop: without the password, refused (401)" || ko "password drop: without the password answered $code"
+        cors PUT "$P/evil.php" -H 'X-Requested-With: XMLHttpRequest' -u "$pdrop:$DPW" --data-binary "@$TMP/s.tls"
+        check "password drop: another file name is refused (403), password or not" sh -c "grep -Eq '^HTTP/[0-9.]+ 403' $TMP/c"
+      else
+        ko "password drop: could not be made"
+      fi
       cors PUT "$D/lz0abd-AAAAAAAAAAAA.tls" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/big.tls"
       check "drop: a PUT over the size cap is refused (413)" sh -c "grep -Eq '^HTTP/[0-9.]+ 413' $TMP/c"
       cors PUT "$D/evil.php" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/s.tls"
@@ -668,6 +716,21 @@ occ user:delete bob >/dev/null
 owner -X DELETE "$K" -o "$TMP/ks.json"
 check "keys: DELETE removes the administrator's copy, keeps the choice" jq -e '.keys.stored == false and .keys.enabled == true' "$TMP/ks.json"
 owner -X PUT -d "$(kbody "$kblob" "$kkey" "$kowner")" "$K" -o /dev/null
+
+# The real flow with the app's own code (apps/mobile src/lists/guestDrop.nextcloud.test.ts):
+# the creator's app on this Nextcloud makes its guest inbox's drop after a first attempt with no
+# answer, publishes the map, the public page uploads a maximal suggestion, the creator reads it;
+# under the administrator's rules (federation off, enforced link password and expiry, public
+# uploads off) and with the browser session. Run when TL_E2E_APP names apps/mobile with its
+# node_modules installed (the CI job does).
+if [ -n "${TL_E2E_APP:-}" ]; then
+  if (cd "$TL_E2E_APP" && TL_NC_URL="$BASE" TL_NC_USER="$ADMIN" TL_NC_PASS="$PASS" TL_NC_APPPW="$apppw" TL_NC_OCC="docker exec -u www-data $NAME php occ" \
+      npx vitest run src/lists/guestDrop.nextcloud.test.ts); then
+    ok "end to end: guest inbox, drop, a visitor's maximal suggestion, read by the creator"
+  else
+    ko "end to end: guest inbox, drop, a visitor's maximal suggestion, read by the creator"
+  fi
+fi
 
 # Clean removal.
 occ app:disable triangulair >/dev/null

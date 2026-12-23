@@ -96,13 +96,34 @@ describe('suggestions without an account (public page)', () => {
     const kv = memory();
     const { f } = mock(false);
     const r = await sendGuestSuggestion(MAP, UUID, guests(), s, 'https://app.example/', { fetch: f, kv });
-    expect(r.kind).toBe('link');
+    expect(r).toMatchObject({ kind: 'link', reason: 'refused', status: 507 });
     const sealed = parseSuggestionLinkFragment((r as { url: string }).url.split('#')[1]!)!;
     expect(openGuestMessage(sealed, creator, UUID).s).toMatchObject({ name: 'Chez Zoé' });
     expect((await sendGuestSuggestion(MAP, UUID, guests({ on: false }), s, 'https://app.example/', { fetch: f, kv })).kind).toBe('off');
     expect((await sendGuestSuggestion(MAP, UUID, guests(), { ...s, from: ' ' }, 'https://app.example/', { fetch: f, kv })).kind).toBe('invalid');
     for (let i = 0; i < 9; i++) await sendGuestSuggestion(MAP, UUID, guests(), s, 'https://app.example/', { fetch: f, kv });
     expect((await sendGuestSuggestion(MAP, UUID, guests(), s, 'https://app.example/', { fetch: f, kv })).kind).toBe('tooMany');
+  });
+
+  it('the link’s reason (shown under it, without the storage’s address): no drop published, or no answer', async () => {
+    const noDrop = guests({ inboxes: guests().inboxes.map(({ drop: _d, ...i }) => i) });
+    expect(await sendGuestSuggestion(MAP, UUID, noDrop, s, 'https://app.example/', { fetch: mock().f, kv: memory() })).toMatchObject({ kind: 'link', reason: 'noDrop' });
+    const offline = async () => {
+      throw new TypeError('Failed to fetch');
+    };
+    expect(await sendGuestSuggestion(MAP, UUID, guests(), s, 'https://app.example/', { fetch: offline, kv: memory() })).toMatchObject({ kind: 'link', reason: 'unreachable' });
+  });
+
+  it('a password-protected drop (enforced by the Nextcloud): Basic auth with the share token, X-Requested-With', async () => {
+    const seen: Record<string, string>[] = [];
+    const f = async (_u: RequestInfo | URL, init?: RequestInit) => {
+      seen.push(init!.headers as Record<string, string>);
+      return new Response(null, { status: 201 });
+    };
+    const g = guests({ inboxes: [{ ...guests().inboxes[0]!, drop: { kind: 'webdav', url: 'https://cloud.example.org/public.php/dav/files/tokC/', password: 'Aa1!aaaaaaaaaaaaaaaaaaaa' } }] });
+    expect((await sendGuestSuggestion(MAP, UUID, g, s, 'https://app.example/', { fetch: f, kv: memory() })).kind).toBe('sent');
+    expect(seen[0]!['Authorization']).toBe(`Basic ${btoa('tokC:Aa1!aaaaaaaaaaaaaaaaaaaa')}`);
+    expect(seen[0]!['X-Requested-With']).toBe('XMLHttpRequest');
   });
 
   it('a browser that refuses storage still sends', async () => {

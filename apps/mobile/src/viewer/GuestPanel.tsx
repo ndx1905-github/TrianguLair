@@ -86,11 +86,15 @@ const today = () => new Date().toISOString().slice(0, 10);
 /** What sending gave: the link to send (no drop answered), or why it was not sent. */
 function SendResult({ result }: { result: GuestSendResult | null }) {
   const { t } = useI18n();
+  const c = useUiColors();
   if (!result || result.kind === 'sent') return null;
   if (result.kind === 'link') {
     return (
       <View style={{ gap: 8 }} testID="guest-link">
         <Banner tone="warning">{t('viewer.guest.noDrop')}</Banner>
+        <Text style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={2} testID="guest-link-why">
+          {result.reason === 'refused' ? t('viewer.guest.why.refused', { status: result.status }) : t(`viewer.guest.why.${result.reason}`)}
+        </Text>
         <LinkActions link={result.url} message={t('viewer.guest.linkSentence')} shareLabel={t('viewer.guest.sendLink')} testID="guest-link" />
       </View>
     );

@@ -20,12 +20,34 @@ import { Card, Strong } from '../contacts/ui';
 import { useI18n } from '../i18n';
 import { Field, Muted, Section } from '../storage/components';
 import { useSync } from '../sync/SyncProvider';
+import type { GuestDropStatus } from '../sync/controller';
 import { LinkifiedText } from '../components/LinkifiedText';
 import { FavBubble, FavToggles, MapTagPicker, StatusPicker, detailsOf, tagLabel, type TagRef } from './ContribFields';
+
+/** The drop box's status line (« Boîte de dépôt prête », or why visitors will send a link). */
+export function dropStatusText(t: (k: string, p?: Record<string, string | number>) => string, st: GuestDropStatus | null, hasDrop: boolean | null): { text: string; tone: 'ok' | 'warning' } | null {
+  if (st?.state === 'ready') return { text: t(st.passwordEnforced ? 'community.guest.drop.password' : 'community.guest.drop.ready'), tone: 'ok' };
+  if (!st) return hasDrop === false ? { text: t('community.guest.noDrop'), tone: 'warning' } : null;
+  const p = st.problem;
+  switch (p.code) {
+    case 'unsupported':
+      return { text: t('community.guest.noDrop'), tone: 'warning' };
+    case 'uploadDisabled':
+    case 'linksDisabled':
+    case 'noPublicDav':
+      return { text: t(`community.guest.drop.${p.code}`), tone: 'warning' };
+    case 'refused':
+      if (p.status === undefined) return { text: t('community.guest.drop.unreachable'), tone: 'warning' };
+      return { text: p.message ? t('community.guest.drop.refusedMessage', { status: p.status, message: p.message }) : t('community.guest.drop.refused', { status: p.status }), tone: 'warning' };
+    default:
+      return { text: t('community.guest.drop.unreachable'), tone: 'warning' };
+  }
+}
 
 export function GuestSuggestions({ mapId, creator, on, hasDrop, tags = [] }: { mapId: string; creator: boolean; on: boolean; hasDrop: boolean | null; tags?: CommunityTag[] }) {
   const { t } = useI18n();
   const ctl = useSync().controller();
+  const [dropStatus, setDropStatus] = useState<GuestDropStatus | null>(() => ctl?.guestDropStatus(mapId) ?? null);
   const [items, setItems] = useState<GuestPending[]>(() => ctl?.pendingGuestSuggestions(mapId) ?? []);
   const [joins, setJoins] = useState<GuestJoin[]>(() => ctl?.pendingGuestJoins(mapId) ?? []);
   const [failed, setFailed] = useState(false);
@@ -34,10 +56,14 @@ export function GuestSuggestions({ mapId, creator, on, hasDrop, tags = [] }: { m
   const refresh = () => {
     if (!ctl) return;
     setFailed(false);
+    // Each opening (and "Retry") makes my drop box again when it has none, or checks the one I have.
     void ctl
-      .ensureGuestInbox(mapId)
+      .ensureGuestInbox(mapId, { force: true })
       .catch(() => false)
-      .then(() => ctl.refreshGuestSuggestions(mapId))
+      .then(() => {
+        setDropStatus(ctl.guestDropStatus(mapId));
+        return ctl.refreshGuestSuggestions(mapId);
+      })
       .then(
         (x) => {
           setItems(x);
@@ -79,7 +105,25 @@ export function GuestSuggestions({ mapId, creator, on, hasDrop, tags = [] }: { m
       <View testID="community-guest">
         <Muted>{t('community.guest.lead')}</Muted>
         {!on && <Banner testID="community-guest-off">{t('community.guest.isOff')}</Banner>}
-        {on && hasDrop === false && <Muted testID="community-guest-nodrop">{t('community.guest.noDrop')}</Muted>}
+        {on &&
+          (() => {
+            const line = dropStatusText(t, dropStatus, hasDrop);
+            if (!line) return null;
+            const expires = dropStatus?.state === 'ready' && dropStatus.expires ? dropStatus.expires : null;
+            return (
+              <View style={{ gap: 6 }} testID="community-guest-drop">
+                {line.tone === 'ok' ? (
+                  <Muted testID="community-guest-drop-ready">{line.text}</Muted>
+                ) : (
+                  <Banner tone="warning" testID="community-guest-nodrop">
+                    {line.text}
+                  </Banner>
+                )}
+                {expires && <Muted testID="community-guest-drop-expires">{t('community.guest.drop.expires', { date: expires })}</Muted>}
+                {line.tone === 'warning' && <Button kind="secondary" label={t('community.guest.drop.retry')} onPress={refresh} testID="community-guest-drop-retry" />}
+              </View>
+            );
+          })()}
         {failed && (
           <Banner tone="warning" testID="community-guest-failed">
             {t('community.guest.failed')}

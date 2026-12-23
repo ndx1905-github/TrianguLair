@@ -32,7 +32,13 @@ use Sabre\HTTP\ResponseInterface;
  * (`<8-64 letters, digits, - or _>.tls`) directly in the inbox, at most DROP_MAX_BYTES (a declared
  * Content-Length), and while the inbox holds fewer than DROP_MAX_FILES files. Anything else on such
  * a link is refused (403, 413, 507). Read links never accept PUT; other links get nothing. An
- * accepted file notifies the owner (`dropped`).
+ * accepted file notifies the owner (`dropped`), except the owner's app's own upload test
+ * (PROBE_PREFIX, deleted by it at once).
+ *
+ * The page sends `X-Requested-With` (Nextcloud's public WebDAV refuses PUT without it when the
+ * administrator turned off outgoing federated shares) and, on a drop with a password (an
+ * administrator who enforces link passwords), `Authorization` (Basic `<token>:<password>`): the
+ * preflight allows both. Nextcloud checks the password itself; the checks here come first.
  *
  * Added by lib/Listener/SabreListener.php:
  * - Nextcloud 31 and later: on BeforeSabrePubliclyLoadedEvent, before authentication, so the
@@ -58,6 +64,12 @@ class FriendsCorsPlugin extends ServerPlugin {
 	public const DROP_MAX_FILES = 50;
 
 	public const DROP_FILE = '/^[A-Za-z0-9_-]{8,64}\.tls$/';
+
+	/** The owner's app's upload test (src/lists/drops.ts PROBE_PREFIX): no notification. */
+	public const PROBE_PREFIX = 'tlprobe-';
+
+	/** What a page may send with a suggestion upload. */
+	public const DROP_ALLOW_HEADERS = 'Content-Type, X-Requested-With, Authorization';
 
 	private ?Server $server = null;
 
@@ -98,7 +110,7 @@ class FriendsCorsPlugin extends ServerPlugin {
 			if ($inbox !== null) {
 				self::addReadHeaders($server->httpResponse);
 				$server->on('beforeMethod:PUT', fn (RequestInterface $r) => $this->checkDrop($r, $token, $inbox), 1);
-				$server->on('afterMethod:PUT', fn (RequestInterface $r, ResponseInterface $res) => $this->dropped($res, $token, $inbox));
+				$server->on('afterMethod:PUT', fn (RequestInterface $r, ResponseInterface $res) => $this->dropped($res, $token, $inbox, self::dropName($r, $token)));
 			}
 			return;
 		}
@@ -127,12 +139,17 @@ class FriendsCorsPlugin extends ServerPlugin {
 		return $request->getHeader('Origin') !== null && in_array($wanted, $methods, true);
 	}
 
-	/** A suggestion upload to a file drop: one small file, named like a suggestion, in an inbox that is not full. */
-	public function checkDrop(RequestInterface $request, string $token, \OCP\Files\Folder $inbox): bool {
+	/** The file name of an upload to a drop (what follows `/public.php/dav/files/<token>/`), or ''. */
+	public static function dropName(RequestInterface $request, string $token): string {
 		$path = (string)parse_url($request->getUrl(), PHP_URL_PATH);
 		$prefix = '/public.php/dav/files/' . $token . '/';
 		$at = strpos($path, $prefix);
-		$name = $at === false ? '' : rawurldecode(substr($path, $at + strlen($prefix)));
+		return $at === false ? '' : rawurldecode(substr($path, $at + strlen($prefix)));
+	}
+
+	/** A suggestion upload to a file drop: one small file, named like a suggestion, in an inbox that is not full. */
+	public function checkDrop(RequestInterface $request, string $token, \OCP\Files\Folder $inbox): bool {
+		$name = self::dropName($request, $token);
 		if (!preg_match(self::DROP_FILE, $name)) {
 			throw new DropRefused(403, 'not a suggestion');
 		}
@@ -155,10 +172,10 @@ class FriendsCorsPlugin extends ServerPlugin {
 	/**
 	 * A file was accepted in the inbox: the owner gets « New content to moderate »
 	 * (lib/Service/ModerationNotifier.php, coalesced; loaded only now), unless the drop is a device
-	 * transfer's (FolderService::dropNotifies).
+	 * transfer's (FolderService::dropNotifies) or the file is the owner's app's upload test.
 	 */
-	public function dropped(ResponseInterface $response, string $token, \OCP\Files\Folder $inbox): void {
-		if ($response->getStatus() < 200 || $response->getStatus() >= 300 || !$this->folders->dropNotifies($token)) {
+	public function dropped(ResponseInterface $response, string $token, \OCP\Files\Folder $inbox, string $name = ''): void {
+		if ($response->getStatus() < 200 || $response->getStatus() >= 300 || str_starts_with($name, self::PROBE_PREFIX) || !$this->folders->dropNotifies($token)) {
 			return;
 		}
 		try {
@@ -175,7 +192,7 @@ class FriendsCorsPlugin extends ServerPlugin {
 	public function dropPreflight(RequestInterface $request, ResponseInterface $response): bool {
 		self::addReadHeaders($response);
 		$response->setHeader('Access-Control-Allow-Methods', 'PUT, OPTIONS');
-		$response->setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Requested-With');
+		$response->setHeader('Access-Control-Allow-Headers', self::DROP_ALLOW_HEADERS);
 		$response->setHeader('Access-Control-Max-Age', '3600');
 		$response->setHeader('Content-Length', '0');
 		$response->setStatus(204);

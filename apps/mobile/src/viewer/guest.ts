@@ -31,7 +31,6 @@ import {
   SuggestionError,
   newGuestTicket,
   newInboxFile,
-  s3DropFields,
   sealGuestMessage,
   type GuestDetails,
   type GuestInboxes,
@@ -41,6 +40,7 @@ import {
 } from '@triangulair/sync';
 import type { FetchLike } from '@triangulair/storage';
 
+import { putToDrop } from '../contacts/dropUpload';
 import { suggestionLink } from './personal';
 
 export const GUEST_PSEUDO_KEY = 'tl-guest-pseudo';
@@ -287,33 +287,20 @@ export function forgetGuestMap(mapId: string, keep: readonly KeptSuggestion[] = 
   else remove(GUEST_MAPS_KEY, kv);
 }
 
+/**
+ * Why the page gave the suggestion link instead (a detail line under it, without the storage's
+ * address): no inbox published a drop; every storage refused the upload (`status`: the first HTTP
+ * status); or none answered.
+ */
+export type GuestLinkReason = { reason: 'noDrop' } | { reason: 'refused'; status: number } | { reason: 'unreachable' };
+
 export type GuestSendResult =
   | { kind: 'sent' }
-  | { kind: 'link'; url: string }
+  | ({ kind: 'link'; url: string } & GuestLinkReason)
   | { kind: 'tooLarge' }
   | { kind: 'invalid' }
   | { kind: 'tooMany' }
   | { kind: 'off' };
-
-/** Uploads one sealed file to one drop; true when the storage took it. */
-async function upload(f: FetchLike, d: NonNullable<GuestInboxes['inboxes'][number]['drop']>, sealed: Uint8Array, now?: number): Promise<boolean> {
-  const file = newInboxFile(now);
-  try {
-    const body = new Blob([sealed as BlobPart], { type: 'application/octet-stream' });
-    let res: Response;
-    if (d.kind === 'webdav') {
-      res = await f(d.url + file, { method: 'PUT', body, credentials: 'omit', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/octet-stream' } });
-    } else {
-      const form = new FormData();
-      for (const [k, v] of s3DropFields(d, file)) form.append(k, v);
-      form.append('file', body, file);
-      res = await f(d.url, { method: 'POST', body: form, credentials: 'omit', referrerPolicy: 'no-referrer' });
-    }
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Seals one message to every inbox (at most MAX_GUEST_INBOXES, the creator's first) and uploads it
@@ -330,10 +317,12 @@ export async function deliver(guests: GuestInboxes, m: GuestMessage, appOrigin: 
     if (e instanceof SuggestionError) return { kind: e.problem === 'tooLarge' ? 'tooLarge' : 'invalid' };
     throw e;
   }
-  const f: FetchLike = opts.fetch ?? ((i, init) => globalThis.fetch(i, init));
-  const ok = await Promise.all(targets.map((t, i) => (t.drop ? upload(f, t.drop, sealed[i]!, opts.now) : Promise.resolve(false))));
-  if (ok.some(Boolean)) return { kind: 'sent' };
-  return { kind: 'link', url: suggestionLink(sealed[0]!, appOrigin) };
+  const puts = await Promise.all(targets.map((t, i) => (t.drop ? putToDrop(t.drop, newInboxFile(opts.now), sealed[i]!, { fetch: opts.fetch }) : Promise.resolve(null))));
+  if (puts.some((p) => p?.ok)) return { kind: 'sent' };
+  const url = suggestionLink(sealed[0]!, appOrigin);
+  const status = puts.find((p): p is { ok: false; status: number } => !!p && !p.ok && p.status !== undefined)?.status;
+  if (status !== undefined) return { kind: 'link', url, reason: 'refused', status };
+  return { kind: 'link', url, reason: puts.some((p) => p) ? 'unreachable' : 'noDrop' };
 }
 
 /** A new suggestion: sent, and remembered by this browser (to edit or withdraw it later). */

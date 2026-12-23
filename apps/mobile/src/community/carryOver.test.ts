@@ -54,7 +54,7 @@ function fakeDeps(opts: { drop: boolean; role?: MyRole; done?: string[] }) {
     review: (_id, p, r) => void log.push(`review ${p} ${r.comment ?? ''}`),
     deliver: async (_g, m): Promise<GuestSendResult> => {
       sent.push(m);
-      return opts.drop ? { kind: 'sent' } : { kind: 'link', url: 'https://app.example/s#x' };
+      return opts.drop ? { kind: 'sent' } : { kind: 'link', url: 'https://app.example/s#x', reason: 'noDrop' };
     },
     newTicket: () => ticket(9),
   };

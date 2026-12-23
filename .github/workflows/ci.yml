@@ -193,16 +193,26 @@ jobs:
           retention-days: 7
 
   # The Nextcloud app in a real Nextcloud (official Docker images, oldest supported and latest):
-  # installed with occ, its routes checked with curl (nextcloud/tests/smoke.sh). Not a required check.
+  # installed with occ, its routes checked with curl (nextcloud/tests/smoke.sh), and the flow of a
+  # suggestion without an account run end to end with the app's own code (TL_E2E_APP). Not a
+  # required check.
   nextcloud:
     name: nextcloud app (docker)
     needs: app
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - name: Install the app (its end-to-end test against the Nextcloud)
+        working-directory: apps/mobile
+        run: npm ci --workspaces=false
       - name: Download the Nextcloud app
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -225,6 +235,6 @@ jobs:
           tar tzf TrianguLair-nextcloud-app-*.tar.gz | grep -qx 'triangulair/CHANGELOG.md'
           tar tzf TrianguLair-nextcloud-app-*.tar.gz | grep -qx 'triangulair/l10n/fr.json'
       - name: Nextcloud 28 (oldest supported)
-        run: bash nextcloud/tests/smoke.sh nextcloud:28-apache
+        run: TL_E2E_APP="$PWD/apps/mobile" bash nextcloud/tests/smoke.sh nextcloud:28-apache
       - name: Latest Nextcloud
-        run: bash nextcloud/tests/smoke.sh nextcloud:apache
+        run: TL_E2E_APP="$PWD/apps/mobile" bash nextcloud/tests/smoke.sh nextcloud:apache
