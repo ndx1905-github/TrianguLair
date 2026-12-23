@@ -25,6 +25,7 @@
  * Operations dated more than 24 hours ahead are ignored until then (they would win every field).
  */
 import { haversineM, nameSimilarity, representativePoint, type PlaceGeometry } from '@triangulair/data';
+import type { DropTarget } from '../personal-links.ts';
 import { FUTURE_OP_MS, type AdminDoc, type CommunityFeed, type CommunityOp, type CommunityTag, type MemberRef, type RevertRule } from './feed.ts';
 
 export type MemberRole = 'creator' | 'moderator' | 'member' | 'pending' | 'excluded';
@@ -54,6 +55,8 @@ export interface CommunityMember {
 export interface CommunityReview {
   member: string;
   name: string;
+  /** A suggestion without an account accepted by `member`: `name` is the visitor's pseudonym. */
+  guest?: true;
   comment?: string;
   lang?: string;
   at: string;
@@ -87,6 +90,17 @@ export interface HistoryEntry {
   /** Short detail: the new name, the tag name… */
   detail?: string;
   ignored?: IgnoredBecause;
+  /** Accepted from a suggestion without an account: `name` is the visitor's pseudonym, `by` the moderator. */
+  guest?: true;
+}
+
+/** Suggestions without an account (module guest.ts): where visitors send them, from the creator's and moderators' feeds. */
+export interface GuestInboxes {
+  /** Off when the creator turned them off, or before the creator's feed is read. */
+  on: boolean;
+  inboxes: { member: string; inbox: string; drop?: DropTarget }[];
+  /** Suggestions already processed by the creator or a moderator. */
+  done: string[];
 }
 
 export interface CommunityState {
@@ -97,6 +111,7 @@ export interface CommunityState {
   members: CommunityMember[];
   places: Map<string, CommunityPlace>;
   history: Map<string, HistoryEntry[]>;
+  guests: GuestInboxes;
 }
 
 export interface MergeInput {
@@ -218,7 +233,8 @@ export function mergeCommunity(input: MergeInput): CommunityState {
     const { op, by } = x;
     let h = history.get(op.p);
     if (!h) history.set(op.p, (h = []));
-    const entry: HistoryEntry = { opId: op.id, at: op.at, by, name: nameOf(by), action: actionOf(op), ...(detailOf(op) !== undefined && { detail: detailOf(op)! }) };
+    const g = op.t === 'add' || op.t === 'review' ? op.g : undefined;
+    const entry: HistoryEntry = { opId: op.id, at: op.at, by, name: g ?? nameOf(by), action: actionOf(op), ...(detailOf(op) !== undefined && { detail: detailOf(op)! }), ...(g && { guest: true as const }) };
     if (x.ignored) entry.ignored = x.ignored;
     if (!x.ignored && op.t === 'add') {
       if (places.has(op.p)) entry.ignored = 'duplicate';
@@ -267,7 +283,8 @@ export function mergeCommunity(input: MergeInput): CommunityState {
       const prev = tagAt.get(k);
       if (!prev || order(prev, x) <= 0) tagAt.set(k, { ...x, on: op.on, tag: op.tag });
     } else {
-      const k = `${op.p}\n${by}`;
+      // A review accepted from a visitor is theirs, not the moderator's: one per (place, author, pseudonym).
+      const k = `${op.p}\n${by}${op.g ? `\n${op.g}` : ''}`;
       const prev = reviewAt.get(k);
       if (!prev || order(prev, x) <= 0) reviewAt.set(k, x);
     }
@@ -283,13 +300,25 @@ export function mergeCommunity(input: MergeInput): CommunityState {
     if (op.comment === undefined) continue;
     places.get(k.slice(0, k.indexOf('\n')))?.reviews.push({
       member: x.by,
-      name: nameOf(x.by),
+      name: op.g ?? nameOf(x.by),
+      ...(op.g && { guest: true as const }),
       ...(op.comment !== undefined && { comment: op.comment }),
       ...(op.lang !== undefined && { lang: op.lang }),
       at: op.at,
     });
   }
-  for (const pl of places.values()) pl.reviews.sort((a, b) => (a.at > b.at ? -1 : a.at < b.at ? 1 : a.member < b.member ? -1 : 1));
+  for (const pl of places.values()) pl.reviews.sort((a, b) => (a.at > b.at ? -1 : a.at < b.at ? 1 : a.member < b.member ? -1 : a.member > b.member ? 1 : a.name < b.name ? -1 : 1));
+
+  // Suggestions without an account: the creator's and the current moderators' inboxes.
+  const guests: GuestInboxes = { on: !!cfeed && cadmin.guests !== false, inboxes: [], done: [] };
+  const done = new Set<string>();
+  for (const k of [creator, ...[...moderators.keys()].sort()]) {
+    const gi = feeds.get(k)?.member.guest;
+    if (!gi) continue;
+    guests.inboxes.push({ member: k, inbox: gi.inbox, ...(gi.drop && { drop: gi.drop }) });
+    for (const sid of gi.done ?? []) done.add(sid);
+  }
+  guests.done = [...done].sort();
 
   const roleRank: Record<MemberRole, number> = { creator: 0, moderator: 1, member: 2, pending: 3, excluded: 4 };
   return {
@@ -299,6 +328,7 @@ export function mergeCommunity(input: MergeInput): CommunityState {
     members: [...members.values()].sort((a, b) => roleRank[a.role] - roleRank[b.role] || (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : a.name.toLowerCase() > b.name.toLowerCase() ? 1 : a.key < b.key ? -1 : 1)),
     places,
     history,
+    guests,
   };
 }
 

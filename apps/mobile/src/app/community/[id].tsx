@@ -22,6 +22,7 @@ import { Banner, Button } from '../../components/ui';
 import { Card, LinkActions, PasteField, QrCode, Strong, shortKey } from '../../contacts/ui';
 import { communityMeta, useCommunities } from '../../community/CommunityList';
 import { MyContribution } from '../../community/Contribution';
+import { GuestSuggestions } from '../../community/GuestSuggestions';
 import { WRITER_ROLES } from '../../components/MyPlaceInMaps';
 import { communityFragmentOf, communityLink } from '../../community/links';
 import { useProfileName } from '../../community/profile';
@@ -279,9 +280,9 @@ function CommunityMapScreen() {
                   {open && (
                     <View style={{ gap: 6, paddingLeft: 8 }}>
                       {comments.map((r) => (
-                        <View key={r.member} testID="community-map-review">
+                        <View key={`${r.member}/${r.guest ? r.name : ''}`} testID="community-map-review">
                           <Text style={{ color: c.textMuted, fontSize: 12, fontWeight: '600' }} maxFontSizeMultiplier={2}>
-                            {r.name || t('community.member.noName')}
+                            {r.guest ? t('viewer.guest.by', { name: r.name }) : r.name || t('community.member.noName')}
                           </Text>
                           <CommentText text={r.comment!} lang={r.lang} author={id} style={{ color: c.text, fontSize: 14 }} />
                         </View>
@@ -330,7 +331,7 @@ function CommunityMapScreen() {
                 testID="community-map-recent-entry"
               >
                 <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2}>
-                  {`${e.place} · ${t(`community.history.${e.action}`, { name: e.name || t('community.member.noName'), detail: e.detail ?? '' })}`}
+                  {`${e.place} · ${t(`community.history.${e.action}`, { name: e.guest ? t('viewer.guest.by', { name: e.name }) : e.name || t('community.member.noName'), detail: e.detail ?? '' })}`}
                 </Text>
                 <Text style={{ color: c.textMuted, fontSize: 12 }} maxFontSizeMultiplier={2}>
                   {new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(e.at))}
@@ -387,6 +388,18 @@ function CommunityMapScreen() {
         )}
         {failed && <Banner tone="warning" testID="community-map-failed">{t('community.createFailed')}</Banner>}
       </Section>
+
+      {authority && !info.gone && (
+        <GuestSuggestions
+          mapId={id}
+          creator={role === 'creator'}
+          on={state?.guests.on ?? true}
+          hasDrop={(() => {
+            const g = svc.local(id)?.guest;
+            return g ? !!g.drop : null;
+          })()}
+        />
+      )}
 
       {authority && (
         <Section title={t('community.screen.acceptTitle')}>

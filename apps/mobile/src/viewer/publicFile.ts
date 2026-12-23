@@ -89,6 +89,8 @@ export interface ViewerReview {
   name: string;
   comment: string;
   lang?: string;
+  /** A suggestion without an account accepted by a moderator: `name` is the visitor's pseudonym. */
+  guest?: true;
   /** ISO date. */
   at: string;
 }
@@ -217,6 +219,7 @@ function place(f: Record<string, unknown>, fallbackId: string): ViewerPlace | nu
       const review: ViewerReview = { name: text(r.name, 60) ?? '', comment, at: typeof r.at === 'string' && ISO_DAY_RE.test(r.at) ? r.at.slice(0, 30) : '' };
       const lang = normalizeLangTag(r.lang);
       if (lang) review.lang = lang;
+      if (r.guest === true) review.guest = true;
       reviews.push(review);
     }
     if (reviews.length) p.reviews = reviews;

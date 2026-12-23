@@ -115,6 +115,11 @@ test('community map: create, add a place, follow by link, join, review', async (
   await a.getByTestId('add-form').getByTestId('comment').fill('The cider on the terrace.');
   await a.getByTestId('save-place').click();
   await settle(a);
+  // Her map's screen makes her inbox for suggestions without an account (no drop on this WebDAV:
+  // visitors get a suggestion link), published with her feed.
+  await a.goto(autostart(mapPath));
+  await expect(a.getByTestId('community-guest-none')).toBeVisible({ timeout: 30_000 });
+  await expect(a.getByTestId('community-guest-nodrop')).toBeVisible({ timeout: 30_000 });
   await syncNow(anna);
 
   // Someone without the app or an account opens the link: the map's public, read-only page.
@@ -136,6 +141,46 @@ test('community map: create, add a place, follow by link, join, review', async (
     await expect(s.getByTestId('viewer-card-review-comment')).toHaveText('The cider on the terrace.');
     // Nothing was created in this browser.
     expect(await s.evaluate(() => Object.keys(localStorage).filter((k) => /identity|onboarding|profile/.test(k)))).toEqual([]);
+
+    // A suggestion without an account: a pseudonym (required), the place at the map's centre.
+    await s.getByTestId('viewer-mode').getByText('Map', { exact: true }).click();
+    await s.getByTestId('viewer-guest-place').click();
+    await s.getByTestId('guest-name').fill('Chez Zoé');
+    await s.getByTestId('guest-text').fill('Tiny bakery, great croissants.');
+    await expect(s.getByTestId('guest-send')).toBeDisabled();
+    await s.getByTestId('guest-pseudo').fill('Zoé');
+    await s.getByTestId('guest-send').click();
+    // No drop on this storage: the link to send to the map's creator.
+    await expect(s.getByTestId('guest-link')).toBeVisible({ timeout: 30_000 });
+    const suggestion = (await s.getByTestId('guest-link-link').textContent())!;
+    expect(suggestion).toMatch(/\/s#[A-Za-z0-9_-]+$/);
+    // Remembered by this browser: editable, and the pseudonym kept for next time.
+    await expect(s.getByTestId('guest-mine-item')).toContainText('Chez Zoé');
+    expect(await s.evaluate(() => localStorage.getItem('tl-guest-pseudo'))).toBe('Zoé');
+    await s.getByTestId('guest-close').click();
+
+    // Anna opens it: it waits in "Suggestions without an account"; she accepts it.
+    await a.goto(`${autostart('/s')}#${suggestion.split('#')[1]!}`);
+    const item = a.getByTestId('community-guest-Chez Zoé');
+    await expect(item).toBeVisible({ timeout: 60_000 });
+    await expect(item.getByTestId('community-guest-from')).toContainText('From “Zoé” (no account)');
+    await item.getByTestId('community-guest-accept').click();
+    await expect(a.getByTestId('community-guest-notice')).toContainText('Accepted', { timeout: 30_000 });
+    await settle(a);
+    await syncNow(anna);
+
+    // The public page shows it, under the visitor's pseudonym; the visitor's copy is processed.
+    await s.reload();
+    await expect(s.getByTestId('viewer-list-name')).toHaveText(MAP, { timeout: 60_000 });
+    await s.getByTestId('viewer-mode').getByText('List', { exact: true }).click();
+    await s.getByTestId('viewer-place-list').getByText('Chez Zoé').click();
+    await expect(s.getByTestId('viewer-card-review')).toContainText('Zoé (no account)');
+    await expect(s.getByTestId('viewer-card-review-comment')).toHaveText('Tiny bakery, great croissants.');
+    await s.getByTestId('viewer-guest-place').click();
+    await expect(s.getByTestId('guest-pseudo')).toHaveValue('Zoé');
+    await expect(s.getByTestId('guest-mine-done')).toBeVisible();
+    await s.getByTestId('guest-close').click();
+    await s.getByTestId('viewer-mode').getByText('Map', { exact: true }).click();
     // "Contribute": install, identity, and the recovery kit, explained; then the app's first launch.
     await s.getByTestId('viewer-community-contribute').click();
     await expect(s.getByTestId('viewer-community-step-kit')).toContainText('Without your kit, your contributions will be lost if you change devices.');
@@ -149,7 +194,8 @@ test('community map: create, add a place, follow by link, join, review', async (
   await b.goto(`${autostart('/c')}#${link.split('#')[1]!}`);
   await b.getByTestId('community-show-preview').click();
   await expect(b.getByTestId('community-preview-name')).toHaveText(MAP, { timeout: 30_000 });
-  await expect(b.getByTestId('community-preview-meta')).toContainText('1 place');
+  // Its place, and the one accepted from a visitor without an account.
+  await expect(b.getByTestId('community-preview-meta')).toContainText('2 places');
   await b.getByTestId('community-subscribe').click();
   await expect(b.getByTestId('community-map-screen')).toBeVisible({ timeout: 30_000 });
   await expect(b.getByTestId('community-map-meta')).toContainText('You follow it');

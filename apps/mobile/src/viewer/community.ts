@@ -10,7 +10,7 @@
  */
 import { ready } from '@triangulair/crypto';
 import { HttpsReadOnlyAdapter, type FetchLike } from '@triangulair/storage';
-import { CommunityError, communityReady, readCommunityByLink, type CommunityState } from '@triangulair/sync';
+import { CommunityError, communityReady, readCommunityByLink, type CommunityState, type GuestInboxes } from '@triangulair/sync';
 
 import { parseViewerFile, type ViewerFile } from './publicFile';
 
@@ -50,11 +50,13 @@ export interface CommunityRecent {
   name: string;
   action: string;
   detail?: string;
+  /** Accepted from a suggestion without an account: `name` is the visitor's pseudonym. */
+  guest?: true;
   at: string;
 }
 
 export type CommunityLoad =
-  | { kind: 'ok'; id: string; file: ViewerFile; location: string; recent: CommunityRecent[] }
+  | { kind: 'ok'; id: string; uuid: string; file: ViewerFile; location: string; recent: CommunityRecent[]; guests: GuestInboxes; places: { p: string; name: string }[] }
   | { kind: 'gone' }
   | { kind: 'badLink' }
   | { kind: 'unreachable' };
@@ -74,7 +76,7 @@ export function communityAsFile(id: string, s: CommunityState): ViewerFile {
       list: id,
     },
     // Comments only: no ratings on these pages (0.9.0-beta.49).
-    triangulair: { reviews: [...pl.reviews].filter((r) => r.comment).sort((a, b) => (a.at > b.at ? -1 : 1)).map((r) => ({ name: r.name, comment: r.comment, ...(r.lang && { lang: r.lang }), at: r.at })) },
+    triangulair: { reviews: [...pl.reviews].filter((r) => r.comment).sort((a, b) => (a.at > b.at ? -1 : 1)).map((r) => ({ name: r.name, comment: r.comment, ...(r.lang && { lang: r.lang }), ...(r.guest && { guest: true }), at: r.at })) },
   }));
   const doc = { type: 'FeatureCollection', triangulair: { kind: 'public-lists', lists: [{ id, name: s.name }] }, features };
   return parseViewerFile(JSON.stringify(doc));
@@ -92,9 +94,12 @@ export async function loadCommunity(mapFragment: string, opts: { fetch?: FetchLi
     return {
       kind: 'ok',
       id: r.id,
+      uuid: r.link.uuid,
       file: communityAsFile(r.id, r.state),
+      guests: r.state.guests,
+      places: [...r.state.places.values()].map((pl) => ({ p: pl.p, name: pl.name })).sort((a, b) => a.name.localeCompare(b.name)),
       location: r.link.location,
-      recent: r.recent.map((e) => ({ place: e.place, name: e.name, action: e.action, ...(e.detail && e.action !== 'review' && { detail: e.detail }), at: e.at })),
+      recent: r.recent.map((e) => ({ place: e.place, name: e.name, action: e.action, ...(e.guest && { guest: true }), ...(e.detail && e.action !== 'review' && { detail: e.detail }), at: e.at })),
     };
   } catch (e) {
     if (e instanceof CommunityError) return e.code === 'gone' ? { kind: 'gone' } : { kind: 'badLink' };

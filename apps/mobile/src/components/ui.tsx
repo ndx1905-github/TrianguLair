@@ -84,22 +84,25 @@ export function Segmented<T extends string | number>({
   value,
   onChange,
   testID,
+  compact,
 }: {
   options: { value: T; label: string }[];
   value: T;
   onChange: (v: T) => void;
   testID?: string;
+  /** As wide as its labels (not the whole row): the public pages' "Map / List". */
+  compact?: boolean;
 }) {
   const c = useUiColors();
   return (
-    <View style={[styles.segmented, { borderColor: c.border, backgroundColor: c.surfaceAlt }]} testID={testID} accessibilityRole="radiogroup">
+    <View style={[styles.segmented, compact && styles.segmentedCompact, { borderColor: c.border, backgroundColor: c.surfaceAlt }]} testID={testID} accessibilityRole="radiogroup">
       {options.map((o) => {
         const on = o.value === value;
         return (
           <Pressable
             key={String(o.value)}
             onPress={() => onChange(o.value)}
-            style={[styles.segment, on && { backgroundColor: c.surface, borderColor: c.accent }]}
+            style={[styles.segment, compact && styles.segmentCompact, on && { backgroundColor: c.surface, borderColor: c.accent }]}
             accessibilityRole="radio"
             aria-checked={on}
           >
@@ -201,6 +204,8 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
   },
   segmentText: { fontSize: 14 },
+  segmentedCompact: { alignSelf: 'flex-start', flexWrap: 'nowrap' },
+  segmentCompact: { flexGrow: 0, paddingHorizontal: 16 },
   banner: { borderRadius: 12, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8 },
   button: { maxWidth: '100%', flexShrink: 1, minHeight: 44, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 10, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
   buttonText: { fontSize: 16, fontWeight: '700', textAlign: 'center' },

@@ -2,7 +2,8 @@
  * "Invite someone on my server" (the Nextcloud app, logged in; src/hosted/api.ts): an invitation
  * link and its QR code for someone without storage (single use, 7 days), my open invitations, and
  * the guests I host: their label, the space they use (their files are end-to-end encrypted: I see
- * sizes only), their last activity, their quota, and "Delete their space".
+ * sizes only), their last activity, their quota, and "Delete their space". Administrators also see
+ * the account requests of visitors of this server's public pages (hosted/AccountRequests.tsx).
  */
 import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
@@ -12,6 +13,7 @@ import { Card, LinkActions, QrCode, Strong } from '../contacts/ui';
 import { useI18n } from '../i18n';
 import { createInvite, deleteInvite, hostingOverview, MB, revokeGuest, setGuestQuota, type CreatedInvite, type HostedGuest, type HostingOverview } from '../hosted/api';
 import { useNextcloud } from '../nextcloud/state';
+import { AccountRequests } from '../hosted/AccountRequests';
 import { Field, formatBytes, Muted, Section, StorageScreen } from '../storage/components';
 
 function GuestRow({ g, api, token, maxQuota, onChange }: { g: HostedGuest; api: string; token: string; maxQuota: number; onChange: () => void }) {
@@ -125,6 +127,7 @@ export default function Hosting() {
           <Muted>{t('hosting.invite.notFriends')}</Muted>
         </Section>
       )}
+      {overview?.enabled && <AccountRequests api={api} token={token} enabled={overview.enabled} onChange={load} />}
       {overview && overview.invites.length > 0 && (
         <Section title={t('hosting.invites.title')}>
           {overview.invites.map((i) => (

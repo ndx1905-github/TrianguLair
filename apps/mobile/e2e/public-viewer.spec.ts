@@ -40,10 +40,11 @@ test('a stranger sees the public lists on the map, their places and cards, read-
   const seen = await storage(page);
   await page.goto(pageUrl());
 
-  // The first list, with its author, count, date and the storage it comes from.
+  // The first list, with its author, count and date; never the storage's address (0.9.0-beta.50).
   await expect(page.getByTestId('viewer-list-name')).toHaveText('Brunch', { timeout: 30_000 });
   await expect(page.getByTestId('viewer-meta')).toHaveText('By “Anna” · 3 places · Updated October 20, 2026');
-  await expect(page.getByTestId('viewer-source')).toHaveText('Published on cloud.example.org');
+  await expect(page.getByTestId('viewer-source')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('cloud.example.org');
   await expect(page.getByTestId('viewer-description')).toHaveText('Sunday mornings in the Marais.');
   // Pins in the author's colours (tags, else the main tag's colour of the uMap style); the zone as a badge.
   const pins = page.locator('[data-pin-id]');
@@ -132,7 +133,8 @@ test('no file, a password, a login page: the page says what the owner must do', 
   await page.context().route('https://cloud.example.org/**', (r) => r.fulfill({ ...answer, headers: { 'access-control-allow-origin': '*' } }));
   await page.goto(pageUrl());
   await expect(page.getByTestId('viewer-problem-missing')).toContainText('There is no lists file at this address (error 404)', { timeout: 30_000 });
-  await expect(page.getByTestId('viewer-file')).toContainText(FILE);
+  await expect(page.getByTestId('viewer-file')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('cloud.example.org');
   await expect(page.getByTestId('viewer-get-app')).toBeVisible();
 
   answer = { status: 401, body: '', contentType: 'text/plain' };
@@ -202,4 +204,19 @@ test('an old link to the folder’s file, for someone with several public lists:
   await page.goto(pageUrl());
   await expect(page.getByTestId('viewer-outdated')).toContainText('does not say which list', { timeout: 30_000 });
   await expect(page.getByTestId('viewer-lists')).toHaveCount(0);
+});
+
+test('large screens: the header is centred and at most 960 px wide, "Map / List" compact, the map full width', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await storage(page);
+  await page.goto(pageUrl());
+  await expect(page.getByTestId('viewer-list-name')).toHaveText('Brunch', { timeout: 30_000 });
+  const header = (await page.getByTestId('viewer-header').boundingBox())!;
+  expect(header.width).toBeLessThanOrEqual(960);
+  expect(Math.abs(header.x + header.width / 2 - 960)).toBeLessThan(4);
+  const toggle = (await page.getByTestId('viewer-mode').boundingBox())!;
+  expect(toggle.width).toBeLessThan(400);
+  const map = (await page.getByTestId('viewer-map').boundingBox())!;
+  expect(map.width).toBeGreaterThan(1900);
+  await expect(page.getByTestId('viewer-get-app')).toContainText('The private app to keep and share your favourite places.');
 });
