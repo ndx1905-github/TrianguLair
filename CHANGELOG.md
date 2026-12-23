@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.55] - 2026-12-23
+
+Fixed: suggestions without an account (and personal-link suggestions, invitation answers, device transfers) could not be uploaded to Nextcloud drops; drops now repair themselves and report their status.
+
 - **Suggestions without an account reach the creator's Nextcloud again** (« Le dépôt de la carte n'a pas répondu »): the public page's upload to the drop now sends `X-Requested-With`, without which Nextcloud's public WebDAV refuses every upload (HTTP 401) when its administrator turned off outgoing federated shares (Settings › Sharing › Federated Cloud Sharing). Uploads of personal links' suggestions, invitation answers and device transfers get the same fix.
 - **A guest inbox without a working drop heals itself**: when the drop could not be made (no answer, e.g. the web app opened on another origin than the Nextcloud), it is made again each time the map screen opens and at most once per sync pass, with a growing delay after failures, then published. A published drop is checked (its share still there and upload-only, an upload test that notifies nobody) on opening and every 12 hours, and made again when its share was deleted or expired.
 - **Nextcloud sharing rules handled**: an enforced link password gets a random strong one, published with the drop in the sealed feed and sent by the page as Basic auth (the Nextcloud app accepts such drops, preflight included, on Nextcloud 31 and later; same origin and phones on 29 and 30); an enforced expiry is asked within its maximum and pushed back before it comes; the OCS error (HTTP status and message) is kept.
