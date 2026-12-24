@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.56] - 2026-12-24
+
+A Nextcloud reached as plain WebDAV is recognised and connected as Nextcloud (drops work); the TrianguLair folder can be moved or renamed in Nextcloud or from the app.
+
 ### Added
 
 - **Move or rename the TrianguLair folder in Nextcloud after it was made**: the settings keep the folder's Nextcloud file id; moved or renamed in Nextcloud Files, the folder is found again by that id (WebDAV SEARCH) and each device's settings follow it (a write no longer recreates an empty folder at the old address: the WebDAV adapter asks first, `beforeCreateRoot`). Its public read link and the drops are shares of the folder: they follow it, so the certified read address stays valid. Settings › Stockage › « Déplacer ou renommer le dossier » does it from the app (a WebDAV MOVE, nothing copied). The Nextcloud app's folder setting follows the folder by its file id too (the page inside Nextcloud takes the new address when the public link is the same), and Nextcloud › Settings › TrianguLair gets « Move or rename » beside « Save ».
