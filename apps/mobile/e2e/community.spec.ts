@@ -26,7 +26,7 @@
  */
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { autostart, expect, jump, openCardBySearch, preparePage, saveKitQuick, test } from './helpers';
+import { autostart, expect, jump, manageCard, openCardBySearch, preparePage, saveKitQuick, test } from './helpers';
 import { startMiniDav, type MiniDav } from './minidav';
 
 const FRIENDS = 'https://friends.triangulair.test';
@@ -305,8 +305,9 @@ test('community map: create, add a place, follow by link, join, review', async (
 
   // Its place shows like a friend's: Anna's comment at the top of the card, under her pseudonym.
   let card = await openCard(b, PLACE);
-  // The map's own block (its tags), then Anna's review under her pseudonym.
-  await expect(card.getByTestId('card-friend-comment-top').first()).toContainText(`Map “${MAP}”`);
+  // Anna's review under her pseudonym; the map itself is not a person (no block of its own).
+  await expect(card.getByTestId('card-friend-comment-top').filter({ hasText: `Map “${MAP}”` })).toHaveCount(0);
+  await expect(card.getByTestId('card-friends-count')).toHaveText('1 friend');
   const hers = card.getByTestId('card-friend-comment-top').filter({ hasText: 'The cider on the terrace.' });
   await expect(hers.getByTestId('card-friend-comment-label')).toContainText(`Anna · ${MAP}`);
   // On the main map's card, only one line about the map (its tags and history are on its screen).
@@ -390,6 +391,23 @@ test('community map made like a list (Friends & lists › New list, chosen with 
   // My comment went as my review in the map ("Only me" never does); my place shows the link.
   let card = await openCardBySearch(a, 'Le Baron Rouge', 'Baron');
   await expect(card.getByTestId('card-mine-community-also')).toContainText(MAP);
+  // My review in the map is mine: my comment shows once, the map is not "1 friend".
+  await expect(card.getByTestId('card-my-comment')).toContainText('Oysters on Sunday morning.');
+  await expect(card.getByTestId('card-comments')).toContainText('Oysters on Sunday morning.');
+  expect(await card.getByTestId('card-comments').innerText()).not.toMatch(/Oysters on Sunday morning\.[\s\S]*Oysters on Sunday morning\./);
+  await expect(card.getByTestId('card-friend-comment-top')).toHaveCount(0);
+  await expect(card.getByTestId('card-my-comment-in-map')).toHaveCount(0);
+  await expect(card.getByTestId('card-friends')).toHaveCount(0);
+  await expect(card.getByTestId('card-on-maps')).toContainText(`Map “${MAP}”`);
+  // I change my comment: the map keeps my former review, shown discreetly under mine, not as someone else.
+  await manageCard(card);
+  await card.getByTestId('comment').fill('Oysters on Sunday, natural wines all week.');
+  await card.getByTestId('comment').blur();
+  await card.getByTestId('card-done').click();
+  await expect(card.getByTestId('card-my-comment')).toContainText('Oysters on Sunday, natural wines all week.');
+  await expect(card.getByTestId('card-my-comment-in-map')).toHaveText(`In the map “${MAP}”: Oysters on Sunday morning.`);
+  await expect(card.getByTestId('card-friend-comment-top')).toHaveCount(0);
+  await expect(card.getByTestId('card-friends')).toHaveCount(0);
   // No systematic "Add to a community map…" on cards any more.
   await expect(card.getByTestId('card-mine-community-add')).toHaveCount(0);
 

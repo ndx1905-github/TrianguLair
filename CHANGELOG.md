@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Everyone's comments together at the top of the card, and my own comment only once** (user report on a place of mine that is also in a community map I created: « je veux voir les commentaires à la suite en haut, agrégés. Et par ailleurs je vois deux fois mon commentaire »): the top of the card lists my comment, then my friends', then the community maps' contributors' (accepted suggestions « (sans compte) » included, also on my own places now), each under its author with its coup de cœur / à tester bubble, translatable and with clickable links as before. « N amis » only says who saved it (avatars, dates, status, tags) and no longer repeats the comments. My own contributions to a community map are never shown as another person: my reviews there (my member key, the same on all my devices), the suggestions I sent without an account and claimed, and accepted suggestions whose token this browser still holds (the review's claim key is now kept in the merged map). The same text as my comment shows once; a different one (I changed my review in the map) shows discreetly under my comment, « Dans la carte « M » : … ». The community map itself is no longer counted or listed as a friend (« Carte « M » » in « N amis »): its tags and information stay in « Aussi dans la carte ». One contributor key is one person, whatever the pseudonym (even a single letter). Tests: the comments model (my place and my review in the map with the same and a different text, a claimed suggestion, a suggestion from this browser and a stranger with the same one-letter pseudonym, a friend and a contributor), and on a card (one comment, then my changed review in the map under it, no « 1 ami » for the map).
+
 ## [0.9.0-beta.57] - 2026-12-24
 
 Fixed: a confirmed closure came back in "To handle", and a cancelled invitation link came back in Friends.
