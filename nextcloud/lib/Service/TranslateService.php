@@ -12,8 +12,18 @@ use OCA\TrianguLair\AppInfo\Application;
 use OCP\Http\Client\IClientService;
 use OCP\IConfig;
 use OCP\Security\ISecureRandom;
+use OCP\Translation\ITranslationManager;
 
 /**
+ * Where translations come from, in this order, automatically (`source()`):
+ * 1. **this Nextcloud's own translation**, when the administrator set one up: Task Processing's
+ *    `core:text2text:translate` (Nextcloud 30 and later: Assistant, integration_openai, llm2,
+ *    translate2…), else a translation provider of `OCP\Translation\ITranslationManager` (Nextcloud
+ *    26 and later: integration_deepl, integration_openai, translate…);
+ * 2. else the **Ollama server** the user set in Nextcloud › Settings › TrianguLair (`tshare_url`,
+ *    `tshare_model`).
+ * A source that fails on a request hands it to the next one.
+ *
  * "Share my Ollama with my friends to translate my comments": a user lets their friends translate
  * that user's comments with that user's private Ollama server (often http://127.0.0.1:11434 on this
  * server), through `POST /index.php/apps/triangulair/translate` (lib/Controller/TranslateController.php),
@@ -26,25 +36,214 @@ use OCP\Security\ISecureRandom;
  * count, "Y-m-d:n"). No text is stored or logged: the text goes to Ollama, the translation back to
  * the caller, nothing else.
  *
+ * The same Ollama server also translates for the user themself ("my server": any comment the user
+ * reads in TrianguLair, on any of their devices), through the logged-in route
+ * `POST /index.php/apps/triangulair/api/v1/translate/mine`: it needs only the address and the model
+ * (not `tshare_enabled`, which is the friends' switch), has its own daily limit `tself_daily`
+ * (default 1000, counted in `tself_day`, separate from the friends' quota) and the same length limit.
+ *
  * Which Ollama addresses are allowed, `occ config:app:set triangulair translate_proxy --value=…`:
  * `private` (default: loopback and private-network addresses, a host name only if every address it
  * resolves to is one), `loopback` (this server only), `any` (also public addresses), `off` (the
- * feature is disabled for everyone). Link-local addresses (169.254.0.0/16, fe80::/10: cloud metadata)
- * are always refused.
+ * feature is disabled for everyone). "Private" includes 10/8, 172.16/12, 192.168/16, the shared
+ * address space 100.64.0.0/10 (CGNAT, used by Tailscale and Headscale) and IPv6 unique local
+ * addresses fc00::/7 (Tailscale's fd7a:115c:a1e0::/48). Link-local addresses (169.254.0.0/16,
+ * fe80::/10: cloud metadata) are always refused.
  */
 class TranslateService {
 	public const DEFAULT_DAILY = 200;
+	public const DEFAULT_OWN_DAILY = 1000;
 	public const MAX_DAILY = 10000;
 	public const DEFAULT_MAX_CHARS = 2000;
 	public const MAX_MAX_CHARS = 10000;
 	public const TIMEOUT = 45;
 	public const MAX_ANSWER_BYTES = 256 * 1024;
+	public const TASK_TYPE = 'core:text2text:translate';
+	/** Seconds to wait for a Task Processing translation that is not run synchronously. */
+	public const TASK_TIMEOUT = 20;
 
 	public function __construct(
 		private IConfig $config,
 		private IClientService $clients,
 		private ISecureRandom $random,
+		private ITranslationManager $translations,
 	) {
+	}
+
+	// ---------------------------------------------------------------- sources
+
+	/** Task Processing (Nextcloud 30 and later), or null. */
+	private function taskProcessing(): ?object {
+		if (!interface_exists(\OCP\TaskProcessing\IManager::class)) {
+			return null;
+		}
+		try {
+			return \OCP\Server::get(\OCP\TaskProcessing\IManager::class);
+		} catch (\Throwable $e) {
+			return null;
+		}
+	}
+
+	/** The Task Processing translation task type as Nextcloud describes it, or null. */
+	private function taskType(?object $tp): ?array {
+		if ($tp === null) {
+			return null;
+		}
+		try {
+			$types = $tp->getAvailableTaskTypes();
+			return is_array($types) && isset($types[self::TASK_TYPE]) && is_array($types[self::TASK_TYPE]) ? $types[self::TASK_TYPE] : null;
+		} catch (\Throwable $e) {
+			return null;
+		}
+	}
+
+	/**
+	 * This Nextcloud's own translation, when the administrator set one up: `{kind, name}` (`kind`
+	 * `taskprocessing` or `translation`, `name` the provider's name), else null.
+	 *
+	 * @return array{kind: string, name: string}|null
+	 */
+	public function nextcloudSource(): ?array {
+		$tp = $this->taskProcessing();
+		if ($this->taskType($tp) !== null) {
+			$name = '';
+			try {
+				$name = (string)$tp->getPreferredProvider(self::TASK_TYPE)->getName();
+			} catch (\Throwable $e) {
+			}
+			return ['kind' => 'taskprocessing', 'name' => $name];
+		}
+		try {
+			if ($this->translations->hasProviders()) {
+				$names = method_exists($this->translations, 'getProviders') ? array_map(static fn ($p): string => (string)$p->getName(), $this->translations->getProviders()) : [];
+				return ['kind' => 'translation', 'name' => implode(', ', $names)];
+			}
+		} catch (\Throwable $e) {
+		}
+		return null;
+	}
+
+	/**
+	 * Where this user's translations come from now: `nextcloud` (with the provider's name), `ollama`
+	 * (with the model), or null (nothing set up).
+	 *
+	 * @return array{source: ?string, provider: string, model: string}
+	 */
+	public function source(string $uid): array {
+		if ($this->policy() === 'off') {
+			return ['source' => null, 'provider' => '', 'model' => ''];
+		}
+		$nc = $this->nextcloudSource();
+		$url = $this->get($uid, 'tshare_url');
+		$model = $this->get($uid, 'tshare_model');
+		if ($nc !== null) {
+			return ['source' => 'nextcloud', 'provider' => $nc['name'], 'model' => ''];
+		}
+		if ($url !== '' && $model !== '') {
+			return ['source' => 'ollama', 'provider' => 'Ollama', 'model' => $model];
+		}
+		return ['source' => null, 'provider' => '', 'model' => ''];
+	}
+
+	/** The value of an enum input (a ShapeEnumValue, or its JSON form). */
+	private static function enumValue(mixed $v): ?string {
+		if (is_object($v) && method_exists($v, 'getValue')) {
+			return (string)$v->getValue();
+		}
+		if (is_array($v) && isset($v['value'])) {
+			return (string)$v['value'];
+		}
+		return is_string($v) ? $v : null;
+	}
+
+	/** The language among `$values` for `$tag` (exact, then its base language), or null. */
+	public static function pickLang(array $values, string $tag): ?string {
+		$list = array_values(array_filter(array_map([self::class, 'enumValue'], $values), 'is_string'));
+		if ($tag === '') {
+			return null;
+		}
+		if ($list === []) {
+			return strtolower(explode('-', $tag)[0]);
+		}
+		foreach ([$tag, strtolower(explode('-', $tag)[0])] as $want) {
+			foreach ($list as $v) {
+				if (strcasecmp($v, $want) === 0) {
+					return $v;
+				}
+			}
+		}
+		return null;
+	}
+
+	/** Task Processing's translation, or null when it cannot (the next source is then tried). */
+	private function viaTaskProcessing(string $uid, string $text, string $source, string $target): ?string {
+		$tp = $this->taskProcessing();
+		$type = $this->taskType($tp);
+		if ($type === null) {
+			return null;
+		}
+		$enum = is_array($type['inputShapeEnumValues'] ?? null) ? $type['inputShapeEnumValues'] : [];
+		$to = self::pickLang(is_array($enum['target_language'] ?? null) ? $enum['target_language'] : [], $target);
+		$origins = is_array($enum['origin_language'] ?? null) ? $enum['origin_language'] : [];
+		$from = self::pickLang($origins, $source) ?? self::pickLang($origins, 'detect_language');
+		if ($to === null || $from === null) {
+			return null;
+		}
+		$task = null;
+		try {
+			$task = new \OCP\TaskProcessing\Task(self::TASK_TYPE, ['input' => $text, 'origin_language' => $from, 'target_language' => $to], Application::APP_ID, $uid);
+			// Synchronously when the provider allows it; else scheduled, and waited for a little.
+			if (method_exists($tp, 'runTask')) {
+				$task = $tp->runTask($task);
+			} else {
+				$tp->scheduleTask($task);
+			}
+			$done = [\OCP\TaskProcessing\Task::STATUS_SUCCESSFUL, \OCP\TaskProcessing\Task::STATUS_FAILED, \OCP\TaskProcessing\Task::STATUS_CANCELLED];
+			$deadline = microtime(true) + self::TASK_TIMEOUT;
+			while (!in_array($task->getStatus(), $done, true) && microtime(true) < $deadline && $task->getId() !== null) {
+				usleep(250000);
+				$task = $tp->getTask((int)$task->getId());
+			}
+			if ($task->getStatus() !== \OCP\TaskProcessing\Task::STATUS_SUCCESSFUL) {
+				return null;
+			}
+			$out = $task->getOutput()['output'] ?? '';
+			return is_string($out) && trim($out) !== '' ? trim($out) : null;
+		} catch (\Throwable $e) {
+			return null;
+		} finally {
+			// The task holds the text: not kept once answered (or given up).
+			if ($task !== null && $task->getId() !== null) {
+				try {
+					if (!in_array($task->getStatus(), [\OCP\TaskProcessing\Task::STATUS_SUCCESSFUL, \OCP\TaskProcessing\Task::STATUS_FAILED, \OCP\TaskProcessing\Task::STATUS_CANCELLED], true)) {
+						$tp->cancelTask((int)$task->getId());
+					}
+					$tp->deleteTask($task);
+				} catch (\Throwable $e) {
+				}
+			}
+		}
+	}
+
+	/** A translation provider's translation (ITranslationManager), or null. */
+	private function viaTranslationManager(string $text, string $source, string $target): ?string {
+		try {
+			if (!$this->translations->hasProviders()) {
+				return null;
+			}
+			$to = strtolower(explode('-', $target)[0]);
+			$from = $source !== '' ? strtolower(explode('-', $source)[0]) : null;
+			try {
+				$out = $this->translations->translate($text, $from, $to);
+			} catch (\InvalidArgumentException $e) {
+				// That pair is not offered: let the provider detect the language, when it can.
+				$from = null;
+				$out = $this->translations->translate($text, $from, $to);
+			}
+			return trim($out) !== '' ? trim($out) : null;
+		} catch (\Throwable $e) {
+			return null;
+		}
 	}
 
 	private function get(string $uid, string $key, string $default = ''): string {
@@ -62,9 +261,12 @@ class TranslateService {
 		return $n >= 1 ? min($n, $max) : $default;
 	}
 
-	/** @return array{allowed: bool, policy: string, enabled: bool, url: string, model: string, daily: int, maxChars: int, tokenSet: bool, usedToday: int} */
+	/** @return array{allowed: bool, policy: string, enabled: bool, url: string, model: string, daily: int, maxChars: int, tokenSet: bool, usedToday: int, ownDaily: int, ownUsedToday: int, source: ?string, provider: string} */
 	public function settings(string $uid): array {
+		$src = $this->source($uid);
 		return [
+			'source' => $src['source'],
+			'provider' => $src['provider'],
 			'allowed' => $this->policy() !== 'off',
 			'policy' => $this->policy(),
 			'enabled' => $this->get($uid, 'tshare_enabled') === 'yes',
@@ -73,7 +275,28 @@ class TranslateService {
 			'daily' => self::bounded($this->get($uid, 'tshare_daily'), self::DEFAULT_DAILY, self::MAX_DAILY),
 			'maxChars' => self::bounded($this->get($uid, 'tshare_max_chars'), self::DEFAULT_MAX_CHARS, self::MAX_MAX_CHARS),
 			'tokenSet' => $this->get($uid, 'tshare_token_hash') !== '',
-			'usedToday' => $this->usedToday($uid),
+			'usedToday' => $this->usedToday($uid, 'tshare_day'),
+			'ownDaily' => self::bounded($this->get($uid, 'tself_daily'), self::DEFAULT_OWN_DAILY, self::MAX_DAILY),
+			'ownUsedToday' => $this->usedToday($uid, 'tself_day'),
+		];
+	}
+
+	/**
+	 * What the user's own app needs for "my server" (no address: it stays on this server).
+	 *
+	 * @return array{allowed: bool, ready: bool, source: ?string, provider: string, model: string, daily: int, maxChars: int, usedToday: int}
+	 */
+	public function own(string $uid): array {
+		$s = $this->settings($uid);
+		return [
+			'allowed' => $s['allowed'],
+			'ready' => $s['allowed'] && $s['source'] !== null,
+			'source' => $s['source'],
+			'provider' => $s['provider'],
+			'model' => $s['source'] === 'ollama' ? $s['model'] : '',
+			'daily' => $s['ownDaily'],
+			'maxChars' => $s['maxChars'],
+			'usedToday' => $s['ownUsedToday'],
 		];
 	}
 
@@ -81,7 +304,7 @@ class TranslateService {
 	 * Saves the user's settings (null: unchanged). Throws \InvalidArgumentException with the error
 	 * code (`invalidUrl`, `addressNotAllowed`, `invalidModel`, `disabledByAdmin`).
 	 */
-	public function save(string $uid, ?bool $enabled, ?string $url, ?string $model, ?int $daily, ?int $maxChars): void {
+	public function save(string $uid, ?bool $enabled, ?string $url, ?string $model, ?int $daily, ?int $maxChars, ?int $ownDaily = null): void {
 		if ($url !== null) {
 			$url = trim($url);
 			if ($url === '') {
@@ -106,6 +329,9 @@ class TranslateService {
 		}
 		if ($daily !== null) {
 			$this->config->setUserValue($uid, Application::APP_ID, 'tshare_daily', (string)max(1, min($daily, self::MAX_DAILY)));
+		}
+		if ($ownDaily !== null) {
+			$this->config->setUserValue($uid, Application::APP_ID, 'tself_daily', (string)max(1, min($ownDaily, self::MAX_DAILY)));
 		}
 		if ($maxChars !== null) {
 			$this->config->setUserValue($uid, Application::APP_ID, 'tshare_max_chars', (string)max(1, min($maxChars, self::MAX_MAX_CHARS)));
@@ -155,18 +381,23 @@ class TranslateService {
 
 	// ---------------------------------------------------------------- daily limit
 
-	private function usedToday(string $uid): int {
-		[$day, $n] = array_pad(explode(':', $this->get($uid, 'tshare_day'), 2), 2, '0');
+	/** @param 'tshare_day'|'tself_day' $key the friends' count or the user's own */
+	private function usedToday(string $uid, string $key): int {
+		[$day, $n] = array_pad(explode(':', $this->get($uid, $key), 2), 2, '0');
 		return $day === gmdate('Y-m-d') ? (int)$n : 0;
 	}
 
-	/** Counts one request; false when today's limit is reached. */
-	public function take(string $uid, int $daily): bool {
-		$n = $this->usedToday($uid);
+	/**
+	 * Counts one request; false when today's limit is reached. `$own`: the user's own count
+	 * ("my server"), else the friends' one.
+	 */
+	public function take(string $uid, int $daily, bool $own = false): bool {
+		$key = $own ? 'tself_day' : 'tshare_day';
+		$n = $this->usedToday($uid, $key);
 		if ($n >= $daily) {
 			return false;
 		}
-		$this->config->setUserValue($uid, Application::APP_ID, 'tshare_day', gmdate('Y-m-d') . ':' . ($n + 1));
+		$this->config->setUserValue($uid, Application::APP_ID, $key, gmdate('Y-m-d') . ':' . ($n + 1));
 		return true;
 	}
 
@@ -202,6 +433,15 @@ class TranslateService {
 		}
 		if (str_starts_with($ip, '169.254.') || preg_match('/^fe[89ab]/i', $ip) === 1 || $ip === '0.0.0.0' || $ip === '::') {
 			return 'linklocal';
+		}
+		// Shared address space 100.64.0.0/10 (RFC 6598: CGNAT, Tailscale and Headscale's 100.x
+		// addresses) and IPv6 unique local addresses fc00::/7 (Tailscale's fd7a:115c:a1e0::/48):
+		// private networks, whatever PHP's filter flags say about them in this version.
+		if ($bin !== false && strlen($bin) === 4 && ord($bin[0]) === 100 && (ord($bin[1]) & 0xC0) === 64) {
+			return 'private';
+		}
+		if ($bin !== false && strlen($bin) === 16 && (ord($bin[0]) & 0xFE) === 0xFC) {
+			return 'private';
 		}
 		if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE) === false) {
 			return 'private';
@@ -283,13 +523,38 @@ class TranslateService {
 	}
 
 	/**
+	 * Translates for this user (their own app, or their friends'): this Nextcloud's own translation
+	 * first, then the user's Ollama server. Throws TranslateException (`notConfigured`, or the last
+	 * source's error).
+	 */
+	public function translate(string $uid, string $text, string $source, string $target): string {
+		if ($this->policy() === 'off') {
+			throw new TranslateException('notConfigured', 503);
+		}
+		$out = $this->viaTaskProcessing($uid, $text, $source, $target) ?? $this->viaTranslationManager($text, $source, $target);
+		if ($out !== null) {
+			return self::clean($out);
+		}
+		$failed = $this->nextcloudSource() !== null;
+		try {
+			return $this->ollamaTranslate($uid, $text, $source, $target);
+		} catch (TranslateException $e) {
+			// Nextcloud's translation is set up but failed, and there is no Ollama to fall back on.
+			if ($failed && $e->error === 'notConfigured') {
+				throw new TranslateException('unavailable', 502);
+			}
+			throw $e;
+		}
+	}
+
+	/**
 	 * Translates with the user's Ollama server: `POST <url>/api/chat`, `stream: false`,
 	 * `think: false` (retried without it for a server that refuses the field), temperature 0.
 	 * Throws TranslateException (`notConfigured`, `addressNotAllowed`, `timeout`, `unreachable`,
 	 * `ollama`, `empty`).
 	 */
-	public function translate(string $uid, string $text, string $source, string $target): string {
-		$s = $this->settings($uid);
+	private function ollamaTranslate(string $uid, string $text, string $source, string $target): string {
+		$s = ['url' => $this->get($uid, 'tshare_url'), 'model' => $this->get($uid, 'tshare_model')];
 		if ($s['url'] === '' || $s['model'] === '') {
 			throw new TranslateException('notConfigured', 503);
 		}

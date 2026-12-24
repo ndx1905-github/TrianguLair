@@ -1,10 +1,10 @@
 /**
  * SPDX-License-Identifier: MPL-2.0
  *
- * Nextcloud › Settings › TrianguLair: saves the folder, the Ollama server and the sharing of an
- * Ollama server with friends (revokes its key), makes the public link. Plain script, no build
- * step; the texts come translated from the template (data-*), the CSRF token from the page
- * (<head data-requesttoken>).
+ * Nextcloud › Settings › TrianguLair: saves the folder and the translations (my Ollama server when
+ * this Nextcloud has no translation of its own, a test, my friends' use of it; revokes their key),
+ * makes the public link. Plain script, no build step; the texts come translated from the
+ * template (data-*), the CSRF token from the page (<head data-requesttoken>).
  */
 (function () {
 	'use strict'
@@ -89,45 +89,52 @@
 			}
 		})
 
-		const ollamaForm = document.getElementById('triangulair-ollama-form')
-		ollamaForm?.addEventListener('submit', async (e) => {
-			e.preventDefault()
-			const ollamaUrl = document.getElementById('triangulair-ollama').value
-			try {
-				const r = await call('PUT', '/settings', { ollamaUrl })
-				if (r.ok) {
-					document.getElementById('triangulair-ollama').value = r.json.user.ollamaUrl
-					show('triangulair-ollama-msg', d.saved)
-				} else {
-					show('triangulair-ollama-msg', r.json.error === 'invalidOllamaUrl' ? d.invalidOllama : d.error, true)
-				}
-			} catch (err) {
-				show('triangulair-ollama-msg', d.error, true)
-			}
-		})
-
-		const tshareForm = document.getElementById('triangulair-tshare-form')
-		tshareForm?.addEventListener('submit', async (e) => {
-			e.preventDefault()
-			const body = {
-				enabled: document.getElementById('triangulair-tshare-enabled').checked,
-				url: document.getElementById('triangulair-tshare-url').value,
-				model: document.getElementById('triangulair-tshare-model').value,
-				daily: parseInt(document.getElementById('triangulair-tshare-daily').value, 10) || null,
-				maxChars: parseInt(document.getElementById('triangulair-tshare-max').value, 10) || null,
-			}
+		async function saveTranslate(body, msg) {
 			try {
 				const r = await call('PUT', '/translate/settings', body)
 				if (r.ok) {
 					document.getElementById('triangulair-tshare-url').value = r.json.settings.url
-					show('triangulair-tshare-msg', d.saved)
+					show(msg, d.saved)
 				} else {
 					const text = { invalidUrl: d.invalidTshareUrl, addressNotAllowed: d.invalidTshareUrl, invalidModel: d.invalidModel }[r.json.error] || d.error
-					show('triangulair-tshare-msg', text, true)
+					show(msg, text, true)
 				}
 			} catch (err) {
-				show('triangulair-tshare-msg', d.error, true)
+				show(msg, d.error, true)
 			}
+		}
+
+		// My Ollama server (when this Nextcloud has no translation of its own): no need to share it.
+		document.getElementById('triangulair-tself-form')?.addEventListener('submit', (e) => {
+			e.preventDefault()
+			void saveTranslate({
+				url: document.getElementById('triangulair-tshare-url').value,
+				model: document.getElementById('triangulair-tshare-model').value,
+			}, 'triangulair-tself-msg')
+		})
+
+		// Test: a real translation through this server (counts as one of mine today).
+		document.getElementById('triangulair-tself-test')?.addEventListener('click', async () => {
+			show('triangulair-tself-msg', '…')
+			try {
+				const r = await call('POST', '/translate/mine', { text: 'Hello', source: 'en', target: 'fr' })
+				if (r.ok && r.json.text) {
+					show('triangulair-tself-msg', d.testOk.replace('{text}', r.json.text))
+				} else {
+					show('triangulair-tself-msg', d.testFailed, true)
+				}
+			} catch (err) {
+				show('triangulair-tself-msg', d.testFailed, true)
+			}
+		})
+
+		// My friends may use it too: its own switch and quota.
+		document.getElementById('triangulair-tshare-form')?.addEventListener('submit', (e) => {
+			e.preventDefault()
+			void saveTranslate({
+				enabled: document.getElementById('triangulair-tshare-enabled').checked,
+				daily: parseInt(document.getElementById('triangulair-tshare-daily').value, 10) || null,
+			}, 'triangulair-tshare-msg')
 		})
 
 		document.getElementById('triangulair-tshare-revoke')?.addEventListener('click', async (e) => {

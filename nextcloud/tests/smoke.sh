@@ -7,7 +7,8 @@
 # translation, the installable app's manifest, hosted guests (invitation, the guest's storage with
 # its token, quota, media refused, public read with CORS, revocation), account requests of visitors
 # (closed without a key, sealed request, polling secret hashed, answer, refusal, forget), the translation proxy for
-# friends (token, CORS, limits, rotation, a stub Ollama, nothing stored), WebDAV with an app password
+# friends (token, CORS, limits, rotation, a stub Ollama, nothing stored) and for the user's own app
+# ("my server": app password or session, own limit, Tailscale addresses accepted, link-local refused), WebDAV with an app password
 # on the Nextcloud origin (with and without the browser's session cookie), the users' key copies
 # ("Keys kept in Nextcloud": owner only, administrator default, opt-in, off deletes), drops with
 # a password and with outgoing federation off, the end-to-end flow of a suggestion without an
@@ -429,6 +430,8 @@ if [ "${version:-0}" -ge 29 ] && [ -n "${read_url:-}" ]; then
   check "CORS: the previous folder's link keeps ACAO * after a folder change" acao_is_star
 fi
 check "settings page renders" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' | grep -q 'triangulair-settings'"
+curl -fsS -u "$ADMIN:$PASS" "$BASE/index.php/settings/user/triangulair" -o "$TMP/personal.html" || true
+check "settings page: one Translations section, the Ollama server field (no Nextcloud translation), no browser/CSP field" sh -c "grep -q 'id=\"triangulair-tshare-url\"' $TMP/personal.html && grep -q 'My friends can also use it' $TMP/personal.html && ! grep -q 'triangulair-ollama-form' $TMP/personal.html"
 # Translations (l10n/fr.json): the same page in French.
 occ user:setting "$ADMIN" core lang fr >/dev/null
 check "settings page in French" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' | grep -q 'Partage avec vos amis'"
@@ -644,6 +647,49 @@ owner -X DELETE "$API/translate/token" -o /dev/null
 owner -X PUT -d '{"enabled":true}' "$API/translate/settings" -o /dev/null
 code=$(tpost -H "X-TrianguLair-Token: $ttok2" -d '{"text":"revoked","target":"fr"}')
 [ "$code" = 401 ] && ok "translate: revoked token 401" || ko "translate: revoked token answered $code"
+# "My server" (the user's own app, POST api/v1/translate/mine): logged in as the user (an app
+# password without cookies, or the browser's session with its CSRF token), no friend token, needs
+# only the address and the model (not the friends' switch), its own daily limit.
+MINE="$API/translate/mine"
+mine() { curl -sS -o "$TMP/mine.json" -D "$TMP/c" -w '%{http_code}' -H 'Content-Type: application/json' -H 'X-Requested-With: XMLHttpRequest' "$@"; }
+owner -X PUT -d '{"enabled":false,"ownDaily":3}' "$API/translate/settings" -o "$TMP/ts.json"
+check "my server: own daily limit saved, separate from the friends' one" jq -e '.settings.ownDaily == 3 and .settings.daily == 20 and .settings.enabled == false' "$TMP/ts.json"
+code=$(mine -X POST -d '{"text":"hello","target":"fr"}' "$MINE")
+[ "$code" = 401 ] && ok "my server: not logged in 401" || ko "my server: anonymous answered $code"
+code=$(mine -u "$ADMIN:$apppw" "$MINE")
+[ "$code" = 200 ] && jq -e '.ready == true and .source == "ollama" and .model == "stub:1" and .daily == 3 and .maxChars == 50 and .usedToday == 0 and (has("url") | not)' "$TMP/mine.json" >/dev/null && ok "my server: state with an app password (ready, model, limits, no address)" || ko "my server: state answered $code $(cat "$TMP/mine.json")"
+code=$(mine -u "$ADMIN:$apppw" -H "Origin: $FRIEND" -X POST -d "{\"text\":\"$secret mine\",\"source\":\"en\",\"target\":\"fr\"}" "$MINE")
+[ "$code" = 200 ] && jq -e '.text == "Bonjour le monde"' "$TMP/mine.json" >/dev/null && ok "my server: app password, no cookie, friends' sharing off: translated" || ko "my server: app password answered $code $(cat "$TMP/mine.json")"
+check "my server: answer with ACAO *, no credentials" acao_is_star
+cors OPTIONS "$MINE" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization, content-type'
+check "my server: CORS preflight (Authorization, POST)" sh -c "grep -Eq '^HTTP/[0-9.]+ 204' $TMP/c && grep -i '^access-control-allow-headers:' $TMP/c | grep -qi authorization && grep -i '^access-control-allow-methods:' $TMP/c | grep -q POST"
+code=$(mine -b "$TMP/sess" -X POST -d '{"text":"csrf","target":"fr"}' "$MINE")
+[ "$code" = 412 ] && ok "my server: the browser's session without its CSRF token refused (412)" || ko "my server: session without token answered $code"
+code=$(mine -b "$TMP/sess" -H "requesttoken: $stoken" -X POST -d '{"text":"session","target":"fr"}' "$MINE")
+[ "$code" = 200 ] && ok "my server: the browser's session with its CSRF token" || ko "my server: session answered $code $(cat "$TMP/mine.json")"
+code=$(mine -u "$ADMIN:$apppw" -X POST -d "{\"text\":\"$(printf 'y%.0s' $(seq 60))\",\"target\":\"fr\"}" "$MINE")
+[ "$code" = 413 ] && ok "my server: over the length limit 413" || ko "my server: long text answered $code"
+code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"three","target":"fr"}' "$MINE")
+[ "$code" = 200 ] && ok "my server: third request of the day 200" || ko "my server: third answered $code"
+code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"four","target":"fr"}' "$MINE")
+[ "$code" = 429 ] && jq -e '.error == "dailyLimit"' "$TMP/mine.json" >/dev/null && ok "my server: own daily limit enforced (429)" || ko "my server: over the limit answered $code"
+owner "$API/translate/settings" -o "$TMP/ts.json"
+check "my server: own count separate from the friends' count" jq -e '.settings.ownUsedToday == 3 and .settings.usedToday != 3' "$TMP/ts.json"
+owner -X PUT -d '{"model":"","ownDaily":1000}' "$API/translate/settings" -o /dev/null
+code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"none","target":"fr"}' "$MINE")
+[ "$code" = 503 ] && jq -e '.error == "notConfigured"' "$TMP/mine.json" >/dev/null && ok "my server: without a model 503 notConfigured" || ko "my server: not configured answered $code"
+owner -X PUT -d '{"model":"stub:1"}' "$API/translate/settings" -o /dev/null
+# Addresses under the default `private` policy: Tailscale / Headscale (100.64.0.0/10, fd7a:…) are
+# private; just outside 100.64.0.0/10 is public; link-local stays refused.
+for a in 'http://100.64.0.1:11434' 'http://100.127.255.254:11434' 'http://[fd7a:115c:a1e0::1]:11434'; do
+  code=$(owner -o "$TMP/ts.json" -w '%{http_code}' -X PUT -d "{\"url\":\"$a\"}" "$API/translate/settings")
+  [ "$code" = 200 ] && ok "translate settings: $a accepted (private network)" || ko "translate settings: $a answered $code $(cat "$TMP/ts.json")"
+done
+for a in 'http://100.128.0.1:11434' 'http://100.63.255.255:11434' 'http://[fe80::1]:11434' 'http://169.254.169.254'; do
+  code=$(owner -o "$TMP/ts.json" -w '%{http_code}' -X PUT -d "{\"url\":\"$a\"}" "$API/translate/settings")
+  [ "$code" = 400 ] && ok "translate settings: $a refused" || ko "translate settings: $a answered $code"
+done
+owner -X PUT -d '{"url":"http://127.0.0.1:11434"}' "$API/translate/settings" -o /dev/null
 found=$(docker exec "$NAME" sh -c "grep -rlaF '$secret' /var/www/html/data /var/www/html/config /var/log 2>/dev/null; true")
 [ -z "$found" ] && ok "translate: no text kept on the server (data, database, logs)" || ko "translate: text found in $found"
 docker exec "$NAME" sh -c 'pkill -f tl-ollama-stub || true' >/dev/null 2>&1
@@ -742,6 +788,73 @@ if [ -n "${TL_E2E_APP:-}" ]; then
     [ "${n:-0}" -ge 1 ] && ok "end to end: the visitor's suggestion left a notification for the creator (oc_notifications)" || ko "end to end: no oc_notifications row for the creator ($n)"
   fi
 fi
+
+# This Nextcloud's own translation first (lib/Service/TranslateService.php), last because it
+# restarts the server (its app cache): a test app registers a
+# translation provider (OCP\Translation\ITranslationProvider, Nextcloud 26 and later; on 30 and
+# later Nextcloud may also offer it through Task Processing). TrianguLair then uses it, for the user
+# and their friends, before the user's Ollama, and the settings page says there is nothing to set.
+docker exec -i "$NAME" sh -c 'mkdir -p /var/www/html/custom_apps/tlfaketranslate/appinfo /var/www/html/custom_apps/tlfaketranslate/lib/AppInfo && cat > /var/www/html/custom_apps/tlfaketranslate/appinfo/info.xml' <<'XML'
+<?xml version="1.0"?>
+<info>
+  <id>tlfaketranslate</id>
+  <name>Smoke translator</name>
+  <summary>Test translation provider</summary>
+  <description>Test translation provider for the TrianguLair smoke test.</description>
+  <version>1.0.0</version>
+  <licence>agpl</licence>
+  <author>Test</author>
+  <namespace>TlFakeTranslate</namespace>
+  <category>tools</category>
+  <dependencies><nextcloud min-version="28" max-version="99"/></dependencies>
+</info>
+XML
+docker exec -i "$NAME" sh -c 'cat > /var/www/html/custom_apps/tlfaketranslate/lib/AppInfo/Application.php' <<'PHP'
+<?php
+declare(strict_types=1);
+namespace OCA\TlFakeTranslate\AppInfo;
+use OCP\AppFramework\App;
+use OCP\AppFramework\Bootstrap\IBootContext;
+use OCP\AppFramework\Bootstrap\IBootstrap;
+use OCP\AppFramework\Bootstrap\IRegistrationContext;
+class Application extends App implements IBootstrap {
+	public function __construct() { parent::__construct('tlfaketranslate'); }
+	public function register(IRegistrationContext $context): void { $context->registerTranslationProvider(\OCA\TlFakeTranslate\Provider::class); }
+	public function boot(IBootContext $context): void {}
+}
+PHP
+docker exec -i "$NAME" sh -c 'cat > /var/www/html/custom_apps/tlfaketranslate/lib/Provider.php' <<'PHP'
+<?php
+declare(strict_types=1);
+namespace OCA\TlFakeTranslate;
+use OCP\Translation\ITranslationProvider;
+use OCP\Translation\LanguageTuple;
+class Provider implements ITranslationProvider {
+	public function getName(): string { return 'Smoke translator'; }
+	public function getAvailableLanguages(): array { return [new LanguageTuple('en', 'English', 'fr', 'French'), new LanguageTuple('fr', 'French', 'en', 'English')]; }
+	public function translate(?string $fromLanguage, string $toLanguage, string $text): string { return 'smoke ' . $toLanguage; }
+}
+PHP
+docker exec "$NAME" chown -R www-data:www-data /var/www/html/custom_apps/tlfaketranslate
+occ app:enable tlfaketranslate >/dev/null 2>&1 || true
+docker restart "$NAME" >/dev/null
+for _ in $(seq 1 60); do curl -fsS "$BASE/status.php" >/dev/null 2>&1 && break; sleep 2; done
+code=$(mine -u "$ADMIN:$apppw" "$MINE")
+[ "$code" = 200 ] && jq -e '.ready == true and .source == "nextcloud" and (.provider == "" or (.provider | test("Smoke translator"))) and .model == ""' "$TMP/mine.json" >/dev/null && ok "Nextcloud's own translation: the source, before my Ollama" || ko "Nextcloud translation state answered $code $(cat "$TMP/mine.json")"
+code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"hello","source":"en","target":"fr"}' "$MINE")
+[ "$code" = 200 ] && jq -e '.text == "smoke fr"' "$TMP/mine.json" >/dev/null && ok "Nextcloud's own translation: my app's translation through it" || ko "Nextcloud translation answered $code $(cat "$TMP/mine.json")"
+owner -X PUT -d '{"enabled":true}' "$API/translate/settings" -o /dev/null
+owner -X POST "$API/translate/token" -o "$TMP/tok3.json"
+code=$(tpost -H "X-TrianguLair-Token: $(jq -r '.token // empty' "$TMP/tok3.json")" -d '{"text":"hello","source":"en","target":"fr"}')
+[ "$code" = 200 ] && jq -e '.text == "smoke fr"' "$TMP/tr.json" >/dev/null && ok "Nextcloud's own translation: friends' translations too" || ko "Nextcloud translation for friends answered $code $(cat "$TMP/tr.json")"
+check "settings page: Nextcloud's translation, nothing to set (no Ollama field)" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' > $TMP/personal.html; grep -q 'nothing to set' $TMP/personal.html && ! grep -q 'id=\"triangulair-tshare-url\"' $TMP/personal.html"
+owner -X DELETE "$API/translate/token" -o /dev/null
+occ app:disable tlfaketranslate >/dev/null 2>&1 || true
+docker restart "$NAME" >/dev/null
+for _ in $(seq 1 60); do curl -fsS "$BASE/status.php" >/dev/null 2>&1 && break; sleep 2; done
+code=$(mine -u "$ADMIN:$apppw" "$MINE")
+[ "$code" = 200 ] && jq -e '.source == "ollama" and .model == "stub:1"' "$TMP/mine.json" >/dev/null && ok "no Nextcloud translation any more: my Ollama again" || ko "after disabling the provider answered $code $(cat "$TMP/mine.json")"
+docker exec "$NAME" rm -rf /var/www/html/custom_apps/tlfaketranslate
 
 # Clean removal.
 occ app:disable triangulair >/dev/null

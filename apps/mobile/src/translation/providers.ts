@@ -6,8 +6,10 @@
  * Built in, in this order of preference:
  * 1. `on-device`: the browser's Translator API, when the language pair is ready on this device
  *    (a model download needs a tap: then the reader gets the "Translate" action instead);
- * 2. `ollama`: my own Ollama server (Settings › Translation), when I set one;
- * 3. `owner-server`: for a friend's comment only, that friend's own server when they share it
+ * 2. `my-server`: my own Nextcloud, which calls the Ollama server I set in Nextcloud › Settings ›
+ *    TrianguLair (myServer.ts, registered by agent.tsx with priority 15);
+ * 3. `ollama`: an Ollama server my browser calls directly (Settings › Translation › Advanced);
+ * 4. `owner-server`: for a friend's comment only, that friend's own server when they share it
  *    with me (Nextcloud app, ownerServer.ts, registered by agent.tsx with `commentAuthorProvider`).
  *
  * Privacy rule (spec "Privacy: what runs where"): a comment is sent to an Ollama server only if
@@ -16,7 +18,7 @@
  * comments only (scope `{ author }`). Every request carries its `author` (null: one of my own
  * comments; a friend's owner id; `public` for a comment on a public page); `chooseProvider` applies
  * the scope rule before asking a provider, and tries the reader's own providers first (on-device,
- * then my Ollama), then an author's own server for their comments.
+ * then my server, then my browser's Ollama), then an author's own server for their comments.
  */
 import type { TranslationProvider as CommentAuthorProvider } from './provider';
 import { onDeviceAvailability, translateOnDevice } from './onDevice';

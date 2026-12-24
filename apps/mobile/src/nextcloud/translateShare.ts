@@ -34,7 +34,8 @@ export function parseTranslateState(v: Record<string, unknown>): TranslateServer
   const s = (v['settings'] ?? {}) as Record<string, unknown>;
   return {
     allowed: s['allowed'] === true,
-    ready: s['enabled'] === true && typeof s['url'] === 'string' && s['url'] !== '' && typeof s['model'] === 'string' && s['model'] !== '',
+    // Sharing on, and something translates (this Nextcloud's own translation, or the Ollama server).
+    ready: s['enabled'] === true && ('source' in s ? s['source'] === 'nextcloud' || s['source'] === 'ollama' : typeof s['url'] === 'string' && s['url'] !== '' && typeof s['model'] === 'string' && s['model'] !== ''),
     tokenSet: s['tokenSet'] === true,
     translateUrl: typeof v['translateUrl'] === 'string' ? v['translateUrl'] : '',
   };
@@ -52,6 +53,15 @@ export async function rotateTranslateToken(urls: NextcloudUrls, f?: FetchLike): 
   const share = checkTranslateShare({ url: v['url'], token: v['token'] });
   if (!share || new URL(share.url).origin !== new URL(urls.server).origin) throw new Error('nextcloud translate token: unexpected answer');
   return share;
+}
+
+/**
+ * The Ollama server this browser calls directly (Settings › Translation), told to the Nextcloud that
+ * serves the web app so that its Content Security Policy lets the page call it (`ollama_url`). Empty:
+ * removed.
+ */
+export async function saveBrowserOllama(urls: NextcloudUrls, url: string, f?: FetchLike): Promise<void> {
+  await json(await api(f)(`${urls.api}/settings`, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ ollamaUrl: url }) }), 'settings');
 }
 
 export async function revokeTranslateToken(urls: NextcloudUrls, f?: FetchLike): Promise<void> {
