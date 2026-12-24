@@ -48,6 +48,8 @@ export interface NcKeys {
   noticeSeen: boolean;
   stored: boolean;
   owner: string | null;
+  /** The wrapped copy as the app stored it (PUT), served back at GET keys/blob (a new browser restores from it). */
+  blob?: { blob: string; key: string; owner: string; format: number; rotation: number } | null;
 }
 
 export interface NcMock {
@@ -69,7 +71,7 @@ export async function mockNextcloud(
   const json = (route: Route, status: number, body?: unknown) =>
     route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: body === undefined ? '' : JSON.stringify(body) });
   const ocs = (data: unknown) => ({ ocs: { meta: { status: 'ok', statuscode: 200, message: 'OK' }, data } });
-  const keysBody = () => ({ keys: { ...keys, format: keys.stored ? 1 : null, rotation: keys.stored ? 0 : null, updatedAt: keys.stored ? 1_800_000_000 : null } });
+  const keysBody = () => ({ keys: { ...keys, blob: undefined, format: keys.stored ? 1 : null, rotation: keys.stored ? 0 : null, updatedAt: keys.stored ? 1_800_000_000 : null } });
 
   /** WebDAV: forwarded to the in-memory server, the hrefs of its answers put back in Nextcloud's form. */
   const dav$ = async (route: Route, from: string, to: string) => {
@@ -126,11 +128,15 @@ export async function mockNextcloud(
     }
     if (p === `${new URL(API).pathname}/keys`) {
       if (m === 'PUT') {
-        const b = JSON.parse(req.postData() ?? '{}') as { owner?: string };
-        Object.assign(keys, { stored: true, owner: b.owner ?? null });
+        const b = JSON.parse(req.postData() ?? '{}') as { owner?: string; blob?: string; key?: string; blobFormat?: number; rotation?: number };
+        const blob = b.blob && b.key && b.owner ? { blob: b.blob, key: b.key, owner: b.owner, format: b.blobFormat ?? 1, rotation: b.rotation ?? 0 } : null;
+        Object.assign(keys, { stored: true, owner: b.owner ?? null, blob });
       }
-      if (m === 'DELETE') Object.assign(keys, { stored: false, owner: null });
+      if (m === 'DELETE') Object.assign(keys, { stored: false, owner: null, blob: null });
       return json(route, 200, keysBody());
+    }
+    if (p === `${new URL(API).pathname}/keys/blob` && m === 'GET') {
+      return keys.blob ? json(route, 200, { blob: keys.blob }) : json(route, 404, { error: 'not-found' });
     }
     if (p === `${new URL(API).pathname}/keys/settings` && m === 'PUT') {
       const b = JSON.parse(req.postData() ?? '{}') as { enabled?: boolean; noticeSeen?: boolean };

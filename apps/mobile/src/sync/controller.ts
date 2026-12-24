@@ -135,6 +135,8 @@ const INDEX_MAX = 4 * 1024 * 1024;
 const LOG_KEY = 'app:log';
 const LOG_MAX = 80;
 const OWN_OK_KEY = 'app:own-ok';
+/** My storage was seen holding data of another device of mine: an existing account (never the empty-account offer). */
+const ACCOUNT_EXISTING_KEY = 'app:account-existing';
 /** When I chose to keep the places of a friend whose storage no longer answers (spec "Error cases"). */
 const keptKey = (owner: string) => `app:friend-kept:${owner}`;
 const SLOTS_KEY = 'app:transfer-slots';
@@ -224,6 +226,8 @@ export interface ControllerSnapshot {
   lastPassAt: number | null;
   /** Last pass where my storage worked (kept across launches; the scheduler's own value is per session). */
   lastOwnSuccess: number | null;
+  /** My storage holds an index signed by another device of mine, or the vault lists one (firstLaunch/emptyOffer.ts). */
+  accountExisting: boolean;
   /**
    * "Restore with the 12 words" would not find my current key: no phrase copy on this device, and
    * only the 12 words can make one (devices review F-05; Settings › Devices asks for them).
@@ -912,7 +916,10 @@ export class SyncController implements StorageMoveHooks {
       this.d.onChange();
       return;
     }
-    if (engine.own && !report.problems.some((p) => p.about === 'own')) this.d.state.set(OWN_OK_KEY, report.startedAt);
+    if (engine.own && !report.problems.some((p) => p.about === 'own')) {
+      this.d.state.set(OWN_OK_KEY, report.startedAt);
+      if (!this.d.state.get<boolean>(ACCOUNT_EXISTING_KEY) && this.otherDeviceSeen(engine, report)) this.d.state.set(ACCOUNT_EXISTING_KEY, true);
+    }
     for (const f of report.friends) this.friendProblems.set(f.owner, f.problem ?? null);
     // A friend who changed identity keeps the name I gave them.
     for (const f of report.friends) {
@@ -934,6 +941,15 @@ export class SyncController implements StorageMoveHooks {
       ownImported(report) > 0;
     if (changed) this.d.onData();
     this.d.onChange();
+  }
+
+  /** My index was signed by another device of mine, or the vault lists one: the account existed before this device. */
+  private otherDeviceSeen(engine: SyncEngine, report: SyncReport): boolean {
+    const me = engine.own?.device.keys.id;
+    if (!me) return false;
+    const index = report.pulled?.index ?? report.own?.pull.index ?? null;
+    if (index && index.device_cert.device !== me) return true;
+    return safe(() => engine.devices().some((d) => d.cert.device !== me), false);
   }
 
   /** Of these owners, those with nothing in my cache yet. */
@@ -2068,6 +2084,7 @@ export class SyncController implements StorageMoveHooks {
       ownNews: this.wiped ? 0 : safe(() => this.whatsNew.closures.entries().length, 0),
       lastPassAt: this.lastPassAt,
       lastOwnSuccess: this.wiped ? null : safe(() => this.d.state.get<number>(OWN_OK_KEY) ?? null, null),
+      accountExisting: !this.wiped && safe(() => this.d.state.get<boolean>(ACCOUNT_EXISTING_KEY) === true, false),
       recoveryCopyMissing: !this.wiped && !!e?.own && this.copyMissing,
     };
   }
