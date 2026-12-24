@@ -73,6 +73,22 @@
 			}
 		})
 
+		// The current folder moved or renamed (its links follow it; the app's devices find it by its file id).
+		document.getElementById('triangulair-folder-move')?.addEventListener('click', async () => {
+			const folder = document.getElementById('triangulair-folder').value
+			try {
+				const r = await call('PUT', '/settings', { folder, move: true })
+				if (r.ok) {
+					document.getElementById('triangulair-folder').value = r.json.user.folder
+					show('triangulair-folder-msg', d.moved)
+				} else {
+					show('triangulair-folder-msg', r.json.error === 'invalidFolder' ? d.invalidFolder : r.json.error === 'folderExists' ? d.folderExists : d.error, true)
+				}
+			} catch (err) {
+				show('triangulair-folder-msg', d.error, true)
+			}
+		})
+
 		const ollamaForm = document.getElementById('triangulair-ollama-form')
 		ollamaForm?.addEventListener('submit', async (e) => {
 			e.preventDefault()

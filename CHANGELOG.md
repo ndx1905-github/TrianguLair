@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Move or rename the TrianguLair folder in Nextcloud after it was made**: the settings keep the folder's Nextcloud file id; moved or renamed in Nextcloud Files, the folder is found again by that id (WebDAV SEARCH) and each device's settings follow it (a write no longer recreates an empty folder at the old address: the WebDAV adapter asks first, `beforeCreateRoot`). Its public read link and the drops are shares of the folder: they follow it, so the certified read address stays valid. Settings › Stockage › « Déplacer ou renommer le dossier » does it from the app (a WebDAV MOVE, nothing copied). The Nextcloud app's folder setting follows the folder by its file id too (the page inside Nextcloud takes the new address when the public link is the same), and Nextcloud › Settings › TrianguLair gets « Move or rename » beside « Save ».
+
 ### Fixed
 
 - **Drops on a Nextcloud set up as WebDAV** (« Suggestions sans compte » said « Votre stockage ne permet pas le dépôt direct » on the creator's own Nextcloud): any WebDAV settings whose address is a Nextcloud's (`/remote.php/dav/files/<user>/…`, or the legacy `/remote.php/webdav/…`, including a Nextcloud installed in a sub-folder) now get Nextcloud drops, the server taken from the address. Such settings are marked as Nextcloud ones once, silently, when `status.php` does not say otherwise (the old value is kept aside in the secret store), and a « WebDAV » copy of the same folder (from the vault, the form) no longer takes the Nextcloud fields away. « Use my Nextcloud account » keeps its Nextcloud settings even when a sync pass refused with the old credentials, and new storage settings check the drops again at once.

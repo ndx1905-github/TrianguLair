@@ -78,6 +78,12 @@ export interface WebDavOptions {
    * the ETag changes. Costs one HEAD per unconditional write. Default true.
    */
   guardCoarseEtags?: boolean;
+  /**
+   * Called before the adapter creates its base collection (a write found it missing): the folder
+   * may have been moved or renamed rather than deleted (a Nextcloud folder found again by its file
+   * id). Throw to stop the write instead of creating an empty folder at the old address.
+   */
+  beforeCreateRoot?: () => Promise<void>;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -104,6 +110,7 @@ export class WebDavAdapter implements StorageAdapter {
 
   constructor(opts: WebDavOptions) {
     this.base = withSlash(opts.baseUrl);
+    this.beforeCreateRoot = opts.beforeCreateRoot;
     this.basePath = decodeURIComponent(new URL(this.base).pathname);
     const a = opts.auth;
     const fetchFn = resolveFetch(opts.fetch);
@@ -234,6 +241,7 @@ export class WebDavAdapter implements StorageAdapter {
   }
 
   private rootReady = false;
+  private readonly beforeCreateRoot: (() => Promise<void>) | undefined;
 
   /**
    * Create the base collection (e.g. `.../files/alice/triangulair/`). Its ancestors are only
@@ -244,6 +252,7 @@ export class WebDavAdapter implements StorageAdapter {
    */
   private async ensureRoot(): Promise<void> {
     if (this.rootReady) return;
+    if (this.beforeCreateRoot && !(await this.propfind('', '0').catch(() => null))?.[0]) await this.beforeCreateRoot();
     const u = new URL(this.base);
     const mkcolBase = () => doFetch(this.fetch, this.base, { method: 'MKCOL', headers: this.headers() }, '');
     let res = await mkcolBase();

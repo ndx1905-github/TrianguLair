@@ -44,9 +44,10 @@ export interface WebDavConfig {
    * Nextcloud helper fields, to show the form again. `userId`: the account id of the WebDAV path
    * when it differs from the login name `user` (Login Flow v2 with an email login, LDAP). `session`:
    * written with the browser's Nextcloud session by the page inside the Nextcloud app (no password,
-   * src/nextcloud/storage.ts).
+   * src/nextcloud/storage.ts). `fileId`: the folder's Nextcloud file id, to find it again after it was
+   * moved or renamed in Nextcloud Files (storage/nextcloudFolder.ts).
    */
-  nextcloud?: { server: string; user: string; shareLink: string; userId?: string; session?: true };
+  nextcloud?: { server: string; user: string; shareLink: string; userId?: string; session?: true; fileId?: string };
 }
 
 export interface S3Config {
@@ -496,6 +497,7 @@ export function parseConfig(v: unknown): StorageConfig {
               shareLink: str(nc, 'shareLink'),
               ...(typeof nc['userId'] === 'string' && nc['userId'] ? { userId: nc['userId'] } : {}),
               ...(nc['session'] === true ? { session: true as const } : {}),
+              ...(typeof nc['fileId'] === 'string' && /^\d{1,20}$/.test(nc['fileId']) ? { fileId: nc['fileId'] } : {}),
             },
           }
         : {}),

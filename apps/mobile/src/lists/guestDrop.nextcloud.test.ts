@@ -32,6 +32,8 @@ import { openSyncKeys } from '../sync/keys';
 import { sendGuestSuggestion } from '../viewer/guest';
 import { putToDrop } from '../contacts/dropUpload';
 import { upgradeToNextcloud } from '../storage/nextcloudDetect';
+import { FolderMovedError, healNextcloudFolder, learnFileId, moveNextcloudFolder, onFolderMoved } from '../storage/nextcloudFolder';
+import { writeAdapter } from '../storage/adapters';
 import { checkDropHealth, makeDropResult, removeDrop } from './drops';
 
 const NC = process.env['TL_NC_URL']?.replace(/\/+$/, '');
@@ -295,6 +297,51 @@ describe.skipIf(!NC)('suggestions without an account on a real Nextcloud', () =>
       expect(up).toMatchObject({ flavor: 'nextcloud', url: (config as { url: string }).url, nextcloud: { server: NC } });
     } else {
       expect(up).toBeNull();
+    }
+  }, 120_000);
+
+  it('the folder moved or renamed after it was made: settings heal by file id, the read link still serves, the drop still takes uploads, the Nextcloud app follows', async () => {
+    if (version < 29) return;
+    const appFolder = async () => ((await (await fetch(`${NC}/index.php/apps/triangulair/api/v1/config`, { headers: { Authorization: basic, 'X-Requested-With': 'XMLHttpRequest' } })).json()) as { user: { folder: string; davUrl: string } }).user;
+    const before = await appFolder();
+    const c0 = (await learnFileId(config, { fetch: realFetch as FetchLike })) as Extract<StorageConfig, { kind: 'webdav' }>;
+    expect(c0?.nextcloud?.fileId).toMatch(/^\d+$/);
+    await realFetch(`${c0.url}moved-probe.txt`, { method: 'PUT', headers: { Authorization: basic }, body: 'still here' });
+    const id = newGuestInbox().id;
+    const made = await makeDropResult(c0, id, { fetch: realFetch as FetchLike });
+    expect(made.ok).toBe(true);
+    if (!made.ok) return;
+    const target = `Moved ${Date.now()}/TL renamed`;
+    try {
+      // 1. Renamed elsewhere (as in Nextcloud Files: a WebDAV MOVE the app does not know about).
+      const dest = `${NC}/remote.php/dav/files/${encodeURIComponent(USER)}/${target.split('/').map(encodeURIComponent).join('/')}/`;
+      await dav(encodeURIComponent(target.split('/')[0]!), { method: 'MKCOL' });
+      expect((await realFetch(c0.url, { method: 'MOVE', headers: { Authorization: basic, Destination: dest, Overwrite: 'F' } })).status).toBe(201);
+      // A write at the old address stops and reports the new one (no empty folder made there).
+      const seen: string[] = [];
+      const off = onFolderMoved((c) => seen.push(c.url));
+      try {
+        await expect(writeAdapter(c0, { fetch: realFetch as FetchLike }).put('index-probe.bin', new Uint8Array(1))).rejects.toBeInstanceOf(FolderMovedError);
+      } finally {
+        off();
+      }
+      expect(seen).toEqual([dest]);
+      expect((await realFetch(c0.url, { method: 'PROPFIND', headers: { Authorization: basic, Depth: '0' } })).status).toBe(404);
+      const healed = await healNextcloudFolder(c0, { fetch: realFetch as FetchLike });
+      expect(healed?.url).toBe(dest);
+      // The certified read address (the folder's share) and the drop (a share of its inbox) follow it.
+      expect(await (await realFetch(`${readUrl}moved-probe.txt`)).text()).toBe('still here');
+      expect(await checkDropHealth(healed!, id, made.drop, { fetch: realFetch as FetchLike, probe: true })).toMatchObject({ state: 'ok' });
+      // The Nextcloud app's folder setting follows (by file id).
+      expect((await appFolder()).folder).toBe(target);
+      // 2. Moved back by the app (« Déplacer ou renommer le dossier »): a MOVE, nothing copied.
+      const back = await moveNextcloudFolder(healed, before.folder, { fetch: realFetch as FetchLike });
+      expect(back.url).toBe(before.davUrl);
+      expect(await (await realFetch(`${readUrl}moved-probe.txt`)).text()).toBe('still here');
+      expect((await appFolder()).folder).toBe(before.folder);
+    } finally {
+      await removeDrop(c0, made.drop, { fetch: realFetch as FetchLike });
+      await dav(encodeURIComponent(target.split('/')[0]!), { method: 'DELETE' });
     }
   }, 120_000);
 });

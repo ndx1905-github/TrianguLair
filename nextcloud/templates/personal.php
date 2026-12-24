@@ -19,6 +19,8 @@ $problems = [
 	data-api="<?php p($_['api']); ?>"
 	data-saved="<?php p($l->t('Saved')); ?>"
 	data-error="<?php p($l->t('Could not save')); ?>"
+	data-moved="<?php p($l->t('Folder moved')); ?>"
+	data-folder-exists="<?php p($l->t('A folder with that name already exists.')); ?>"
 	data-invalid-folder="<?php p($l->t('Choose a folder name without “..”, hidden folders or special characters.')); ?>"
 	data-invalid-ollama="<?php p($l->t('Type an address such as https://ollama.example.org.')); ?>"
 	data-invalid-tshare-url="<?php p($l->t('This address is not allowed: use an address this server reaches on its own network, such as http://127.0.0.1:11434.')); ?>"
@@ -37,9 +39,10 @@ $problems = [
 			<label for="triangulair-folder"><?php p($l->t('Folder')); ?></label>
 			<input type="text" id="triangulair-folder" name="folder" value="<?php p($_['folder']); ?>" maxlength="200" autocomplete="off" spellcheck="false">
 			<button type="submit" class="button primary"><?php p($l->t('Save')); ?></button>
+			<button type="button" class="button" id="triangulair-folder-move"><?php p($l->t('Move or rename')); ?></button>
 			<span class="triangulair-msg" id="triangulair-folder-msg" role="status"></span>
 		</form>
-		<p class="settings-hint"><?php p($l->t('After a change, open TrianguLair: it offers to move your places to the new folder.')); ?></p>
+		<p class="settings-hint"><?php p($l->t('“Save” chooses another folder (TrianguLair then offers to move your places to it). “Move or rename” moves the current folder itself: nothing is copied, its links follow it and your devices find it again. You can also move or rename it in Files.')); ?></p>
 	</div>
 
 	<div class="section">
