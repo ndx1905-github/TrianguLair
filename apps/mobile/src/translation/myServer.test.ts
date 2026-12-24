@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { en } from '../i18n/en';
 import { fr } from '../i18n/fr';
 import type { StorageConfig, WebDavConfig } from '../storage/config';
-import { myServerProvider, myServerTarget, myServerTranslate, parseMyServerState, type MyServerTarget } from './myServer';
+import { myServerProvider, myServerTarget, myServerTranslate, parseMyServerState, translationSettingsLayout, type MyServerTarget } from './myServer';
 import { OwnerServerError } from './ownerServer';
 import { chooseProvider, orderProviders, type TranslationProvider, type TranslationRequest } from './providers';
 
@@ -24,7 +24,8 @@ const NC: WebDavConfig = {
 };
 const URLS = { server: SERVER, web: `${SERVER}/index.php/apps/triangulair/web`, api: `${SERVER}/index.php/apps/triangulair/api/v1` };
 const ROUTE = `${SERVER}/index.php/apps/triangulair/api/v1/translate/mine`;
-const READY = { allowed: true, ready: true, model: 'qwen2.5:7b', daily: 1000, maxChars: 2000, usedToday: 0 };
+const READY = { allowed: true, ready: true, source: 'ollama' as const, provider: 'Ollama', model: 'qwen2.5:7b', daily: 1000, maxChars: 2000, usedToday: 0 };
+const ASSISTANT = { ...READY, source: 'nextcloud' as const, provider: 'OpenAI and LocalAI integration', model: '' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const REQ: TranslationRequest = { text: 'Très bon', source: 'fr', target: 'en', author: 'ed25519:lea' };
 
@@ -62,9 +63,24 @@ describe('my server: where and how', () => {
     expect(myServerTarget(null, { urls: URLS, loggedIn: false })).toBeNull();
   });
 
-  it('parses the state defensively', () => {
+  it('the web app served elsewhere (my own domain), storage on my Nextcloud: still its route, with the app password', () => {
+    vi.stubGlobal('location', { origin: 'https://places.example.net' });
+    try {
+      const t = myServerTarget(NC, { urls: null, loggedIn: false });
+      expect(t?.url).toBe(ROUTE);
+      expect(t?.headers['Authorization']).toMatch(/^Basic /);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('parses the state defensively: this Nextcloud\'s Assistant or my Ollama', () => {
     expect(parseMyServerState(READY)).toEqual(READY);
-    expect(parseMyServerState({ ...READY, model: '' })?.ready).toBe(false);
+    expect(parseMyServerState(ASSISTANT)).toEqual(ASSISTANT);
+    expect(parseMyServerState({ ...READY, ready: false, source: null })?.ready).toBe(false);
+    // An older server: `ready` with a model is its Ollama.
+    const { source: _s, provider: _p, ...old } = READY;
+    expect(parseMyServerState(old)?.source).toBe('ollama');
     expect(parseMyServerState('nope')).toBeNull();
   });
 });
@@ -90,7 +106,7 @@ describe('my server: order of my translators', () => {
   });
 
   it('not set on the server, or too long: my browser\'s Ollama instead', async () => {
-    const unset = myServerProvider({ target: () => target(async () => json({ ...READY, ready: false, model: '' })) });
+    const unset = myServerProvider({ target: () => target(async () => json({ ...READY, ready: false, source: null, model: '' })) });
     expect((await chooseProvider(REQ, [unset, fake('ollama', true)]))?.id).toBe('ollama');
     const short = myServerProvider({ target: () => target(async () => json({ ...READY, maxChars: 4 })) });
     expect(await short.canTranslate(REQ)).toBe(false);
@@ -162,6 +178,25 @@ describe('my server: translating and its refusals', () => {
       expect(en[`translation.myServer.${p}`]).toBeTruthy();
       expect(fr[`translation.myServer.${p}`]).toBeTruthy();
     }
-    expect(fr['translation.myServer.ready']).toBe('Ollama de mon Nextcloud : prêt (modèle {model})');
+    expect(fr['translation.myServer.ready']).toBe('Traduction par votre Nextcloud : prête ({source})');
+    expect(fr['translation.settings.advanced']).toBe('Avancé (sans Nextcloud)');
+  });
+});
+
+describe('Settings › Translation: three cases', () => {
+  it('no Nextcloud (another WebDAV, S3, no storage): the browser\'s Ollama is the main setting', () => {
+    expect(translationSettingsLayout(null)).toEqual({ status: 'none', direct: 'main' });
+  });
+
+  it('my Nextcloud translates (Assistant or Ollama): status, the browser\'s Ollama under « Avancé »', () => {
+    expect(translationSettingsLayout({ kind: 'state', s: ASSISTANT })).toEqual({ status: 'ready', direct: 'advanced' });
+    expect(translationSettingsLayout({ kind: 'state', s: READY })).toEqual({ status: 'ready', direct: 'advanced' });
+  });
+
+  it('my Nextcloud without translation: where to set it, and the browser\'s Ollama as the alternative', () => {
+    expect(translationSettingsLayout({ kind: 'state', s: { ...READY, ready: false, source: null } })).toEqual({ status: 'notSet', direct: 'alternative' });
+    expect(translationSettingsLayout({ kind: 'state', s: { ...READY, allowed: false } })).toEqual({ status: 'disabled', direct: 'alternative' });
+    expect(translationSettingsLayout({ kind: 'error', problem: 'unreachable' })).toEqual({ status: 'error', direct: 'alternative' });
+    expect(translationSettingsLayout({ kind: 'checking' }).direct).toBe('alternative');
   });
 });

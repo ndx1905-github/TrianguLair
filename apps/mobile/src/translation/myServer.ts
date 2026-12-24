@@ -1,8 +1,10 @@
 /**
- * "My server": my own Nextcloud translates the comments I read with the Ollama server I set in
- * Nextcloud › Settings › TrianguLair (docs/nextcloud-app.md). My Nextcloud calls Ollama for me, so
- * it works on any of my devices, from anywhere, even when Ollama itself is only on my private
- * network (loopback, LAN, Tailscale or Headscale) or speaks plain http (no mixed content).
+ * "My server": my own Nextcloud translates the comments I read (docs/nextcloud-app.md
+ * "Translations"): with its own translation when its administrator set one up (Assistant: Task
+ * Processing or a translation provider), else with the Ollama server I set in Nextcloud › Settings ›
+ * TrianguLair, which my Nextcloud calls for me. So it works on any of my devices, from anywhere,
+ * even when Ollama itself is only on my private network (loopback, LAN, Tailscale or Headscale) or
+ * speaks plain http (no mixed content).
  *
  * Where: the TrianguLair app of my storage's Nextcloud (`<server>/index.php/apps/triangulair/api/
  * v1/translate/mine`), logged in as me with my storage's app password (Basic, no cookies), or with
@@ -20,7 +22,7 @@ import type { NextcloudUrls } from '../nextcloud/env';
 import { refreshSessionToken, sessionFetch, sessionToken } from '../nextcloud/session';
 import type { StorageConfig } from '../storage/config';
 import { nextcloudShape, notNextcloudReason } from '../storage/nextcloudDetect';
-import { OWNER_SERVER_TIMEOUT_MS, OwnerServerError, problemOf } from './ownerServer';
+import { OWNER_SERVER_TIMEOUT_MS, OwnerServerError, problemOf, type OwnerServerProblem } from './ownerServer';
 import type { TranslationProvider, TranslationRequest } from './providers';
 import { sameLanguage } from './languages';
 
@@ -38,8 +40,13 @@ export interface MyServerTarget {
 /** What my server says (`GET …/translate/mine`). */
 export interface MyServerState {
   allowed: boolean;
-  /** An Ollama address and a model are set. */
+  /** Something translates: this Nextcloud's own translation, or my Ollama server. */
   ready: boolean;
+  /** `nextcloud` (its Assistant) or `ollama` (my Ollama server), when ready. */
+  source: 'nextcloud' | 'ollama' | null;
+  /** The provider's name (Assistant) or "Ollama". */
+  provider: string;
+  /** The Ollama model (source `ollama`). */
   model: string;
   daily: number;
   maxChars: number;
@@ -74,9 +81,14 @@ export function parseMyServerState(v: unknown): MyServerState | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
   const n = (x: unknown, d: number) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : d);
+  const str = (x: unknown) => (typeof x === 'string' ? x.slice(0, 200) : '');
+  // A server before the Assistant source said only `ready` with a model: its Ollama.
+  const source = o['source'] === 'nextcloud' || o['source'] === 'ollama' ? o['source'] : o['source'] === undefined && o['ready'] === true && str(o['model']) ? 'ollama' : null;
   return {
     allowed: o['allowed'] === true,
-    ready: o['ready'] === true && typeof o['model'] === 'string' && o['model'] !== '',
+    ready: o['ready'] === true && source !== null,
+    source: o['ready'] === true ? source : null,
+    provider: str(o['provider']),
     model: typeof o['model'] === 'string' ? o['model'].slice(0, 200) : '',
     daily: n(o['daily'], 0),
     maxChars: n(o['maxChars'], 2000),
@@ -218,4 +230,24 @@ export function myServerProvider(d: MyServerDeps): MyServerProvider {
       }
     },
   };
+}
+
+/** What Settings › Translation knows about my Nextcloud's translation. */
+export type MyServerView = { kind: 'checking' } | { kind: 'state'; s: MyServerState } | { kind: 'error'; problem: OwnerServerProblem } | null;
+
+/**
+ * How Settings › Translation lays out my translators:
+ * - no Nextcloud of mine (another WebDAV, S3, no storage): no status line, the Ollama server my
+ *   browser calls is the main setting, shown plainly;
+ * - my Nextcloud translates: its status line, and that Ollama field folded under « Avancé (sans
+ *   Nextcloud) »;
+ * - my Nextcloud without translation (or not answering): its status line says where to set it, and
+ *   the browser's Ollama field is offered as the alternative.
+ */
+export function translationSettingsLayout(view: MyServerView): { status: 'none' | 'checking' | 'ready' | 'notSet' | 'disabled' | 'error'; direct: 'main' | 'alternative' | 'advanced' } {
+  if (!view) return { status: 'none', direct: 'main' };
+  if (view.kind === 'checking') return { status: 'checking', direct: 'alternative' };
+  if (view.kind === 'error') return { status: 'error', direct: 'alternative' };
+  if (!view.s.allowed) return { status: 'disabled', direct: 'alternative' };
+  return view.s.ready ? { status: 'ready', direct: 'advanced' } : { status: 'notSet', direct: 'alternative' };
 }

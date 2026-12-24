@@ -87,8 +87,7 @@ the area or the words searched, never your places):
 | Photon | `photon.komoot.io` | search |
 | Nominatim, OpenStreetMap | `nominatim.openstreetmap.org`, `api.openstreetmap.org`, `www.openstreetmap.org` | search, place details, map notes |
 | Wikimedia | `commons.wikimedia.org`, `upload.wikimedia.org`, `www.wikidata.org` | photos of places |
-| Your Ollama server ("my server") | called by **this server**, only if you set it in Nextcloud › Settings › TrianguLair | the comments you read and translate (see below) |
-| Your Ollama server, shared with your friends | called by **this server**, only if you turn it on | the comments of yours that your friends translate (see below) |
+| This Nextcloud's translation (Assistant), else your Ollama server | run or called by **this server** (see [Translations of comments](#translations-of-comments)) | the comments you translate, and, if you allow it, the comments of yours that your friends translate |
 | An Ollama server your browser calls (Advanced) | yours, only if you set one in the app | the comments you ask to translate |
 | Your browser's push service (Google, Mozilla, Apple, Microsoft) | called by **this server**, only if you turn on notifications on the installed web app | an empty message that wakes it when there is something to moderate (see [Notifications](#notifications)) |
 
@@ -109,7 +108,8 @@ occ config:app:set triangulair csp_any_https --value=no
 occ config:app:set triangulair csp_extra_hosts --value="https://ollama.example.org"
 ```
 
-Each user can also add their own Ollama server in Nextcloud › Settings › TrianguLair.
+An Ollama server a user's browser calls directly (TrianguLair › Settings › Translation › Advanced) is added to that
+user's policy by the app itself when it is served by this Nextcloud (`ollama_url`, `PUT api/v1/settings`).
 
 ## CORS for friends
 
@@ -176,30 +176,45 @@ The web app inside Nextcloud uses the user's Nextcloud language (the `lang` of t
 own language is "Automatic", before the browser's languages; a language the web app does not have falls back to
 those.
 
-## Your own Ollama through your Nextcloud ("my server")
+## Translations of comments
 
-Nextcloud › Settings › TrianguLair › "My Ollama server for translations": the Ollama address **as seen from the
-server** (`http://127.0.0.1:11434`, a LAN address, a container name, a computer on your Tailscale or Headscale
-network), the model (`qwen2.5:7b`), the number of translations per day **for you** (1,000 by default) and the
-longest text (2,000 characters by default). Sharing with friends is a separate switch below it: the address and the
-model are enough for your own translations.
+TrianguLair translates the comments a user reads, and, if the user allows it, lets their friends translate that
+user's comments, **through this server**, from one source chosen automatically in this order:
 
-Your TrianguLair app then translates the comments you read (your friends', community maps', your own) with it,
-on every device of yours, at home or away, labelled "Translated by my server": your Nextcloud calls Ollama for you,
-so Ollama stays private, may speak plain `http`, and needs no `OLLAMA_ORIGINS`. The app uses it when your storage is
-this Nextcloud (an app password: Basic auth, no cookies) or when the app is served by it and you are logged in (the
-browser's session and its CSRF token). Order: the browser's on-device translator when its language pair is ready,
-then your server, then an Ollama server your browser calls directly (Settings › Translation › Advanced, shown
-folded while your server is ready). Settings › Translation shows « Ollama de mon Nextcloud : prêt (modèle X) » or
-« non réglé — à régler dans Nextcloud › Paramètres › TrianguLair », with a test.
+1. **This Nextcloud's own translation**, when an administrator set one up (the Assistant):
+   - Nextcloud 30 and later: Task Processing's "Translate" task (`core:text2text:translate`), from any provider (the
+     Assistant with integration_openai pointing to OpenAI, LocalAI or an Ollama server, llm2, translate2…). Run
+     synchronously when the provider allows it, else scheduled and waited for 20 seconds; the task (it holds the
+     text) is deleted once answered;
+   - Nextcloud 28 and later: a translation provider (`OCP\Translation\ITranslationManager`: integration_deepl,
+     integration_openai, translate…), also used on 30+ when Task Processing has no translation.
+2. Else **the user's Ollama server**: Nextcloud › Settings › TrianguLair › Translations, "Ollama server (as seen from
+   this server)" and model, with a Test button (shown only when step 1 is not available).
 
-The route: `GET <webroot>/index.php/apps/triangulair/api/v1/translate/mine` → `{allowed, ready, model, daily,
-maxChars, usedToday}` (never the address), `POST` the same with `{text, target, source?}` → `{text}`. 401 when not
-logged in, 412 with a session cookie but no CSRF token, 403 when the administrator turned translations off, 503
-`notConfigured` without an address or a model, 413 over the length limit, 429 over your own daily limit (counted
-apart from your friends' quota; also 120 requests per minute), 502/503/504 when Ollama fails. Same Ollama call as
-below, **no text stored or logged**. CORS: any origin, no credentials (the app on another address with an app
-password); `OPTIONS` answers the preflight.
+If the chosen source fails on a request, the next one is tried. The settings page says which source is used
+("TrianguLair uses the translations of this Nextcloud (Assistant: …): nothing to set", or the Ollama fields), and one
+switch, "My friends can also use it to translate my comments", with the friends' daily limit, applies to either.
+
+In TrianguLair › Settings › Translation the user sees « Traduction par votre Nextcloud : prête (Assistant : … /
+Ollama, modèle …) » or « Pas de traduction sur votre Nextcloud : demandez à l'administrateur… », with a test. The
+app uses this when its storage is this Nextcloud (with an app password, from wherever the web app is served) or when
+it is served by this Nextcloud and the user is logged in. Without a Nextcloud (another WebDAV, S3, no storage), an
+Ollama server the browser calls directly is the app's main setting; with a Nextcloud that translates, that field is
+folded under « Avancé (sans Nextcloud) ». Order in the app: the browser's on-device translator when its language
+pair is ready, then this server (« Traduit par mon serveur »), then the browser-called Ollama.
+
+The user's route: `GET <webroot>/index.php/apps/triangulair/api/v1/translate/mine` → `{allowed, ready, source,
+provider, model, daily, maxChars, usedToday}` (`source`: `nextcloud` or `ollama`; never the Ollama address), `POST`
+the same with `{text, target, source?}` → `{text}`, with an app password (Basic, no cookies) or the browser's session
+and its CSRF token. 401 when not logged in, 412 with a session cookie but no CSRF token, 403 when the administrator
+turned translations off, 503 `notConfigured` with no source, 413 over the length limit (2,000 characters by
+default), 429 over the user's own daily limit (1,000 by default, counted apart from the friends' quota; also 120
+requests per minute), 502/503/504 when the source fails. **No text is stored or logged.** CORS: any origin, no
+credentials (the web app served elsewhere with an app password); `OPTIONS` answers the preflight. Limits can be
+changed with `PUT api/v1/translate/settings` (`ownDaily`, `daily`, `maxChars`).
+
+What Nextcloud offers: Nextcloud 28 and 29 have only translation providers (`ITranslationManager`); Nextcloud 30 and
+later add Task Processing, where most current AI integrations (the Assistant's) register their translation.
 
 ### Ollama on another machine over Tailscale or Headscale
 
@@ -224,14 +239,14 @@ Headscale network; your devices then need no access to that network.
 Tailscale and Headscale addresses (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) are private networks for the default
 `private` policy below, and so are MagicDNS names that resolve only to them.
 
-## Sharing your Ollama with your friends (translations)
+## Letting your friends translate your comments
 
-"Share my Ollama with my friends to translate my comments": your friends' apps translate **the comments you wrote**
-with an Ollama server that only your Nextcloud reaches, without exposing Ollama to the internet.
+Your friends' apps translate **the comments you wrote** with your Nextcloud's translation source (above: its
+Assistant, else your Ollama server, which only your Nextcloud reaches, without exposing it to the internet).
 
-1. Nextcloud › Settings › TrianguLair: set "My Ollama server for translations" (above), then, under "Share my Ollama
-   with my friends to translate my comments", turn sharing on and choose the number of translations per day for all
-   your friends (200 by default; the length limit is the one above).
+1. Nextcloud › Settings › TrianguLair › Translations: with a translation source (above), tick "My friends can also
+   use it to translate my comments" and choose the number of translations per day for all your friends (200 by
+   default).
 2. Open TrianguLair on this Nextcloud: Settings › Translation › "Share with my friends". It asks the server for a key
    (a random token, shown only to your app: the server keeps its SHA-256), keeps it with the endpoint in your
    recovery vault, and your next publication puts both in an encrypted pack only your friends who see everything you
@@ -246,7 +261,7 @@ off in the app also removes the key from your next publication.
 
 The route: `{text, target, source?}` → `{text}`. 401 without a valid key (wrong keys are throttled by Nextcloud's
 brute-force protection), 403 when sharing is off, 413 over your length limit, 429 over your daily limit (and 60
-requests per minute per address), 502/503/504 when Ollama fails. The server calls Ollama's `/api/chat` with
+requests per minute per address), 502/503/504 when the source fails. For Ollama, the server calls its `/api/chat` with
 `stream: false`, `think: false` (retried without it for an Ollama that refuses the field), temperature 0 and a 45 s
 timeout, and returns only the translated text. **No text is stored or logged**: only today's count. CORS: any origin,
 no credentials (`OPTIONS` answers the preflight).
@@ -560,10 +575,12 @@ Settings › Devices as "<browser> (Nextcloud)" or "Public computer (<date>)"; r
   and their French translation, the installable app's manifest, hosted guests: invitation, single use, the guest's
   files with their token, conditional writes, quota, media refused, public read with CORS, revocation; the translation
   proxy for friends with a stub Ollama: no or wrong key 401, addresses refused, the key stored hashed, CORS preflight,
-  translation, length and daily limits, rotation, sharing off, revocation, no text left on the server; "my server":
+  translation, length and daily limits, rotation, sharing off, revocation, no text left on the server; the user's route:
   401 anonymously, an app password without cookies or the session with its CSRF token (412 without it), the friends'
   switch not needed, its own daily limit and count, length limit, 503 without a model, Tailscale addresses
-  (`100.64.0.0/10`, `fd7a:…`) accepted, just outside `100.64.0.0/10` and link-local refused; keys kept in
+  (`100.64.0.0/10`, `fd7a:…`) accepted, just outside `100.64.0.0/10` and link-local refused; this Nextcloud's own
+  translation first (a test app's translation provider) for the user and friends, the settings page saying there is
+  nothing to set, the Ollama again once it is gone; keys kept in
   Nextcloud: an administrator's default, the copy stored and read back by its owner only, its key stored encrypted,
   nothing in the user's files, malformed input refused, refused anonymously, with a guest's token or without the CSRF
   token, a user off by default and refused before opting in, off deleting the copy, a deleted account leaving none;

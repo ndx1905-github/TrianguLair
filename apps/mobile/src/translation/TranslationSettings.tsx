@@ -22,7 +22,9 @@ import { ToggleRow } from '../firstLaunch/ToggleRow';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { myServer, translationSettingsChanged, useBackgroundState, useMyServerTarget, useTranslationSettingsVersion } from './agent';
-import { fetchMyServerState, myServerTranslate, type MyServerState } from './myServer';
+import { fetchMyServerState, myServerTranslate, translationSettingsLayout, type MyServerView } from './myServer';
+import { useNextcloud } from '../nextcloud/state';
+import { saveBrowserOllama } from '../nextcloud/translateShare';
 import { OwnerServerError, type OwnerServerProblem } from './ownerServer';
 import { PICKER_LANGS, languageLabel } from './languages';
 import { translatorApi } from './onDevice';
@@ -48,7 +50,8 @@ export function TranslationSettings() {
   const origin = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : null;
   const safari = Platform.OS === 'web' && !!normalized && safariBlocksLocalHttp(normalized);
   const target = useMyServerTarget();
-  const [my, setMy] = useState<{ kind: 'checking' } | { kind: 'state'; s: MyServerState } | { kind: 'error'; problem: OwnerServerProblem } | null>(null);
+  const nc = useNextcloud();
+  const [my, setMy] = useState<MyServerView>(null);
   const [myStatus, setMyStatus] = useState<string | null>(null);
   const [myTesting, setMyTesting] = useState(false);
   const [advanced, setAdvanced] = useState(false);
@@ -66,7 +69,13 @@ export function TranslationSettings() {
       live = false;
     };
   }, [target]);
-  const myReady = my?.kind === 'state' && my.s.allowed && my.s.ready;
+  const layout = translationSettingsLayout(my);
+  const myReady = layout.status === 'ready';
+  // The web app served by my Nextcloud: its Content Security Policy must let this page call the
+  // Ollama server set here (Nextcloud's `ollama_url`), set for me rather than by hand.
+  const tellNextcloud = (u: string) => {
+    if (nc.urls && nc.config?.user) void saveBrowserOllama(nc.urls, u).catch(() => undefined);
+  };
   const testMine = async () => {
     if (!target) return;
     setMyTesting(true);
@@ -87,6 +96,7 @@ export function TranslationSettings() {
   const save = () => {
     if (!valid) return;
     setOllamaConfig({ url: normalized!, model: model.trim() });
+    tellNextcloud(normalized!);
     setUrl(normalized!);
     setStatus(t('translation.settings.saved'));
     bump((n) => n + 1);
@@ -94,6 +104,7 @@ export function TranslationSettings() {
   };
   const remove = () => {
     setOllamaConfig(null);
+    tellNextcloud('');
     setUrl('');
     setModel('');
     setStatus(null);
@@ -140,10 +151,17 @@ export function TranslationSettings() {
                 : !my.s.allowed
                   ? t('translation.myServer.disabled')
                   : my.s.ready
-                    ? t('translation.myServer.ready', { model: my.s.model })
+                    ? t('translation.myServer.ready', {
+                        source:
+                          my.s.source === 'ollama'
+                            ? t('translation.myServer.sourceOllama', { model: my.s.model })
+                            : my.s.provider
+                              ? t('translation.myServer.sourceAssistant', { name: my.s.provider })
+                              : t('translation.myServer.sourceAssistantUnnamed'),
+                      })
                     : t('translation.myServer.notSet')}
           </Text>
-          {myReady ? (
+          {my.kind === 'state' && myReady ? (
             <Text style={muted} maxFontSizeMultiplier={2}>
               {t('translation.myServer.help', { daily: my.s.daily })}
             </Text>
@@ -158,7 +176,7 @@ export function TranslationSettings() {
           ) : null}
         </View>
       ) : null}
-      {myReady ? (
+      {layout.direct === 'advanced' ? (
         <Pressable onPress={() => setAdvanced((v) => !v)} accessibilityRole="button" aria-expanded={advanced} testID="settings-translation-advanced">
           <Text style={[muted, { color: c.accent, fontWeight: '600' }]} maxFontSizeMultiplier={2}>
             {advanced ? '▾ ' : '▸ '}
@@ -166,15 +184,15 @@ export function TranslationSettings() {
           </Text>
         </Pressable>
       ) : null}
-      {myReady && advanced ? (
+      {layout.direct === 'advanced' && advanced ? (
         <Text style={muted} maxFontSizeMultiplier={2}>
           {t('translation.settings.advancedHelp')}
         </Text>
       ) : null}
-      {!myReady || advanced ? (
+      {layout.direct !== 'advanced' || advanced ? (
         <>
-          <Text style={[muted, { color: c.text, fontWeight: '600' }]} maxFontSizeMultiplier={2}>
-            {t('translation.settings.ollama')}
+          <Text style={[muted, { color: c.text, fontWeight: '600' }]} maxFontSizeMultiplier={2} testID="settings-ollama-title">
+            {layout.direct === 'alternative' ? t('translation.settings.alternative') : t('translation.settings.ollama')}
           </Text>
           <Text style={muted} maxFontSizeMultiplier={2}>
             {t('translation.settings.ollamaHelp')}

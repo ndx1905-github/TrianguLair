@@ -27,7 +27,8 @@ use OCP\IURLGenerator;
 use OCP\IUserSession;
 
 /**
- * "Share my Ollama with my friends to translate my comments" (lib/Service/TranslateService.php).
+ * Translations for the user and their friends (lib/Service/TranslateService.php: this Nextcloud's
+ * own translation, else the user's Ollama server).
  *
  * - `POST translate` (public, what friends' apps call): `{text, target, source?}` with the owner's
  *   translation token in `Authorization: Bearer <token>` (or `X-TrianguLair-Token`), answers
@@ -36,11 +37,12 @@ use OCP\IUserSession;
  *   daily limit (and per address: anonymous rate limit), 502/503/504 when Ollama fails. Nothing is
  *   stored or logged. CORS: any origin, no credentials; `OPTIONS translate` answers the preflight.
  * - "my server" (the logged-in user's own app, for every comment they read): `GET
- *   api/v1/translate/mine` (`{allowed, ready, model, daily, maxChars, usedToday}`) and `POST
- *   api/v1/translate/mine` (`{text, target, source?}` → `{text}`), with an app password (Basic, no
- *   cookie) or the browser's session and its CSRF token (`requesttoken`). Needs only the address
- *   and the model, not the friends' switch; its own daily limit (429 `dailyLimit`), the same length
- *   limit (413), 503 `notConfigured` without an address or model, 403 `disabledByAdmin`. CORS:
+ *   api/v1/translate/mine` (`{allowed, ready, source, provider, model, daily, maxChars,
+ *   usedToday}`; `source` `nextcloud` or `ollama`) and `POST api/v1/translate/mine` (`{text,
+ *   target, source?}` → `{text}`), with an app password (Basic, no cookie) or the browser's session
+ *   and its CSRF token (`requesttoken`). This Nextcloud's own translation, else the user's Ollama
+ *   (TranslateService); not the friends' switch; its own daily limit (429 `dailyLimit`), the same
+ *   length limit (413), 503 `notConfigured` when there is no source, 403 `disabledByAdmin`. CORS:
  *   any origin, no credentials (the app on another address with an app password);
  *   `OPTIONS api/v1/translate/mine` answers the preflight.
  * - owner (logged-in user, CSRF token): `GET|PUT api/v1/translate/settings`,
