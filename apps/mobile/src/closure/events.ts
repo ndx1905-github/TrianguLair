@@ -8,7 +8,8 @@
  * (`markAnswered`).
  *
  * A place gets one entry per flag: it is flagged again (a new entry) only after I answered
- * "Still open" on its card. The log keeps its newest entries only, like the friends' one.
+ * "Still open" on its card and the OSM data changed since; never while its closure is confirmed
+ * (until "It reopened"). Entries of places that need nothing any more leave "To handle". The log keeps its newest entries only, like the friends' one.
  *
  * Pure apart from the small key-value store it is given; unit-tested.
  */
@@ -49,8 +50,12 @@ export function mainSignal(signals: readonly ClosureSignal[]): ClosureSignal | u
   return [...signals].sort((a, b) => (RANK[b.reliability] ?? 0) - (RANK[a.reliability] ?? 0) || (a.since ?? a.observedAt).localeCompare(b.since ?? b.observedAt))[0];
 }
 
-/** A new entry unless the place is already flagged and I have not said "Still open" since. */
+/**
+ * A new entry unless the place's closure is confirmed (until "It reopened", a newer answer), or it
+ * is already flagged and I have not said "Still open" since.
+ */
 export function isNewFlag(flaggedAt: number | undefined, resolution: UserResolution | undefined): boolean {
+  if (resolution?.decision === 'closed' || resolution?.decision === 'moved') return false;
   if (flaggedAt === undefined) return true;
   if (resolution?.decision !== 'still_open' && resolution?.decision !== 'acknowledged') return false;
   const decided = Date.parse(resolution.decidedAt);
@@ -164,22 +169,27 @@ export class ClosureEventLog {
 
   /**
    * Marks answered the closure entries of the places I answered since they were flagged (on this
-   * device or another one of mine): they stay in the history but no longer count as unread (the
-   * bell and its badge). A grouped import entry, once all its places are answered. Returns the
+   * device or another one of mine), of the places whose closure I confirmed (whenever the entry was
+   * recorded: a check on a device that did not have my answer yet records it after the answer),
+   * and of the places `settled` says need nothing any more (glue.ts `isFlagSettled`: the place
+   * cache, where every device applies my answers). They stay in the history but no longer count as
+   * unread or to handle. A grouped import entry, once all its places are answered. Returns the
    * entries marked.
    */
-  markAnswered(resolutions: Readonly<Record<string, UserResolution>>): number {
-    const answeredAt = (id: string | undefined): number => {
-      const r = id ? resolutions[id] : undefined;
+  markAnswered(resolutions: Readonly<Record<string, UserResolution>>, settled: (placeId: string) => boolean = () => false): number {
+    const handled = (id: string | undefined, at: number): boolean => {
+      if (!id) return false;
+      const r = resolutions[id];
+      if (r?.decision === 'closed' || r?.decision === 'moved') return true;
       const t = r ? Date.parse(r.decidedAt) : NaN;
-      return Number.isFinite(t) ? t : -Infinity;
+      return (Number.isFinite(t) && t >= at) || settled(id);
     };
     let marked = 0;
     const after = this.entries().map((e) => {
       if (e.answered) return e;
       const done =
-        (e.kind === 'closure' && answeredAt(e.placeId) >= e.at) ||
-        (e.kind === 'closureImport' && Array.isArray(e.placeIds) && e.placeIds.length > 0 && e.placeIds.every((id) => answeredAt(id) >= e.at));
+        (e.kind === 'closure' && handled(e.placeId, e.at)) ||
+        (e.kind === 'closureImport' && Array.isArray(e.placeIds) && e.placeIds.length > 0 && e.placeIds.every((id) => handled(id, e.at)));
       if (!done) return e;
       marked++;
       return { ...e, answered: true };

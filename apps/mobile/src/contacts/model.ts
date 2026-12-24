@@ -90,9 +90,13 @@ export function invitationPhase(i: PhaseInput): InvitationPhase {
   return i.status === 'expired' || i.now >= i.expires ? 'expired' : 'waiting';
 }
 
-/** Phases that still deserve a place in "Pending invitations". */
+/**
+ * Phases that still deserve a place in "Pending invitations". Expired without an answer: gone by
+ * itself (an answer sent before the expiry that arrives in the grace period brings it back as
+ * "answered").
+ */
 export function isPending(p: InvitationPhase): boolean {
-  return p === 'waiting' || p === 'answered' || p === 'several' || p === 'not-yet' || p === 'accepted-late' || p === 'expired' || p === 'cancelled';
+  return p === 'waiting' || p === 'answered' || p === 'several' || p === 'not-yet' || p === 'accepted-late' || p === 'cancelled';
 }
 
 /** Phases that need the user (an answer to look at, a warning). */

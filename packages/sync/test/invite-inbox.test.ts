@@ -7,7 +7,10 @@
 import { createInvitation, generateX25519KeyPair, invitationRecord, parseInvitationLink } from '@triangulair/crypto';
 import { describe, expect, it } from 'vitest';
 import {
+  CANCELLED_KEEP_MS,
   DROP_MAX_BYTES,
+  cancelledInvitationsOf,
+  withCancelledInvitation,
   InviteDropError,
   MAX_DROPPED_RESPONSE_BYTES,
   MAX_INBOX_FILES,
@@ -125,5 +128,51 @@ describe('friend requests in the vault', () => {
     const ghost = withFriendRequest(records, 'GhostInvitation01', sam, { name: 'X' });
     const pruned = withFriendRequest({ ...ghost }, invitation.id, sam, { name: 'Sam' });
     expect(Object.keys(friendRequestsOf(pruned))).toEqual([friendRequestKey(invitation.id, sam)]);
+  });
+});
+
+describe('cancelled invitations (« Annuler le lien »)', () => {
+  it('a cancel on one device is not undone by a merge with a device that still has the invitation', () => {
+    const { invitation, records } = anna();
+    const now = Date.now();
+    const a = withCancelledInvitation(records, invitation.id, now);
+    expect(a.invitations).toEqual([]);
+    expect(Object.keys(cancelledInvitationsOf(a, now))).toEqual([invitation.id]);
+    for (const merged of [mergeBooks(a, records, { now }), mergeBooks(records, a, { now })]) {
+      expect(merged.invitations.map((i) => i.id)).toEqual([]);
+      // Merged again with the old copy (a device that synced late): still cancelled.
+      expect(mergeBooks(merged, records, { now: now + 1000 }).invitations).toEqual([]);
+    }
+    // A tombstone dated beyond the clock is refused; old ones are pruned once the invitation cannot exist any more.
+    expect(mergeBooks(records, withCancelledInvitation(records, invitation.id, Number.MAX_SAFE_INTEGER - 10), { now }).invitations).toHaveLength(1);
+    expect(cancelledInvitationsOf(a, now + CANCELLED_KEEP_MS + 1)).toEqual({});
+  });
+
+  it('two devices: cancelled on A while B still lists it; after syncing both, neither lists it again', async () => {
+    const w = new World();
+    const user = makeUser(w, 'anna');
+    const a = addDevice(w, user);
+    await a.engine.sync();
+    const b = addDevice(w, user);
+    await b.engine.sync();
+    const { invitation } = createInvitation(a.signer, a.user.sharing.cert);
+    a.engine.addInvitation(invitation);
+    await a.engine.sync({ publish: true });
+    await b.engine.sync();
+    const ids = (d: typeof a) => d.engine.book.invitations().map((x) => x.invitation.id);
+    expect(ids(b)).toEqual([invitation.id]);
+    // Cancelled on A; B, offline, still has it (and even writes its vault again).
+    a.engine.book.records = withCancelledInvitation(a.engine.book.records, invitation.id);
+    a.engine.own?.touchVault();
+    b.engine.own?.touchVault();
+    await a.engine.sync({ publish: true });
+    expect(ids(a)).toEqual([]);
+    await b.engine.sync();
+    expect(ids(b)).toEqual([]);
+    expect(b.engine.book.records.invitations.map((i) => i.id)).toEqual([]);
+    await a.engine.sync();
+    await b.engine.sync();
+    expect(ids(a)).toEqual([]);
+    expect(ids(b)).toEqual([]);
   });
 });

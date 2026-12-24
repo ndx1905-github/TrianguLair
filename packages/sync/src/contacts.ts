@@ -160,7 +160,42 @@ type AppPart = {
   idrops?: Record<string, InviteDropEntry>;
   /** Friend requests (answers to my invitations): name hint and my refusal, by `<invitation id> <owner>`. */
   freq?: Record<string, FriendRequestEntry>;
+  /**
+   * Invitations I cancelled ("Cancel the link"), by invitation id: when (ms). The crypto vault merge
+   * keeps the union of invitation records, so a device that still had one would bring it back; this
+   * tombstone removes it from every merge (`mergeBooks`) until CANCELLED_KEEP_MS after the cancel,
+   * past the longest an invitation lasts with its answer grace period.
+   */
+  icancel?: Record<string, number>;
 };
+
+/** How long a cancelled invitation's tombstone is kept (an invitation lasts at most 7 days, then the answer grace period). */
+export const CANCELLED_KEEP_MS = 30 * 24 * 3600 * 1000;
+
+function checkedCancels(raw: unknown, maxAt: number, now: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [id, at] of Object.entries(raw as Record<string, unknown>)) {
+    if (id.length === 0 || id.length > 200 || !Number.isSafeInteger(at) || (at as number) < 0 || (at as number) > maxAt) continue;
+    if ((at as number) < now - CANCELLED_KEEP_MS) continue;
+    out[id] = at as number;
+  }
+  return out;
+}
+
+/** The invitations I cancelled (id → when), on any of my devices; with `now`, without the tombstones old enough to prune. */
+export function cancelledInvitationsOf(r: VaultRecords, now?: number): Record<string, number> {
+  return checkedCancels(appPart(r).icancel, Number.MAX_SAFE_INTEGER, now ?? Number.MIN_SAFE_INTEGER);
+}
+
+/**
+ * Cancels one of my invitations: its record leaves the vault and a tombstone keeps it out of every
+ * later merge with a device of mine that still has it (`mergeBooks`). Old tombstones are pruned.
+ */
+export function withCancelledInvitation(r: VaultRecords, id: string, now = Date.now()): VaultRecords {
+  const icancel = { ...cancelledInvitationsOf(r, now), [id]: Math.max(now, cancelledInvitationsOf(r, now)[id] ?? 0) };
+  return withApp({ ...r, invitations: r.invitations.filter((i) => i.id !== id) }, { ...appPart(r), icancel });
+}
 
 /**
  * The drop of one of my invitations (invite-inbox.ts): where its answers are uploaded, what removes
@@ -439,8 +474,13 @@ export function mergeBooks(a: VaultRecords, b: VaultRecords, ctx: TrustContext =
     const e = laterRequest(checkedRequest(qa[k], maxAt), checkedRequest(qb[k], maxAt));
     if (e) freq[k] = e;
   }
+  // Cancelled invitations: the union of tombstones; their records never come back from a merge.
+  const nowMs = ctx.now ?? Date.now();
+  const icancel = checkedCancels(appPart(a).icancel, maxAt, nowMs);
+  for (const [k, at] of Object.entries(checkedCancels(appPart(b).icancel, maxAt, nowMs))) icancel[k] = Math.max(at, icancel[k] ?? 0);
+  const kept = Object.keys(icancel).length > 0 ? { ...merged, invitations: merged.invitations.filter((i) => !(i.id in icancel)) } : merged;
   return mergeDeviceParts(
-    withApp(merged, {
+    withApp(kept, {
       version: 1,
       contacts,
       ...(own && { own }),
@@ -450,6 +490,7 @@ export function mergeBooks(a: VaultRecords, b: VaultRecords, ctx: TrustContext =
       ...(tshare && { tshare }),
       ...(Object.keys(idrops).length && { idrops }),
       ...(Object.keys(freq).length && { freq }),
+      ...(Object.keys(icancel).length && { icancel }),
     }),
     a,
     b,
@@ -739,7 +780,9 @@ export class ContactBook {
   /** The owner's invitations from the vault (records that do not verify are skipped). */
   invitations(): { invitation: OwnerInvitation; accepted?: string }[] {
     const out: { invitation: OwnerInvitation; accepted?: string }[] = [];
+    const cancelled = cancelledInvitationsOf(this.r);
     for (const rec of this.r.invitations) {
+      if (rec.id in cancelled) continue; // cancelled on a device of mine (never listed again)
       try {
         const x = invitationFromRecord(rec, this.r.owner);
         out.push(x.accepted !== undefined ? { invitation: x.invitation, accepted: x.accepted } : { invitation: x.invitation });

@@ -49,6 +49,10 @@ describe('invitation phase', () => {
     expect(isPending('waiting')).toBe(true);
     expect(isPending('accepted')).toBe(false);
     expect(isPending('over')).toBe(false);
+    // Expired without an answer: gone by itself; an answer arriving in the grace period brings it back.
+    expect(isPending(invitationPhase({ ...base, status: 'expired', now: base.expires + 1 }))).toBe(false);
+    expect(isPending(invitationPhase({ ...base, status: 'expired', now: base.expires + 1, responders: 1 }))).toBe(true);
+    expect(isPending(invitationPhase({ ...base, now: base.expires - 1 }))).toBe(true);
     expect(needsAttention('several')).toBe(true);
     expect(needsAttention('waiting')).toBe(false);
     expect(daysLeft(T0 + 7 * DAY_MS, T0)).toBe(7);
