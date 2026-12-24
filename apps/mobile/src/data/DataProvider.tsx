@@ -14,6 +14,7 @@ import { purgeExpired } from '../trash/model';
 import { DEMO_FRIEND, seedDemoData, seedExamples, seedStarterTags } from './demo';
 import { EXAMPLES_WANTED_KEY, exampleOptions } from './examples';
 import { getSetting, setSetting } from './deviceSettings';
+import { joinedAccount } from '../firstLaunch/emptyOffer';
 import { openAppStore, type AppStore } from './openStore';
 import type { Durability } from './openStore.types';
 
@@ -84,7 +85,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         // First launch: the starter tags only (beta feedback: no sample places in real users' data).
         // Test builds keep the former seed, which the end-to-end tests rely on.
-        const firstLaunch = getSetting('demo-seeded') !== '1';
+        // A device that joined an existing account takes its places from my storage: never seeded.
+        const joined = joinedAccount(meId);
+        const firstLaunch = getSetting('demo-seeded') !== '1' && !joined;
         if (firstLaunch) {
           try {
             if (DEMO_SEED) {
@@ -103,7 +106,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
         }
         try {
           // "Show me with examples" chosen before the store was open: local only (demo.ts).
-          if (getSetting(EXAMPLES_WANTED_KEY) === '1') {
+          // Never into an account that joined (restored): its own places are on their way.
+          if (getSetting(EXAMPLES_WANTED_KEY) === '1' && joined) setSetting(EXAMPLES_WANTED_KEY, 'done');
+          else if (getSetting(EXAMPLES_WANTED_KEY) === '1') {
             seedExamples(app.store, exampleOptions(tRef.current));
             setSetting(EXAMPLES_WANTED_KEY, 'done');
           }

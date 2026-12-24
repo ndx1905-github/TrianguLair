@@ -29,6 +29,7 @@ export const onboardingFr: Messages = {
   'onboarding.nc.keysUser': 'Ouvrir TrianguLair depuis tout navigateur connecté à mon Nextcloud',
 
   'onboarding.import.from': 'Importer depuis Mapstr, Google…',
+  'emptyOffer.loading': 'Chargement de vos lieux…',
 
   'device.default.browserOn': '{browser} sur {os}',
 };

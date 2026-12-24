@@ -10,7 +10,8 @@ import { AddButton, AddMenu } from '../nav/AddMenu';
 import { useDockAttribution, useDockReserve, useHideDock } from '../nav/Dock';
 import { attributionBottom } from '../nav/tabs';
 import { WhatsNewBell } from '../nav/WhatsNewBell';
-import { EmptyPlacesOffer } from '../firstLaunch/ImportOffer';
+import { EmptyPlacesOffer, PlacesLoading } from '../firstLaunch/ImportOffer';
+import { useEmptyOffer } from '../firstLaunch/useEmptyOffer';
 import { FilterBar } from '../components/FilterBar';
 import { MapSearch } from '../components/MapSearch';
 import Map from '../components/map/Map';
@@ -255,6 +256,7 @@ function MapScreen() {
   };
 
   const myPlaces = useMemo(() => repo.queryPlaces({ source: 'mine', limit: 5000 }).length, [repo, version]);
+  const emptyOffer = useEmptyOffer();
   // The "Protect your places" card (its reminder dot is on the Settings tab: nav/Dock.tsx).
   const protect = protectState({
     kitSaved: !identity.kitPending,
@@ -390,10 +392,11 @@ function MapScreen() {
         </View>
         <AllHiddenBanner style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }} />
         <ExamplesBanner style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }} />
-        {/* No place of mine yet: import a file, or try the example places (also in Settings › Advanced). */}
-        {myPlaces === 0 && (
+        {/* A new, empty account: import a file, or try the example places (also in Settings › Advanced).
+            An account that already has places elsewhere: never; "Loading your places…" while they come. */}
+        {emptyOffer !== 'none' && (
           <View style={[styles.offer, { marginHorizontal: gutter, maxWidth: wide ? 460 : undefined, backgroundColor: c.surface, borderColor: c.border }]}>
-            <EmptyPlacesOffer />
+            {emptyOffer === 'offer' ? <EmptyPlacesOffer /> : <PlacesLoading />}
           </View>
         )}
         <BaseMapNote style={{ marginHorizontal: gutter, marginTop: 8, alignSelf: 'flex-start' }} />

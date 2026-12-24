@@ -15,6 +15,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 - **Tailscale and Headscale addresses count as a private network** for the Ollama address in Nextcloud (default `private` policy): `100.64.0.0/10` (and MagicDNS names that resolve to it) is accepted, like `fd7a:115c:a1e0::/48` and other IPv6 unique local addresses; link-local addresses stay refused. docs/nextcloud-app.md has a short « Ollama on another machine over Tailscale or Headscale » section (`OLLAMA_HOST=0.0.0.0`, `curl -g`, IPv6 addresses between brackets).
 
+### Fixed
+
+- **A new device of an existing account no longer offers « Importer depuis Mapstr, Google… » or « Me montrer avec des exemples »** (opening TrianguLair from Nextcloud on a new browser, keys kept in Nextcloud: the places were found and loaded, but the map still showed the empty-account offer): the offer, on the map and in Settings › Advanced, is now for a genuinely new, empty account only. A device that joined an existing account (another device, the 12 words, a passkey or the copy kept in Nextcloud), or whose storage holds an index or a vault entry of another device of mine, never gets it, and never gets example places. While the places may still be on their way (first sync pass not finished), the map shows a neutral « Chargement de vos lieux… » instead. Tests: the decision (new account, joined account, storage with another device's data, places present, first pass pending), and end to end a second browser restoring from the Nextcloud key copy (mocked) shows the places and never the offer, while a brand-new account still gets it.
+
 ## [0.9.0-beta.58] - 2026-12-24
 
 Suggestions without an account show in What's new without opening the map; Nextcloud notifications for drops in any TrianguLair folder; card comments aggregated at the top, my own community contributions shown once.

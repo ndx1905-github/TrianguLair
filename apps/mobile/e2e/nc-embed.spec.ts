@@ -10,7 +10,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { expect, test } from './helpers';
+import { expect, preparePage, test } from './helpers';
 import { startMiniDav, type MiniDav } from './minidav';
 import { NC, NC_BUILD, mockNextcloud } from './ncmock';
 
@@ -43,6 +43,8 @@ test('administrator, first launch in Nextcloud: welcome with the first name, the
   // Screen 2: the map. No storage step, no lock, location or import screen.
   await expect(app.getByTestId('open-add')).toBeVisible({ timeout: 30_000 });
   for (const id of ['welcome-storage', 'welcome-lock', 'welcome-location', 'welcome-import']) await expect(app.getByTestId(id)).toHaveCount(0);
+  // A brand-new, empty account: the map offers to import a file or to try the example places.
+  await expect(app.getByTestId('empty-import')).toHaveText('Importer depuis Mapstr, Google…', { timeout: 30_000 });
 
   // The keys note was the explanation: seen, the copy kept, and no dialog over the map's buttons.
   await expect.poll(() => nc.keys.noticeSeen).toBe(true);
@@ -70,4 +72,64 @@ test('another user: the keys copy is a switch in the welcome screen, off unless 
   expect(nc.keys.enabled).toBe(false);
   expect(nc.keys.stored).toBe(false);
   await expect(app.getByTestId('nc-keys-notice-user-offer')).toHaveCount(0);
+});
+
+test('a new browser of an existing account (keys kept in Nextcloud): its places, never the import or example offer', async ({ page, context, browser }) => {
+  // Browser A: the account's first launch, one place added, published to the Nextcloud folder.
+  const nc = await mockNextcloud(context, dav, { lang: 'en', keys: { admin: true, enabled: true } });
+  await page.goto(`${NC}/index.php/apps/triangulair/`);
+  const a = page.frameLocator('#tl');
+  await a.getByTestId('welcome-nc-continue').click({ timeout: 60_000 });
+  await expect(a.getByTestId('empty-import-offer')).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => !!nc.keys.blob, { timeout: 30_000 }).toBe(true);
+  const indexBefore = () => [...dav.files].find(([k]) => k.endsWith('/TrianguLair/index.json'))?.[1].etag ?? null;
+  await expect.poll(indexBefore, { timeout: 30_000 }).not.toBeNull();
+  const first = indexBefore();
+  // A manual point (OpenStreetMap services left out: this build has no fixtures).
+  await context.route(/overpass|photon|nominatim/, (r) => r.fulfill({ status: 503, body: '' }));
+  await page.mouse.click(640, 520, { button: 'right' });
+  await expect(async () => {
+    await a.getByTestId('drop-point').click({ timeout: 2_000 });
+    await expect(a.getByTestId('manual-name')).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await a.getByTestId('manual-name').fill('Atelier du Canal');
+  await a.getByTestId('save-place').click();
+  await expect(a.getByTestId('empty-import-offer')).toHaveCount(0);
+  await expect(a.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
+  await expect.poll(indexBefore, { timeout: 60_000 }).not.toBe(first);
+
+  // Browser B: nothing of TrianguLair in it; the copy kept in Nextcloud restores it as a new device.
+  const other = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+  const pageB = await other.newPage();
+  const errors = await preparePage(pageB);
+  await mockNextcloud(other, dav, { lang: 'en', keys: { ...nc.keys } });
+  // Whatever the map shows while the places come, never the empty-account offer.
+  const offers: string[] = [];
+  await pageB.exposeFunction('tlOfferSeen', (id: string) => offers.push(id));
+  await pageB.addInitScript(() => {
+    const seen = new Set<string>();
+    new MutationObserver(() => {
+      for (const id of ['empty-import-offer', 'empty-examples']) {
+        if (!seen.has(id) && document.querySelector(`[data-testid="${id}"]`)) {
+          seen.add(id);
+          (window as unknown as { tlOfferSeen?: (s: string) => void }).tlOfferSeen?.(id);
+        }
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await pageB.goto(`${NC}/index.php/apps/triangulair/`);
+  const b = pageB.frameLocator('#tl');
+  await b.getByTestId('nc-keys-private').click({ timeout: 60_000 });
+  await expect(b.getByTestId('open-add')).toBeVisible({ timeout: 60_000 });
+  await expect(b.getByTestId('welcome-nc')).toHaveCount(0);
+  await expect(b.locator('[data-pin-id]').first()).toBeAttached({ timeout: 60_000 });
+  await expect(b.getByTestId('empty-loading')).toHaveCount(0);
+  await expect(b.getByTestId('empty-import-offer')).toHaveCount(0);
+  await b.getByTestId('tab-settings').click();
+  await b.getByTestId('settings-section-advanced').click();
+  await expect(b.getByTestId('settings-data-tools')).toBeVisible();
+  await expect(b.getByTestId('empty-import-offer')).toHaveCount(0);
+  expect(offers).toEqual([]);
+  expect(errors).toEqual([]);
+  await other.close();
 });
