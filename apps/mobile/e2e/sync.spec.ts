@@ -227,7 +227,9 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   await expect(card.getByTestId('card-friend-comment-top')).toContainText('Ask for the cider on the terrace.');
   await expect(card.getByTestId('card-friends-count')).toHaveText('1 friend');
   await card.getByTestId('card-friends-toggle').click();
-  await expect(card.getByTestId('card-friend-Anna')).toContainText('Ask for the cider on the terrace.');
+  // Who saved it, not their comment again (it is at the top of the card).
+  await expect(card.getByTestId('card-friend-Anna')).toBeVisible();
+  await expect(card.getByTestId('card-friend-Anna')).not.toContainText('Ask for the cider on the terrace.');
   await shot(b, 'phone-card-friends.png');
 
   // Ben's sync status: Anna, read just now.

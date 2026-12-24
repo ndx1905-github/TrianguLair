@@ -1,12 +1,14 @@
 /**
  * "3 friends" on the place card (spec "Friends' places"): the mention with their names, which opens
- * who saved it, when, their status, their tags in their author's color and their comments, within
- * what each has made visible (a private comment never reaches me; one marked private on a save
- * received anyway is not shown).
+ * who saved it, when, their status and their tags in their author's color. Their comments are not
+ * repeated here: everyone's are together at the top of the card (CommentsSection). Only real people
+ * other than me count (friends, community contributors): never a community map itself (its tags are
+ * in "Also in the map …" / the community section), nor my own contributions to a map
+ * (places/cardComments.ts).
  */
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { commentFor, type SaveRecord } from '@triangulair/data';
+import type { SaveRecord } from '@triangulair/data';
 import { ownerName, selectionOwner } from './ownerName';
 
 import { Pill } from '../components/ui';
@@ -18,9 +20,8 @@ import { useFriendColors } from './friendColors';
 import { friendTagPath } from '../tags/friendTags';
 import { onlyFriend, setSelection } from './friendsSelection';
 import { Avatar, FriendDot } from './FriendsPicker';
-import { langProps } from '../translation/CommentText';
-import { readerLanguage } from '../translation/languages';
-import { LinkifiedText } from '../components/LinkifiedText';
+import { cardPeople, visibleForeignSaves } from '../places/cardComments';
+import { useMyCommunityOwners } from '../community/useMyCommunityOwners';
 
 /** "Léa", "Léa and Sam", "Léa, Sam and 2 others". */
 export function namesPreview(names: readonly string[], t: (k: string, p?: Record<string, string | number>) => string): string {
@@ -30,19 +31,18 @@ export function namesPreview(names: readonly string[], t: (k: string, p?: Record
 }
 
 export function friendSavesOf(saves: readonly SaveRecord[], meId: string): SaveRecord[] {
-  return saves
-    .filter((s) => s.ownerId !== meId && s.deletedAt === null && s.sharing !== 'private')
-    .sort((a, b) => b.updatedAt - a.updatedAt);
+  return visibleForeignSaves(saves, meId);
 }
 
 export function FriendsSection({ placeId, initiallyOpen = false }: { placeId: string; initiallyOpen?: boolean }) {
   const c = useUiColors();
-  const { t, locale, chosen } = useI18n();
-  const reader = readerLanguage(locale, chosen);
+  const { t, locale } = useI18n();
   const { repo, version } = useData();
   const [open, setOpen] = useState(initiallyOpen);
   const colorOf = useFriendColors();
-  const saves = useMemo(() => friendSavesOf(repo.savesForPlace(placeId), repo.meId), [repo, placeId, version]);
+  const mine = useMyCommunityOwners();
+  const all = useMemo(() => friendSavesOf(repo.savesForPlace(placeId), repo.meId), [repo, placeId, version]);
+  const saves = useMemo(() => cardPeople(all, repo.meId, mine), [all, repo, mine]);
   const tags = useMemo(() => {
     const m = new Map<string, { name: string; parent: string | null; color: string | null }[]>();
     for (const r of repo.friendTags()) {
@@ -53,7 +53,7 @@ export function FriendsSection({ placeId, initiallyOpen = false }: { placeId: st
     }
     return m;
   }, [repo, placeId, version]);
-  if (saves.length === 0) return null;
+  if (all.length === 0) return null;
   // A list followed by link (T-212) owns its places in my cache: named after the list.
   const nameOf = (id: string) => ownerName(repo, id, t);
   const names = saves.map((s) => nameOf(s.ownerId));
@@ -62,7 +62,7 @@ export function FriendsSection({ placeId, initiallyOpen = false }: { placeId: st
   // "On the maps of: Ben, Léa": one name per person (by name), each in their colour; a tap shows
   // only that person's places.
   // A community map's contributors count as the map (one entry, its name).
-  const owners = [...new Set(saves.map((s) => selectionOwner(s.ownerId)))].sort((a, b) => nameOf(a).localeCompare(nameOf(b), locale));
+  const owners = [...new Set(all.map((s) => selectionOwner(s.ownerId)))].sort((a, b) => nameOf(a).localeCompare(nameOf(b), locale));
 
   return (
     <>
@@ -88,6 +88,7 @@ export function FriendsSection({ placeId, initiallyOpen = false }: { placeId: st
         </Pressable>
       ))}
     </View>
+    {saves.length > 0 && (
     <View style={[styles.box, { borderColor: c.border, backgroundColor: c.surfaceAlt }]} testID="card-friends">
       <Pressable
         onPress={() => setOpen(!open)}
@@ -119,9 +120,6 @@ export function FriendsSection({ placeId, initiallyOpen = false }: { placeId: st
       {open &&
         saves.map((s) => {
           const theirTags = tags.get(s.ownerId) ?? [];
-          // In my language when they wrote a version in it (the comments above offer "Translate").
-          const shown = commentFor(s.commentVisibility !== 'private' ? s.comment.trim() : '', s.commentLang ?? null, s.commentTr, reader);
-          const comment = shown.text.trim();
           return (
             <View key={s.id} style={[styles.friend, { borderColor: c.border }]} testID={`card-friend-${nameOf(s.ownerId)}`}>
               <View style={styles.friendHead}>
@@ -141,11 +139,6 @@ export function FriendsSection({ placeId, initiallyOpen = false }: { placeId: st
                   </Text>
                 </View>
               </View>
-              {comment ? (
-                <Text style={[styles.comment, { color: c.text }]} maxFontSizeMultiplier={2} testID="card-friend-comment" {...langProps(shown.lang)}>
-                  “<LinkifiedText text={comment} />”
-                </Text>
-              ) : null}
               {theirTags.length > 0 && (
                 <View style={styles.tags} accessibilityLabel={t('friends.theirTags')}>
                   {theirTags.map((tag) => (
@@ -157,6 +150,7 @@ export function FriendsSection({ placeId, initiallyOpen = false }: { placeId: st
           );
         })}
     </View>
+    )}
     </>
   );
 }
@@ -170,6 +164,5 @@ const styles = StyleSheet.create({
   count: { fontSize: 16, fontWeight: '700' },
   friend: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10, gap: 6 },
   friendHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  comment: { fontSize: 15, fontStyle: 'italic' },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 });

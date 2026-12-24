@@ -157,6 +157,7 @@ export const communityEn: Messages = {
   'community.mine.update': 'Update in the map',
   'community.mine.updated': 'Updated in “{map}” (name, position, tags, OpenStreetMap link).',
   'community.mine.replace': 'Replace my review in the map…',
+  'community.mine.inMapComment': 'In the map “{map}”:',
   'community.mine.previewNow': 'In the map now: {text}',
   'community.mine.previewNew': 'Will become: {text}',
   'community.mine.previewPrivate': 'This comment is “Only me”: replacing makes it visible to everyone who follows the map.',

@@ -157,6 +157,7 @@ export const communityFr: Messages = {
   'community.mine.update': 'Mettre à jour dans la carte',
   'community.mine.updated': 'Mis à jour dans « {map} » (nom, position, étiquettes, lien OpenStreetMap).',
   'community.mine.replace': 'Remplacer mon avis dans la carte…',
+  'community.mine.inMapComment': 'Dans la carte « {map} » :',
   'community.mine.previewNow': 'Dans la carte : {text}',
   'community.mine.previewNew': 'Deviendra : {text}',
   'community.mine.previewPrivate': 'Ce commentaire est « Seulement moi » : le remplacer le rend visible à toutes les personnes qui suivent la carte.',
