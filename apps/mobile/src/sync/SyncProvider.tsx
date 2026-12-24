@@ -25,7 +25,7 @@ import { registerSyncPort, registeredContactsService } from '../contacts/registr
 import { receivedKeysFor } from '../contacts/service';
 import { registerStorageMoveHooks } from '../storage/interfaces';
 import { useStorage } from '../storage/StorageProvider';
-import { parseConfig } from '../storage/config';
+import { asNextcloud, parseConfig } from '../storage/config';
 import type { OpenInvitationSummary } from '../storage/interfaces';
 import type { JournalEntry } from '../devices/journal';
 import { deviceName, staleSync, touchClockMark } from '../devices/local';
@@ -167,7 +167,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         return r?.copy ?? null;
       },
       onStorageValue: async (v) => {
-        await storageRef.current.updateCurrent(parseConfig(v));
+        await storageRef.current.updateCurrent(asNextcloud(parseConfig(v)));
       },
     });
     ctl.current = c;
@@ -205,7 +205,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, record?.owner, secrets, store]);
 
-  // A connect, a move or a new certificate: rebuild the engine on the new settings.
+  // A connect, a move, new settings or a new certificate: rebuild the engine on the new settings.
   const storageKey = `${storage.state.current?.readUrl ?? ''} ${storage.state.current ? JSON.stringify(storage.state.current) : ''} ${storage.state.republishPending}`;
   const firstKey = useRef<string | null>(null);
   useEffect(() => {
@@ -217,7 +217,12 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     }
     if (firstKey.current === storageKey) return;
     firstKey.current = storageKey;
-    void c.rebuild().then(() => c.refresh()).catch((e: unknown) => console.warn('Could not rebuild the sync engine', e));
+    // New settings (« Use my Nextcloud account », recognized as a Nextcloud): my drops are checked again at once.
+    void c
+      .rebuild()
+      .then(() => c.refresh())
+      .then(() => c.recheckGuestDrops())
+      .catch((e: unknown) => console.warn('Could not rebuild the sync engine', e));
   }, [storageKey, snapshot?.ready]);
 
   const refresh = useCallback(async () => ctl.current?.refresh(), []);

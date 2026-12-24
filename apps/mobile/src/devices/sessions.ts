@@ -53,7 +53,7 @@ import { ContactBook, DROP_MAX_BYTES, inboxPrefix, isInboxFile, keyPath, newInbo
 
 import { adoptLinkOriginFrom } from '../links/origin';
 import type { MasterKeySource } from '../storage/certify';
-import { parseConfig, type StorageConfig } from '../storage/config';
+import { asNextcloud, parseConfig, type StorageConfig } from '../storage/config';
 import { cleanWordText } from './words';
 import {
   TRANSFER_WINDOW_MS,
@@ -538,7 +538,8 @@ export async function readVaultValues(adapter: StorageAdapter, sharing: SharingK
   let storage: StorageConfig | null = null;
   try {
     const v = book.value<unknown>(VALUE_STORAGE, trust)?.value;
-    storage = v ? parseConfig(v) : null;
+    // A Nextcloud's folder saved as « WebDAV » by another device: as Nextcloud settings here.
+    storage = v ? asNextcloud(parseConfig(v)) : null;
     // Written with a browser's Nextcloud session (src/nextcloud): no credentials to take.
     if (storage?.kind === 'webdav' && storage.nextcloud?.session) storage = null;
   } catch {

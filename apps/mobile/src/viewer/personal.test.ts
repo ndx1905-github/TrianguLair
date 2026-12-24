@@ -109,7 +109,7 @@ describe('drops made by the owner’s app', () => {
       throw new TypeError('CORS');
     });
     expect(await makeDrop(nc, 'abcdefghijkl', { fetch: offline.f })).toBeNull();
-    expect(await makeDrop({ ...nc, flavor: 'generic' } as StorageConfig, 'abcdefghijkl')).toBeNull();
+    expect(await makeDrop({ ...nc, flavor: 'generic', url: 'https://dav.example/files/TrianguLair/' } as StorageConfig, 'abcdefghijkl')).toBeNull();
     expect(await makeDrop({ kind: 'https', readUrl: 'https://x.example/' }, 'abcdefghijkl')).toBeNull();
     expect(await makeDrop(null, 'abcdefghijkl')).toBeNull();
     expect(s3BucketUrl({ kind: 's3', endpoint: 'https://s3.example.org/base/', bucket: 'b', region: '', accessKeyId: '', secretAccessKey: '', prefix: '', pathStyle: false, readUrl: '', conditionalWrites: true })).toBe('https://b.s3.example.org/base/');

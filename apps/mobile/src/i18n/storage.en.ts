@@ -19,6 +19,8 @@ export const storageEn: Messages = {
   'storage.lastTest': 'Last successful test: {date}',
   'storage.test': 'Test connection',
   'storage.testing': 'Testing…',
+  'storage.dav.isNextcloud': 'This address is a Nextcloud’s: the storage will be saved as Nextcloud (drop boxes, connecting with your account).',
+  'storage.dav.isNextcloudFolder': 'This address is a Nextcloud’s: the storage will be recognized as Nextcloud for drop boxes.',
   'storage.edit': 'Change password or keys',
   'storage.change': 'Move to another storage',
   'storage.previous': 'Previous storages',

@@ -19,6 +19,8 @@ export const storageFr: Messages = {
   'storage.lastTest': 'Dernier test réussi : {date}',
   'storage.test': 'Tester la connexion',
   'storage.testing': 'Test en cours…',
+  'storage.dav.isNextcloud': 'Cette adresse est celle d’un Nextcloud : le stockage sera enregistré comme Nextcloud (boîtes de dépôt, connexion par votre compte).',
+  'storage.dav.isNextcloudFolder': 'Cette adresse est celle d’un Nextcloud : le stockage sera reconnu comme Nextcloud pour les boîtes de dépôt.',
   'storage.edit': 'Changer le mot de passe ou les clés',
   'storage.change': 'Déménager vers un autre stockage',
   'storage.previous': 'Stockages précédents',
