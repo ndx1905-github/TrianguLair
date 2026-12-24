@@ -18,6 +18,7 @@
  */
 import { parseOsmPlaceId, type PlaceOsmData, type PlaceRecord } from '@triangulair/data';
 import {
+  assessClosure,
   closureTagsHash,
   hasActiveFeature,
   isCheckDue,
@@ -26,6 +27,7 @@ import {
   snapshotOf,
   type CheckInput,
   type CheckResult,
+  type ClosureAssessment,
   type ClosureSignal,
   type OsmRef,
   type UserResolution,
@@ -85,11 +87,27 @@ export function checkInputOf(place: PlaceRecord, resolution: UserResolution | un
   return input;
 }
 
-/** What to write to the place cache after a check. */
-export function patchFromResult(result: CheckResult): PlaceOsmData & { name?: string } {
+/**
+ * A check's assessment with my answer as it is when the result is written (`latest`): the answer
+ * read before the request may be older (I answered on the card, or my other device's answer
+ * arrived, while OpenStreetMap was being asked), and a confirmed closure must not come back as
+ * "maybe closed".
+ */
+export function assessmentWith(result: Pick<CheckResult, 'assessment' | 'signals' | 'tagsHash'>, latest: UserResolution | undefined): ClosureAssessment {
+  if (!latest) return result.assessment;
+  return assessClosure([...result.signals], latest, { tagsHash: result.tagsHash });
+}
+
+/** A confirmed closure (`closed`, or `moved`): it settles every flag of the place until a newer answer ("It reopened"). */
+export function isSettledAnswer(answer: UserResolution | undefined): boolean {
+  return answer?.decision === 'closed' || answer?.decision === 'moved';
+}
+
+/** What to write to the place cache after a check (`assessment`: see `assessmentWith`). */
+export function patchFromResult(result: CheckResult, assessment: ClosureAssessment = result.assessment): PlaceOsmData & { name?: string } {
   const patch: PlaceOsmData & { name?: string } = {
-    status: result.assessment.status,
-    closedSignals: result.assessment.signals,
+    status: assessment.status,
+    closedSignals: assessment.signals,
     osmSyncedAt: Date.parse(result.checkedAt),
   };
   const p = result.place;
@@ -231,6 +249,16 @@ export function mergeResolutions(...sets: readonly Readonly<ResolutionMap>[]): R
 }
 
 /**
+ * A place whose closure flag needs nothing from me any more: its closure is confirmed, or it is
+ * not "maybe closed" with an unanswered sign (answered on any of my devices, or OSM no longer
+ * flags it). What's new's "To handle" drops its closure entries (`ClosureEventLog.markAnswered`).
+ */
+export function isFlagSettled(place: Pick<PlaceRecord, 'status' | 'closedSignals'> & Partial<Pick<PlaceRecord, 'osmTags'>>, answer: UserResolution | undefined): boolean {
+  if (isSettledAnswer(answer) || place.status === 'closed') return true;
+  return place.status !== 'maybe_closed' || openSignals(place).length === 0;
+}
+
+/**
  * An answer given on another device of mine, applied to this device's place cache: the patch that
  * gives the place the state answering on its card gives (`patchFromResolution`), or null when
  * there is nothing to do (already so, or the answer is about an older flag). The answer covers the
@@ -243,8 +271,11 @@ export function answeredNow(
   currentHash: string | undefined,
 ): PlaceOsmData | null {
   const signals = readSignals(place);
+  // "Confirmed closed" covers any flag (the OSM data this device has may differ from the other's).
   const covers =
-    answer.tagsHash && currentHash
+    answer.decision === 'closed'
+      ? true
+      : answer.tagsHash && currentHash
       ? answer.tagsHash === currentHash
       : signals.every((x) => Date.parse(x.observedAt) <= Date.parse(answer.decidedAt));
   if (!covers) return null;

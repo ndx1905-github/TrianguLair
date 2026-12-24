@@ -12,7 +12,9 @@ import {
   answeredNow,
   checkInputOf,
   dueCandidates,
+  assessmentWith,
   falseFlagPatch,
+  isFlagSettled,
   MAX_BATCHES_PER_RUN,
   mergeResolutions,
   parseResolutions,
@@ -59,7 +61,6 @@ export function migrateResolutions(store: DataStore): number {
  */
 export function applySyncedAnswers(store: DataStore): boolean {
   const answers = loadResolutions(store);
-  if (Object.keys(answers).length === 0) return false;
   // Only flagged places can be settled (a place open here has nothing to answer).
   const places = store.repo
     .queryPlaces({ source: 'mine', limit: 100_000 })
@@ -78,11 +79,23 @@ export function applySyncedAnswers(store: DataStore): boolean {
   });
   let news = 0;
   try {
-    news = closureLogOf(store).markAnswered(answers);
+    news = markHandled(store, answers);
   } catch (e) {
     console.warn('Could not update the closed-place news', e);
   }
   return done.length > 0 || news > 0;
+}
+
+/**
+ * Marks answered the What's new closure entries that need nothing any more (see
+ * `ClosureEventLog.markAnswered`, glue.ts `isFlagSettled`): stale entries go from "To handle" on
+ * the next load. A place no longer in the cache keeps its entries as they are. Returns how many.
+ */
+export function markHandled(store: DataStore, answers: ResolutionMap = loadResolutions(store)): number {
+  return closureLogOf(store).markAnswered(answers, (id) => {
+    const p = store.repo.getPlace(id);
+    return !!p && isFlagSettled(p, answers[id]);
+  });
 }
 
 /** What's new entries of my places that may no longer exist (local database, this device only). */
@@ -150,14 +163,17 @@ export async function checkPlaces(
   const byRef = new Map(places.map((p) => [`${p.osmType}/${p.osmId}`, p]));
   mutate((store) => {
     const found: Detection[] = [];
+    // My answers now: one given while OpenStreetMap was asked (on the card, or synced) wins.
+    const latest = loadResolutions(store);
     store.repo.transaction(() => {
       for (const r of results) {
         const p = byRef.get(`${r.ref.type}/${r.ref.id}`);
         if (!p) continue;
-        store.repo.updatePlaceOsmData(p.id, patchFromResult(r));
-        if (r.assessment.status === 'maybe_closed') {
+        const assessment = assessmentWith(r, latest[p.id]);
+        store.repo.updatePlaceOsmData(p.id, patchFromResult(r, assessment));
+        if (assessment.status === 'maybe_closed') {
           const saveId = store.repo.getMySaveForPlace(p.id)?.id;
-          found.push({ placeId: p.id, ...(saveId && { saveId }), name: p.name, signals: r.assessment.signals });
+          found.push({ placeId: p.id, ...(saveId && { saveId }), name: p.name, signals: assessment.signals });
         }
       }
     });
@@ -204,7 +220,7 @@ export function resolveClosure(
     saveResolution(store, place.id, decision, now, tagsHashOf(place));
     store.repo.updatePlaceOsmData(place.id, patchFromResolution(decision, readSignals(place)));
     try {
-      closureLogOf(store).markAnswered(store.closureAnswers());
+      markHandled(store);
     } catch (e) {
       console.warn('Could not update the closed-place news', e);
     }

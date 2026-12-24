@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { ClosureSignal } from '@triangulair/osm';
+import type { PlaceRecord } from '@triangulair/data';
+import { assessClosure, closureTagsHash, osmSignals, type ClosureSignal, type OsmObservation, type UserResolution } from '@triangulair/osm';
 import { MemoryStateStore } from '@triangulair/sync';
 
 import { translate } from '../i18n/core';
 import { en } from '../i18n/en';
 import { fr } from '../i18n/fr';
-import { attentionCount, filterEntries, isActionable, placesOf, WhatsNewLog } from '../sync/whatsNew';
+import { attentionCount, filterEntries, isActionable, placesOf, WhatsNewLog, type WhatsNewEntry } from '../sync/whatsNew';
+import { answeredNow, assessmentWith, isFlagSettled } from './glue';
 import { ClosureEventLog, isNewFlag, mainSignal, MAX_CLOSURE_ENTRIES, onClosureEvents, OWN_ENTRY_OWNER, type Detection } from './events';
 
 const DAY = 24 * 3600_000;
@@ -179,5 +181,96 @@ describe('removing the entries of false flags', () => {
     const log = new ClosureEventLog(new MemoryStateStore());
     const [e] = log.recordChecks([{ ...det('osm:node/9', 'Le Zinc'), saveId: 'save-9' }], {}, T0);
     expect(e).toMatchObject({ placeId: 'osm:node/9', saveId: 'save-9' });
+  });
+});
+
+describe('a confirmed closure or a "Still open" answer is never "To handle" again (v0.9.0-beta.55 bug)', () => {
+  const PLACE = 'osm:node/42';
+  const iso = (t: number) => new Date(t).toISOString();
+  type Cache = Pick<PlaceRecord, 'status' | 'closedSignals'>;
+
+  /** One OSM check of the place, as `checkPlaces` does it: `stale` is the answer read before the request. */
+  function check(log: ClosureEventLog, obs: OsmObservation, at: number, stale: UserResolution | undefined, latest: UserResolution | undefined): { cache: Cache; fresh: WhatsNewEntry[] } {
+    const signals = osmSignals(obs, undefined, new Date(at));
+    const tagsHash = closureTagsHash(obs.kind === 'present' ? (obs.element.tags ?? {}) : null);
+    const result = { signals, tagsHash, assessment: assessClosure(signals, stale, { tagsHash }) };
+    const a = assessmentWith(result, latest);
+    const answers: Record<string, UserResolution> = latest ? { [PLACE]: latest } : {};
+    const fresh = a.status === 'maybe_closed' ? log.recordChecks([{ placeId: PLACE, name: 'X', signals: a.signals }], answers, at) : [];
+    return { cache: { status: a.status, closedSignals: a.signals }, fresh };
+  }
+  const todo = (wn: WhatsNewLog, answers: Record<string, UserResolution>, cache: Cache) => {
+    wn.closures.markAnswered(answers, () => isFlagSettled(cache as PlaceRecord, answers[PLACE]));
+    return wn.toHandle().filter((e) => e.placeId === PLACE);
+  };
+  const gone: OsmObservation = { kind: 'deleted', deletedAt: iso(T0 - DAY) };
+
+  it('confirm closure, then repeated OSM checks (even with an answer read before it arrived): no item', () => {
+    const kv = new MemoryStateStore();
+    const wn = new WhatsNewLog(kv);
+    let r = check(wn.closures, gone, T0, undefined, undefined);
+    expect(r.fresh).toHaveLength(1);
+    const closed: UserResolution = { decision: 'closed', decidedAt: iso(T0 + DAY), tagsHash: closureTagsHash(null) };
+    const answers = { [PLACE]: closed };
+    expect(todo(wn, answers, { status: 'closed', closedSignals: r.cache.closedSignals })).toEqual([]);
+    for (let i = 2; i < 6; i++) {
+      // A device that read no answer before asking OSM (card opened, answer not synced yet).
+      r = check(wn.closures, gone, T0 + i * 31 * DAY, undefined, closed);
+      expect(r.cache.status).toBe('closed');
+      expect(r.fresh).toEqual([]);
+      expect(todo(wn, answers, r.cache)).toEqual([]);
+    }
+  });
+
+  it('a stale item recorded after the confirmation leaves "To handle" on the next load', () => {
+    const kv = new MemoryStateStore();
+    const wn = new WhatsNewLog(kv);
+    const closed: UserResolution = { decision: 'closed', decidedAt: iso(T0), tagsHash: closureTagsHash(null) };
+    // What beta.55 stored: an entry dated after the answer (a check on a device without it yet).
+    wn.closures.recordChecks([{ placeId: PLACE, name: 'X', signals: [sig('deleted', 'high')] }], {}, T0 + 5 * DAY);
+    expect(wn.toHandle()).toHaveLength(1);
+    expect(todo(wn, { [PLACE]: closed }, { status: 'closed', closedSignals: [] })).toEqual([]);
+    expect(wn.unseen()).toBe(0);
+    // With no answer in the map, the place cache (closed, applied from my other device) is enough.
+    const wn2 = new WhatsNewLog(new MemoryStateStore());
+    wn2.closures.recordChecks([{ placeId: PLACE, name: 'X', signals: [sig('deleted', 'high')] }], {}, T0);
+    expect(todo(wn2, {}, { status: 'closed', closedSignals: [] })).toEqual([]);
+  });
+
+  it('a confirmed closure settles the place on my other devices, whatever OSM data they have', () => {
+    const place = { status: 'maybe_closed', closedSignals: [sig('lifecycle_tag', 'high')], osmTags: { 'disused:amenity': 'cafe' } } as Pick<PlaceRecord, 'status' | 'closedSignals' | 'osmTags'>;
+    const closed: UserResolution = { decision: 'closed', decidedAt: iso(T0 - DAY), tagsHash: closureTagsHash(null) };
+    expect(answeredNow(place, closed, closureTagsHash(place.osmTags))?.status).toBe('closed');
+  });
+
+  it('"Still open": repeated checks with the same OSM state give no item; a material OSM change gives a new one', () => {
+    const wn = new WhatsNewLog(new MemoryStateStore());
+    const v1: OsmObservation = { kind: 'present', element: { type: 'node', id: 42, lat: 0, lon: 0, tags: { 'disused:amenity': 'cafe', name: 'X' } } as never };
+    let r = check(wn.closures, v1, T0, undefined, undefined);
+    expect(r.fresh).toHaveLength(1);
+    const open: UserResolution = { decision: 'still_open', decidedAt: iso(T0 + DAY), tagsHash: closureTagsHash({ 'disused:amenity': 'cafe', name: 'X' }) };
+    const answers = { [PLACE]: open };
+    for (let i = 2; i < 5; i++) {
+      // Only check_date changes: same closure state.
+      const same: OsmObservation = { kind: 'present', element: { type: 'node', id: 42, lat: 0, lon: 0, tags: { 'disused:amenity': 'cafe', name: 'X', check_date: `2027-0${i}-01` } } as never };
+      r = check(wn.closures, same, T0 + i * 31 * DAY, open, open);
+      expect(r.fresh).toEqual([]);
+      expect(todo(wn, answers, r.cache)).toEqual([]);
+    }
+    r = check(wn.closures, gone, T0 + 200 * DAY, open, open);
+    expect(r.fresh).toHaveLength(1);
+    expect(todo(wn, answers, r.cache).map((e) => e.at)).toEqual([T0 + 200 * DAY]);
+  });
+
+  it('"It reopened" after a confirmed closure: OSM flags apply again', () => {
+    const wn = new WhatsNewLog(new MemoryStateStore());
+    check(wn.closures, gone, T0, undefined, undefined);
+    const closed: UserResolution = { decision: 'closed', decidedAt: iso(T0 + DAY), tagsHash: closureTagsHash(null) };
+    expect(check(wn.closures, gone, T0 + 2 * DAY, closed, closed).fresh).toEqual([]);
+    const reopened: UserResolution = { decision: 'still_open', decidedAt: iso(T0 + 3 * DAY), tagsHash: closureTagsHash({ amenity: 'cafe', name: 'X' }) };
+    expect(isNewFlag(T0, reopened)).toBe(true);
+    const r = check(wn.closures, gone, T0 + 40 * DAY, reopened, reopened);
+    expect(r.fresh).toHaveLength(1);
+    expect(todo(wn, { [PLACE]: reopened }, r.cache)).toHaveLength(1);
   });
 });
