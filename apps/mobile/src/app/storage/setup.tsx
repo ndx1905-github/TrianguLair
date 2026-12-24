@@ -34,6 +34,7 @@ import {
 import { runConnectionTest, type TestReport, type TestStep } from '../../storage/connectionTest';
 import { ChoiceCard, CopyBlock, Field, MasterKeyPrompt, Muted, Section, StorageScreen, TestResults } from '../../storage/components';
 import { NextcloudConnect } from '../../storage/NextcloudConnect';
+import { nextcloudFormDraft } from '../../storage/nextcloudDetect';
 import { NextcloudQuick } from '../../storage/NextcloudQuick';
 import { NextcloudReconnect } from '../../nextcloud/NextcloudReconnect';
 import { NEXTCLOUD_BUILD } from '../../nextcloud/env';
@@ -156,6 +157,8 @@ function SetupScreen() {
   const choice = draft.choice;
   const suggested = suggestedReadUrl(draft);
   const ncFolder = nextcloudDavUrl(draft.ncServer, draft.ncUserId.trim() || draft.ncUser);
+  // A Nextcloud's address typed as « WebDAV »: saved as Nextcloud settings, and its TrianguLair folder can use the Nextcloud form (Login Flow).
+  const davNc = choice === 'webdav' ? nextcloudFormDraft(draft) : null;
   const willMove = current !== null && report !== null && report.config.readUrl !== current.readUrl;
 
   return (
@@ -233,6 +236,12 @@ function SetupScreen() {
               <Field label={t('storage.field.davUrl')} value={draft.davUrl} onChange={(v) => set({ davUrl: v })} placeholder="https://dav.example.org/TrianguLair/" keyboard="url" problems={problemsFor('davUrl')} testID="field-davUrl" />
               <Field label={t('storage.field.davUser')} value={draft.davUser} onChange={(v) => set({ davUser: v })} problems={problemsFor('davUser')} testID="field-davUser" />
               <Field label={t('storage.field.davPassword')} value={draft.davPassword} onChange={(v) => set({ davPassword: v })} secret problems={problemsFor('davPassword')} testID="field-davPassword" />
+              {davNc && (
+                <View style={{ gap: 8 }} testID="dav-is-nextcloud">
+                  <Banner>{t(davNc.form ? 'storage.dav.isNextcloud' : 'storage.dav.isNextcloudFolder')}</Banner>
+                  {davNc.form && <Button kind="secondary" label={t('nextcloud.reconnect.button')} onPress={() => set(davNc.form!)} testID="dav-use-nextcloud" />}
+                </View>
+              )}
             </>
           )}
           {choice === 's3' && (

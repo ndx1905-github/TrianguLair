@@ -98,7 +98,7 @@ import { engineSyncPort, type SyncPort } from '../contacts/port';
 import { slotFiles } from '../devices/channel';
 import { JOURNAL_KEY, addEntry, diffSaves, markReverted, ownSaves, revertChange, type JournalEntry, type SaveMap } from '../devices/journal';
 import { MAX_CONTACT_NAME, VALUE_CONTACT_NAMES, VALUE_PROFILE, VALUE_STORAGE } from '../devices/sessions';
-import { parseConfig, sameWriteTarget, type StorageConfig } from '../storage/config';
+import { asNextcloud, parseConfig, sameWriteTarget, type StorageConfig } from '../storage/config';
 import { keepNextcloudFields } from '../storage/nextcloudDetect';
 import { isSessionConfig } from '../nextcloud/storage';
 import type { OpenInvitationSummary, StorageAccess, StorageMoveHooks } from '../storage/interfaces';
@@ -537,7 +537,7 @@ export class SyncController implements StorageMoveHooks {
     if (!value || typeof value !== 'object') return;
     let next: StorageConfig;
     try {
-      next = keepNextcloudFields(parseConfig(value), cfg);
+      next = asNextcloud(keepNextcloudFields(parseConfig(value), cfg));
     } catch {
       return;
     }

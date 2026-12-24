@@ -25,7 +25,7 @@ import { registerSyncPort, registeredContactsService } from '../contacts/registr
 import { receivedKeysFor } from '../contacts/service';
 import { registerStorageMoveHooks } from '../storage/interfaces';
 import { useStorage } from '../storage/StorageProvider';
-import { parseConfig } from '../storage/config';
+import { asNextcloud, parseConfig } from '../storage/config';
 import type { OpenInvitationSummary } from '../storage/interfaces';
 import type { JournalEntry } from '../devices/journal';
 import { deviceName, staleSync, touchClockMark } from '../devices/local';
@@ -167,7 +167,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         return r?.copy ?? null;
       },
       onStorageValue: async (v) => {
-        await storageRef.current.updateCurrent(parseConfig(v));
+        await storageRef.current.updateCurrent(asNextcloud(parseConfig(v)));
       },
     });
     ctl.current = c;

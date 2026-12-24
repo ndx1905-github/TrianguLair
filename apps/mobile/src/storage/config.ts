@@ -339,7 +339,8 @@ export function buildConfig(d: StorageDraft): { config: StorageConfig | null; pr
     const u = writeUrlProblems('davUrl', d.davUrl, problems);
     required('davUser', d.davUser, problems);
     required('davPassword', d.davPassword, problems);
-    if (u) config = { kind: 'webdav', flavor: 'generic', url: folderUrl(u), username: d.davUser.trim(), password: d.davPassword, readUrl, conditionalWrites: true };
+    // A Nextcloud's TrianguLair folder typed as « WebDAV »: saved as Nextcloud settings (drops, the Nextcloud form).
+    if (u) config = asNextcloud({ kind: 'webdav', flavor: 'generic', url: folderUrl(u), username: d.davUser.trim(), password: d.davPassword, readUrl, conditionalWrites: true });
   } else if (d.choice === 's3') {
     const ep = writeUrlProblems('s3Endpoint', d.s3Endpoint, problems);
     const bucket = d.s3Bucket.trim();
@@ -432,6 +433,22 @@ export function sameWriteTarget(a: StorageConfig, b: StorageConfig): boolean {
   if (a.kind === 'hosted' && b.kind === 'hosted') return a.url === b.url;
   if (a.kind === 's3' && b.kind === 's3') return a.endpoint === b.endpoint && a.bucket === b.bucket && a.prefix === b.prefix && a.region === b.region && a.pathStyle === b.pathStyle;
   return a.kind === 'https';
+}
+
+/**
+ * WebDAV settings of a Nextcloud's TrianguLair folder (`<server>/remote.php/dav/files/<user>/TrianguLair/`)
+ * that do not say so, as Nextcloud ones (flavor, server from the address, account id): what every
+ * producer of settings gives (the « WebDAV » form, settings from the vault for a new or paired
+ * device). Another folder, or the legacy `remote.php/webdav` address (its account id needs the
+ * server: storage/nextcloudDetect.ts `upgradeToNextcloud`), is returned as is: the Nextcloud form
+ * would rebuild another address; their drops work by their address anyway.
+ */
+export function asNextcloud<T extends StorageConfig>(c: T): T | WebDavConfig {
+  if (c.kind !== 'webdav' || (c.flavor === 'nextcloud' && c.nextcloud) || c.nextcloud?.session) return c;
+  const s = nextcloudShape(c.url);
+  if (!s?.userId || s.folderPath !== `/${NEXTCLOUD_FOLDER}`) return c;
+  const user = c.nextcloud?.user || c.username;
+  return { ...c, flavor: 'nextcloud', nextcloud: { server: s.server, user, shareLink: c.nextcloud?.shareLink ?? '', ...(s.userId !== user && { userId: s.userId }) } };
 }
 
 /**

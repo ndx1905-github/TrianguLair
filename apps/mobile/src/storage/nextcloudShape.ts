@@ -31,18 +31,18 @@ export function nextcloudShape(url: string): NextcloudShape | null {
   } catch {
     return null;
   }
-  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
   const files = DAV_FILES.exec(u.pathname);
   const legacy = files ? null : LEGACY.exec(u.pathname);
   const m = files ?? legacy;
   if (!m) return null;
-  const rest = (files ? files[3] : legacy![2]) ?? "";
-  const folder = decode(rest.replace(/\/+$/, ""));
+  const rest = (files ? files[3] : legacy![2]) ?? '';
+  const folder = decode(rest.replace(/\/+$/, ''));
   const userId = files ? decode(files[2]!) : undefined;
   if (folder === null || userId === null) return null;
   return {
-    server: `${u.protocol}//${u.host}${m[1]!.replace(/\/+$/, "")}`,
-    folderPath: folder ? `/${folder}` : "",
+    server: `${u.protocol}//${u.host}${m[1]!.replace(/\/+$/, '')}`,
+    folderPath: folder ? `/${folder}` : '',
     ...(userId && { userId }),
   };
 }
