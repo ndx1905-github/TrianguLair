@@ -17,6 +17,7 @@ export interface SecretStore {
 /**
  * Every entry the app keeps in the secret store (`storage`: storage settings with their credentials, T-203;
  * `sync-keys`: earlier sharing key pairs and vault data keys kept by the sync engine, T-210;
+ * `storage-before-nextcloud`: the storage settings as they were before they were recognized as a Nextcloud's, storage/nextcloudDetect.ts;
  * `invitations-received`: invitation links I answered, whose key reads the inviter's places until they accept;
  * `pending-invitation`: a link opened before my identity existed, finished after the first launch; T-208;
  * `pending-community`: a community map link opened with "Contribute" before my identity existed, opened after the first launch;
@@ -34,6 +35,7 @@ export type SecretKey =
   | 'pending-phrase'
   | 'lock-code'
   | 'storage'
+  | 'storage-before-nextcloud'
   | 'sync-keys'
   | 'invitations-received'
   | 'pending-invitation'
@@ -52,6 +54,7 @@ export const SECRET_KEYS: readonly SecretKey[] = [
   'pending-phrase',
   'lock-code',
   'storage',
+  'storage-before-nextcloud',
   'sync-keys',
   'invitations-received',
   'pending-invitation',

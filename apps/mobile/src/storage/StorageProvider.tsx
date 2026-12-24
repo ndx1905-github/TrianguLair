@@ -10,6 +10,7 @@ import type { StorageConfig } from './config';
 import { readAdapter, writeAdapter } from './adapters';
 import { storageMoveHooks, type OpenInvitationSummary, type StorageAccess } from './interfaces';
 import { REDIRECT_KEEP_MS } from './migration';
+import { keepNextcloudFields, upgradeToNextcloud } from './nextcloudDetect';
 import { LOCAL_ONLY, afterMove, parseStorageState, recoverPendingMove, serializeStorageState, type StorageState } from './state';
 
 export interface SwitchResult {
@@ -44,6 +45,9 @@ export interface StorageApi {
   setDraft(c: StorageConfig | null): void;
   access: StorageAccess;
 }
+
+/** The settings as they were before `upgradeToNextcloud` marked them as Nextcloud ones (secret store). */
+export const NEXTCLOUD_UPGRADE_BACKUP = 'storage-before-nextcloud';
 
 const StorageContext = createContext<StorageApi | null>(null);
 
@@ -91,6 +95,20 @@ export function StorageProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [secrets, ready]);
+
+  // Settings of a Nextcloud that do not say so (made before the Nextcloud form, or as « WebDAV »):
+  // marked as Nextcloud ones once, silently (a config field; the old value is kept aside).
+  useEffect(() => {
+    if (!loaded || !secrets) return;
+    const cur = stateRef.current.current;
+    void upgradeToNextcloud(cur)
+      .then(async (up) => {
+        if (!up || stateRef.current.current !== cur) return;
+        await secrets.set(NEXTCLOUD_UPGRADE_BACKUP, JSON.stringify(cur));
+        await save({ ...stateRef.current, current: up });
+      })
+      .catch((e: unknown) => console.warn('Could not mark the storage settings as Nextcloud ones', e));
+  }, [loaded, secrets, save, state.current]);
 
   const switchTo = useCallback(
     async (to: StorageConfig, master: MasterKeySource): Promise<SwitchResult> => {
@@ -143,7 +161,7 @@ export function StorageProvider({ children }: { children: ReactNode }) {
       async updateCurrent(config) {
         const cur = stateRef.current.current;
         if (!cur || cur.readUrl !== config.readUrl) throw new Error('storage: the read address changed, use switchTo');
-        await save({ ...stateRef.current, current: config, lastTestAt: Date.now() });
+        await save({ ...stateRef.current, current: keepNextcloudFields(config, cur), lastTestAt: Date.now() });
       },
       async adopt(config) {
         if (stateRef.current.current) throw new Error('storage: settings exist, use updateCurrent');

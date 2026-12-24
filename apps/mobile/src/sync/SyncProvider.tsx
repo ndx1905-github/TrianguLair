@@ -205,7 +205,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, record?.owner, secrets, store]);
 
-  // A connect, a move or a new certificate: rebuild the engine on the new settings.
+  // A connect, a move, new settings or a new certificate: rebuild the engine on the new settings.
   const storageKey = `${storage.state.current?.readUrl ?? ''} ${storage.state.current ? JSON.stringify(storage.state.current) : ''} ${storage.state.republishPending}`;
   const firstKey = useRef<string | null>(null);
   useEffect(() => {
@@ -217,7 +217,12 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     }
     if (firstKey.current === storageKey) return;
     firstKey.current = storageKey;
-    void c.rebuild().then(() => c.refresh()).catch((e: unknown) => console.warn('Could not rebuild the sync engine', e));
+    // New settings (« Use my Nextcloud account », recognized as a Nextcloud): my drops are checked again at once.
+    void c
+      .rebuild()
+      .then(() => c.refresh())
+      .then(() => c.recheckGuestDrops())
+      .catch((e: unknown) => console.warn('Could not rebuild the sync engine', e));
   }, [storageKey, snapshot?.ready]);
 
   const refresh = useCallback(async () => ctl.current?.refresh(), []);

@@ -96,7 +96,7 @@ describe('Nextcloud drops under the administrator’s sharing rules', () => {
       throw new TypeError('Failed to fetch');
     });
     expect(await makeDropResult(nc, 'abcdefghijkl', { fetch: offline.f, now })).toMatchObject({ ok: false, problem: { code: 'unreachable' } });
-    expect(await makeDropResult({ kind: 'https', readUrl: 'https://x.example/' }, 'abcdefghijkl')).toEqual({ ok: false, problem: { code: 'unsupported' } });
+    expect(await makeDropResult({ kind: 'https', readUrl: 'https://x.example/' }, 'abcdefghijkl')).toEqual({ ok: false, problem: { code: 'unsupported', detail: 'notWebdav' } });
   });
 
   it('passwords are random and meet a strict policy', () => {

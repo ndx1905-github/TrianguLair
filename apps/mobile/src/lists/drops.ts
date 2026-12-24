@@ -12,7 +12,7 @@
  *   answer from OCS, so it falls back.
  * - **S3**: a presigned POST policy limited to the inbox prefix and to DROP_MAX_BYTES, valid
  *   S3_DROP_DAYS (the bucket's CORS must allow POST from the web app's address).
- * - Anything else (generic WebDAV, SFTP, hosted, HTTPS only), or a failure: no drop; the page
+ * - Anything else (WebDAV that is not a Nextcloud's, SFTP, hosted, HTTPS only), or a failure: no drop; the page
  *   offers the suggestion link instead.
  */
 import { hmac } from '@noble/hashes/hmac.js';
@@ -23,6 +23,7 @@ import { inboxPrefix, signS3Drop, type DropRecord } from '@triangulair/sync';
 import { b64, putToDrop } from '../contacts/dropUpload';
 import { refreshSessionToken, sessionFetch, sessionToken } from '../nextcloud/session';
 import type { StorageConfig } from '../storage/config';
+import { nextcloudShape, notNextcloudReason, type NotNextcloud } from '../storage/nextcloudDetect';
 
 export const S3_DROP_DAYS = 365;
 const SHARES = '/ocs/v2.php/apps/files_sharing/api/v1/shares';
@@ -39,22 +40,20 @@ interface NcTarget {
   headers: Record<string, string>;
 }
 
+/**
+ * My Nextcloud folder for drops: settings of the Nextcloud flavor, or any WebDAV settings whose
+ * address is a Nextcloud's (`remote.php/dav/files/<user>/…` or the legacy `remote.php/webdav/…`,
+ * storage/nextcloudDetect.ts): settings made before the Nextcloud form, or as « WebDAV ».
+ */
 function nextcloudTarget(c: StorageConfig, base?: FetchLike): NcTarget | null {
-  if (c.kind !== 'webdav' || c.flavor !== 'nextcloud' || !c.nextcloud) return null;
-  const m = /\/remote\.php\/dav\/files\/[^/]+\/(.+?)\/?$/.exec(new URL(c.url).pathname);
-  if (!m) return null;
-  let folderPath: string;
-  try {
-    folderPath = '/' + decodeURIComponent(m[1]!);
-  } catch {
-    return null;
-  }
+  if (c.kind !== 'webdav' || notNextcloudReason(c)) return null;
+  const shape = nextcloudShape(c.url)!;
   const f: FetchLike = base ?? ((i, init) => globalThis.fetch(i, init));
-  const session = c.nextcloud.session === true;
+  const session = c.nextcloud?.session === true;
   return {
-    server: c.nextcloud.server.replace(/\/+$/, ''),
+    server: (c.flavor === 'nextcloud' && c.nextcloud?.server ? c.nextcloud.server : shape.server).replace(/\/+$/, ''),
     folderUrl: c.url.endsWith('/') ? c.url : `${c.url}/`,
-    folderPath,
+    folderPath: shape.folderPath,
     fetch: session ? sessionFetch(sessionToken, refreshSessionToken, f) : (i, init) => f(i, { ...init, credentials: 'omit' }),
     headers: session ? {} : { Authorization: `Basic ${b64(`${c.username}:${c.password}`)}` },
   };
@@ -69,7 +68,8 @@ export const QUIET_DROP_LABEL = 'triangulair-quiet';
 /**
  * Why no drop could be made (or a made one does not take uploads), shown to the owner
  * (community/GuestSuggestions.tsx) and kept with its HTTP status and the server's message:
- * - `unsupported`: this storage has no drops (generic WebDAV, SFTP, hosted, HTTPS only);
+ * - `unsupported`: this storage has no drops (WebDAV that is not a Nextcloud, SFTP, hosted, HTTPS
+ *   only), `detail` saying why (storage/nextcloudDetect.ts `NotNextcloud`);
  * - `uploadDisabled`: the Nextcloud administrator turned off public uploads (Settings › Sharing ›
  *   "Allow public uploads"): nothing the app can do;
  * - `linksDisabled`: public links are off (Settings › Sharing › "Allow users to share via link");
@@ -77,7 +77,7 @@ export const QUIET_DROP_LABEL = 'triangulair-quiet';
  * - `refused`: the server answered with an error (`status`, and the OCS `message` when there is one);
  * - `unreachable`: no answer (offline, or the web app on another origin, where OCS has no CORS).
  */
-export type DropProblem = { code: 'unsupported' | 'uploadDisabled' | 'linksDisabled' | 'noPublicDav' | 'refused' | 'unreachable'; status?: number; message?: string };
+export type DropProblem = { code: 'unsupported' | 'uploadDisabled' | 'linksDisabled' | 'noPublicDav' | 'refused' | 'unreachable'; status?: number; message?: string; detail?: NotNextcloud };
 
 /** A made drop and what the server imposed on it, or why there is none. */
 export type DropResult = { ok: true; drop: DropRecord; passwordEnforced?: boolean; expires?: string } | { ok: false; problem: DropProblem };
@@ -237,7 +237,7 @@ export function s3BucketUrl(c: Extract<StorageConfig, { kind: 's3' }>): string {
  * `quiet`: what lands there is not for moderation (a device transfer), no notification.
  */
 export async function makeDropResult(c: StorageConfig | null, linkId: string, opts: { fetch?: FetchLike; now?: Date; ttlDays?: number; quiet?: boolean } = {}): Promise<DropResult> {
-  if (!c) return { ok: false, problem: { code: 'unsupported' } };
+  if (!c) return { ok: false, problem: { code: 'unsupported', detail: 'noStorage' } };
   const now = opts.now ?? new Date();
   try {
     if (c.kind === 's3') {
@@ -256,7 +256,7 @@ export async function makeDropResult(c: StorageConfig | null, linkId: string, op
       return { ok: true, drop, expires: drop.expiration.slice(0, 10) };
     }
     const t = nextcloudTarget(c, opts.fetch);
-    if (!t) return { ok: false, problem: { code: 'unsupported' } };
+    if (!t) return { ok: false, problem: { code: 'unsupported', detail: notNextcloudReason(c) ?? 'notNextcloud' } };
     return await nextcloudDrop(t, linkId, now, opts.ttlDays, opts.quiet === true);
   } catch (e) {
     return { ok: false, problem: { code: 'unreachable', ...(e instanceof Error && e.message && { message: e.message.slice(0, 200) }) } };

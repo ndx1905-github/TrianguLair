@@ -18,6 +18,8 @@
 import { checkLocation } from '@triangulair/crypto';
 import { isLocalNetworkHost } from '@triangulair/storage';
 
+import { nextcloudShape } from './nextcloudShape';
+
 export const STORAGE_CONFIG_VERSION = 1;
 /** Region used when none is typed (most S3-compatible providers accept it). */
 export const DEFAULT_S3_REGION = 'us-east-1';
@@ -414,7 +416,8 @@ export function writeAddressOf(c: StorageConfig): string | null {
 /** Two configs point at the same place (moving to it would copy a folder onto itself). */
 export function sameStorage(a: StorageConfig, b: StorageConfig): boolean {
   if (a.kind !== b.kind) return a.readUrl === b.readUrl;
-  if ((a.kind === 'webdav' && b.kind === 'webdav') || (a.kind === 'hosted' && b.kind === 'hosted')) return a.url === b.url;
+  if (a.kind === 'webdav' && b.kind === 'webdav') return sameDavFolder(a.url, b.url);
+  if (a.kind === 'hosted' && b.kind === 'hosted') return a.url === b.url;
   if (a.kind === 's3' && b.kind === 's3') return a.endpoint === b.endpoint && a.bucket === b.bucket && a.prefix === b.prefix;
   return a.readUrl === b.readUrl;
 }
@@ -425,9 +428,21 @@ export function sameStorage(a: StorageConfig, b: StorageConfig): boolean {
  */
 export function sameWriteTarget(a: StorageConfig, b: StorageConfig): boolean {
   if (a.kind !== b.kind || a.readUrl !== b.readUrl) return false;
-  if ((a.kind === 'webdav' && b.kind === 'webdav') || (a.kind === 'hosted' && b.kind === 'hosted')) return a.url === b.url;
+  if (a.kind === 'webdav' && b.kind === 'webdav') return sameDavFolder(a.url, b.url);
+  if (a.kind === 'hosted' && b.kind === 'hosted') return a.url === b.url;
   if (a.kind === 's3' && b.kind === 's3') return a.endpoint === b.endpoint && a.bucket === b.bucket && a.prefix === b.prefix && a.region === b.region && a.pathStyle === b.pathStyle;
   return a.kind === 'https';
+}
+
+/**
+ * Two WebDAV addresses of the same folder: equal, or a Nextcloud's `remote.php/webdav/<folder>` and
+ * `remote.php/dav/files/<user>/<folder>` (settings upgraded on one device: storage/nextcloudDetect.ts).
+ */
+function sameDavFolder(a: string, b: string): boolean {
+  if (a === b) return true;
+  const x = nextcloudShape(a);
+  const y = nextcloudShape(b);
+  return !!x && !!y && x.server === y.server && x.folderPath === y.folderPath && (!x.userId || !y.userId || x.userId === y.userId);
 }
 
 function str(o: Record<string, unknown>, k: string): string {

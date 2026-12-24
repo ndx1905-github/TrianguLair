@@ -99,6 +99,7 @@ import { slotFiles } from '../devices/channel';
 import { JOURNAL_KEY, addEntry, diffSaves, markReverted, ownSaves, revertChange, type JournalEntry, type SaveMap } from '../devices/journal';
 import { MAX_CONTACT_NAME, VALUE_CONTACT_NAMES, VALUE_PROFILE, VALUE_STORAGE } from '../devices/sessions';
 import { parseConfig, sameWriteTarget, type StorageConfig } from '../storage/config';
+import { keepNextcloudFields } from '../storage/nextcloudDetect';
 import { isSessionConfig } from '../nextcloud/storage';
 import type { OpenInvitationSummary, StorageAccess, StorageMoveHooks } from '../storage/interfaces';
 import type { SyncKeys } from './keys';
@@ -412,12 +413,13 @@ export class SyncController implements StorageMoveHooks {
       // People (and followed lists) with nothing in my cache yet: their first places are one grouped entry.
       const firstRead = this.unread([...engine.book.following().map((c) => c.owner), ...engine.book.followedLists().map((l) => l.id)]);
       const before = this.journalBase(engine);
+      const cfgAtStart = this.d.access.config();
       const report = await engine.sync({ publish: opts.publish });
       // What beforePublish signed is in the vault at my storage now.
       if (opts.publish && report.own && !report.wiped && !report.problems.some((p) => p.about === 'own')) this.d.state.delete(UNPUBLISHED_KEY);
       this.recordJournal(before, report);
       this.afterPass(engine, report, firstRead);
-      await this.afterOwn(engine, report);
+      await this.afterOwn(engine, report, cfgAtStart);
       return report;
     });
   }
@@ -512,13 +514,16 @@ export class SyncController implements StorageMoveHooks {
    * write endpoint). A value naming another write endpoint is never adopted automatically: a
    * storage move goes through the move screens and a new certificate.
    */
-  private async afterOwn(engine: SyncEngine, report: SyncReport): Promise<void> {
+  private async afterOwn(engine: SyncEngine, report: SyncReport, cfgAtStart: StorageConfig | null): Promise<void> {
     const own = engine.own;
     const cfg = this.d.access.config();
     // The browser's Nextcloud session needs no credentials from the vault (src/nextcloud/storage.ts).
     if (!own || !cfg || !this.d.onStorageValue || report.wiped || isSessionConfig(cfg)) return;
     let value: unknown;
     const auth = report.problems.some((p) => p.about === 'own' && p.problem.kind === 'auth');
+    // Refused with settings replaced during the pass (« Use my Nextcloud account », a new password):
+    // the refusal was for the old ones, the vault's copy must not undo the new ones.
+    if (auth && cfg !== cfgAtStart) return;
     if (auth) {
       try {
         const g = await this.d.access.readAdapter()?.get(VAULT_PATH, { maxBytes: 16 * 1024 * 1024 });
@@ -532,7 +537,7 @@ export class SyncController implements StorageMoveHooks {
     if (!value || typeof value !== 'object') return;
     let next: StorageConfig;
     try {
-      next = parseConfig(value);
+      next = keepNextcloudFields(parseConfig(value), cfg);
     } catch {
       return;
     }
@@ -1407,6 +1412,19 @@ export class SyncController implements StorageMoveHooks {
   /** Retries and checks of my guest inboxes' drops: when the next may run, failures in a row, last check. */
   private guestDropTimes = new Map<string, { next: number; fails: number; checked: number; forced: number }>();
   private guestDropBusy = new Map<string, Promise<boolean>>();
+
+  /**
+   * My storage settings changed (« Use my Nextcloud account », recognized as a Nextcloud): what was
+   * known of my drops is forgotten (no waiting after earlier failures) and every guest inbox is
+   * checked again now (its drop made when it has none).
+   */
+  async recheckGuestDrops(): Promise<void> {
+    this.guestDropState.clear();
+    this.guestDropTimes.clear();
+    const svc = this.communityService();
+    const maps = svc ? safe(() => svc.guestInboxMaps(), [] as string[]) : [];
+    await Promise.all(maps.map((m) => this.ensureGuestInbox(m, { force: true }).catch(() => false)));
+  }
 
   /** Where my guest inbox's drop of this map stands (null: nothing known yet this session). */
   guestDropStatus(mapId: string): GuestDropStatus | null {

@@ -31,6 +31,7 @@ import { SyncController } from '../sync/controller';
 import { openSyncKeys } from '../sync/keys';
 import { sendGuestSuggestion } from '../viewer/guest';
 import { putToDrop } from '../contacts/dropUpload';
+import { upgradeToNextcloud } from '../storage/nextcloudDetect';
 import { checkDropHealth, makeDropResult, removeDrop } from './drops';
 
 const NC = process.env['TL_NC_URL']?.replace(/\/+$/, '');
@@ -272,5 +273,28 @@ describe.skipIf(!NC)('suggestions without an account on a real Nextcloud', () =>
     expect(await checkDropHealth(session, id, r.drop, { fetch: cookieFetch, probe: true })).toMatchObject({ state: 'ok' });
     await removeDrop(session, r.drop, { fetch: cookieFetch });
     expect(await checkDropHealth(session, id, r.drop, { fetch: cookieFetch })).toEqual({ state: 'gone' });
+  }, 120_000);
+
+  it('settings stored as generic WebDAV (no Nextcloud fields, the dav/files or the legacy webdav address) still get a working drop, and are recognized as Nextcloud ones', async () => {
+    if (version < 29) return;
+    const folder = /\/remote\.php\/dav\/files\/[^/]+\/(.+)$/.exec((config as { url: string }).url)![1]!;
+    const { nextcloud: _nc, ...bare } = config as Extract<StorageConfig, { kind: 'webdav' }>;
+    const generic: StorageConfig = { ...bare, flavor: 'generic' };
+    const legacy: StorageConfig = { ...generic, url: `${NC}/remote.php/webdav/${folder}` };
+    for (const c of [generic, legacy]) {
+      const id = newGuestInbox().id;
+      const r = await makeDropResult(c, id, { fetch: realFetch as FetchLike });
+      expect(r.ok).toBe(true);
+      if (!r.ok) return;
+      expect(await checkDropHealth(c, id, r.drop, { fetch: realFetch as FetchLike, probe: true })).toMatchObject({ state: 'ok' });
+      await removeDrop(c, r.drop, { fetch: realFetch as FetchLike });
+    }
+    // Marked as Nextcloud settings when the folder is the one the Nextcloud form makes ("TrianguLair" at the root).
+    const up = await upgradeToNextcloud(legacy, { fetch: realFetch as FetchLike });
+    if (decodeURIComponent(folder).replace(/\/$/, '') === 'TrianguLair') {
+      expect(up).toMatchObject({ flavor: 'nextcloud', url: (config as { url: string }).url, nextcloud: { server: NC } });
+    } else {
+      expect(up).toBeNull();
+    }
   }, 120_000);
 });
