@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.58] - 2026-12-24
+
+Suggestions without an account show in What's new without opening the map; Nextcloud notifications for drops in any TrianguLair folder; card comments aggregated at the top, my own community contributions shown once.
+
 ### Fixed
 
 - **A suggestion without an account now shows in What's new › « À traiter » without opening the map** (a comment sent from a community map's public page was listed under « Suggestions sans compte (1) » on the map's screen, but nothing came up in What's new or on the bell): the apps of a map's creator and moderators read their guest inboxes in the background at sync passes (at most every 3 minutes, and 20 seconds after the app comes back to the foreground), not only when the map's screen opens. Each pending suggestion is its own item, « Nouvelle suggestion de {pseudo} sur « {map} » » with the place or the comment, with « Accepter » / « Refuser » on the item; a tap opens the map's screen at that suggestion (shown first, marked « Ouverte depuis les Nouveautés »). Join requests of visitors who made an account are items too (« {pseudo} demande à contribuer à « {map} » », « Accepter comme contributeur » / « Ignorer »). They count on the bell, the « Nouveautés » row and the app's icon, and leave when processed on any of my devices. Tests: a sync pass reads the guest inboxes of the maps I moderate (rate-limited, sooner after coming back to the foreground), items leave once refused here or processed on another device.
