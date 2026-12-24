@@ -1,0 +1,221 @@
+/**
+ * "My server": my own Nextcloud translates the comments I read with the Ollama server I set in
+ * Nextcloud › Settings › TrianguLair (docs/nextcloud-app.md). My Nextcloud calls Ollama for me, so
+ * it works on any of my devices, from anywhere, even when Ollama itself is only on my private
+ * network (loopback, LAN, Tailscale or Headscale) or speaks plain http (no mixed content).
+ *
+ * Where: the TrianguLair app of my storage's Nextcloud (`<server>/index.php/apps/triangulair/api/
+ * v1/translate/mine`), logged in as me with my storage's app password (Basic, no cookies), or with
+ * the browser's Nextcloud session and its CSRF token when the web app is served by that Nextcloud.
+ * No friend token. The server has its own daily limit for me (separate from my friends' quota) and
+ * the same length limit.
+ *
+ * Scope `'mine'` (providers.ts): any comment I read. Order: after the on-device translator, before
+ * the Ollama server my browser calls directly (Settings › Translation › Advanced).
+ */
+import type { FetchLike } from '@triangulair/storage';
+
+import { base64Utf8 } from '../nextcloud/config';
+import type { NextcloudUrls } from '../nextcloud/env';
+import { refreshSessionToken, sessionFetch, sessionToken } from '../nextcloud/session';
+import type { StorageConfig } from '../storage/config';
+import { nextcloudShape, notNextcloudReason } from '../storage/nextcloudDetect';
+import { OWNER_SERVER_TIMEOUT_MS, OwnerServerError, problemOf } from './ownerServer';
+import type { TranslationProvider, TranslationRequest } from './providers';
+import { sameLanguage } from './languages';
+
+const ROUTE = '/index.php/apps/triangulair/api/v1/translate/mine';
+
+/** How to reach my server's route. */
+export interface MyServerTarget {
+  url: string;
+  fetch: FetchLike;
+  headers: Record<string, string>;
+  /** Identifies the account and the way in (a cache key, no secret). */
+  key: string;
+}
+
+/** What my server says (`GET …/translate/mine`). */
+export interface MyServerState {
+  allowed: boolean;
+  /** An Ollama address and a model are set. */
+  ready: boolean;
+  model: string;
+  daily: number;
+  maxChars: number;
+  usedToday: number;
+}
+
+/**
+ * My server, or null: my storage when it is a Nextcloud with an app password (by its flavor or its
+ * address), else the Nextcloud that serves this web app when I am logged in to it (or my storage
+ * writes with its session).
+ */
+export function myServerTarget(storage: StorageConfig | null, nc: { urls: NextcloudUrls | null; loggedIn: boolean }, base?: FetchLike): MyServerTarget | null {
+  const f: FetchLike = base ?? ((i, init) => globalThis.fetch(i, init));
+  const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
+  const session = storage?.kind === 'webdav' && storage.nextcloud?.session === true;
+  if (storage && storage.kind === 'webdav' && !session && storage.password && !notNextcloudReason(storage)) {
+    const server = (storage.flavor === 'nextcloud' && storage.nextcloud?.server ? storage.nextcloud.server : nextcloudShape(storage.url)!.server).replace(/\/+$/, '');
+    return {
+      url: `${server}${ROUTE}`,
+      fetch: (i, init) => f(i, { ...init, credentials: 'omit' }),
+      headers: { ...headers, Authorization: `Basic ${base64Utf8(`${storage.username}:${storage.password}`)}` },
+      key: `basic|${server}|${storage.username}`,
+    };
+  }
+  if (nc.urls && nc.loggedIn) {
+    return { url: `${nc.urls.server}${ROUTE}`, fetch: sessionFetch(sessionToken, refreshSessionToken, f), headers, key: `session|${nc.urls.server}` };
+  }
+  return null;
+}
+
+export function parseMyServerState(v: unknown): MyServerState | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const n = (x: unknown, d: number) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : d);
+  return {
+    allowed: o['allowed'] === true,
+    ready: o['ready'] === true && typeof o['model'] === 'string' && o['model'] !== '',
+    model: typeof o['model'] === 'string' ? o['model'].slice(0, 200) : '',
+    daily: n(o['daily'], 0),
+    maxChars: n(o['maxChars'], 2000),
+    usedToday: n(o['usedToday'], 0),
+  };
+}
+
+/** My server's state; throws OwnerServerError (`unauthorized` when it does not know me, …). */
+export async function fetchMyServerState(t: MyServerTarget): Promise<MyServerState> {
+  let res: Response;
+  try {
+    res = await t.fetch(t.url, { method: 'GET', headers: t.headers, cache: 'no-store' });
+  } catch {
+    throw new OwnerServerError('unreachable');
+  }
+  if (!res.ok) throw new OwnerServerError(problemOf(res.status), res.status);
+  let s: MyServerState | null = null;
+  try {
+    s = parseMyServerState(await res.json());
+  } catch {
+    // Not JSON (a proxy's page).
+  }
+  if (!s) throw new OwnerServerError('http', res.status);
+  return s;
+}
+
+/** My server's translation of `text`; throws OwnerServerError. */
+export async function myServerTranslate(
+  t: MyServerTarget,
+  text: string,
+  target: string,
+  source?: string | null,
+  opts: { signal?: AbortSignal; timeoutMs?: number } = {},
+): Promise<string> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? OWNER_SERVER_TIMEOUT_MS);
+  const onAbort = () => ctrl.abort();
+  opts.signal?.addEventListener('abort', onAbort);
+  let res: Response;
+  try {
+    res = await t.fetch(t.url, {
+      method: 'POST',
+      headers: { ...t.headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, target, ...(source && { source }) }),
+      cache: 'no-store',
+      signal: ctrl.signal,
+    });
+  } catch (e) {
+    if (opts.signal?.aborted) throw e;
+    throw new OwnerServerError(ctrl.signal.aborted ? 'timeout' : 'unreachable');
+  } finally {
+    clearTimeout(timer);
+    opts.signal?.removeEventListener('abort', onAbort);
+  }
+  if (!res.ok) throw new OwnerServerError(problemOf(res.status), res.status);
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch {
+    throw new OwnerServerError('http', res.status);
+  }
+  const out = body && typeof body === 'object' && typeof (body as { text?: unknown }).text === 'string' ? (body as { text: string }).text.trim() : '';
+  if (!out) throw new OwnerServerError('empty');
+  return out.slice(0, 20_000);
+}
+
+export const MY_SERVER_STATE_TTL_MS = 10 * 60_000;
+export const MY_SERVER_RETRY_MS = 2 * 60_000;
+
+/** The start of the next UTC day (the server counts its daily limit by UTC day). */
+const nextUtcDay = (now: number) => {
+  const d = new Date(now);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
+};
+
+export interface MyServerDeps {
+  target: () => MyServerTarget | null;
+  now?: () => number;
+}
+
+export interface MyServerProvider extends TranslationProvider {
+  /** Forget what the server said (after a settings change, the test button). */
+  reset(): void;
+}
+
+/**
+ * The provider: asks my server for its state once in a while (cached), steps aside for the rest of
+ * the UTC day once its daily limit is reached, and for a few minutes when it cannot translate (the
+ * next provider, my browser's own Ollama, is then used).
+ */
+export function myServerProvider(d: MyServerDeps): MyServerProvider {
+  const now = d.now ?? (() => Date.now());
+  let cache: { key: string; state: MyServerState | null; until: number } | null = null;
+  let pausedUntil = 0;
+  let loading: Promise<MyServerState | null> | null = null;
+
+  const state = async (t: MyServerTarget): Promise<MyServerState | null> => {
+    if (cache && cache.key === t.key && cache.until > now()) return cache.state;
+    if (loading) return loading;
+    loading = fetchMyServerState(t).then(
+      (s) => ((cache = { key: t.key, state: s, until: now() + MY_SERVER_STATE_TTL_MS }), s),
+      () => ((cache = { key: t.key, state: null, until: now() + MY_SERVER_RETRY_MS }), null),
+    );
+    try {
+      return await loading;
+    } finally {
+      loading = null;
+    }
+  };
+
+  return {
+    id: 'my-server',
+    scope: 'mine',
+    reset() {
+      cache = null;
+      pausedUntil = 0;
+    },
+    async canTranslate(req: TranslationRequest) {
+      const t = d.target();
+      if (!t || !req.text.trim() || sameLanguage(req.source, req.target) || pausedUntil > now()) return false;
+      const s = await state(t);
+      return !!s && s.allowed && s.ready && req.text.length <= s.maxChars && s.usedToday < s.daily;
+    },
+    async translate(req: TranslationRequest) {
+      const t = d.target();
+      if (!t) throw new OwnerServerError('unauthorized');
+      try {
+        const out = await myServerTranslate(t, req.text, req.target, req.source, { ...(req.signal && { signal: req.signal }) });
+        if (cache?.state) cache.state = { ...cache.state, usedToday: cache.state.usedToday + 1 };
+        return out;
+      } catch (e) {
+        if (e instanceof OwnerServerError) {
+          if (e.problem === 'limit') pausedUntil = nextUtcDay(now());
+          else if (e.problem === 'unavailable' || e.problem === 'timeout' || e.problem === 'unreachable') pausedUntil = now() + MY_SERVER_RETRY_MS;
+          // Not configured any more, disabled, logged out: ask the server again next time.
+          if (e.problem === 'unauthorized' || e.problem === 'off' || e.status === 503) cache = null;
+        }
+        throw e;
+      }
+    },
+  };
+}

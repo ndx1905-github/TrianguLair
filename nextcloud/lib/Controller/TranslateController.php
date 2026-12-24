@@ -35,6 +35,14 @@ use OCP\IUserSession;
  *   off (or the administrator disabled it), 413 over the owner's length limit, 429 over the owner's
  *   daily limit (and per address: anonymous rate limit), 502/503/504 when Ollama fails. Nothing is
  *   stored or logged. CORS: any origin, no credentials; `OPTIONS translate` answers the preflight.
+ * - "my server" (the logged-in user's own app, for every comment they read): `GET
+ *   api/v1/translate/mine` (`{allowed, ready, model, daily, maxChars, usedToday}`) and `POST
+ *   api/v1/translate/mine` (`{text, target, source?}` → `{text}`), with an app password (Basic, no
+ *   cookie) or the browser's session and its CSRF token (`requesttoken`). Needs only the address
+ *   and the model, not the friends' switch; its own daily limit (429 `dailyLimit`), the same length
+ *   limit (413), 503 `notConfigured` without an address or model, 403 `disabledByAdmin`. CORS:
+ *   any origin, no credentials (the app on another address with an app password);
+ *   `OPTIONS api/v1/translate/mine` answers the preflight.
  * - owner (logged-in user, CSRF token): `GET|PUT api/v1/translate/settings`,
  *   `POST api/v1/translate/token` (a new token, shown once: the old one stops working),
  *   `DELETE api/v1/translate/token`.
@@ -125,6 +133,79 @@ class TranslateController extends Controller {
 		return $r;
 	}
 
+	// ---------------------------------------------------------------- my server (my own app)
+
+	/**
+	 * An app password (Basic, no cookie: another address, a phone) or the browser's session with its
+	 * CSRF token. A page on another site cannot add an Authorization header to a request that
+	 * carries the session's cookies (no Access-Control-Allow-Credentials), so the session way still
+	 * needs the token.
+	 */
+	private function mayCall(): bool {
+		return stripos((string)$this->request->getHeader('Authorization'), 'Basic ') === 0 || $this->request->passesCSRFCheck();
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	#[FrontpageRoute(verb: 'GET', url: '/api/v1/translate/mine')]
+	public function mineState(): Response {
+		$uid = $this->uid();
+		if ($uid === null) {
+			return self::fail('notLoggedIn', Http::STATUS_UNAUTHORIZED);
+		}
+		return self::cors(new DataResponse($this->translate->own($uid)));
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	#[UserRateLimit(limit: 120, period: 60)]
+	#[FrontpageRoute(verb: 'POST', url: '/api/v1/translate/mine')]
+	public function mine(string $text = '', string $target = '', string $source = ''): Response {
+		$uid = $this->uid();
+		if ($uid === null) {
+			return self::fail('notLoggedIn', Http::STATUS_UNAUTHORIZED);
+		}
+		if (!$this->mayCall()) {
+			return self::fail('csrf', Http::STATUS_PRECONDITION_FAILED);
+		}
+		$s = $this->translate->own($uid);
+		if (!$s['allowed']) {
+			return self::fail('disabledByAdmin', Http::STATUS_FORBIDDEN);
+		}
+		if (!$s['ready']) {
+			return self::fail('notConfigured', Http::STATUS_SERVICE_UNAVAILABLE);
+		}
+		if (trim($text) === '' || !TranslateService::validLang($target) || ($source !== '' && !TranslateService::validLang($source))) {
+			return self::fail('badRequest', Http::STATUS_BAD_REQUEST);
+		}
+		if (mb_strlen($text, 'UTF-8') > $s['maxChars']) {
+			return self::fail('tooLong', Http::STATUS_REQUEST_ENTITY_TOO_LARGE);
+		}
+		if (!$this->translate->take($uid, $s['daily'], true)) {
+			return self::fail('dailyLimit', Http::STATUS_TOO_MANY_REQUESTS);
+		}
+		try {
+			return self::cors(new DataResponse(['text' => $this->translate->translate($uid, $text, $source, $target)]));
+		} catch (TranslateException $e) {
+			return self::fail($e->error, $e->status);
+		}
+	}
+
+	/** CORS preflight of "my server": Basic auth and a JSON body, from any origin, no cookies. */
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonRateLimit(limit: 120, period: 60)]
+	#[FrontpageRoute(verb: 'OPTIONS', url: '/api/v1/translate/mine')]
+	public function preflightMine(): Response {
+		$r = new Response();
+		$r->setStatus(Http::STATUS_NO_CONTENT);
+		$r->addHeader('Access-Control-Allow-Origin', '*');
+		$r->addHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+		$r->addHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Requested-With');
+		$r->addHeader('Access-Control-Max-Age', '3600');
+		return $r;
+	}
+
 	// ---------------------------------------------------------------- the owner's side
 
 	#[NoAdminRequired]
@@ -141,13 +222,13 @@ class TranslateController extends Controller {
 
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'PUT', url: '/api/v1/translate/settings')]
-	public function putSettings(?bool $enabled = null, ?string $url = null, ?string $model = null, ?int $daily = null, ?int $maxChars = null): DataResponse {
+	public function putSettings(?bool $enabled = null, ?string $url = null, ?string $model = null, ?int $daily = null, ?int $maxChars = null, ?int $ownDaily = null): DataResponse {
 		$uid = $this->uid();
 		if ($uid === null) {
 			return new DataResponse(['error' => 'notLoggedIn'], Http::STATUS_UNAUTHORIZED);
 		}
 		try {
-			$this->translate->save($uid, $enabled, $url, $model, $daily, $maxChars);
+			$this->translate->save($uid, $enabled, $url, $model, $daily, $maxChars, $ownDaily);
 		} catch (\InvalidArgumentException $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}

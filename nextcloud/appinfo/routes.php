@@ -50,6 +50,10 @@ return [
 		// "Share my Ollama with my friends": the public translate route (token) and the owner's side.
 		['name' => 'translate#translate', 'url' => '/translate', 'verb' => 'POST'],
 		['name' => 'translate#preflight', 'url' => '/translate', 'verb' => 'OPTIONS'],
+		// "My server": the user's own app translates with the same Ollama (logged in, own quota).
+		['name' => 'translate#mineState', 'url' => '/api/v1/translate/mine', 'verb' => 'GET'],
+		['name' => 'translate#mine', 'url' => '/api/v1/translate/mine', 'verb' => 'POST'],
+		['name' => 'translate#preflightMine', 'url' => '/api/v1/translate/mine', 'verb' => 'OPTIONS'],
 		['name' => 'translate#getSettings', 'url' => '/api/v1/translate/settings', 'verb' => 'GET'],
 		['name' => 'translate#putSettings', 'url' => '/api/v1/translate/settings', 'verb' => 'PUT'],
 		['name' => 'translate#rotate', 'url' => '/api/v1/translate/token', 'verb' => 'POST'],

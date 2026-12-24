@@ -74,29 +74,14 @@ $problems = [
 		<p class="settings-hint"><?php p($l->t('The address of TrianguLair for phones and friends: %s', [$_['webUrl']])); ?></p>
 	</div>
 
-	<div class="section">
-		<h2><?php p($l->t('Translations with your own Ollama server')); ?></h2>
-		<p class="settings-hint"><?php p($l->t('Optional. If you set an Ollama server in TrianguLair (Settings › Translation), type its address here too, so that your browser may call it from TrianguLair.')); ?></p>
-		<form id="triangulair-ollama-form" class="triangulair-row">
-			<label for="triangulair-ollama"><?php p($l->t('Ollama server')); ?></label>
-			<input type="url" id="triangulair-ollama" name="ollamaUrl" value="<?php p($_['ollamaUrl']); ?>" placeholder="https://ollama.example.org" autocomplete="off" spellcheck="false">
-			<button type="submit" class="button"><?php p($l->t('Save')); ?></button>
-			<span class="triangulair-msg" id="triangulair-ollama-msg" role="status"></span>
-		</form>
-	</div>
-
 	<?php $ts = $_['translateShare']; ?>
 	<div class="section" id="triangulair-tshare">
-		<h2><?php p($l->t('Share my Ollama with my friends to translate my comments')); ?></h2>
-		<p class="settings-hint"><?php p($l->t('Your friends\' apps can translate the comments you write with an Ollama server that only this Nextcloud can reach (for example http://127.0.0.1:11434). Ollama stays private: this server calls it for them. The texts are not stored.')); ?></p>
+		<h2><?php p($l->t('My Ollama server for translations')); ?></h2>
+		<p class="settings-hint"><?php p($l->t('An Ollama server that this Nextcloud reaches on its own network (for example http://127.0.0.1:11434, or a computer on your Tailscale or Headscale network). TrianguLair then translates the comments you read with it, on all your devices, through this server: Ollama stays private. The texts are not stored.')); ?></p>
 		<?php if (!$ts['allowed']): ?>
 			<p class="settings-hint"><?php p($l->t('Your administrator has disabled this feature.')); ?></p>
 		<?php else: ?>
-		<form id="triangulair-tshare-form">
-			<p>
-				<input type="checkbox" class="checkbox" id="triangulair-tshare-enabled" name="enabled" <?php if ($ts['enabled']) { print_unescaped('checked'); } ?>>
-				<label for="triangulair-tshare-enabled"><?php p($l->t('Let my friends translate my comments with my Ollama server')); ?></label>
-			</p>
+		<form id="triangulair-tself-form">
 			<p class="triangulair-row">
 				<label for="triangulair-tshare-url"><?php p($l->t('Ollama address, as seen from this server')); ?></label>
 				<input type="url" id="triangulair-tshare-url" name="url" value="<?php p($ts['url']); ?>" placeholder="http://127.0.0.1:11434" autocomplete="off" spellcheck="false">
@@ -106,12 +91,28 @@ $problems = [
 				<input type="text" id="triangulair-tshare-model" name="model" value="<?php p($ts['model']); ?>" placeholder="qwen2.5:7b" autocomplete="off" spellcheck="false">
 			</p>
 			<p class="triangulair-row">
-				<label for="triangulair-tshare-daily"><?php p($l->t('Translations per day, for all my friends')); ?></label>
-				<input type="number" id="triangulair-tshare-daily" name="daily" min="1" value="<?php p((string)$ts['daily']); ?>">
+				<label for="triangulair-tself-daily"><?php p($l->t('Translations per day, for me')); ?></label>
+				<input type="number" id="triangulair-tself-daily" name="ownDaily" min="1" value="<?php p((string)$ts['ownDaily']); ?>">
 			</p>
 			<p class="triangulair-row">
 				<label for="triangulair-tshare-max"><?php p($l->t('Longest text (characters)')); ?></label>
 				<input type="number" id="triangulair-tshare-max" name="maxChars" min="1" value="<?php p((string)$ts['maxChars']); ?>">
+			</p>
+			<button type="submit" class="button primary"><?php p($l->t('Save')); ?></button>
+			<span class="triangulair-msg" id="triangulair-tself-msg" role="status"></span>
+		</form>
+		<p class="settings-hint"><?php p($l->t('Address of an IPv6 computer: between brackets, for example http://[fd7a:115c:a1e0::1]:11434.')); ?></p>
+
+		<h3><?php p($l->t('Share my Ollama with my friends to translate my comments')); ?></h3>
+		<p class="settings-hint"><?php p($l->t('Your friends\' apps can translate the comments you write with the server above. Ollama stays private: this server calls it for them. The texts are not stored.')); ?></p>
+		<form id="triangulair-tshare-form">
+			<p>
+				<input type="checkbox" class="checkbox" id="triangulair-tshare-enabled" name="enabled" <?php if ($ts['enabled']) { print_unescaped('checked'); } ?>>
+				<label for="triangulair-tshare-enabled"><?php p($l->t('Let my friends translate my comments with my Ollama server')); ?></label>
+			</p>
+			<p class="triangulair-row">
+				<label for="triangulair-tshare-daily"><?php p($l->t('Translations per day, for all my friends')); ?></label>
+				<input type="number" id="triangulair-tshare-daily" name="daily" min="1" value="<?php p((string)$ts['daily']); ?>">
 			</p>
 			<button type="submit" class="button primary"><?php p($l->t('Save')); ?></button>
 			<span class="triangulair-msg" id="triangulair-tshare-msg" role="status"></span>
@@ -129,6 +130,17 @@ $problems = [
 	</div>
 
 	<div class="section">
+		<h2><?php p($l->t('Advanced: an Ollama server called by your browser')); ?></h2>
+		<p class="settings-hint"><?php p($l->t('Optional, and not needed with the server above. If you set an Ollama server in TrianguLair (Settings › Translation › Advanced), type its address here too, so that your browser may call it from TrianguLair.')); ?></p>
+		<form id="triangulair-ollama-form" class="triangulair-row">
+			<label for="triangulair-ollama"><?php p($l->t('Ollama server')); ?></label>
+			<input type="url" id="triangulair-ollama" name="ollamaUrl" value="<?php p($_['ollamaUrl']); ?>" placeholder="https://ollama.example.org" autocomplete="off" spellcheck="false">
+			<button type="submit" class="button"><?php p($l->t('Save')); ?></button>
+			<span class="triangulair-msg" id="triangulair-ollama-msg" role="status"></span>
+		</form>
+	</div>
+
+	<div class="section">
 		<h2><?php p($l->t('Privacy')); ?></h2>
 		<p class="settings-hint"><?php p($l->t('Your places and notes are encrypted on your devices before they reach your Nextcloud. To show the map and find places, your browser calls these services directly (they see your IP address and the area or the words you search, never your places):')); ?></p>
 		<ul class="triangulair-hosts">
@@ -136,7 +148,7 @@ $problems = [
 			<li><?php p($l->t('Overpass (and its public mirrors), Photon, Nominatim, OpenStreetMap: place data and search')); ?></li>
 			<li><?php p($l->t('Wikimedia Commons and Wikidata: photos of places')); ?></li>
 			<li><?php p($l->t('Your own Ollama server, only if you set one: the comments you ask to translate')); ?></li>
-			<li><?php p($l->t('If you share your Ollama with your friends: this server sends the comments they translate to your Ollama server, and stores nothing')); ?></li>
+			<li><?php p($l->t('If you set your Ollama server here: this server sends it the comments you translate (and, if you share it, the ones your friends translate), and stores nothing')); ?></li>
 		</ul>
 		<p class="settings-hint"><?php p($l->t('Keys kept in Nextcloud (optional): to open TrianguLair from any browser logged in to Nextcloud, this server can keep a copy of your keys, and could then read your places. On by default for administrators, off by default for other users, never for hosted guests. Turn it on or off in TrianguLair › Settings; off deletes the copy.')); ?></p>
 		<p class="settings-hint"><?php p($l->t('Addresses:')); ?> <?php p(implode(', ', array_map(static fn (string $h): string => (string)parse_url($h, PHP_URL_HOST), $_['thirdParty']))); ?></p>

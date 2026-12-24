@@ -1,10 +1,10 @@
 /**
  * SPDX-License-Identifier: MPL-2.0
  *
- * Nextcloud › Settings › TrianguLair: saves the folder, the Ollama server and the sharing of an
- * Ollama server with friends (revokes its key), makes the public link. Plain script, no build
- * step; the texts come translated from the template (data-*), the CSRF token from the page
- * (<head data-requesttoken>).
+ * Nextcloud › Settings › TrianguLair: saves the folder, my Ollama server (used by my own app
+ * through this server), its sharing with friends (revokes its key), the Ollama server my browser
+ * calls, makes the public link. Plain script, no build step; the texts come translated from the
+ * template (data-*), the CSRF token from the page (<head data-requesttoken>).
  */
 (function () {
 	'use strict'
@@ -106,28 +106,39 @@
 			}
 		})
 
-		const tshareForm = document.getElementById('triangulair-tshare-form')
-		tshareForm?.addEventListener('submit', async (e) => {
-			e.preventDefault()
-			const body = {
-				enabled: document.getElementById('triangulair-tshare-enabled').checked,
-				url: document.getElementById('triangulair-tshare-url').value,
-				model: document.getElementById('triangulair-tshare-model').value,
-				daily: parseInt(document.getElementById('triangulair-tshare-daily').value, 10) || null,
-				maxChars: parseInt(document.getElementById('triangulair-tshare-max').value, 10) || null,
-			}
+		async function saveTranslate(body, msg) {
 			try {
 				const r = await call('PUT', '/translate/settings', body)
 				if (r.ok) {
 					document.getElementById('triangulair-tshare-url').value = r.json.settings.url
-					show('triangulair-tshare-msg', d.saved)
+					show(msg, d.saved)
 				} else {
 					const text = { invalidUrl: d.invalidTshareUrl, addressNotAllowed: d.invalidTshareUrl, invalidModel: d.invalidModel }[r.json.error] || d.error
-					show('triangulair-tshare-msg', text, true)
+					show(msg, text, true)
 				}
 			} catch (err) {
-				show('triangulair-tshare-msg', d.error, true)
+				show(msg, d.error, true)
 			}
+		}
+
+		// My Ollama server (address, model, my own daily limit): no need to share it with friends.
+		document.getElementById('triangulair-tself-form')?.addEventListener('submit', (e) => {
+			e.preventDefault()
+			void saveTranslate({
+				url: document.getElementById('triangulair-tshare-url').value,
+				model: document.getElementById('triangulair-tshare-model').value,
+				ownDaily: parseInt(document.getElementById('triangulair-tself-daily').value, 10) || null,
+				maxChars: parseInt(document.getElementById('triangulair-tshare-max').value, 10) || null,
+			}, 'triangulair-tself-msg')
+		})
+
+		// Sharing it with friends: its own switch and quota.
+		document.getElementById('triangulair-tshare-form')?.addEventListener('submit', (e) => {
+			e.preventDefault()
+			void saveTranslate({
+				enabled: document.getElementById('triangulair-tshare-enabled').checked,
+				daily: parseInt(document.getElementById('triangulair-tshare-daily').value, 10) || null,
+			}, 'triangulair-tshare-msg')
 		})
 
 		document.getElementById('triangulair-tshare-revoke')?.addEventListener('click', async (e) => {

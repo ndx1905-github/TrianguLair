@@ -26,14 +26,23 @@ use OCP\Security\ISecureRandom;
  * count, "Y-m-d:n"). No text is stored or logged: the text goes to Ollama, the translation back to
  * the caller, nothing else.
  *
+ * The same Ollama server also translates for the user themself ("my server": any comment the user
+ * reads in TrianguLair, on any of their devices), through the logged-in route
+ * `POST /index.php/apps/triangulair/api/v1/translate/mine`: it needs only the address and the model
+ * (not `tshare_enabled`, which is the friends' switch), has its own daily limit `tself_daily`
+ * (default 1000, counted in `tself_day`, separate from the friends' quota) and the same length limit.
+ *
  * Which Ollama addresses are allowed, `occ config:app:set triangulair translate_proxy --value=…`:
  * `private` (default: loopback and private-network addresses, a host name only if every address it
  * resolves to is one), `loopback` (this server only), `any` (also public addresses), `off` (the
- * feature is disabled for everyone). Link-local addresses (169.254.0.0/16, fe80::/10: cloud metadata)
- * are always refused.
+ * feature is disabled for everyone). "Private" includes 10/8, 172.16/12, 192.168/16, the shared
+ * address space 100.64.0.0/10 (CGNAT, used by Tailscale and Headscale) and IPv6 unique local
+ * addresses fc00::/7 (Tailscale's fd7a:115c:a1e0::/48). Link-local addresses (169.254.0.0/16,
+ * fe80::/10: cloud metadata) are always refused.
  */
 class TranslateService {
 	public const DEFAULT_DAILY = 200;
+	public const DEFAULT_OWN_DAILY = 1000;
 	public const MAX_DAILY = 10000;
 	public const DEFAULT_MAX_CHARS = 2000;
 	public const MAX_MAX_CHARS = 10000;
@@ -62,7 +71,7 @@ class TranslateService {
 		return $n >= 1 ? min($n, $max) : $default;
 	}
 
-	/** @return array{allowed: bool, policy: string, enabled: bool, url: string, model: string, daily: int, maxChars: int, tokenSet: bool, usedToday: int} */
+	/** @return array{allowed: bool, policy: string, enabled: bool, url: string, model: string, daily: int, maxChars: int, tokenSet: bool, usedToday: int, ownDaily: int, ownUsedToday: int} */
 	public function settings(string $uid): array {
 		return [
 			'allowed' => $this->policy() !== 'off',
@@ -73,7 +82,26 @@ class TranslateService {
 			'daily' => self::bounded($this->get($uid, 'tshare_daily'), self::DEFAULT_DAILY, self::MAX_DAILY),
 			'maxChars' => self::bounded($this->get($uid, 'tshare_max_chars'), self::DEFAULT_MAX_CHARS, self::MAX_MAX_CHARS),
 			'tokenSet' => $this->get($uid, 'tshare_token_hash') !== '',
-			'usedToday' => $this->usedToday($uid),
+			'usedToday' => $this->usedToday($uid, 'tshare_day'),
+			'ownDaily' => self::bounded($this->get($uid, 'tself_daily'), self::DEFAULT_OWN_DAILY, self::MAX_DAILY),
+			'ownUsedToday' => $this->usedToday($uid, 'tself_day'),
+		];
+	}
+
+	/**
+	 * What the user's own app needs for "my server" (no address: it stays on this server).
+	 *
+	 * @return array{allowed: bool, ready: bool, model: string, daily: int, maxChars: int, usedToday: int}
+	 */
+	public function own(string $uid): array {
+		$s = $this->settings($uid);
+		return [
+			'allowed' => $s['allowed'],
+			'ready' => $s['allowed'] && $s['url'] !== '' && $s['model'] !== '',
+			'model' => $s['model'],
+			'daily' => $s['ownDaily'],
+			'maxChars' => $s['maxChars'],
+			'usedToday' => $s['ownUsedToday'],
 		];
 	}
 
@@ -81,7 +109,7 @@ class TranslateService {
 	 * Saves the user's settings (null: unchanged). Throws \InvalidArgumentException with the error
 	 * code (`invalidUrl`, `addressNotAllowed`, `invalidModel`, `disabledByAdmin`).
 	 */
-	public function save(string $uid, ?bool $enabled, ?string $url, ?string $model, ?int $daily, ?int $maxChars): void {
+	public function save(string $uid, ?bool $enabled, ?string $url, ?string $model, ?int $daily, ?int $maxChars, ?int $ownDaily = null): void {
 		if ($url !== null) {
 			$url = trim($url);
 			if ($url === '') {
@@ -106,6 +134,9 @@ class TranslateService {
 		}
 		if ($daily !== null) {
 			$this->config->setUserValue($uid, Application::APP_ID, 'tshare_daily', (string)max(1, min($daily, self::MAX_DAILY)));
+		}
+		if ($ownDaily !== null) {
+			$this->config->setUserValue($uid, Application::APP_ID, 'tself_daily', (string)max(1, min($ownDaily, self::MAX_DAILY)));
 		}
 		if ($maxChars !== null) {
 			$this->config->setUserValue($uid, Application::APP_ID, 'tshare_max_chars', (string)max(1, min($maxChars, self::MAX_MAX_CHARS)));
@@ -155,18 +186,23 @@ class TranslateService {
 
 	// ---------------------------------------------------------------- daily limit
 
-	private function usedToday(string $uid): int {
-		[$day, $n] = array_pad(explode(':', $this->get($uid, 'tshare_day'), 2), 2, '0');
+	/** @param 'tshare_day'|'tself_day' $key the friends' count or the user's own */
+	private function usedToday(string $uid, string $key): int {
+		[$day, $n] = array_pad(explode(':', $this->get($uid, $key), 2), 2, '0');
 		return $day === gmdate('Y-m-d') ? (int)$n : 0;
 	}
 
-	/** Counts one request; false when today's limit is reached. */
-	public function take(string $uid, int $daily): bool {
-		$n = $this->usedToday($uid);
+	/**
+	 * Counts one request; false when today's limit is reached. `$own`: the user's own count
+	 * ("my server"), else the friends' one.
+	 */
+	public function take(string $uid, int $daily, bool $own = false): bool {
+		$key = $own ? 'tself_day' : 'tshare_day';
+		$n = $this->usedToday($uid, $key);
 		if ($n >= $daily) {
 			return false;
 		}
-		$this->config->setUserValue($uid, Application::APP_ID, 'tshare_day', gmdate('Y-m-d') . ':' . ($n + 1));
+		$this->config->setUserValue($uid, Application::APP_ID, $key, gmdate('Y-m-d') . ':' . ($n + 1));
 		return true;
 	}
 
@@ -202,6 +238,15 @@ class TranslateService {
 		}
 		if (str_starts_with($ip, '169.254.') || preg_match('/^fe[89ab]/i', $ip) === 1 || $ip === '0.0.0.0' || $ip === '::') {
 			return 'linklocal';
+		}
+		// Shared address space 100.64.0.0/10 (RFC 6598: CGNAT, Tailscale and Headscale's 100.x
+		// addresses) and IPv6 unique local addresses fc00::/7 (Tailscale's fd7a:115c:a1e0::/48):
+		// private networks, whatever PHP's filter flags say about them in this version.
+		if ($bin !== false && strlen($bin) === 4 && ord($bin[0]) === 100 && (ord($bin[1]) & 0xC0) === 64) {
+			return 'private';
+		}
+		if ($bin !== false && strlen($bin) === 16 && (ord($bin[0]) & 0xFE) === 0xFC) {
+			return 'private';
 		}
 		if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE) === false) {
 			return 'private';

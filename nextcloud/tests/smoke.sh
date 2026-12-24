@@ -7,7 +7,8 @@
 # translation, the installable app's manifest, hosted guests (invitation, the guest's storage with
 # its token, quota, media refused, public read with CORS, revocation), account requests of visitors
 # (closed without a key, sealed request, polling secret hashed, answer, refusal, forget), the translation proxy for
-# friends (token, CORS, limits, rotation, a stub Ollama, nothing stored), WebDAV with an app password
+# friends (token, CORS, limits, rotation, a stub Ollama, nothing stored) and for the user's own app
+# ("my server": app password or session, own limit, Tailscale addresses accepted, link-local refused), WebDAV with an app password
 # on the Nextcloud origin (with and without the browser's session cookie), the users' key copies
 # ("Keys kept in Nextcloud": owner only, administrator default, opt-in, off deletes), drops with
 # a password and with outgoing federation off, the end-to-end flow of a suggestion without an
@@ -644,6 +645,49 @@ owner -X DELETE "$API/translate/token" -o /dev/null
 owner -X PUT -d '{"enabled":true}' "$API/translate/settings" -o /dev/null
 code=$(tpost -H "X-TrianguLair-Token: $ttok2" -d '{"text":"revoked","target":"fr"}')
 [ "$code" = 401 ] && ok "translate: revoked token 401" || ko "translate: revoked token answered $code"
+# "My server" (the user's own app, POST api/v1/translate/mine): logged in as the user (an app
+# password without cookies, or the browser's session with its CSRF token), no friend token, needs
+# only the address and the model (not the friends' switch), its own daily limit.
+MINE="$API/translate/mine"
+mine() { curl -sS -o "$TMP/mine.json" -D "$TMP/c" -w '%{http_code}' -H 'Content-Type: application/json' -H 'X-Requested-With: XMLHttpRequest' "$@"; }
+owner -X PUT -d '{"enabled":false,"ownDaily":3}' "$API/translate/settings" -o "$TMP/ts.json"
+check "my server: own daily limit saved, separate from the friends' one" jq -e '.settings.ownDaily == 3 and .settings.daily == 20 and .settings.enabled == false' "$TMP/ts.json"
+code=$(mine -X POST -d '{"text":"hello","target":"fr"}' "$MINE")
+[ "$code" = 401 ] && ok "my server: not logged in 401" || ko "my server: anonymous answered $code"
+code=$(mine -u "$ADMIN:$apppw" "$MINE")
+[ "$code" = 200 ] && jq -e '.ready == true and .model == "stub:1" and .daily == 3 and .maxChars == 50 and .usedToday == 0 and (has("url") | not)' "$TMP/mine.json" >/dev/null && ok "my server: state with an app password (ready, model, limits, no address)" || ko "my server: state answered $code $(cat "$TMP/mine.json")"
+code=$(mine -u "$ADMIN:$apppw" -H "Origin: $FRIEND" -X POST -d "{\"text\":\"$secret mine\",\"source\":\"en\",\"target\":\"fr\"}" "$MINE")
+[ "$code" = 200 ] && jq -e '.text == "Bonjour le monde"' "$TMP/mine.json" >/dev/null && ok "my server: app password, no cookie, friends' sharing off: translated" || ko "my server: app password answered $code $(cat "$TMP/mine.json")"
+check "my server: answer with ACAO *, no credentials" acao_is_star
+cors OPTIONS "$MINE" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization, content-type'
+check "my server: CORS preflight (Authorization, POST)" sh -c "grep -Eq '^HTTP/[0-9.]+ 204' $TMP/c && grep -i '^access-control-allow-headers:' $TMP/c | grep -qi authorization && grep -i '^access-control-allow-methods:' $TMP/c | grep -q POST"
+code=$(mine -b "$TMP/sess" -X POST -d '{"text":"csrf","target":"fr"}' "$MINE")
+[ "$code" = 412 ] && ok "my server: the browser's session without its CSRF token refused (412)" || ko "my server: session without token answered $code"
+code=$(mine -b "$TMP/sess" -H "requesttoken: $stoken" -X POST -d '{"text":"session","target":"fr"}' "$MINE")
+[ "$code" = 200 ] && ok "my server: the browser's session with its CSRF token" || ko "my server: session answered $code $(cat "$TMP/mine.json")"
+code=$(mine -u "$ADMIN:$apppw" -X POST -d "{\"text\":\"$(printf 'y%.0s' $(seq 60))\",\"target\":\"fr\"}" "$MINE")
+[ "$code" = 413 ] && ok "my server: over the length limit 413" || ko "my server: long text answered $code"
+code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"three","target":"fr"}' "$MINE")
+[ "$code" = 200 ] && ok "my server: third request of the day 200" || ko "my server: third answered $code"
+code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"four","target":"fr"}' "$MINE")
+[ "$code" = 429 ] && jq -e '.error == "dailyLimit"' "$TMP/mine.json" >/dev/null && ok "my server: own daily limit enforced (429)" || ko "my server: over the limit answered $code"
+owner "$API/translate/settings" -o "$TMP/ts.json"
+check "my server: own count separate from the friends' count" jq -e '.settings.ownUsedToday == 3 and .settings.usedToday != 3' "$TMP/ts.json"
+owner -X PUT -d '{"model":"","ownDaily":1000}' "$API/translate/settings" -o /dev/null
+code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"none","target":"fr"}' "$MINE")
+[ "$code" = 503 ] && jq -e '.error == "notConfigured"' "$TMP/mine.json" >/dev/null && ok "my server: without a model 503 notConfigured" || ko "my server: not configured answered $code"
+owner -X PUT -d '{"model":"stub:1"}' "$API/translate/settings" -o /dev/null
+# Addresses under the default `private` policy: Tailscale / Headscale (100.64.0.0/10, fd7a:…) are
+# private; just outside 100.64.0.0/10 is public; link-local stays refused.
+for a in 'http://100.64.0.1:11434' 'http://100.127.255.254:11434' 'http://[fd7a:115c:a1e0::1]:11434'; do
+  code=$(owner -o "$TMP/ts.json" -w '%{http_code}' -X PUT -d "{\"url\":\"$a\"}" "$API/translate/settings")
+  [ "$code" = 200 ] && ok "translate settings: $a accepted (private network)" || ko "translate settings: $a answered $code $(cat "$TMP/ts.json")"
+done
+for a in 'http://100.128.0.1:11434' 'http://100.63.255.255:11434' 'http://[fe80::1]:11434' 'http://169.254.169.254'; do
+  code=$(owner -o "$TMP/ts.json" -w '%{http_code}' -X PUT -d "{\"url\":\"$a\"}" "$API/translate/settings")
+  [ "$code" = 400 ] && ok "translate settings: $a refused" || ko "translate settings: $a answered $code"
+done
+owner -X PUT -d '{"url":"http://127.0.0.1:11434"}' "$API/translate/settings" -o /dev/null
 found=$(docker exec "$NAME" sh -c "grep -rlaF '$secret' /var/www/html/data /var/www/html/config /var/log 2>/dev/null; true")
 [ -z "$found" ] && ok "translate: no text kept on the server (data, database, logs)" || ko "translate: text found in $found"
 docker exec "$NAME" sh -c 'pkill -f tl-ollama-stub || true' >/dev/null 2>&1

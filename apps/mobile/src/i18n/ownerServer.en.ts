@@ -1,6 +1,6 @@
 import type { Messages } from './core';
 
-/** "Share my Ollama with my friends" (translation/ownerServer.ts, translation/OwnerServerShare.tsx). */
+/** "Share my Ollama with my friends" (translation/ownerServer.ts, translation/OwnerServerShare.tsx) and "my server" (translation/myServer.ts). */
 export const ownerServerEn: Messages = {
   'translation.ownerServer.via': 'Translated by {name}’s server',
   'translation.ownerServer.translating': 'Asking {name}’s server…',
@@ -22,4 +22,22 @@ export const ownerServerEn: Messages = {
   'translation.share.newKey': 'Make a new key',
   'translation.share.newKeyHint': 'The old key stops working at once.',
   'translation.share.failed': 'My Nextcloud did not answer. Try again.',
+  'translation.myServer.via': 'Translated by my server',
+  'translation.myServer.checking': 'My Nextcloud’s Ollama: checking…',
+  'translation.myServer.ready': 'My Nextcloud’s Ollama: ready (model {model})',
+  'translation.myServer.notSet': 'My Nextcloud’s Ollama: not set — set it in Nextcloud › Settings › TrianguLair',
+  'translation.myServer.disabled': 'My Nextcloud’s Ollama: turned off by the administrator of my Nextcloud',
+  'translation.myServer.help': 'My Nextcloud translates the comments I read with it, on all my devices, even away from home (up to {daily} a day).',
+  'translation.myServer.testOk': 'My server translated “Hello” as “{text}”.',
+  'translation.myServer.unauthorized': 'My Nextcloud did not accept this device’s login.',
+  'translation.myServer.off': 'The administrator of my Nextcloud turned this off.',
+  'translation.myServer.tooLong': 'This text is too long for my server.',
+  'translation.myServer.limit': 'My server has translated enough for today.',
+  'translation.myServer.unavailable': 'My server cannot translate right now: is Ollama running, and reachable from my Nextcloud?',
+  'translation.myServer.timeout': 'My server took too long to answer.',
+  'translation.myServer.unreachable': 'My Nextcloud cannot be reached.',
+  'translation.myServer.http': 'My Nextcloud answered with an error.',
+  'translation.myServer.empty': 'My server gave an empty answer.',
+  'translation.settings.advanced': 'Advanced',
+  'translation.settings.advancedHelp': 'An Ollama server this browser calls directly: not needed while my Nextcloud’s Ollama is ready.',
 };

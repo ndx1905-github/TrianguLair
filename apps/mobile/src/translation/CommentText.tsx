@@ -8,7 +8,8 @@
  * - when it is in another language than the reader's, with no version of the author in it:
  *   translated automatically on the reader's side when "Translate comments automatically" is on
  *   (Settings › Translation) and a translator may and can do it (providers.ts: the browser's
- *   on-device translator, else the reader's own Ollama server), one comment at a time and only
+ *   on-device translator, else the reader's own Nextcloud's Ollama, "Translated by my server",
+ *   else the reader's own Ollama server called by the browser), one comment at a time and only
  *   while it is on screen (queue.ts), kept in a cache on this device (cache.ts), never published:
  *   "Translated automatically · Show original". Otherwise a "Translate" action when the browser
  *   can translate on the device after a tap (its model download needs one).
@@ -168,6 +169,8 @@ export function CommentText({
               : showingTranslation
                 ? state.kind === 'done' && state.via === 'owner-server' && data
                   ? t('translation.ownerServer.via', { name: ownerName(data.repo, author, t) })
+                  : state.kind === 'done' && state.via === 'my-server'
+                  ? t('translation.myServer.via')
                   : state.kind === 'done' && state.auto
                   ? t('translation.auto')
                   : t('translation.onDevice')

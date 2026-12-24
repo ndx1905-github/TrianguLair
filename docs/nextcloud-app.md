@@ -87,8 +87,9 @@ the area or the words searched, never your places):
 | Photon | `photon.komoot.io` | search |
 | Nominatim, OpenStreetMap | `nominatim.openstreetmap.org`, `api.openstreetmap.org`, `www.openstreetmap.org` | search, place details, map notes |
 | Wikimedia | `commons.wikimedia.org`, `upload.wikimedia.org`, `www.wikidata.org` | photos of places |
-| Your Ollama server | yours, only if you set one | the comments you ask to translate |
+| Your Ollama server ("my server") | called by **this server**, only if you set it in Nextcloud › Settings › TrianguLair | the comments you read and translate (see below) |
 | Your Ollama server, shared with your friends | called by **this server**, only if you turn it on | the comments of yours that your friends translate (see below) |
+| An Ollama server your browser calls (Advanced) | yours, only if you set one in the app | the comments you ask to translate |
 | Your browser's push service (Google, Mozilla, Apple, Microsoft) | called by **this server**, only if you turn on notifications on the installed web app | an empty message that wakes it when there is something to moderate (see [Notifications](#notifications)) |
 
 Your friends' storages (another Nextcloud, any WebDAV or S3 host) are read from wherever they are.
@@ -175,15 +176,62 @@ The web app inside Nextcloud uses the user's Nextcloud language (the `lang` of t
 own language is "Automatic", before the browser's languages; a language the web app does not have falls back to
 those.
 
+## Your own Ollama through your Nextcloud ("my server")
+
+Nextcloud › Settings › TrianguLair › "My Ollama server for translations": the Ollama address **as seen from the
+server** (`http://127.0.0.1:11434`, a LAN address, a container name, a computer on your Tailscale or Headscale
+network), the model (`qwen2.5:7b`), the number of translations per day **for you** (1,000 by default) and the
+longest text (2,000 characters by default). Sharing with friends is a separate switch below it: the address and the
+model are enough for your own translations.
+
+Your TrianguLair app then translates the comments you read (your friends', community maps', your own) with it,
+on every device of yours, at home or away, labelled "Translated by my server": your Nextcloud calls Ollama for you,
+so Ollama stays private, may speak plain `http`, and needs no `OLLAMA_ORIGINS`. The app uses it when your storage is
+this Nextcloud (an app password: Basic auth, no cookies) or when the app is served by it and you are logged in (the
+browser's session and its CSRF token). Order: the browser's on-device translator when its language pair is ready,
+then your server, then an Ollama server your browser calls directly (Settings › Translation › Advanced, shown
+folded while your server is ready). Settings › Translation shows « Ollama de mon Nextcloud : prêt (modèle X) » or
+« non réglé — à régler dans Nextcloud › Paramètres › TrianguLair », with a test.
+
+The route: `GET <webroot>/index.php/apps/triangulair/api/v1/translate/mine` → `{allowed, ready, model, daily,
+maxChars, usedToday}` (never the address), `POST` the same with `{text, target, source?}` → `{text}`. 401 when not
+logged in, 412 with a session cookie but no CSRF token, 403 when the administrator turned translations off, 503
+`notConfigured` without an address or a model, 413 over the length limit, 429 over your own daily limit (counted
+apart from your friends' quota; also 120 requests per minute), 502/503/504 when Ollama fails. Same Ollama call as
+below, **no text stored or logged**. CORS: any origin, no credentials (the app on another address with an app
+password); `OPTIONS` answers the preflight.
+
+### Ollama on another machine over Tailscale or Headscale
+
+Ollama may run on another computer (a Mac mini at home) that the Nextcloud server reaches over a Tailscale or
+Headscale network; your devices then need no access to that network.
+
+1. On the Ollama computer, make Ollama listen on every interface, not only `127.0.0.1`: `OLLAMA_HOST=0.0.0.0`
+   (macOS app: `launchctl setenv OLLAMA_HOST 0.0.0.0`, then restart Ollama; Linux service: `Environment=
+   "OLLAMA_HOST=0.0.0.0"` in `systemctl edit ollama`). Let only the tailnet reach port 11434 (firewall, Tailscale
+   ACLs).
+2. From the Nextcloud server (in its container, if it runs in one), check that it answers:
+
+   ```sh
+   curl http://100.101.102.103:11434/api/tags
+   curl -g 'http://[fd7a:115c:a1e0::1234]:11434/api/tags'   # IPv6: -g, the address between brackets
+   curl http://mac-mini.tailnet-name.ts.net:11434/api/tags   # a MagicDNS name
+   ```
+
+3. Type that address in Nextcloud › Settings › TrianguLair, an IPv6 address between brackets
+   (`http://[fd7a:115c:a1e0::1234]:11434`).
+
+Tailscale and Headscale addresses (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) are private networks for the default
+`private` policy below, and so are MagicDNS names that resolve only to them.
+
 ## Sharing your Ollama with your friends (translations)
 
 "Share my Ollama with my friends to translate my comments": your friends' apps translate **the comments you wrote**
 with an Ollama server that only your Nextcloud reaches, without exposing Ollama to the internet.
 
-1. Nextcloud › Settings › TrianguLair › "Share my Ollama with my friends to translate my comments": turn it on, type
-   the Ollama address **as seen from the server** (`http://127.0.0.1:11434`, a LAN address, a container name), the
-   model (`qwen2.5:7b`), the number of translations per day for all your friends (200 by default) and the longest text
-   (2,000 characters by default).
+1. Nextcloud › Settings › TrianguLair: set "My Ollama server for translations" (above), then, under "Share my Ollama
+   with my friends to translate my comments", turn sharing on and choose the number of translations per day for all
+   your friends (200 by default; the length limit is the one above).
 2. Open TrianguLair on this Nextcloud: Settings › Translation › "Share with my friends". It asks the server for a key
    (a random token, shown only to your app: the server keeps its SHA-256), keeps it with the endpoint in your
    recovery vault, and your next publication puts both in an encrypted pack only your friends who see everything you
@@ -206,13 +254,16 @@ no credentials (`OPTIONS` answers the preflight).
 Which Ollama addresses users may set (checked when saved and at every call, after resolving the host name):
 
 ```sh
-occ config:app:set triangulair translate_proxy --value=private   # default: loopback and private networks
+occ config:app:set triangulair translate_proxy --value=private   # default: loopback and private networks (with Tailscale's)
 occ config:app:set triangulair translate_proxy --value=loopback  # this server only
 occ config:app:set triangulair translate_proxy --value=any       # also public addresses
 occ config:app:set triangulair translate_proxy --value=off       # disabled for everyone
 ```
 
-Link-local addresses (`169.254.0.0/16`, `fe80::/10`, cloud metadata) are always refused. With `private`, any user
+Private networks: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, the shared address space `100.64.0.0/10`
+(carrier-grade NAT, Tailscale, Headscale) and IPv6 unique local addresses `fc00::/7` (Tailscale's
+`fd7a:115c:a1e0::/48`); a host name only if every address it resolves to is loopback or private. Link-local addresses
+(`169.254.0.0/16`, `fe80::/10`, cloud metadata) are always refused. With `private`, any user
 can make the server send a JSON `POST` to `/api/chat` of a host on its private network: choose `loopback` or `off`
 on a server whose users you do not trust with that.
 
@@ -509,7 +560,10 @@ Settings › Devices as "<browser> (Nextcloud)" or "Public computer (<date>)"; r
   and their French translation, the installable app's manifest, hosted guests: invitation, single use, the guest's
   files with their token, conditional writes, quota, media refused, public read with CORS, revocation; the translation
   proxy for friends with a stub Ollama: no or wrong key 401, addresses refused, the key stored hashed, CORS preflight,
-  translation, length and daily limits, rotation, sharing off, revocation, no text left on the server; keys kept in
+  translation, length and daily limits, rotation, sharing off, revocation, no text left on the server; "my server":
+  401 anonymously, an app password without cookies or the session with its CSRF token (412 without it), the friends'
+  switch not needed, its own daily limit and count, length limit, 503 without a model, Tailscale addresses
+  (`100.64.0.0/10`, `fd7a:…`) accepted, just outside `100.64.0.0/10` and link-local refused; keys kept in
   Nextcloud: an administrator's default, the copy stored and read back by its owner only, its key stored encrypted,
   nothing in the user's files, malformed input refused, refused anonymously, with a guest's token or without the CSRF
   token, a user off by default and refused before opting in, off deleting the copy, a deleted account leaving none;

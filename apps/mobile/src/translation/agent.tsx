@@ -3,14 +3,18 @@
  *
  * - the background translation of my comments (background.ts), only on a device where I turned it
  *   on in Settings › Translation and that has my Ollama server;
- * - the withdrawal of my proposals to friends that are no longer needed (accepted, stale, gone).
+ * - the withdrawal of my proposals to friends that are no longer needed (accepted, stale, gone);
+ * - the translation providers that depend on my account: my own Nextcloud's Ollama ("my server",
+ *   myServer.ts) and a friend's own server for that friend's comments (ownerServer.ts).
  *
  * Its state ("N comments left") is read by the settings screen with `useBackgroundState`.
  */
 import { saveIdFor, type SaveRecord } from '@triangulair/data';
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 
 import { useMaybeData } from '../data/DataProvider';
+import { useNextcloud } from '../nextcloud/state';
+import { useStorage } from '../storage/StorageProvider';
 import { useSync } from '../sync/SyncProvider';
 import { useI18n } from '../i18n';
 import { BackgroundTranslator, pendingTranslations, type BackgroundState } from './background';
@@ -19,6 +23,22 @@ import { backgroundSettings, backgroundTargets } from './settings';
 import { ownerServerProvider } from './ownerServer';
 import { commentAuthorProvider, registerTranslationProvider } from './providers';
 import { proposalsToWithdraw } from './suggestions';
+import { myServerProvider, myServerTarget, type MyServerTarget } from './myServer';
+
+// ------------------------------------------------------------------ my server
+
+let currentMyServer: MyServerTarget | null = null;
+/** My own Nextcloud's Ollama (one instance: the settings screen tests and resets it). */
+export const myServer = myServerProvider({ target: () => currentMyServer });
+
+/** My server's address and credentials from my storage settings and the Nextcloud serving the app. */
+export function useMyServerTarget(): MyServerTarget | null {
+  const storage = useStorage();
+  const nc = useNextcloud();
+  const current = storage.state.current;
+  const loggedIn = !!nc.config?.user;
+  return useMemo(() => myServerTarget(current, { urls: nc.urls, loggedIn }), [current, nc.urls, loggedIn]);
+}
 
 // ------------------------------------------------------------------ settings changes and state
 
@@ -75,6 +95,21 @@ export function TranslationAgent() {
   const syncRef = useRef(sync);
   syncRef.current = sync;
   const me = data?.repo.meId;
+
+  // My own Nextcloud's Ollama: after the on-device translator (10), before my browser's Ollama (20).
+  const target = useMyServerTarget();
+  useEffect(() => {
+    currentMyServer = target;
+    myServer.reset();
+    if (!target) return;
+    const off = registerTranslationProvider(myServer, 15);
+    // Comments already on screen look again.
+    translationSettingsChanged();
+    return () => {
+      off();
+      currentMyServer = null;
+    };
+  }, [target]);
 
   // A friend's own server (Nextcloud app), for the comments that friend wrote: after my own translators.
   useEffect(() => {

@@ -7,6 +7,14 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **My own app translates with my own Nextcloud's Ollama** (« Traduit par mon serveur »): the Ollama server set in Nextcloud › Settings › TrianguLair, until now only for friends translating my comments, now also translates every comment I read (friends', community maps', my own), on any of my devices, at home or away, through a logged-in route of my Nextcloud (`api/v1/translate/mine`: my storage's app password, or the browser's session with its CSRF token; no friend key). Ollama stays private and may speak plain http: no mixed-content block, no `OLLAMA_ORIGINS`. It has its own daily limit (1,000 by default, apart from my friends' quota) and the same length limit. Order: the on-device translator first, then my server, then an Ollama server my browser calls directly. Settings › Translation shows « Ollama de mon Nextcloud : prêt (modèle X) » or « non réglé — à régler dans Nextcloud › Paramètres › TrianguLair » with a test, and folds the browser-called Ollama under « Avancé » while my server is ready. In Nextcloud › Settings › TrianguLair the Ollama address and model are their own section; sharing with friends is a separate switch. **Upgrade the TrianguLair app in Nextcloud** to get it. Tests: provider order, labels, the server's refusals (daily limit until the next UTC day, Ollama down for a few minutes); Nextcloud CI: route authentication, limits, the friends' switch not needed.
+
+### Changed
+
+- **Tailscale and Headscale addresses count as a private network** for the Ollama address in Nextcloud (default `private` policy): `100.64.0.0/10` (and MagicDNS names that resolve to it) is accepted, like `fd7a:115c:a1e0::/48` and other IPv6 unique local addresses; link-local addresses stay refused. docs/nextcloud-app.md has a short « Ollama on another machine over Tailscale or Headscale » section (`OLLAMA_HOST=0.0.0.0`, `curl -g`, IPv6 addresses between brackets).
+
 ## [0.9.0-beta.58] - 2026-12-24
 
 Suggestions without an account show in What's new without opening the map; Nextcloud notifications for drops in any TrianguLair folder; card comments aggregated at the top, my own community contributions shown once.

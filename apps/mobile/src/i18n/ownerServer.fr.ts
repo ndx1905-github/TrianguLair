@@ -1,6 +1,6 @@
 import type { Messages } from './core';
 
-/** « Partager mon Ollama avec mes amis » (translation/ownerServer.ts, translation/OwnerServerShare.tsx). */
+/** « Partager mon Ollama avec mes amis » (translation/ownerServer.ts, translation/OwnerServerShare.tsx) et « mon serveur » (translation/myServer.ts). */
 export const ownerServerFr: Messages = {
   'translation.ownerServer.via': 'Traduit par le serveur de {name}',
   'translation.ownerServer.translating': 'Demande au serveur de {name}…',
@@ -22,4 +22,22 @@ export const ownerServerFr: Messages = {
   'translation.share.newKey': 'Créer une nouvelle clé',
   'translation.share.newKeyHint': 'L’ancienne clé cesse aussitôt de fonctionner.',
   'translation.share.failed': 'Mon Nextcloud n’a pas répondu. Réessayez.',
+  'translation.myServer.via': 'Traduit par mon serveur',
+  'translation.myServer.checking': 'Ollama de mon Nextcloud : vérification…',
+  'translation.myServer.ready': 'Ollama de mon Nextcloud : prêt (modèle {model})',
+  'translation.myServer.notSet': 'Ollama de mon Nextcloud : non réglé — à régler dans Nextcloud › Paramètres › TrianguLair',
+  'translation.myServer.disabled': 'Ollama de mon Nextcloud : désactivé par l’administrateur de mon Nextcloud',
+  'translation.myServer.help': 'Mon Nextcloud traduit avec lui les commentaires que je lis, sur tous mes appareils, même loin de chez moi (jusqu’à {daily} par jour).',
+  'translation.myServer.testOk': 'Mon serveur a traduit « Hello » par « {text} ».',
+  'translation.myServer.unauthorized': 'Mon Nextcloud n’a pas accepté la connexion de cet appareil.',
+  'translation.myServer.off': 'L’administrateur de mon Nextcloud l’a désactivé.',
+  'translation.myServer.tooLong': 'Ce texte est trop long pour mon serveur.',
+  'translation.myServer.limit': 'Mon serveur a assez traduit pour aujourd’hui.',
+  'translation.myServer.unavailable': 'Mon serveur ne peut pas traduire pour l’instant : Ollama est-il lancé, et joignable depuis mon Nextcloud ?',
+  'translation.myServer.timeout': 'Mon serveur a mis trop de temps à répondre.',
+  'translation.myServer.unreachable': 'Mon Nextcloud est injoignable.',
+  'translation.myServer.http': 'Mon Nextcloud a répondu par une erreur.',
+  'translation.myServer.empty': 'Mon serveur a donné une réponse vide.',
+  'translation.settings.advanced': 'Avancé',
+  'translation.settings.advancedHelp': 'Un serveur Ollama que ce navigateur appelle directement : inutile tant que l’Ollama de mon Nextcloud est prêt.',
 };
