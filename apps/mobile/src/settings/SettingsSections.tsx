@@ -28,6 +28,7 @@ import { CLOCK_MARK_KEY, deviceName, setStaleSync, staleSync } from '../devices/
 import { getSetting } from '../data/deviceSettings';
 import { useMaybeData } from '../data/DataProvider';
 import { EmptyPlacesOffer } from '../firstLaunch/ImportOffer';
+import { useEmptyOffer } from '../firstLaunch/useEmptyOffer';
 import { useMaybeSync } from '../sync/SyncProvider';
 import { protocolOf } from '../storage/config';
 import { useStorage } from '../storage/StorageProvider';
@@ -271,9 +272,10 @@ function DataToolsSection() {
   const router = useRouter();
   const data = useMaybeData();
   const none = useMemo(() => (data ? data.repo.queryPlaces({ source: 'mine', limit: 1 }).length === 0 : false), [data, data?.version]);
+  const offer = useEmptyOffer();
   return (
     <Section title={t('settings.dataTools')} testID="settings-data-tools">
-      {none && <EmptyPlacesOffer />}
+      {offer === 'offer' && <EmptyPlacesOffer />}
       <Button kind="secondary" label={t('settings.importExport')} onPress={() => router.push('/import')} testID="settings-import" />
       {!none && <Button kind="secondary" label={t('settings.bulkEdit')} onPress={() => router.push('/selection')} testID="settings-bulk-edit" />}
       <Button kind="secondary" label={t('settings.spreadsheet')} onPress={() => router.push('/sheet')} testID="settings-sheet" />

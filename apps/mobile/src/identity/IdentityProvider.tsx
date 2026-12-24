@@ -10,6 +10,7 @@ import { fromB64Url, issueDeviceCert, openSharingKey, ready, toB64Url, type Devi
 
 import { OSM_FIXTURES } from '../config';
 import { getSetting, setSetting } from '../data/deviceSettings';
+import { markJoined } from '../firstLaunch/emptyOffer';
 import { decodePendingMove, encodePendingMove, joinedIdentity, moveIdentity, type MovedIdentity, type PendingMove } from '../devices/identity';
 import { DEVICE_NAME_KEY, MOVED_FROM_KEY, movedFrom } from '../devices/local';
 import type { Joined } from '../devices/sessions';
@@ -156,8 +157,10 @@ export async function storeJoined(store: SecretStore, joined: Joined, opts: { de
   setSetting(PROFILE_KEY, JSON.stringify({ name: opts.profileName, avatar: null } satisfies Profile));
   setSetting(ONBOARDING_KEY, 'done');
   setSetting(DEVICE_NAME_KEY, opts.deviceName);
-  // My places come from my storage: no demo seed on this device.
+  // My places come from my storage: no demo seed on this device, and never the empty-account
+  // offer (import, example places): firstLaunch/emptyOffer.ts.
   setSetting('demo-seeded', '1');
+  markJoined(record.owner);
   setSetting('hint-add', 'seen');
   setSetting('protect-snoozed', String(now));
   // Written last: an interrupted join leaves no half identity behind.
