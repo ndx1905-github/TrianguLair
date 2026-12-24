@@ -164,6 +164,9 @@ describe('my server: translating and its refusals', () => {
     };
     const url = 'http://[fd7a:115c:a1e0::c]:11434';
     expect(await why(503, { error: 'notConfigured', message: 'No translation source' })).toMatchObject({ key: 'translation.myServer.notConfigured' });
+    // My Nextcloud's Assistant failed (the task's error message) and no Ollama to take over.
+    const failed = await why(502, { error: 'nextcloudFailed', message: 'x', nextcloudError: 'OpenAI and LocalAI integration: the task failed: model is loading' });
+    expect(failed.fr).toBe('La traduction de mon Nextcloud a échoué (OpenAI and LocalAI integration: the task failed: model is loading) et aucun serveur Ollama n’est indiqué (Nextcloud › Paramètres › TrianguLair).');
     const down = await why(502, { error: 'unreachable', message: `This Nextcloud cannot reach the Ollama server ${url}.`, url, model: 'qwen3.5:4b' });
     expect(down).toMatchObject({ key: 'translation.myServer.ollamaUnreachable', params: { url } });
     expect(down.fr).toBe(`Mon Nextcloud ne joint pas le serveur Ollama à l’adresse ${url}.`);
@@ -176,7 +179,7 @@ describe('my server: translating and its refusals', () => {
     expect(myServerErrorText(plain)).toEqual({ key: 'translation.myServer.httpStatus', params: { status: '500' } });
     // An older server (no detail): the problem's general text.
     expect(myServerErrorText(new OwnerServerError('limit', 429))).toEqual({ key: 'translation.myServer.limit' });
-    for (const k of ['notConfigured', 'ollamaUnreachable', 'ollamaTimeout', 'modelNotFound', 'noModel', 'ollamaHttp', 'addressNotAllowed', 'ollamaEmpty', 'httpStatus', 'httpMessage']) {
+    for (const k of ['notConfigured', 'nextcloudFailed', 'ollamaUnreachable', 'ollamaTimeout', 'modelNotFound', 'noModel', 'ollamaHttp', 'addressNotAllowed', 'ollamaEmpty', 'httpStatus', 'httpMessage']) {
       expect(en[`translation.myServer.${k}`]).toBeTruthy();
       expect(fr[`translation.myServer.${k}`]).toBeTruthy();
     }

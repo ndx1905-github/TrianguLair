@@ -25,7 +25,8 @@ use Psr\Log\LoggerInterface;
  *    26 and later: integration_deepl, integration_openai, translate…);
  * 2. else the **Ollama server** the user set in Nextcloud › Settings › TrianguLair (`tshare_url`,
  *    `tshare_model`).
- * A source that fails on a request hands it to the next one, silently (a debug line in the log):
+ * A source that fails on a request hands it to the next one, silently (an info line in the log, as
+ * is which source answered and why one was skipped; never the text):
  * this Nextcloud's translation counts as set up only when a provider actually serves it (the task
  * type is offered *and* Nextcloud names its preferred provider; translation providers that offer
  * languages), and once it failed (no provider picks the task up, an exception, a failed task) it is
@@ -80,8 +81,17 @@ class TranslateService {
 	public const BROKEN_TTL = 600;
 	public const MAX_ANSWER_BYTES = 256 * 1024;
 	public const TASK_TYPE = 'core:text2text:translate';
-	/** Seconds to wait for a Task Processing translation that is not run synchronously. */
-	public const TASK_TIMEOUT = 20;
+	/**
+	 * Seconds to wait for a scheduled Task Processing translation (a provider run by a worker or an
+	 * ExApp: it picks the task up within seconds, but its model may be loading), then Ollama.
+	 */
+	public const TASK_TIMEOUT = 30;
+	/** The same for the settings' test. */
+	public const TASK_TEST_TIMEOUT = 90;
+	public const CUSTOM_ID = 'triangulair-translate';
+
+	/** Why this Nextcloud's translation failed in this request (shown when Ollama cannot take over). */
+	private string $nextcloudError = '';
 
 	public function __construct(
 		private IConfig $config,
@@ -112,13 +122,19 @@ class TranslateService {
 		}
 	}
 
-	/** This Nextcloud's translation failed: the Ollama server takes over, a debug line, not an error. */
+	/** Where a translation came from, or why a source was skipped: info (not written at the default log level), never the text. */
+	private function note(string $what): void {
+		$this->logger->info('Translation: ' . $what, ['app' => Application::APP_ID]);
+	}
+
+	/** This Nextcloud's translation failed: the Ollama server takes over, an info line, not an error. */
 	private function nextcloudFailed(string $why, ?\Throwable $e = null): void {
+		$this->nextcloudError = mb_substr($why, 0, 300);
 		try {
 			$this->cache()?->set('nc-broken', 1, self::BROKEN_TTL);
 		} catch (\Throwable) {
 		}
-		$this->logger->debug('This Nextcloud\'s translation failed (' . $why . '): the user\'s Ollama server is used instead for ' . self::BROKEN_TTL . ' s', ['app' => Application::APP_ID] + ($e !== null ? ['exception' => $e] : []));
+		$this->logger->info('This Nextcloud\'s translation failed (' . $why . '): the user\'s Ollama server is used instead for ' . self::BROKEN_TTL . ' s', ['app' => Application::APP_ID] + ($e !== null ? ['exception' => $e] : []));
 	}
 
 	private function nextcloudWorked(): void {
@@ -227,7 +243,7 @@ class TranslateService {
 		}
 		foreach ([$tag, strtolower(explode('-', $tag)[0])] as $want) {
 			foreach ($list as $v) {
-				if (strcasecmp($v, $want) === 0) {
+				if (strcasecmp(str_replace('_', '-', $v), $want) === 0) {
 					return $v;
 				}
 			}
@@ -236,52 +252,67 @@ class TranslateService {
 	}
 
 	/**
-	 * Task Processing's translation, or null when it cannot (the next source is then tried). A
-	 * synchronous provider runs it now; any other is scheduled and waited for TASK_TIMEOUT seconds
-	 * at most (Nextcloud's `runTask` would wait forever for a provider that never picks it up).
+	 * Task Processing's translation, or null when it cannot (the next source is then tried). The
+	 * task: `core:text2text:translate`, `{input, origin_language, target_language}` with the
+	 * provider's own language codes (`detect_language` when the source is unknown or not offered),
+	 * this app, this user, CUSTOM_ID. A synchronous provider runs it now (`runTask`); any other is
+	 * scheduled (`scheduleTask`) and polled (`getTask`) for TASK_TIMEOUT (TASK_TEST_TIMEOUT for the
+	 * test) seconds at most: Nextcloud's own `runTask` would wait forever for a provider nobody runs.
+	 * A failed task's error message is kept (`nextcloudError`).
 	 */
 	private function viaTaskProcessing(string $uid, string $text, string $source, string $target, bool $retry): ?string {
 		if (!$retry && $this->nextcloudBroken()) {
+			$this->note('Task Processing skipped: it failed less than ' . self::BROKEN_TTL . ' s ago');
 			return null;
 		}
 		$tp = $this->taskProcessing();
 		$type = $this->taskType($tp);
 		if ($type === null) {
+			$this->note($tp === null ? 'Task Processing skipped: not in this Nextcloud' : 'Task Processing skipped: no provider for ' . self::TASK_TYPE);
 			return null;
 		}
 		$enum = is_array($type['inputShapeEnumValues'] ?? null) ? $type['inputShapeEnumValues'] : [];
 		$to = self::pickLang(is_array($enum['target_language'] ?? null) ? $enum['target_language'] : [], $target);
 		$origins = is_array($enum['origin_language'] ?? null) ? $enum['origin_language'] : [];
-		$from = self::pickLang($origins, $source) ?? self::pickLang($origins, 'detect_language');
+		$from = ($source !== '' ? self::pickLang($origins, $source) : null) ?? self::pickLang($origins, 'detect_language');
 		if ($to === null || $from === null) {
+			$this->note('Task Processing skipped: its provider does not offer ' . ($to === null ? 'the target language ' . $target : 'the source language ' . $source . ' nor detect_language'));
 			return null;
 		}
 		$task = null;
 		$done = [\OCP\TaskProcessing\Task::STATUS_SUCCESSFUL, \OCP\TaskProcessing\Task::STATUS_FAILED, \OCP\TaskProcessing\Task::STATUS_CANCELLED];
+		$wait = $retry ? self::TASK_TEST_TIMEOUT : self::TASK_TIMEOUT;
 		try {
 			$provider = $tp->getPreferredProvider(self::TASK_TYPE);
-			$task = new \OCP\TaskProcessing\Task(self::TASK_TYPE, ['input' => $text, 'origin_language' => $from, 'target_language' => $to], Application::APP_ID, $uid);
-			if ($provider instanceof \OCP\TaskProcessing\ISynchronousProvider && method_exists($tp, 'runTask')) {
+			$name = (string)$provider->getName();
+			$task = new \OCP\TaskProcessing\Task(self::TASK_TYPE, ['input' => $text, 'origin_language' => $from, 'target_language' => $to], Application::APP_ID, $uid, self::CUSTOM_ID);
+			$sync = $provider instanceof \OCP\TaskProcessing\ISynchronousProvider && method_exists($tp, 'runTask');
+			if ($sync) {
 				$task = $tp->runTask($task);
 			} else {
 				$tp->scheduleTask($task);
-				$deadline = microtime(true) + self::TASK_TIMEOUT;
+				$deadline = microtime(true) + $wait;
 				while (!in_array($task->getStatus(), $done, true) && microtime(true) < $deadline && $task->getId() !== null) {
 					usleep(250000);
 					$task = $tp->getTask((int)$task->getId());
 				}
 			}
 			if ($task->getStatus() !== \OCP\TaskProcessing\Task::STATUS_SUCCESSFUL) {
-				$why = in_array($task->getStatus(), $done, true) ? 'the task failed' : 'no provider ran the task within ' . self::TASK_TIMEOUT . ' s';
-				$this->nextcloudFailed($why . (method_exists($task, 'getErrorMessage') && $task->getErrorMessage() ? ': ' . $task->getErrorMessage() : ''));
+				$error = method_exists($task, 'getErrorMessage') ? (string)$task->getErrorMessage() : '';
+				$why = in_array($task->getStatus(), $done, true)
+					? $name . ': the task failed' . ($error !== '' ? ': ' . $error : '')
+					: $name . ': no worker ran the scheduled task within ' . $wait . ' s';
+				$this->nextcloudFailed($why);
 				return null;
 			}
-			$out = $task->getOutput()['output'] ?? '';
+			$output = $task->getOutput();
+			$out = is_array($output) ? ($output['output'] ?? '') : '';
 			if (!is_string($out) || trim(self::clean($out)) === '') {
-				$this->nextcloudFailed('empty answer');
+				$this->nextcloudFailed($name . ': empty answer');
 				return null;
 			}
 			$this->nextcloudWorked();
+			$this->note('answered by Task Processing (' . $name . ', ' . ($sync ? 'synchronous' : 'scheduled') . ', ' . $from . ' → ' . $to . ')');
 			return trim($out);
 		} catch (\Throwable $e) {
 			$this->nextcloudFailed($e->getMessage(), $e);
@@ -307,6 +338,7 @@ class TranslateService {
 		}
 		try {
 			if (!$this->translations->hasProviders() || $this->translations->getLanguages() === []) {
+				$this->note('translation providers skipped: none with languages');
 				return null;
 			}
 			$to = strtolower(explode('-', $target)[0]);
@@ -323,6 +355,7 @@ class TranslateService {
 				return null;
 			}
 			$this->nextcloudWorked();
+			$this->note('answered by a translation provider');
 			return trim($out);
 		} catch (\Throwable $e) {
 			$this->nextcloudFailed($e->getMessage(), $e);
@@ -645,11 +678,21 @@ class TranslateService {
 		if ($this->policy() === 'off') {
 			throw new TranslateException('disabledByAdmin', 403, 'The administrator disabled translations in TrianguLair.');
 		}
+		$this->nextcloudError = '';
 		$out = $this->viaTaskProcessing($uid, $text, $source, $target, $test) ?? $this->viaTranslationManager($text, $source, $target, $test);
 		if ($out !== null) {
 			return ['text' => self::clean($out), 'via' => 'nextcloud'];
 		}
-		return ['text' => $this->ollamaTranslate($uid, $text, $source, $target, $test), 'via' => 'ollama'];
+		try {
+			return ['text' => $this->ollamaTranslate($uid, $text, $source, $target, $test), 'via' => 'ollama'];
+		} catch (TranslateException $e) {
+			$this->note('Ollama failed: ' . $e->error);
+			// Both failed: the caller learns why this Nextcloud's translation did too.
+			if ($this->nextcloudError !== '' && !isset($e->detail['nextcloudError'])) {
+				throw new TranslateException($e->error, $e->status, $e->getMessage(), $e->detail + ['nextcloudError' => $this->nextcloudError]);
+			}
+			throw $e;
+		}
 	}
 
 	public function translate(string $uid, string $text, string $source, string $target): string {
@@ -667,6 +710,10 @@ class TranslateService {
 		$url = $this->ollamaUrl($uid);
 		$model = $this->get($uid, 'tshare_model');
 		if ($url === '') {
+			$this->note('Ollama skipped: no address set');
+			if ($this->nextcloudError !== '') {
+				throw new TranslateException('nextcloudFailed', 502, 'This Nextcloud\'s translation failed (' . $this->nextcloudError . ') and no Ollama server is set (Nextcloud › Settings › TrianguLair).', ['nextcloudError' => $this->nextcloudError]);
+			}
 			throw new TranslateException('notConfigured', 503, 'No translation source: this Nextcloud has no working translation provider and no Ollama server is set (Nextcloud › Settings › TrianguLair).');
 		}
 		$d = ['url' => $url];
@@ -707,6 +754,7 @@ class TranslateService {
 		if ($out === '') {
 			throw new TranslateException('empty', 502, 'The Ollama server ' . $url . ' gave an empty answer.', $d);
 		}
+		$this->note('answered by Ollama (' . $url . ', ' . $model . ')');
 		return $out;
 	}
 

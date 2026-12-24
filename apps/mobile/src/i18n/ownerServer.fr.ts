@@ -39,6 +39,7 @@ export const ownerServerFr: Messages = {
   'translation.myServer.http': 'Mon Nextcloud a répondu par une erreur.',
   'translation.myServer.empty': 'Mon serveur a donné une réponse vide.',
   'translation.myServer.notConfigured': 'Mon Nextcloud n’a aucune source de traduction : son Assistant ne marche pas et aucun serveur Ollama n’est indiqué (Nextcloud › Paramètres › TrianguLair).',
+  'translation.myServer.nextcloudFailed': 'La traduction de mon Nextcloud a échoué ({error}) et aucun serveur Ollama n’est indiqué (Nextcloud › Paramètres › TrianguLair).',
   'translation.myServer.ollamaUnreachable': 'Mon Nextcloud ne joint pas le serveur Ollama à l’adresse {url}.',
   'translation.myServer.ollamaTimeout': 'Le serveur Ollama à l’adresse {url} n’a pas répondu à temps (le premier chargement d’un modèle peut être long) : réessayez.',
   'translation.myServer.modelNotFound': 'Le serveur Ollama à l’adresse {url} n’a pas de modèle « {model} ».',

@@ -78,7 +78,8 @@
         "The Ollama server at {url} has no model: type one.": "Le serveur Ollama à l’adresse {url} n’a aucun modèle : indiquez-en un.",
         "The Ollama server at {url} answered with an error (HTTP {status}).": "Le serveur Ollama à l’adresse {url} a répondu par une erreur (HTTP {status}).",
         "The Ollama server at {url} gave an empty answer.": "Le serveur Ollama à l’adresse {url} a donné une réponse vide.",
-        "Your Nextcloud answered with an error (HTTP {status}).": "Votre Nextcloud a répondu par une erreur (HTTP {status})."
+        "Your Nextcloud answered with an error (HTTP {status}).": "Votre Nextcloud a répondu par une erreur (HTTP {status}).",
+        "This Nextcloud's translation failed ({error}) and no Ollama server is set.": "La traduction de ce Nextcloud a échoué ({error}) et aucun serveur Ollama n’est indiqué."
     },
     "pluralForm": "nplurals=3; plural=(n == 0 || n == 1) ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;"
 }

@@ -888,19 +888,25 @@ code=$(mine -u "$ADMIN:$apppw" "$MINE")
 [ "$code" = 200 ] && jq -e '.source == "ollama" and .model == "stub:1"' "$TMP/mine.json" >/dev/null && ok "no Nextcloud translation any more: my Ollama again" || ko "after disabling the provider answered $code $(cat "$TMP/mine.json")"
 docker exec "$NAME" rm -rf /var/www/html/custom_apps/tlfaketranslate
 
-# Task Processing's translate type offered, but nobody runs it (Nextcloud 30 and later: a provider
-# that is not synchronous and that no worker serves, as an Assistant whose backend is down: « Failed
-# to get a provider for the translate task »). TrianguLair waits a little, then falls back to the
-# user's Ollama silently (debug, not an error), leaves Nextcloud's translation aside for a while,
-# and the settings page shows the Ollama fields (not « nothing to set »).
+# Task Processing (Nextcloud 30 and later) with a provider that is not synchronous: its tasks are
+# scheduled and run by a worker (here a PHP loop inside the container that takes the next scheduled
+# translate task and sets its result, as an ExApp or a worker would, a few seconds later).
+# - with the worker: TrianguLair schedules the task, polls it, and uses its output;
+# - without it (an Assistant whose backend is down: « Failed to get a provider for the translate
+#   task »): TrianguLair waits 30 s, then falls back to the user's Ollama silently (info, not an
+#   error), leaves Nextcloud's translation aside for a while (the next request goes to Ollama at
+#   once), and the settings page shows the Ollama fields (not « nothing to set »);
+# - a failed task, with no Ollama to take over: the route says why (the task's error message);
+# - the settings' test tries Nextcloud's translation again;
+# and no error from TrianguLair in nextcloud.log.
 if [ "${version:-0}" -ge 30 ]; then
   docker exec -i "$NAME" sh -c 'mkdir -p /var/www/html/custom_apps/tlfaketp/appinfo /var/www/html/custom_apps/tlfaketp/lib/AppInfo && cat > /var/www/html/custom_apps/tlfaketp/appinfo/info.xml' <<'XML'
 <?xml version="1.0"?>
 <info>
   <id>tlfaketp</id>
   <name>Smoke Task Processing</name>
-  <summary>Test Task Processing provider nobody runs</summary>
-  <description>A translate provider that no worker serves, for the TrianguLair smoke test.</description>
+  <summary>Test scheduled Task Processing provider</summary>
+  <description>A scheduled translate provider for the TrianguLair smoke test.</description>
   <version>1.0.0</version>
   <licence>agpl</licence>
   <author>Test</author>
@@ -931,14 +937,14 @@ use OCP\TaskProcessing\IProvider;
 use OCP\TaskProcessing\ShapeEnumValue;
 class Provider implements IProvider {
 	public function getId(): string { return 'tlfaketp-translate'; }
-	public function getName(): string { return 'Smoke assistant nobody runs'; }
+	public function getName(): string { return 'Smoke scheduled assistant'; }
 	public function getTaskTypeId(): string { return 'core:text2text:translate'; }
 	public function getExpectedRuntime(): int { return 1; }
 	public function getOptionalInputShape(): array { return []; }
 	public function getOptionalOutputShape(): array { return []; }
 	public function getInputShapeEnumValues(): array {
 		$l = [new ShapeEnumValue('English', 'en'), new ShapeEnumValue('French', 'fr')];
-		return ['origin_language' => $l, 'target_language' => $l];
+		return ['origin_language' => array_merge([new ShapeEnumValue('Detect language', 'detect_language')], $l), 'target_language' => $l];
 	}
 	public function getInputShapeDefaults(): array { return []; }
 	public function getOptionalInputShapeEnumValues(): array { return []; }
@@ -947,28 +953,67 @@ class Provider implements IProvider {
 	public function getOptionalOutputShapeEnumValues(): array { return []; }
 }
 PHP
+  docker exec -i "$NAME" sh -c 'cat > /tmp/tl-worker.php' <<'PHP'
+<?php
+// A Task Processing worker for the smoke test: the next scheduled translate task, answered 2 s later
+// ("async <target>"), or failed when its text is "fail-me".
+require '/var/www/html/lib/base.php';
+$m = \OCP\Server::get(\OCP\TaskProcessing\IManager::class);
+$end = time() + 900;
+while (time() < $end) {
+	try {
+		$t = $m->getNextScheduledTask(['core:text2text:translate']);
+	} catch (\Throwable $e) {
+		usleep(300000);
+		continue;
+	}
+	sleep(2);
+	$in = $t->getInput();
+	if (($in['input'] ?? '') === 'fail-me') {
+		$m->setTaskResult((int)$t->getId(), 'Smoke provider failure', null);
+	} else {
+		$m->setTaskResult((int)$t->getId(), null, ['output' => 'async ' . ($in['target_language'] ?? '?')]);
+	}
+}
+PHP
   docker exec "$NAME" chown -R www-data:www-data /var/www/html/custom_apps/tlfaketp
   occ app:enable tlfaketp >/dev/null 2>&1 || true
   docker restart "$NAME" >/dev/null
   for _ in $(seq 1 60); do curl -fsS "$BASE/status.php" >/dev/null 2>&1 && break; sleep 2; done
   docker exec -d -u www-data "$NAME" php -S 127.0.0.1:11434 /tmp/tl-ollama-stub.php
-  sleep 1
+  worker_on() { docker exec -d -u www-data "$NAME" php /tmp/tl-worker.php; sleep 3; }
+  worker_off() { docker exec "$NAME" sh -c 'pkill -f tl-worker.php || true' >/dev/null 2>&1; sleep 1; }
   log_lines=$(docker exec "$NAME" sh -c 'wc -l < /var/www/html/data/nextcloud.log 2>/dev/null || echo 0' | tr -d ' \r')
+  # With the worker: scheduled, polled, its output used.
+  worker_on
   code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"hello","source":"en","target":"fr"}' "$MINE")
-  [ "$code" = 200 ] && jq -e '.text == "Bonjour le monde" and .via == "ollama"' "$TMP/mine.json" >/dev/null && ok "Task Processing without a working provider: falls back to my Ollama" || ko "Task Processing without a working provider answered $code $(cat "$TMP/mine.json")"
+  [ "$code" = 200 ] && jq -e '.text == "async fr" and .via == "nextcloud"' "$TMP/mine.json" >/dev/null && ok "Task Processing, scheduled provider run by a worker: TrianguLair polls the task and uses its output" || ko "Task Processing with a worker answered $code $(cat "$TMP/mine.json")"
+  code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"hello","target":"fr"}' "$MINE")
+  [ "$code" = 200 ] && jq -e '.text == "async fr"' "$TMP/mine.json" >/dev/null && ok "Task Processing: an unknown source language goes as detect_language" || ko "Task Processing without a source language answered $code $(cat "$TMP/mine.json")"
+  # Without the worker: Ollama after the wait, then at once.
+  worker_off
+  code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"hello","source":"en","target":"fr"}' "$MINE")
+  [ "$code" = 200 ] && jq -e '.text == "Bonjour le monde" and .via == "ollama"' "$TMP/mine.json" >/dev/null && ok "Task Processing nobody runs: falls back to my Ollama" || ko "Task Processing without a worker answered $code $(cat "$TMP/mine.json")"
   code=$(mine -u "$ADMIN:$apppw" "$MINE")
-  [ "$code" = 200 ] && jq -e '.ready == true and .source == "ollama"' "$TMP/mine.json" >/dev/null && ok "Task Processing without a working provider: the state says Ollama now" || ko "Task Processing state answered $code $(cat "$TMP/mine.json")"
+  [ "$code" = 200 ] && jq -e '.ready == true and .source == "ollama"' "$TMP/mine.json" >/dev/null && ok "Task Processing nobody runs: the state says Ollama now" || ko "Task Processing state answered $code $(cat "$TMP/mine.json")"
   start=$(date +%s)
   code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"again","source":"en","target":"fr"}' "$MINE")
-  [ "$code" = 200 ] && [ $(( $(date +%s) - start )) -lt 10 ] && ok "Task Processing without a working provider: left aside a while (the next one goes to Ollama at once)" || ko "Task Processing second request answered $code in $(( $(date +%s) - start )) s"
+  [ "$code" = 200 ] && [ $(( $(date +%s) - start )) -lt 10 ] && ok "Task Processing nobody runs: left aside a while (the next one goes to Ollama at once)" || ko "Task Processing second request answered $code in $(( $(date +%s) - start )) s"
   check "settings page: Nextcloud's translation failed, the Ollama fields shown (not « nothing to set »)" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' > $TMP/personal.html; ! grep -q 'nothing to set' $TMP/personal.html && grep -q 'id=\"triangulair-tshare-url\"' $TMP/personal.html && grep -q 'failed a moment ago' $TMP/personal.html && grep -q '<details id=\"triangulair-tself\" open' $TMP/personal.html"
+  # A failed task and no Ollama: the route says why (the settings' test tries Nextcloud again).
+  worker_on
+  owner -X PUT -d '{"url":""}' "$API/translate/settings" -o /dev/null
+  code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"fail-me","source":"en","target":"fr","test":true}' "$MINE")
+  [ "$code" = 502 ] && jq -e '.error == "nextcloudFailed" and (.nextcloudError | test("Smoke provider failure"))' "$TMP/mine.json" >/dev/null && ok "Task Processing: a failed task's error message is the route's reason when no Ollama takes over" || ko "Task Processing failed task answered $code $(cat "$TMP/mine.json")"
+  owner -X PUT -d '{"url":"http://127.0.0.1:11434"}' "$API/translate/settings" -o /dev/null
   code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"Hello","source":"en","target":"fr","test":true}' "$MINE")
-  [ "$code" = 200 ] && jq -e '.via == "ollama"' "$TMP/mine.json" >/dev/null && ok "Task Processing without a working provider: the settings' test tries it again, then Ollama" || ko "Task Processing test answered $code $(cat "$TMP/mine.json")"
+  [ "$code" = 200 ] && jq -e '.via == "nextcloud" and .text == "async fr"' "$TMP/mine.json" >/dev/null && ok "Task Processing: the settings' test tries it again (and it works again)" || ko "Task Processing test answered $code $(cat "$TMP/mine.json")"
+  worker_off
   docker exec "$NAME" sh -c "tail -n +$(( ${log_lines:-0} + 1 )) /var/www/html/data/nextcloud.log 2>/dev/null" > "$TMP/tplog" || true
   if jq -e -s 'map(select(.level >= 3 and ((.app // "") == "triangulair" or ((.message // "") | test("TrianguLair|triangulair"))))) | length == 0' "$TMP/tplog" >/dev/null 2>&1; then
-    ok "Task Processing without a working provider: no error from TrianguLair in nextcloud.log"
+    ok "Task Processing: no error from TrianguLair in nextcloud.log"
   else
-    ko "Task Processing fallback logged errors: $(jq -c -s 'map(select(.level >= 3)) | .[0:3]' "$TMP/tplog" 2>/dev/null | head -c 600)"
+    ko "Task Processing logged errors: $(jq -c -s 'map(select(.level >= 3)) | .[0:3]' "$TMP/tplog" 2>/dev/null | head -c 600)"
   fi
   docker exec "$NAME" sh -c 'pkill -f tl-ollama-stub || true' >/dev/null 2>&1
   occ app:disable tlfaketp >/dev/null 2>&1 || true

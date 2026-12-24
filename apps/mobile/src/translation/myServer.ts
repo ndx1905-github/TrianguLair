@@ -173,6 +173,8 @@ export function myServerErrorText(e: unknown): { key: string; params?: Record<st
   switch (d.code) {
     case 'notConfigured':
       return { key: 'translation.myServer.notConfigured' };
+    case 'nextcloudFailed':
+      return { key: 'translation.myServer.nextcloudFailed', params: { error: d.nextcloudError ?? d.message ?? '' } };
     case 'unreachable':
       if (url) return { key: 'translation.myServer.ollamaUnreachable', params: { url } };
       break;

@@ -34,6 +34,8 @@ export interface OwnerServerDetail {
   url?: string;
   model?: string;
   status?: number;
+  /** Why my Nextcloud's own translation failed (a failed task's message, no worker ran it). */
+  nextcloudError?: string;
 }
 
 /** The detail of a refusal's JSON body, or undefined. */
@@ -52,6 +54,7 @@ export async function detailOf(res: Response): Promise<OwnerServerDetail | undef
     ...(str(o['message']) && { message: str(o['message']) }),
     ...(str(o['url']) && { url: str(o['url']) }),
     ...(str(o['model']) && { model: str(o['model']) }),
+    ...(str(o['nextcloudError']) && { nextcloudError: str(o['nextcloudError']) }),
     ...(typeof o['status'] === 'number' && Number.isInteger(o['status']) && { status: o['status'] as number }),
   };
   return Object.keys(d).length ? d : undefined;

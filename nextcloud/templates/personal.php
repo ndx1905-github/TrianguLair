@@ -34,6 +34,7 @@ $problems = [
 	data-err-no-model="<?php p($l->t('The Ollama server at {url} has no model: type one.')); ?>"
 	data-err-ollama="<?php p($l->t('The Ollama server at {url} answered with an error (HTTP {status}).')); ?>"
 	data-err-empty="<?php p($l->t('The Ollama server at {url} gave an empty answer.')); ?>"
+	data-err-nextcloud-failed="<?php p($l->t('This Nextcloud\'s translation failed ({error}) and no Ollama server is set.')); ?>"
 	data-err-http="<?php p($l->t('Your Nextcloud answered with an error (HTTP {status}).')); ?>"
 	data-test-failed="<?php p($l->t('No translation: check that Ollama answers this server at this address and has this model.')); ?>"
 	data-tshare-revoked="<?php p($l->t('No key is active yet.')); ?>"

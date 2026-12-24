@@ -45,8 +45,10 @@ use OCP\IUserSession;
  *   (TranslateService); not the friends' switch; its own daily limit (429 `dailyLimit`), the same
  *   length limit (413), 503 `notConfigured` when there is no source, 403 `disabledByAdmin`. A
  *   failure answers `{error, message, url?, model?, status?}` (`unreachable`, `timeout`,
- *   `modelNotFound`, `noModel`, `ollama` with Ollama's HTTP status, `addressNotAllowed`, `empty`:
- *   `url` is the Ollama address as this server sees it). CORS:
+ *   `modelNotFound`, `noModel`, `ollama` with Ollama's HTTP status, `addressNotAllowed`, `empty`,
+ *   `nextcloudFailed` (this Nextcloud's translation failed and no Ollama is set): `url` is the
+ *   Ollama address as this server sees it, `nextcloudError` why this Nextcloud's translation failed
+ *   (a failed task's error message, a scheduled task no worker ran). CORS:
  *   any origin, no credentials (the app on another address with an app password);
  *   `OPTIONS api/v1/translate/mine` answers the preflight.
  * - owner (logged-in user, CSRF token): `GET|PUT api/v1/translate/settings`,

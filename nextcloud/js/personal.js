@@ -126,11 +126,13 @@
 				ollama: 'errOllama',
 				empty: 'errEmpty',
 				addressNotAllowed: 'invalidTshareUrl',
+				nextcloudFailed: 'errNextcloudFailed',
 			}[j.error] || 'errHttp'
 			return d[key]
 				.replace('{url}', j.url || '')
 				.replace('{model}', j.model || '')
 				.replace('{status}', String(j.status || r.status))
+				.replace('{error}', j.nextcloudError || '')
 		}
 
 		// Test: a real translation through this server (counts as one of mine today): this

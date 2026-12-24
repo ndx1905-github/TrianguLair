@@ -11,10 +11,11 @@ namespace OCA\TrianguLair\Service;
 /**
  * A failure of the translation proxy (TranslateService): an error code for the caller, its HTTP
  * status, and what the caller may show (`detail`: the Ollama address as this server sees it, the
- * model, the HTTP status Ollama answered; never the text).
+ * model, the HTTP status Ollama answered, why this Nextcloud's own translation failed; never the
+ * text).
  */
 class TranslateException extends \RuntimeException {
-	/** @param array{url?: string, model?: string, status?: int} $detail */
+	/** @param array{url?: string, model?: string, status?: int, nextcloudError?: string} $detail */
 	public function __construct(
 		public readonly string $error,
 		public readonly int $status,
