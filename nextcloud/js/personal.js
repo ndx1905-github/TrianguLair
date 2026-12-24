@@ -1,8 +1,8 @@
 /**
  * SPDX-License-Identifier: MPL-2.0
  *
- * Nextcloud › Settings › TrianguLair: saves the folder and the translations (my Ollama server when
- * this Nextcloud has no translation of its own, a test, my friends' use of it; revokes their key),
+ * Nextcloud › Settings › TrianguLair: saves the folder and the translations (my Ollama server, the
+ * only source when this Nextcloud's translation does not work, else its fallback; a test, my friends' use of it; revokes their key),
  * makes the public link. Plain script, no build step; the texts come translated from the
  * template (data-*), the CSRF token from the page (<head data-requesttoken>).
  */
@@ -113,22 +113,44 @@
 			}, 'triangulair-tself-msg')
 		})
 
-		// Test: a real translation through this server (counts as one of mine today).
+		// What a failed translation says: the route's error code, with the Ollama address as this
+		// server sees it, the model, the HTTP status (TranslateController).
+		function translateError(r) {
+			const j = r.json || {}
+			const key = {
+				notConfigured: 'errNotConfigured',
+				unreachable: 'errUnreachable',
+				timeout: 'errTimeout',
+				modelNotFound: 'errModelNotFound',
+				noModel: 'errNoModel',
+				ollama: 'errOllama',
+				empty: 'errEmpty',
+				addressNotAllowed: 'invalidTshareUrl',
+				nextcloudFailed: 'errNextcloudFailed',
+			}[j.error] || 'errHttp'
+			return d[key]
+				.replace('{url}', j.url || '')
+				.replace('{model}', j.model || '')
+				.replace('{status}', String(j.status || r.status))
+				.replace('{error}', j.nextcloudError || '')
+		}
+
+		// Test: a real translation through this server (counts as one of mine today): this
+		// Nextcloud's translation (tried again), else the Ollama server, which may need a minute to load its model.
 		document.getElementById('triangulair-tself-test')?.addEventListener('click', async () => {
 			show('triangulair-tself-msg', '…')
 			try {
-				const r = await call('POST', '/translate/mine', { text: 'Hello', source: 'en', target: 'fr' })
+				const r = await call('POST', '/translate/mine', { text: 'Hello', source: 'en', target: 'fr', test: true })
 				if (r.ok && r.json.text) {
-					show('triangulair-tself-msg', d.testOk.replace('{text}', r.json.text))
+					show('triangulair-tself-msg', (r.json.via === 'nextcloud' ? d.testOkNextcloud : d.testOkOllama).replace('{text}', r.json.text))
 				} else {
-					show('triangulair-tself-msg', d.testFailed, true)
+					show('triangulair-tself-msg', translateError(r), true)
 				}
 			} catch (err) {
 				show('triangulair-tself-msg', d.testFailed, true)
 			}
 		})
 
-		// My friends may use it too: its own switch and quota.
 		document.getElementById('triangulair-tshare-form')?.addEventListener('submit', (e) => {
 			e.preventDefault()
 			void saveTranslate({

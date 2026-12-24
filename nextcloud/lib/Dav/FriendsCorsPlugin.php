@@ -33,7 +33,9 @@ use Sabre\HTTP\ResponseInterface;
  * Content-Length), and while the inbox holds fewer than DROP_MAX_FILES files. Anything else on such
  * a link is refused (403, 413, 507). Read links never accept PUT; other links get nothing. An
  * accepted file notifies the owner (`dropped`), except the owner's app's own upload test
- * (PROBE_PREFIX, deleted by it at once).
+ * (PROBE_PREFIX: sent with an `If-Match` no file has, so Nextcloud answers 412 and writes nothing;
+ * a real upload to a file drop makes Nextcloud 34 log « Cannot set extra headers for non-existing
+ * file » at error level, which a repeated test turned into log spam).
  *
  * The page sends `X-Requested-With` (Nextcloud's public WebDAV refuses PUT without it when the
  * administrator turned off outgoing federated shares) and, on a drop with a password (an
@@ -68,8 +70,11 @@ class FriendsCorsPlugin extends ServerPlugin {
 	/** The owner's app's upload test (src/lists/drops.ts PROBE_PREFIX): no notification. */
 	public const PROBE_PREFIX = 'tlprobe-';
 
-	/** What a page may send with a suggestion upload. */
-	public const DROP_ALLOW_HEADERS = 'Content-Type, X-Requested-With, Authorization';
+	/**
+	 * What a page may send with a suggestion upload. `If-Match`: the owner's app's upload test
+	 * (src/lists/drops.ts probeDrop), which Nextcloud then refuses with 412 before writing anything.
+	 */
+	public const DROP_ALLOW_HEADERS = 'Content-Type, X-Requested-With, Authorization, If-Match';
 
 	private ?Server $server = null;
 

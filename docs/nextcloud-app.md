@@ -183,17 +183,30 @@ user's comments, **through this server**, from one source chosen automatically i
 
 1. **This Nextcloud's own translation**, when an administrator set one up (the Assistant):
    - Nextcloud 30 and later: Task Processing's "Translate" task (`core:text2text:translate`), from any provider (the
-     Assistant with integration_openai pointing to OpenAI, LocalAI or an Ollama server, llm2, translate2…). Run
-     synchronously when the provider allows it, else scheduled and waited for 20 seconds; the task (it holds the
-     text) is deleted once answered;
+     Assistant with integration_openai pointing to OpenAI, LocalAI or an Ollama server, llm2, translate2…), counted
+     only when Nextcloud names the provider that would run it. Input `{input, origin_language, target_language}` with
+     the provider's language codes (`detect_language` when the source is unknown), app `triangulair`, the user,
+     custom id `triangulair-translate`. Run at once (`runTask`) when the provider is synchronous, else scheduled
+     (`scheduleTask`) and polled until a worker or an ExApp answers, 30 seconds at most (90 for the test); a failed
+     task's error message is the reason given when Ollama cannot take over; the task (it holds the text) is deleted
+     once answered;
    - Nextcloud 28 and later: a translation provider (`OCP\Translation\ITranslationManager`: integration_deepl,
-     integration_openai, translate…), also used on 30+ when Task Processing has no translation.
+     integration_openai, translate…) that offers languages, also used on 30+ when Task Processing has no translation.
 2. Else **the user's Ollama server**: Nextcloud › Settings › TrianguLair › Translations, "Ollama server (as seen from
-   this server)" and model, with a Test button (shown only when step 1 is not available).
+   this server)" and model, with a Test button. Without an address there, the one the user's TrianguLair told the
+   server (the Ollama its browser calls, often reachable from the server too over Tailscale); without a model, the
+   first chat model the server lists. `think: false` and any `<think>…</think>` removed (thinking models such as
+   qwen3), `keep_alive` 30 minutes, 55 seconds per translation, 120 seconds for the test (a model's first load).
 
-If the chosen source fails on a request, the next one is tried. The settings page says which source is used
-("TrianguLair uses the translations of this Nextcloud (Assistant: …): nothing to set", or the Ollama fields), and one
-switch, "My friends can also use it to translate my comments", with the friends' daily limit, applies to either.
+If this Nextcloud's translation fails on a request (no provider picks the task up, « Failed to get a provider… », an
+exception, a failed task), the Ollama server takes the request silently (an info line, not an error; which source
+answered and why one was skipped are logged at info level too, never the text) and Nextcloud's
+translation is left aside for 10 minutes; the Test button always tries it again and says which source answered. A
+failure answers `{error, message, url?, model?, status?}`: no source configured, Ollama unreachable (with its address
+as the server sees it), model not found, timeout, Ollama's HTTP status; the app and the settings page show that
+reason. The settings page says which source is used: this Nextcloud's translation first, with the Ollama fields
+folded under « Or an Ollama server » as its fallback, or the Ollama fields shown open when it is not available (or
+failed a moment ago). One switch, "My friends can also use it to translate my comments", with the friends' daily limit, applies to either.
 
 In TrianguLair › Settings › Translation the user sees « Traduction par votre Nextcloud : prête (Assistant : … /
 Ollama, modèle …) » or « Pas de traduction sur votre Nextcloud : demandez à l'administrateur… », with a test. The
@@ -564,7 +577,8 @@ Settings › Devices as "<browser> (Nextcloud)" or "Public computer (<date>)"; r
   its routes (CSP, service worker scope, caching, config, public link read anonymously, CORS for friends: preflight
   and reads of the TrianguLair link from `https://friend.example.org`, none on another link or for writes; a
   personal link's file drop: preflight and `PUT` of a suggestion allowed, a too big or misnamed upload refused, no
-  CORS for a `PUT` on another upload link or on the read link, the owner's upload test notifying nobody, outgoing
+  CORS for a `PUT` on another upload link or on the read link, the owner's upload test (`If-Match`: 412, nothing
+  written, nobody notified, also on a drop with a password), outgoing
   federation off (a `PUT` without `X-Requested-With` refused, the page's accepted), a drop with a password (preflight
   allowing `Authorization`, Basic auth accepted, refused without it); with `TL_E2E_APP=apps/mobile` (CI), the flow of
   a suggestion without an account end to end with the app's code (`src/lists/guestDrop.nextcloud.test.ts`: the
@@ -577,10 +591,15 @@ Settings › Devices as "<browser> (Nextcloud)" or "Public computer (<date>)"; r
   proxy for friends with a stub Ollama: no or wrong key 401, addresses refused, the key stored hashed, CORS preflight,
   translation, length and daily limits, rotation, sharing off, revocation, no text left on the server; the user's route:
   401 anonymously, an app password without cookies or the session with its CSRF token (412 without it), the friends'
-  switch not needed, its own daily limit and count, length limit, 503 without a model, Tailscale addresses
+  switch not needed, its own daily limit and count, length limit, the server's first model without one, the reason
+  of a failure (model not found, Ollama unreachable with its address, no source at all), Tailscale addresses
   (`100.64.0.0/10`, `fd7a:…`) accepted, just outside `100.64.0.0/10` and link-local refused; this Nextcloud's own
-  translation first (a test app's translation provider) for the user and friends, the settings page saying there is
-  nothing to set, the Ollama again once it is gone; keys kept in
+  translation first (a test app's translation provider) for the user and friends, the settings page offering the
+  Ollama as its fallback, the Ollama again once it is gone; on 30+, a scheduled Task Processing translate provider:
+  run by a worker (a loop in the container that answers the next scheduled task), the task polled and its output used
+  (also with `detect_language`); without the worker, Ollama after 30 s, then at once, the settings page showing the
+  Ollama fields; a failed task's message as the reason when no Ollama is set; the test trying it again; no error from
+  TrianguLair in `nextcloud.log`; no error line about an upload test in `nextcloud.log`; keys kept in
   Nextcloud: an administrator's default, the copy stored and read back by its owner only, its key stored encrypted,
   nothing in the user's files, malformed input refused, refused anonymously, with a guest's token or without the CSRF
   token, a user off by default and refused before opting in, off deleting the copy, a deleted account leaving none;

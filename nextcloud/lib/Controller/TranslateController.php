@@ -39,10 +39,16 @@ use OCP\IUserSession;
  * - "my server" (the logged-in user's own app, for every comment they read): `GET
  *   api/v1/translate/mine` (`{allowed, ready, source, provider, model, daily, maxChars,
  *   usedToday}`; `source` `nextcloud` or `ollama`) and `POST api/v1/translate/mine` (`{text,
- *   target, source?}` → `{text}`), with an app password (Basic, no cookie) or the browser's session
+ *   target, source?, test?}` → `{text, via}`, `via` `nextcloud` or `ollama`; `test`: the settings'
+ *   « Test », which tries this Nextcloud's translation again and waits longer for Ollama), with an app password (Basic, no cookie) or the browser's session
  *   and its CSRF token (`requesttoken`). This Nextcloud's own translation, else the user's Ollama
  *   (TranslateService); not the friends' switch; its own daily limit (429 `dailyLimit`), the same
- *   length limit (413), 503 `notConfigured` when there is no source, 403 `disabledByAdmin`. CORS:
+ *   length limit (413), 503 `notConfigured` when there is no source, 403 `disabledByAdmin`. A
+ *   failure answers `{error, message, url?, model?, status?}` (`unreachable`, `timeout`,
+ *   `modelNotFound`, `noModel`, `ollama` with Ollama's HTTP status, `addressNotAllowed`, `empty`,
+ *   `nextcloudFailed` (this Nextcloud's translation failed and no Ollama is set): `url` is the
+ *   Ollama address as this server sees it, `nextcloudError` why this Nextcloud's translation failed
+ *   (a failed task's error message, a scheduled task no worker ran). CORS:
  *   any origin, no credentials (the app on another address with an app password);
  *   `OPTIONS api/v1/translate/mine` answers the preflight.
  * - owner (logged-in user, CSRF token): `GET|PUT api/v1/translate/settings`,
@@ -76,8 +82,13 @@ class TranslateController extends Controller {
 		return $r;
 	}
 
-	private static function fail(string $error, int $status): Response {
-		return self::cors(new DataResponse(['error' => $error], $status));
+	private static function fail(string $error, int $status, string $message = ''): Response {
+		return self::cors(new DataResponse(['error' => $error] + ($message !== '' ? ['message' => $message] : []), $status));
+	}
+
+	/** A translation's failure: `{error, message, url?, model?, status?}` (what the app shows). */
+	private static function failed(TranslateException $e): Response {
+		return self::cors(new DataResponse($e->toArray(), $e->status));
 	}
 
 	private function bearer(): string {
@@ -116,7 +127,7 @@ class TranslateController extends Controller {
 		try {
 			return self::cors(new DataResponse(['text' => $this->translate->translate($owner, $text, $source, $target)]));
 		} catch (TranslateException $e) {
-			return self::fail($e->error, $e->status);
+			return self::failed($e);
 		}
 	}
 
@@ -162,7 +173,7 @@ class TranslateController extends Controller {
 	#[NoCSRFRequired]
 	#[UserRateLimit(limit: 120, period: 60)]
 	#[FrontpageRoute(verb: 'POST', url: '/api/v1/translate/mine')]
-	public function mine(string $text = '', string $target = '', string $source = ''): Response {
+	public function mine(string $text = '', string $target = '', string $source = '', bool $test = false): Response {
 		$uid = $this->uid();
 		if ($uid === null) {
 			return self::fail('notLoggedIn', Http::STATUS_UNAUTHORIZED);
@@ -174,8 +185,9 @@ class TranslateController extends Controller {
 		if (!$s['allowed']) {
 			return self::fail('disabledByAdmin', Http::STATUS_FORBIDDEN);
 		}
-		if (!$s['ready']) {
-			return self::fail('notConfigured', Http::STATUS_SERVICE_UNAVAILABLE);
+		// The test tries this Nextcloud's translation again even when it failed a moment ago.
+		if (!$s['ready'] && !$test) {
+			return self::fail('notConfigured', Http::STATUS_SERVICE_UNAVAILABLE, 'No translation source: this Nextcloud has no working translation provider and no Ollama server is set (Nextcloud › Settings › TrianguLair).');
 		}
 		if (trim($text) === '' || !TranslateService::validLang($target) || ($source !== '' && !TranslateService::validLang($source))) {
 			return self::fail('badRequest', Http::STATUS_BAD_REQUEST);
@@ -187,9 +199,10 @@ class TranslateController extends Controller {
 			return self::fail('dailyLimit', Http::STATUS_TOO_MANY_REQUESTS);
 		}
 		try {
-			return self::cors(new DataResponse(['text' => $this->translate->translate($uid, $text, $source, $target)]));
+			$r = $this->translate->translateVia($uid, $text, $source, $target, $test);
+			return self::cors(new DataResponse($r));
 		} catch (TranslateException $e) {
-			return self::fail($e->error, $e->status);
+			return self::failed($e);
 		}
 	}
 

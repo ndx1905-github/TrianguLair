@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { dropPutHeaders, putToDrop } from '../contacts/dropUpload';
 import type { StorageConfig } from '../storage/config';
-import { checkDropHealth, dropPassword, dropToken, makeDropResult, PROBE_PREFIX } from './drops';
+import { checkDropHealth, dropPassword, dropToken, makeDropResult, PROBE_IF_MATCH, PROBE_PREFIX } from './drops';
 
 type Call = { url: string; init: RequestInit };
 function mock(answer: (c: Call) => Response | Promise<Response>) {
@@ -135,17 +135,28 @@ describe('a published drop is checked and kept alive', () => {
     expect(put.init.body).toBe('expireDate=2026-12-29');
   });
 
-  it('the upload test: a probe file PUT as the page does, then deleted with my access; a refusal is reported with its status', async () => {
-    const ok = mock((c) => (c.init.method === 'PUT' ? new Response(null, { status: 201 }) : c.init.method === 'DELETE' ? new Response(null, { status: 204 }) : list([{ id: 11, token: 'Tok1', permissions: 4, expiration: null }])));
+  it('the upload test: a probe PUT as the page does, with an If-Match that makes Nextcloud stop before writing (412: ok, nothing to delete); a refusal is reported with its status', async () => {
+    const ok = mock((c) => (c.init.method === 'PUT' ? new Response(null, { status: 412 }) : list([{ id: 11, token: 'Tok1', permissions: 4, expiration: null }])));
     expect(await checkDropHealth(nc, 'abcdefghijkl', drop, { fetch: ok.f, now, probe: true })).toEqual({ state: 'ok' });
     const put = ok.calls.find((c) => c.init.method === 'PUT')!;
     expect(put.url).toMatch(new RegExp(`^https://cloud\\.example/public\\.php/dav/files/Tok1/${PROBE_PREFIX}[0-9a-f]{18}\\.tls$`));
     expect(put.init.credentials).toBe('omit');
     expect((put.init.headers as Record<string, string>)['X-Requested-With']).toBe('XMLHttpRequest');
-    const del = ok.calls.find((c) => c.init.method === 'DELETE')!;
-    expect(del.url).toBe(`https://cloud.example/remote.php/dav/files/anna/TrianguLair/inbox/abcdefghijkl/${put.url.split('/').pop()}`);
-    const refused = mock((c) => (c.init.method === 'PUT' ? new Response(null, { status: 401 }) : c.init.method === 'DELETE' ? new Response(null, { status: 404 }) : list([{ id: 11, token: 'Tok1', permissions: 4 }])));
+    expect((put.init.headers as Record<string, string>)['If-Match']).toBe(PROBE_IF_MATCH);
+    expect(ok.calls.some((c) => c.init.method === 'DELETE')).toBe(false);
+    // A server that wrote it anyway: passed, and the file is deleted with my access.
+    const wrote = mock((c) => (c.init.method === 'PUT' ? new Response(null, { status: 201 }) : c.init.method === 'DELETE' ? new Response(null, { status: 204 }) : list([{ id: 11, token: 'Tok1', permissions: 4, expiration: null }])));
+    expect(await checkDropHealth(nc, 'abcdefghijkl', drop, { fetch: wrote.f, now, probe: true })).toEqual({ state: 'ok' });
+    const wput = wrote.calls.find((c) => c.init.method === 'PUT')!;
+    expect(wrote.calls.find((c) => c.init.method === 'DELETE')!.url).toBe(`https://cloud.example/remote.php/dav/files/anna/TrianguLair/inbox/abcdefghijkl/${wput.url.split('/').pop()}`);
+    const refused = mock((c) => (c.init.method === 'PUT' ? new Response(null, { status: 401 }) : list([{ id: 11, token: 'Tok1', permissions: 4 }])));
     expect(await checkDropHealth(nc, 'abcdefghijkl', drop, { fetch: refused.f, now, probe: true })).toEqual({ state: 'refused', problem: { code: 'refused', status: 401 } });
+    // No answer to the probe (e.g. an older server app whose preflight does not allow If-Match): unknown, not refused.
+    const blocked = mock((c) => {
+      if (c.init.method === 'PUT') throw new TypeError('Failed to fetch');
+      return list([{ id: 11, token: 'Tok1', permissions: 4 }]);
+    });
+    expect(await checkDropHealth(nc, 'abcdefghijkl', drop, { fetch: blocked.f, now, probe: true })).toEqual({ state: 'unknown', problem: { code: 'unreachable' } });
   });
 
   it('no answer: unknown (nothing changes)', async () => {

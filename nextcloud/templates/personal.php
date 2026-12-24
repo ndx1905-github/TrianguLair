@@ -25,6 +25,17 @@ $problems = [
 	data-invalid-tshare-url="<?php p($l->t('This address is not allowed: use an address this server reaches on its own network, such as http://127.0.0.1:11434.')); ?>"
 	data-invalid-model="<?php p($l->t('Type a model name such as qwen2.5:7b.')); ?>"
 	data-test-ok="<?php p($l->t('It works: “Hello” is “{text}”.')); ?>"
+	data-test-ok-nextcloud="<?php p($l->t('It works, with this Nextcloud\'s translation: “Hello” is “{text}”.')); ?>"
+	data-test-ok-ollama="<?php p($l->t('It works, with your Ollama server: “Hello” is “{text}”.')); ?>"
+	data-err-not-configured="<?php p($l->t('No translation source: this Nextcloud\'s translation does not work and no Ollama server is set.')); ?>"
+	data-err-unreachable="<?php p($l->t('This server cannot reach the Ollama server at {url}.')); ?>"
+	data-err-timeout="<?php p($l->t('The Ollama server at {url} did not answer in time (a model\'s first load can take a while): try again.')); ?>"
+	data-err-model-not-found="<?php p($l->t('The Ollama server at {url} has no model “{model}”.')); ?>"
+	data-err-no-model="<?php p($l->t('The Ollama server at {url} has no model: type one.')); ?>"
+	data-err-ollama="<?php p($l->t('The Ollama server at {url} answered with an error (HTTP {status}).')); ?>"
+	data-err-empty="<?php p($l->t('The Ollama server at {url} gave an empty answer.')); ?>"
+	data-err-nextcloud-failed="<?php p($l->t('This Nextcloud\'s translation failed ({error}) and no Ollama server is set.')); ?>"
+	data-err-http="<?php p($l->t('Your Nextcloud answered with an error (HTTP {status}).')); ?>"
 	data-test-failed="<?php p($l->t('No translation: check that Ollama answers this server at this address and has this model.')); ?>"
 	data-tshare-revoked="<?php p($l->t('No key is active yet.')); ?>"
 	data-link-ok="<?php p($l->t('The public link is ready.')); ?>"
@@ -81,14 +92,20 @@ $problems = [
 		<?php if (!$ts['allowed']): ?>
 			<p class="settings-hint"><?php p($l->t('Your administrator has disabled this feature.')); ?></p>
 		<?php else: ?>
-		<?php if ($ts['source'] === 'nextcloud'): ?>
-			<p id="triangulair-tsource"><?php p($ts['provider'] !== '' ? $l->t('TrianguLair uses the translations of this Nextcloud (Assistant: %s): nothing to set.', [$ts['provider']]) : $l->t('TrianguLair uses the translations of this Nextcloud: nothing to set.')); ?></p>
+		<?php $nc = $ts['nextcloud']; ?>
+		<?php if ($nc !== null): ?>
+			<p id="triangulair-tsource"><?php p($nc !== '' ? $l->t('This Nextcloud has its own translation (Assistant: %s): TrianguLair uses it first, and your Ollama server below if it fails. « Test » checks with a real translation.', [$nc]) : $l->t('This Nextcloud has its own translation: TrianguLair uses it first, and your Ollama server below if it fails. « Test » checks with a real translation.')); ?></p>
+		<?php elseif ($ts['nextcloudBroken']): ?>
+			<p id="triangulair-tsource" class="settings-hint"><?php p($l->t('This Nextcloud\'s translation (Assistant) failed a moment ago: TrianguLair uses your Ollama server below instead.')); ?></p>
 		<?php else: ?>
-		<p class="settings-hint"><?php p($l->t('This Nextcloud has no translation set up by its administrator (Assistant). You can use your own Ollama server instead: this server calls it for you and your devices, so it may stay on a private network (this server, your home network, Tailscale or Headscale). The texts are not stored.')); ?></p>
+			<p class="settings-hint"><?php p($l->t('This Nextcloud has no translation set up by its administrator (Assistant). You can use your own Ollama server instead: this server calls it for you and your devices, so it may stay on a private network (this server, your home network, Tailscale or Headscale). The texts are not stored.')); ?></p>
+		<?php endif; ?>
+		<details id="triangulair-tself" <?php if ($nc === null) { print_unescaped('open'); } ?>>
+		<summary><?php p($nc !== null ? $l->t('Or an Ollama server') : $l->t('My Ollama server')); ?></summary>
 		<form id="triangulair-tself-form">
 			<p class="triangulair-row">
 				<label for="triangulair-tshare-url"><?php p($l->t('Ollama server (as seen from this server)')); ?></label>
-				<input type="url" id="triangulair-tshare-url" name="url" value="<?php p($ts['url']); ?>" placeholder="http://127.0.0.1:11434" autocomplete="off" spellcheck="false">
+				<input type="url" id="triangulair-tshare-url" name="url" value="<?php p($ts['url']); ?>" placeholder="<?php p($ts['appUrl'] !== '' ? $ts['appUrl'] : 'http://127.0.0.1:11434'); ?>" autocomplete="off" spellcheck="false">
 			</p>
 			<p class="triangulair-row">
 				<label for="triangulair-tshare-model"><?php p($l->t('Model')); ?></label>
@@ -98,8 +115,11 @@ $problems = [
 			<button type="button" class="button" id="triangulair-tself-test"><?php p($l->t('Test')); ?></button>
 			<span class="triangulair-msg" id="triangulair-tself-msg" role="status"></span>
 		</form>
-		<p class="settings-hint"><?php p($l->t('An IPv6 address goes between brackets, for example http://[fd7a:115c:a1e0::1]:11434.')); ?></p>
+		<?php if ($ts['appUrl'] !== ''): ?>
+			<p class="settings-hint"><?php p($l->t('Without an address here, TrianguLair tries the one your app uses: %s', [$ts['appUrl']])); ?></p>
 		<?php endif; ?>
+		<p class="settings-hint"><?php p($l->t('An IPv6 address goes between brackets, for example http://[fd7a:115c:a1e0::1]:11434.')); ?></p>
+		</details>
 		<form id="triangulair-tshare-form">
 			<p>
 				<input type="checkbox" class="checkbox" id="triangulair-tshare-enabled" name="enabled" <?php if ($ts['enabled']) { print_unescaped('checked'); } ?>>

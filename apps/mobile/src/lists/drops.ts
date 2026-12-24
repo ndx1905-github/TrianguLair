@@ -20,7 +20,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { hex, signingKey, type FetchLike } from '@triangulair/storage';
 import { inboxPrefix, signS3Drop, type DropRecord } from '@triangulair/sync';
 
-import { b64, putToDrop } from '../contacts/dropUpload';
+import { b64, dropPutHeaders } from '../contacts/dropUpload';
 import { refreshSessionToken, sessionFetch, sessionToken } from '../nextcloud/session';
 import type { StorageConfig } from '../storage/config';
 import { nextcloudShape, notNextcloudReason, type NotNextcloud } from '../storage/nextcloudDetect';
@@ -291,8 +291,8 @@ const S3_RENEW_DAYS = 30;
  *   owner who deleted it in Files, or an expired one, is "gone"), is still upload-only, and its
  *   expiry (an enforced one) is pushed back before it comes; then an upload test (`probe`): a
  *   small file put through the drop as the page does (no credentials but the drop's password),
- *   deleted at once with my own access. The Nextcloud app does not notify me of it
- *   (FriendsCorsPlugin, the `tlprobe-` name).
+ *   with an `If-Match` that makes Nextcloud stop just before writing it (412: see probeDrop). The
+ *   Nextcloud app does not notify me of it (FriendsCorsPlugin, the `tlprobe-` name).
  * - S3: its policy is re-signed when it ends within S3_RENEW_DAYS ("gone": make a new one).
  */
 export async function checkDropHealth(c: StorageConfig | null, linkId: string, drop: DropRecord, opts: { fetch?: FetchLike; now?: Date; probe?: boolean } = {}): Promise<DropHealth> {
@@ -337,7 +337,7 @@ export async function checkDropHealth(c: StorageConfig | null, linkId: string, d
     }
     if (opts.probe) {
       const p = await probeDrop(t, linkId, drop, opts.fetch);
-      if (!p.ok) return { state: 'refused', problem: p.problem };
+      if (!p.ok) return { state: p.unknown ? 'unknown' : 'refused', problem: p.problem };
     }
     return { state: 'ok', ...(expires && { expires }) };
   } catch (e) {
@@ -348,15 +348,45 @@ export async function checkDropHealth(c: StorageConfig | null, linkId: string, d
 /** The name of an upload test's file (a suggestion's file name: the drop takes it; the Nextcloud app does not notify it). */
 export const PROBE_PREFIX = 'tlprobe-';
 
-async function probeDrop(t: NcTarget, linkId: string, drop: Extract<DropRecord, { kind: 'webdav' }>, base?: FetchLike): Promise<{ ok: true } | { ok: false; problem: DropProblem }> {
+/**
+ * The upload test, without leaving a file: the probe's PUT carries `If-Match` with an entity tag no
+ * file has, so Nextcloud goes through everything a suggestion goes through (the drop's password,
+ * public WebDAV's own checks, the TrianguLair app's drop checks) and then answers 412 Precondition
+ * Failed instead of writing (an empty body: nothing is left unread on a kept-alive connection). A
+ * real upload to a file drop makes some Nextcloud versions log an error (« Cannot set extra headers
+ * for non-existing file »: the uploader may not read what it just wrote), which a test repeated on
+ * every opening turned into log spam. A server that wrote the file
+ * anyway (2xx) passed too: the file is then deleted with my own access. A server whose TrianguLair
+ * app predates this test refuses `If-Match` in a browser's preflight: the probe is then not run
+ * (`unknown`, the share's own checks stand).
+ */
+export const PROBE_IF_MATCH = '"tlprobe-none"';
+
+async function probeDrop(t: NcTarget, linkId: string, drop: Extract<DropRecord, { kind: 'webdav' }>, base?: FetchLike): Promise<{ ok: true } | { ok: false; unknown?: true; problem: DropProblem }> {
   const rnd = new Uint8Array(9);
   globalThis.crypto.getRandomValues(rnd);
   const name = `${PROBE_PREFIX}${Array.from(rnd, (b) => b.toString(16).padStart(2, '0')).join('')}.tls`;
-  const r = await putToDrop(drop, name, new Uint8Array(64), { fetch: base });
-  // Deleted with my own access whatever the answer (a refused upload leaves nothing).
-  await t.fetch(t.folderUrl + inboxPrefix(linkId) + name, { method: 'DELETE', headers: t.headers }).catch(() => undefined);
-  if (r.ok) return { ok: true };
-  return { ok: false, problem: r.status !== undefined ? { code: 'refused', status: r.status } : { code: 'unreachable' } };
+  const f: FetchLike = base ?? ((i, init) => globalThis.fetch(i, init));
+  let status: number;
+  try {
+    const res = await f(drop.url + name, {
+      method: 'PUT',
+      // No body: nothing left unread on the connection when Nextcloud answers 412 before reading it.
+      body: new Blob([], { type: 'application/octet-stream' }),
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      headers: { ...dropPutHeaders(drop), 'If-Match': PROBE_IF_MATCH },
+    });
+    status = res.status;
+  } catch {
+    return { ok: false, unknown: true, problem: { code: 'unreachable' } };
+  }
+  if (status === 412) return { ok: true };
+  if (status >= 200 && status < 300) {
+    await t.fetch(t.folderUrl + inboxPrefix(linkId) + name, { method: 'DELETE', headers: t.headers }).catch(() => undefined);
+    return { ok: true };
+  }
+  return { ok: false, problem: { code: 'refused', status } };
 }
 
 /** Removes a revoked link's drop (the Nextcloud share); an S3 policy cannot be withdrawn, its inbox is emptied instead. */
