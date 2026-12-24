@@ -694,72 +694,6 @@ found=$(docker exec "$NAME" sh -c "grep -rlaF '$secret' /var/www/html/data /var/
 [ -z "$found" ] && ok "translate: no text kept on the server (data, database, logs)" || ko "translate: text found in $found"
 docker exec "$NAME" sh -c 'pkill -f tl-ollama-stub || true' >/dev/null 2>&1
 
-# This Nextcloud's own translation first (lib/Service/TranslateService.php): a test app registers a
-# translation provider (OCP\Translation\ITranslationProvider, Nextcloud 26 and later; on 30 and
-# later Nextcloud may also offer it through Task Processing). TrianguLair then uses it, for the user
-# and their friends, before the user's Ollama, and the settings page says there is nothing to set.
-docker exec -i "$NAME" sh -c 'mkdir -p /var/www/html/custom_apps/tlfaketranslate/appinfo /var/www/html/custom_apps/tlfaketranslate/lib/AppInfo && cat > /var/www/html/custom_apps/tlfaketranslate/appinfo/info.xml' <<'XML'
-<?xml version="1.0"?>
-<info>
-  <id>tlfaketranslate</id>
-  <name>Smoke translator</name>
-  <summary>Test translation provider</summary>
-  <description>Test translation provider for the TrianguLair smoke test.</description>
-  <version>1.0.0</version>
-  <licence>agpl</licence>
-  <author>Test</author>
-  <namespace>TlFakeTranslate</namespace>
-  <category>tools</category>
-  <dependencies><nextcloud min-version="28" max-version="99"/></dependencies>
-</info>
-XML
-docker exec -i "$NAME" sh -c 'cat > /var/www/html/custom_apps/tlfaketranslate/lib/AppInfo/Application.php' <<'PHP'
-<?php
-declare(strict_types=1);
-namespace OCA\TlFakeTranslate\AppInfo;
-use OCP\AppFramework\App;
-use OCP\AppFramework\Bootstrap\IBootContext;
-use OCP\AppFramework\Bootstrap\IBootstrap;
-use OCP\AppFramework\Bootstrap\IRegistrationContext;
-class Application extends App implements IBootstrap {
-	public function __construct() { parent::__construct('tlfaketranslate'); }
-	public function register(IRegistrationContext $context): void { $context->registerTranslationProvider(\OCA\TlFakeTranslate\Provider::class); }
-	public function boot(IBootContext $context): void {}
-}
-PHP
-docker exec -i "$NAME" sh -c 'cat > /var/www/html/custom_apps/tlfaketranslate/lib/Provider.php' <<'PHP'
-<?php
-declare(strict_types=1);
-namespace OCA\TlFakeTranslate;
-use OCP\Translation\ITranslationProvider;
-use OCP\Translation\LanguageTuple;
-class Provider implements ITranslationProvider {
-	public function getName(): string { return 'Smoke translator'; }
-	public function getAvailableLanguages(): array { return [new LanguageTuple('en', 'English', 'fr', 'French'), new LanguageTuple('fr', 'French', 'en', 'English')]; }
-	public function translate(?string $fromLanguage, string $toLanguage, string $text): string { return 'smoke ' . $toLanguage; }
-}
-PHP
-docker exec "$NAME" chown -R www-data:www-data /var/www/html/custom_apps/tlfaketranslate
-occ app:enable tlfaketranslate >/dev/null 2>&1 || true
-docker restart "$NAME" >/dev/null
-for _ in $(seq 1 60); do curl -fsS "$BASE/status.php" >/dev/null 2>&1 && break; sleep 2; done
-code=$(mine -u "$ADMIN:$apppw" "$MINE")
-[ "$code" = 200 ] && jq -e '.ready == true and .source == "nextcloud" and (.provider == "" or (.provider | test("Smoke translator"))) and .model == ""' "$TMP/mine.json" >/dev/null && ok "Nextcloud's own translation: the source, before my Ollama" || ko "Nextcloud translation state answered $code $(cat "$TMP/mine.json")"
-code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"hello","source":"en","target":"fr"}' "$MINE")
-[ "$code" = 200 ] && jq -e '.text == "smoke fr"' "$TMP/mine.json" >/dev/null && ok "Nextcloud's own translation: my app's translation through it" || ko "Nextcloud translation answered $code $(cat "$TMP/mine.json")"
-owner -X PUT -d '{"enabled":true}' "$API/translate/settings" -o /dev/null
-owner -X POST "$API/translate/token" -o "$TMP/tok3.json"
-code=$(tpost -H "X-TrianguLair-Token: $(jq -r '.token // empty' "$TMP/tok3.json")" -d '{"text":"hello","source":"en","target":"fr"}')
-[ "$code" = 200 ] && jq -e '.text == "smoke fr"' "$TMP/tr.json" >/dev/null && ok "Nextcloud's own translation: friends' translations too" || ko "Nextcloud translation for friends answered $code $(cat "$TMP/tr.json")"
-check "settings page: Nextcloud's translation, nothing to set (no Ollama field)" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' > $TMP/personal.html; grep -q 'nothing to set' $TMP/personal.html && ! grep -q 'id=\"triangulair-tshare-url\"' $TMP/personal.html"
-owner -X DELETE "$API/translate/token" -o /dev/null
-occ app:disable tlfaketranslate >/dev/null 2>&1 || true
-docker restart "$NAME" >/dev/null
-for _ in $(seq 1 60); do curl -fsS "$BASE/status.php" >/dev/null 2>&1 && break; sleep 2; done
-code=$(mine -u "$ADMIN:$apppw" "$MINE")
-[ "$code" = 200 ] && jq -e '.source == "ollama" and .model == "stub:1"' "$TMP/mine.json" >/dev/null && ok "no Nextcloud translation any more: my Ollama again" || ko "after disabling the provider answered $code $(cat "$TMP/mine.json")"
-docker exec "$NAME" rm -rf /var/www/html/custom_apps/tlfaketranslate
-
 # "Keys kept in Nextcloud" (lib/Controller/KeysController.php): the logged-in user's own wrapped
 # key copy. Administrators: on by default; other users: off until they opt in; never public, never
 # a hosted guest, never another user; the key K stored encrypted with the server's secret; off
@@ -854,6 +788,73 @@ if [ -n "${TL_E2E_APP:-}" ]; then
     [ "${n:-0}" -ge 1 ] && ok "end to end: the visitor's suggestion left a notification for the creator (oc_notifications)" || ko "end to end: no oc_notifications row for the creator ($n)"
   fi
 fi
+
+# This Nextcloud's own translation first (lib/Service/TranslateService.php), last because it
+# restarts the server (its app cache): a test app registers a
+# translation provider (OCP\Translation\ITranslationProvider, Nextcloud 26 and later; on 30 and
+# later Nextcloud may also offer it through Task Processing). TrianguLair then uses it, for the user
+# and their friends, before the user's Ollama, and the settings page says there is nothing to set.
+docker exec -i "$NAME" sh -c 'mkdir -p /var/www/html/custom_apps/tlfaketranslate/appinfo /var/www/html/custom_apps/tlfaketranslate/lib/AppInfo && cat > /var/www/html/custom_apps/tlfaketranslate/appinfo/info.xml' <<'XML'
+<?xml version="1.0"?>
+<info>
+  <id>tlfaketranslate</id>
+  <name>Smoke translator</name>
+  <summary>Test translation provider</summary>
+  <description>Test translation provider for the TrianguLair smoke test.</description>
+  <version>1.0.0</version>
+  <licence>agpl</licence>
+  <author>Test</author>
+  <namespace>TlFakeTranslate</namespace>
+  <category>tools</category>
+  <dependencies><nextcloud min-version="28" max-version="99"/></dependencies>
+</info>
+XML
+docker exec -i "$NAME" sh -c 'cat > /var/www/html/custom_apps/tlfaketranslate/lib/AppInfo/Application.php' <<'PHP'
+<?php
+declare(strict_types=1);
+namespace OCA\TlFakeTranslate\AppInfo;
+use OCP\AppFramework\App;
+use OCP\AppFramework\Bootstrap\IBootContext;
+use OCP\AppFramework\Bootstrap\IBootstrap;
+use OCP\AppFramework\Bootstrap\IRegistrationContext;
+class Application extends App implements IBootstrap {
+	public function __construct() { parent::__construct('tlfaketranslate'); }
+	public function register(IRegistrationContext $context): void { $context->registerTranslationProvider(\OCA\TlFakeTranslate\Provider::class); }
+	public function boot(IBootContext $context): void {}
+}
+PHP
+docker exec -i "$NAME" sh -c 'cat > /var/www/html/custom_apps/tlfaketranslate/lib/Provider.php' <<'PHP'
+<?php
+declare(strict_types=1);
+namespace OCA\TlFakeTranslate;
+use OCP\Translation\ITranslationProvider;
+use OCP\Translation\LanguageTuple;
+class Provider implements ITranslationProvider {
+	public function getName(): string { return 'Smoke translator'; }
+	public function getAvailableLanguages(): array { return [new LanguageTuple('en', 'English', 'fr', 'French'), new LanguageTuple('fr', 'French', 'en', 'English')]; }
+	public function translate(?string $fromLanguage, string $toLanguage, string $text): string { return 'smoke ' . $toLanguage; }
+}
+PHP
+docker exec "$NAME" chown -R www-data:www-data /var/www/html/custom_apps/tlfaketranslate
+occ app:enable tlfaketranslate >/dev/null 2>&1 || true
+docker restart "$NAME" >/dev/null
+for _ in $(seq 1 60); do curl -fsS "$BASE/status.php" >/dev/null 2>&1 && break; sleep 2; done
+code=$(mine -u "$ADMIN:$apppw" "$MINE")
+[ "$code" = 200 ] && jq -e '.ready == true and .source == "nextcloud" and (.provider == "" or (.provider | test("Smoke translator"))) and .model == ""' "$TMP/mine.json" >/dev/null && ok "Nextcloud's own translation: the source, before my Ollama" || ko "Nextcloud translation state answered $code $(cat "$TMP/mine.json")"
+code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"hello","source":"en","target":"fr"}' "$MINE")
+[ "$code" = 200 ] && jq -e '.text == "smoke fr"' "$TMP/mine.json" >/dev/null && ok "Nextcloud's own translation: my app's translation through it" || ko "Nextcloud translation answered $code $(cat "$TMP/mine.json")"
+owner -X PUT -d '{"enabled":true}' "$API/translate/settings" -o /dev/null
+owner -X POST "$API/translate/token" -o "$TMP/tok3.json"
+code=$(tpost -H "X-TrianguLair-Token: $(jq -r '.token // empty' "$TMP/tok3.json")" -d '{"text":"hello","source":"en","target":"fr"}')
+[ "$code" = 200 ] && jq -e '.text == "smoke fr"' "$TMP/tr.json" >/dev/null && ok "Nextcloud's own translation: friends' translations too" || ko "Nextcloud translation for friends answered $code $(cat "$TMP/tr.json")"
+check "settings page: Nextcloud's translation, nothing to set (no Ollama field)" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' > $TMP/personal.html; grep -q 'nothing to set' $TMP/personal.html && ! grep -q 'id=\"triangulair-tshare-url\"' $TMP/personal.html"
+owner -X DELETE "$API/translate/token" -o /dev/null
+occ app:disable tlfaketranslate >/dev/null 2>&1 || true
+docker restart "$NAME" >/dev/null
+for _ in $(seq 1 60); do curl -fsS "$BASE/status.php" >/dev/null 2>&1 && break; sleep 2; done
+code=$(mine -u "$ADMIN:$apppw" "$MINE")
+[ "$code" = 200 ] && jq -e '.source == "ollama" and .model == "stub:1"' "$TMP/mine.json" >/dev/null && ok "no Nextcloud translation any more: my Ollama again" || ko "after disabling the provider answered $code $(cat "$TMP/mine.json")"
+docker exec "$NAME" rm -rf /var/www/html/custom_apps/tlfaketranslate
 
 # Clean removal.
 occ app:disable triangulair >/dev/null
