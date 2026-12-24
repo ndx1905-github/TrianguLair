@@ -90,6 +90,10 @@ class FolderService {
 						return $moved;
 					}
 				}
+				// The remembered folder is gone (deleted, then made again at the same address): learn the new one.
+				if ($home->nodeExists($path) && ($node = $home->get($path)) instanceof Folder) {
+					$this->config->setUserValue($uid, Application::APP_ID, self::FOLDER_ID_KEY, (string)$node->getId());
+				}
 			}
 		} catch (\Throwable $e) {
 			$this->logger->debug('TrianguLair: folder lookup failed', ['exception' => $e, 'app' => Application::APP_ID]);
@@ -247,10 +251,39 @@ class FolderService {
 			return true;
 		}
 		try {
-			return $this->existingFolder($owner)?->getId() === $share->getNodeId();
+			$node = $share->getNode();
+			return $node instanceof Folder && $this->isTrianguLairFolder($owner, $node);
 		} catch (\Throwable) {
 			return false;
 		}
+	}
+
+	/** Files only a TrianguLair folder holds at its top: the signed index and the encrypted vault (packages/sync). */
+	public const MARKERS = ['index.json', 'vault.bin'];
+
+	/**
+	 * Whether a folder of `$uid` is a TrianguLair folder: the one this app's setting names, or any
+	 * folder holding the app's own files (MARKERS). The app's storage settings may name another
+	 * folder than this app's setting (settings typed as WebDAV, a folder chosen on a phone, a
+	 * folder made again elsewhere): its read link and its drops must work, and notify, all the same.
+	 */
+	public function isTrianguLairFolder(string $uid, Folder $folder): bool {
+		try {
+			if ($this->existingFolder($uid)?->getId() === $folder->getId()) {
+				return true;
+			}
+		} catch (\Throwable) {
+			// Looked at by its files below.
+		}
+		foreach (self::MARKERS as $marker) {
+			try {
+				if ($folder->nodeExists($marker)) {
+					return true;
+				}
+			} catch (\Throwable) {
+			}
+		}
+		return false;
 	}
 
 	/** Sub-folder of the TrianguLair folder holding one inbox per personal link (`inbox/<link id>/`). */
@@ -259,8 +292,9 @@ class FolderService {
 	/**
 	 * The inbox folder of a TrianguLair file drop, or null: an upload-only (create permission
 	 * only), unexpired public link that the owner's app made for a personal link's inbox,
-	 * `<TrianguLair folder>/inbox/<link id>/` (recognised like the read links: by the owner's
-	 * TrianguLair folder). Any other link (another folder, more permissions) is not one.
+	 * `<TrianguLair folder>/inbox/<link id>/`, the TrianguLair folder being this app's setting or
+	 * any folder holding the app's files (isTrianguLairFolder: the app's storage may name another
+	 * folder). Any other link (another folder, more permissions) is not one.
 	 *
 	 * A password on it is fine: where the administrator enforces link passwords, the owner's app
 	 * sets a random one and publishes it with the drop (sealed, in its feed), and the page sends it
@@ -282,13 +316,12 @@ class FolderService {
 		try {
 			$node = $share->getNode();
 			$inbox = $node->getParent();
-			$root = $this->existingFolder($share->getSharedBy());
-			if (!$node instanceof Folder || $root === null || $inbox->getName() !== self::INBOX
-				|| $inbox->getParent()->getId() !== $root->getId()
+			if (!$node instanceof Folder || $inbox->getName() !== self::INBOX
 				|| !preg_match('/^[A-Za-z0-9_-]{8,32}$/', $node->getName())) {
 				return null;
 			}
-			return $node;
+			$root = $inbox->getParent();
+			return $root instanceof Folder && $this->isTrianguLairFolder($share->getSharedBy(), $root) ? $node : null;
 		} catch (\Throwable) {
 			return null;
 		}
@@ -296,6 +329,16 @@ class FolderService {
 
 	/** The share label of drops whose files are not for moderation (a device transfer; src/lists/drops.ts). */
 	public const QUIET_LABEL = 'triangulair-quiet';
+
+	/** The account a drop's arrivals are for: the user who made its link (their app did), or null. */
+	public function dropUser(string $token): ?string {
+		try {
+			$uid = $this->shareManager->getShareByToken($token)->getSharedBy();
+			return $uid !== '' ? $uid : null;
+		} catch (\Throwable) {
+			return null;
+		}
+	}
 
 	/** Whether a drop's arrivals notify its owner (not for a device transfer's drop). */
 	public function dropNotifies(string $token): bool {

@@ -719,16 +719,27 @@ owner -X PUT -d "$(kbody "$kblob" "$kkey" "$kowner")" "$K" -o /dev/null
 
 # The real flow with the app's own code (apps/mobile src/lists/guestDrop.nextcloud.test.ts):
 # the creator's app on this Nextcloud makes its guest inbox's drop after a first attempt with no
-# answer, publishes the map, the public page uploads a maximal suggestion, the creator reads it;
+# answer, publishes the map, the public page uploads a maximal suggestion, the creator reads it and
+# is notified (Nextcloud notification and Web Push), also when the app's storage names another
+# folder than the Nextcloud app's setting (settings typed as WebDAV);
 # under the administrator's rules (federation off, enforced link password and expiry, public
 # uploads off) and with the browser session. Run when TL_E2E_APP names apps/mobile with its
 # node_modules installed (the CI job does).
 if [ -n "${TL_E2E_APP:-}" ]; then
+  # The app makes several links in a few minutes here (Nextcloud allows 20 per user every 10 minutes).
+  occ config:system:set ratelimit.protection.enabled --value=false --type=boolean >/dev/null
+  e2e_start=$(date +%s)
   if (cd "$TL_E2E_APP" && TL_NC_URL="$BASE" TL_NC_USER="$ADMIN" TL_NC_PASS="$PASS" TL_NC_APPPW="$apppw" TL_NC_OCC="docker exec -u www-data $NAME php occ" \
       npx vitest run src/lists/guestDrop.nextcloud.test.ts); then
     ok "end to end: guest inbox, drop, a visitor's maximal suggestion, read by the creator"
   else
     ko "end to end: guest inbox, drop, a visitor's maximal suggestion, read by the creator"
+  fi
+  # The creator's « New content to moderate » made by the visitor's suggestion (the app's drop, the
+  # page's upload), in Nextcloud's own table (the test checked the notifications API and the Web Push).
+  if [ "${version:-0}" -ge 29 ]; then
+    n=$(sql "select count(*) from oc_notifications where user = '$ADMIN' and app = 'triangulair' and object_id = 'drop' and timestamp >= $e2e_start" 2>/dev/null)
+    [ "${n:-0}" -ge 1 ] && ok "end to end: the visitor's suggestion left a notification for the creator (oc_notifications)" || ko "end to end: no oc_notifications row for the creator ($n)"
   fi
 fi
 

@@ -14,7 +14,7 @@ import {
 } from '@triangulair/crypto';
 import { DataStore } from '@triangulair/data';
 import { MemoryAdapter, StorageError, type StorageAdapter } from '@triangulair/storage';
-import { MemoryStateStore, SqliteStateStore, SyncEngine, classifyError, publicListPath, readCommunityByLink, type SyncProblem, type SyncStatus } from '@triangulair/sync';
+import { MemoryStateStore, SqliteStateStore, SyncEngine, classifyError, parseCommunityFragment, publicListPath, readCommunityByLink, type Suggestion, type SyncProblem, type SyncStatus } from '@triangulair/sync';
 
 import { SqlJsDriver } from '../data/sqljsDriver';
 import { createIdentity, type CreatedIdentity } from '../identity/create';
@@ -23,7 +23,9 @@ import type { StorageConfig } from '../storage/config';
 import type { StorageAccess } from '../storage/interfaces';
 import { memoryKV, memorySecrets } from '../contacts/local';
 import { createContactsService, type ContactsService } from '../contacts/service';
-import { ForeignIndexError, SyncController, clearStaleIndex, vaultContactNames, type ControllerDeps } from './controller';
+import { ForeignIndexError, GUEST_READ_MS, SyncController, clearStaleIndex, vaultContactNames, type ControllerDeps } from './controller';
+import { guestTodoCount, guestTodos } from '../community/guestTodo';
+import { sendGuestSuggestion } from '../viewer/guest';
 import { openSyncKeys, parseSyncKeys, serializeSyncKeys } from './keys';
 import { ageParts, friendNote, ownNote, sinceParts } from './problems';
 import { WhatsNewLog, filterEntries, groupByDay, placesOf, type WhatsNewEntry } from './whatsNew';
@@ -693,5 +695,63 @@ describe('SyncController: my guest inbox’s drop heals itself', () => {
     } finally {
       globalThis.fetch = real;
     }
+  });
+});
+
+describe("SyncController: suggestions without an account reach What's new without opening the map", () => {
+  it('sync passes read my guest inboxes (at most every few minutes, sooner after the app comes back); processed ones leave on every device', async () => {
+    let clock = Date.UTC(2026, 11, 24, 10);
+    const u = makeUser('gwen-guest', { now: () => clock });
+    await u.ctl.refresh();
+    const id = await u.ctl.createCommunity('Bouchons', 'Admin');
+    const svc = () => u.ctl.communityService()!;
+    await u.ctl.ensureGuestInbox(id, { force: true }); // plain WebDAV: an inbox, no drop
+    const inbox = svc().local(id)!.guest!.id;
+    await u.ctl.publishNow();
+    const page = await readCommunityByLink(svc().linkOf(id), { readAdapter });
+    const uuid = (parseCommunityFragment(svc().linkOf(id)) as { uuid: string }).uuid;
+    // The public page uploads to a drop: here, straight into my guest inbox.
+    const guests = { ...page.state.guests, inboxes: page.state.guests.inboxes.map((x) => ({ ...x, drop: { kind: 'webdav' as const, url: 'https://cloud.example/public.php/dav/files/Tok/' } })) };
+    const drop = async (url: RequestInfo | URL, init?: RequestInit) => {
+      await u.storage.put(`inbox/${inbox}/${String(url).split('/').pop()}`, new Uint8Array(await (init!.body as Blob).arrayBuffer()));
+      return new Response(null, { status: 201 });
+    };
+    const m = new Map<string, string>();
+    const kv = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+    const send = (s: Suggestion) => sendGuestSuggestion(id, uuid, guests, s, 'https://app.example/', { fetch: drop, kv, now: clock });
+    expect(await send({ v: 1, kind: 'place', name: 'Chez Zoé', lat: 45.76, lon: 4.83, from: 'Zoé', at: '2026-12-24' })).toEqual({ kind: 'sent' });
+
+    // A sync pass, the map's screen never opened: the suggestion waits in What's new.
+    clock += GUEST_READ_MS;
+    await u.ctl.refresh();
+    await u.ctl.guestReadIdle();
+    expect(u.ctl.pendingGuestSuggestions(id).map((g) => g.suggestion)).toMatchObject([{ kind: 'place', name: 'Chez Zoé', from: 'Zoé' }]);
+    const todos = () => guestTodos(u.ctl.communities(), (m) => u.ctl.pendingGuestSuggestions(m), (m) => u.ctl.pendingGuestJoins(m));
+    expect(todos()).toMatchObject([{ mapId: id, map: 'Bouchons', kind: 'place', from: 'Zoé', what: 'Chez Zoé' }]);
+    expect(guestTodoCount(u.ctl.communities(), (m) => u.ctl.pendingGuestSuggestions(m), (m) => u.ctl.pendingGuestJoins(m))).toBe(1);
+
+    // A second one: the next passes within GUEST_READ_MS do not read again (rate-limited)…
+    clock += 1000;
+    expect(await send({ v: 1, kind: 'place', name: 'Chez Paul', lat: 45.75, lon: 4.84, from: 'Paul', at: '2026-12-24' })).toEqual({ kind: 'sent' });
+    clock += 30_000;
+    await u.ctl.refresh();
+    await u.ctl.guestReadIdle();
+    expect(todos()).toHaveLength(1);
+    // …but the app coming back to the foreground does (GUEST_FOCUS_MS after the last read).
+    await u.ctl.foreground();
+    await u.ctl.guestReadIdle();
+    expect(todos().map((x) => x.what).sort()).toEqual(['Chez Paul', 'Chez Zoé']);
+
+    // Refused from What's new: gone at once.
+    const paul = u.ctl.pendingGuestSuggestions(id).find((g) => g.suggestion.kind === 'place' && g.suggestion.name === 'Chez Paul')!;
+    await u.ctl.processGuestSuggestion(id, paul, null);
+    expect(todos().map((x) => x.what)).toEqual(['Chez Zoé']);
+    // Accepted on another device of mine (its files leave my inbox, the map's `done` is synced): gone here at the next read.
+    const zoe = u.ctl.pendingGuestSuggestions(id)[0]!;
+    for (const f of zoe.files) await u.storage.delete(`inbox/${inbox}/${f}`);
+    clock += GUEST_READ_MS;
+    await u.ctl.refresh();
+    await u.ctl.guestReadIdle();
+    expect(todos()).toEqual([]);
   });
 });

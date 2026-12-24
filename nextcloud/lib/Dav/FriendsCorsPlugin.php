@@ -179,7 +179,9 @@ class FriendsCorsPlugin extends ServerPlugin {
 			return;
 		}
 		try {
-			$uid = $inbox->getOwner()?->getUID();
+			// The user whose app made the drop's link (the inbox's owner only as a fallback: a folder
+			// shared with them, a group folder or external storage may belong to nobody or someone else).
+			$uid = $this->folders->dropUser($token) ?? $inbox->getOwner()?->getUID();
 			if ($uid !== null) {
 				\OCP\Server::get(ModerationNotifier::class)->notify($uid, ModerationNotifier::KIND_DROP);
 			}

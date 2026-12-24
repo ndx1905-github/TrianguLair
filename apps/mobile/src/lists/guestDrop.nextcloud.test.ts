@@ -82,6 +82,41 @@ const details = { tags: Array.from({ length: 8 }, (_, i) => ({ name: `Catégorie
 
 let version = 0;
 
+/** The creator's app on this Nextcloud: a new identity whose storage is `cfg()` (an app password), read by friends at `readUrl`. */
+async function creatorApp(cfg: () => StorageConfig, location: string, readUrl: string): Promise<SyncController> {
+  const SQL = await initSqlJs();
+  const created = createIdentity({ primary: true });
+  const rot = rotateStoredSharingKey(created.record, created.secrets, { location }, { kind: 'primary' });
+  const driver = new SqlJsDriver(new SQL.Database());
+  let n = 0;
+  const store = DataStore.open({ driver, meId: created.record.owner, actor: '1'.padStart(32, '0'), newId: () => `id${++n}` });
+  const storage = new WebDavAdapter({ baseUrl: (cfg() as { url: string }).url, auth: { username: USER, password: APPPW }, publicBaseUrl: readUrl, conditionalWrites: true });
+  const access: StorageAccess = {
+    config: cfg,
+    writeAdapter: () => storage,
+    readAdapter: () => new HttpsReadOnlyAdapter({ baseUrl: readUrl }),
+    readAddress: () => location,
+    redirects: () => [],
+    republishPending: () => false,
+    markRepublished: async () => {},
+  };
+  return new SyncController({
+    store,
+    state: new SqliteStateStore(driver),
+    loadKeys: async () => openSyncKeys(created.record, { deviceKeys: created.secrets.deviceKeys, sharingKey: rot.sealedForThisDevice, syncKeys: null }),
+    saveKeys: async () => {},
+    access,
+    readAdapter: (loc: string): StorageAdapter => {
+      if (loc === location) return new HttpsReadOnlyAdapter({ baseUrl: readUrl });
+      throw new Error(`no server at ${loc}`);
+    },
+    wipe: { secrets: async () => {}, data: async () => {} },
+    onData: () => {},
+    onChange: () => {},
+    author: () => 'Creator',
+  });
+}
+
 describe.skipIf(!NC)('suggestions without an account on a real Nextcloud', () => {
   const location = 'https://creator.example/tl/';
   let readUrl = '';
@@ -116,37 +151,7 @@ describe.skipIf(!NC)('suggestions without an account on a real Nextcloud', () =>
     };
     // The creator's app (its fetch is the global one: a first attempt is made to get no answer from OCS).
     vi.stubGlobal('fetch', ((i: RequestInfo | URL, init?: RequestInit) => (failOcs && String(i).includes('/ocs/') ? Promise.reject(new TypeError('Failed to fetch')) : realFetch(i, init))) as typeof fetch);
-    const SQL = await initSqlJs();
-    const created = createIdentity({ primary: true });
-    const rot = rotateStoredSharingKey(created.record, created.secrets, { location }, { kind: 'primary' });
-    const driver = new SqlJsDriver(new SQL.Database());
-    let n = 0;
-    const store = DataStore.open({ driver, meId: created.record.owner, actor: '1'.padStart(32, '0'), newId: () => `id${++n}` });
-    const storage = new WebDavAdapter({ baseUrl: config.url, auth: { username: USER, password: APPPW }, publicBaseUrl: readUrl, conditionalWrites: true });
-    const access: StorageAccess = {
-      config: () => config,
-      writeAdapter: () => storage,
-      readAdapter: () => new HttpsReadOnlyAdapter({ baseUrl: readUrl }),
-      readAddress: () => location,
-      redirects: () => [],
-      republishPending: () => false,
-      markRepublished: async () => {},
-    };
-    ctl = new SyncController({
-      store,
-      state: new SqliteStateStore(driver),
-      loadKeys: async () => openSyncKeys(created.record, { deviceKeys: created.secrets.deviceKeys, sharingKey: rot.sealedForThisDevice, syncKeys: null }),
-      saveKeys: async () => {},
-      access,
-      readAdapter: (loc: string): StorageAdapter => {
-        if (loc === location) return new HttpsReadOnlyAdapter({ baseUrl: readUrl });
-        throw new Error(`no server at ${loc}`);
-      },
-      wipe: { secrets: async () => {}, data: async () => {} },
-      onData: () => {},
-      onChange: () => {},
-      author: () => 'Creator',
-    });
+    ctl = await creatorApp(() => config, location, readUrl);
   }, 120_000);
 
   afterAll(() => {
@@ -154,14 +159,42 @@ describe.skipIf(!NC)('suggestions without an account on a real Nextcloud', () =>
     if (OCC) for (const k of ['shareapi_enforce_links_password', 'shareapi_default_expire_date', 'shareapi_enforce_expire_date', 'shareapi_expire_after_n_days', 'shareapi_allow_public_upload']) sharingRule(k, null);
   });
 
-  /** The public page: the map as published (through the folder's public link), a suggestion sent to its drops. */
-  async function visitorSends(mapId: string, name: string) {
-    const link = ctl.communityService()!.linkOf(mapId);
-    const page = await readCommunityByLink(link, { readAdapter: (loc) => (loc === location ? new HttpsReadOnlyAdapter({ baseUrl: readUrl, fetch: realFetch as FetchLike }) : (undefined as never)) });
+  /**
+   * The public page: the map as published (through the folder's public link), a suggestion sent to
+   * its drops with the page's own code (viewer/guest.ts: X-Requested-With, the drop's password).
+   * `origin`: the page's origin as a browser sends it (the page served by this Nextcloud's app: its own).
+   */
+  async function visitorSends(mapId: string, name: string, o: { app?: SyncController; location?: string; readUrl?: string; origin?: string } = {}) {
+    const app = o.app ?? ctl;
+    const loc = o.location ?? location;
+    const read = o.readUrl ?? readUrl;
+    const link = app.communityService()!.linkOf(mapId);
+    const page = await readCommunityByLink(link, { readAdapter: (l) => (l === loc ? new HttpsReadOnlyAdapter({ baseUrl: read, fetch: realFetch as FetchLike }) : (undefined as never)) });
     const uuid = (parseCommunityFragment(link) as { uuid: string }).uuid;
-    const r = await sendGuestSuggestion(mapId, uuid, page.state.guests, maximal(name), 'https://app.example/', { kv: memoryKV(), x: details, fetch: realFetch as FetchLike });
+    const f: FetchLike = o.origin ? (i, init) => realFetch(i, { ...init, headers: { ...(init?.headers as Record<string, string>), Origin: o.origin! } }) : (realFetch as FetchLike);
+    const r = await sendGuestSuggestion(mapId, uuid, page.state.guests, maximal(name), 'https://app.example/', { kv: memoryKV(), x: details, fetch: f });
     return { r, guests: page.state.guests };
   }
+
+  /** The creator's live TrianguLair notifications of drops, as Nextcloud's notifications API gives them. */
+  async function dropNotifications() {
+    const j = (await (await ocs('apps/notifications/api/v2/notifications')).json()) as { ocs: { data: { app: string; object_id: string; subject: string; message: string; link: string; datetime: string }[] } };
+    return j.ocs.data.filter((n) => n.app === 'triangulair' && n.object_id === 'drop');
+  }
+  const userSetting = (key: string, value?: string): string => {
+    try {
+      return occ(value === undefined ? `user:setting ${USER} triangulair ${key}` : `user:setting ${USER} triangulair ${key} '${value}'`).trim();
+    } catch {
+      return '';
+    }
+  };
+  const forgetUserSetting = (key: string) => {
+    try {
+      occ(`user:setting ${USER} triangulair ${key} --delete`);
+    } catch {
+      // not set
+    }
+  };
 
   it('Nextcloud 28: no public WebDAV, reported (nothing else to test there)', async () => {
     if (version >= 29) return;
@@ -277,6 +310,51 @@ describe.skipIf(!NC)('suggestions without an account on a real Nextcloud', () =>
     expect(await checkDropHealth(session, id, r.drop, { fetch: cookieFetch })).toEqual({ state: 'gone' });
   }, 120_000);
 
+  it('a visitor’s suggestion notifies the creator in Nextcloud and wakes their installed web app: the drop made by the app (self-healing), the page’s upload from the same origin, the app’s storage naming the Nextcloud app’s folder or another one (settings typed as WebDAV)', async () => {
+    if (version < 29) return;
+    // Another folder than the Nextcloud app's setting, as settings typed as « WebDAV » may name (the report of 0.9.0-beta.57).
+    const other = `TL e2e ${Date.now()}/Lieux TL`;
+    for (let i = 1; i <= other.split('/').length; i++) await dav(other.split('/').slice(0, i).map(encodeURIComponent).join('/'), { method: 'MKCOL' });
+    const share = await ocs('apps/files_sharing/api/v1/shares', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ path: `/${other}`, shareType: '3', permissions: '1' }).toString() });
+    const otherRead = `${NC}/public.php/dav/files/${((await share.json()) as { ocs: { data: { token: string } } }).ocs.data.token}/`;
+    const otherConfig: StorageConfig = { kind: 'webdav', flavor: 'generic', url: `${NC}/remote.php/dav/files/${USER}/${other.split('/').map(encodeURIComponent).join('/')}/`, username: USER, password: APPPW, readUrl: otherRead, conditionalWrites: true } as StorageConfig;
+    const otherLocation = 'https://creator-b.example/tl/';
+    const cases = [
+      { what: 'the Nextcloud app’s folder', app: ctl, location, readUrl },
+      { what: 'another folder (settings typed as WebDAV)', app: await creatorApp(() => otherConfig, otherLocation, otherRead), location: otherLocation, readUrl: otherRead },
+    ];
+    try {
+      for (const c of cases) {
+        // A fresh start: the app's What's new seen (DELETE api/v1/notify: no notification, no recent
+        // alert that would coalesce the next one), one installed web app subscribed.
+        const seen = await fetch(`${NC}/index.php/apps/triangulair/api/v1/notify`, { method: 'DELETE', headers: { Authorization: basic, 'OCS-APIRequest': 'true', 'X-Requested-With': 'XMLHttpRequest' } });
+        expect(seen.status, c.what).toBe(200);
+        expect(await dropNotifications(), c.what).toEqual([]);
+        for (const k of ['notify_drop_count', 'notify_drop_at', 'push_sent_at']) forgetUserSetting(k);
+        userSetting('push_subscriptions', JSON.stringify(['https://fcm.googleapis.com/fcm/send/tl-e2e']));
+        const start = Math.floor(Date.now() / 1000) - 1;
+        const mapId = await c.app.createCommunity(`Carte ${c.what}`, 'Admin');
+        expect(await c.app.ensureGuestInbox(mapId, { force: true }), c.what).toBe(true);
+        expect(c.app.guestDropStatus(mapId), c.what).toMatchObject({ state: 'ready' });
+        await c.app.publishNow();
+        const { r } = await visitorSends(mapId, 'Chez Lucie', { app: c.app, location: c.location, readUrl: c.readUrl, origin: NC! });
+        expect(r, c.what).toEqual({ kind: 'sent' });
+        expect(await c.app.refreshGuestSuggestions(mapId), c.what).toHaveLength(1);
+        // The Nextcloud notification (row in oc_notifications, as the notifications API renders it).
+        const n = await dropNotifications();
+        expect(n, c.what).toHaveLength(1);
+        expect(n[0], c.what).toMatchObject({ subject: 'New content to moderate in TrianguLair', message: 'Suggestions or answers waiting: 1', link: expect.stringMatching(/\/index\.php\/apps\/triangulair\/web\/whatsnew$/) });
+        expect(Date.parse(n[0]!.datetime) / 1000, c.what).toBeGreaterThanOrEqual(start);
+        // The Web Push on the same event (the push service's answer does not matter here).
+        expect(Number(userSetting('push_sent_at')), c.what).toBeGreaterThanOrEqual(start);
+        await removeDrop(c.app === ctl ? config : otherConfig, c.app.communityService()!.local(mapId)!.guest!.drop, { fetch: realFetch as FetchLike });
+      }
+    } finally {
+      forgetUserSetting('push_subscriptions');
+      await dav(encodeURIComponent(other.split('/')[0]!), { method: 'DELETE' });
+    }
+  }, 180_000);
+
   it('settings stored as generic WebDAV (no Nextcloud fields, the dav/files or the legacy webdav address) still get a working drop, and are recognized as Nextcloud ones', async () => {
     if (version < 29) return;
     const folder = /\/remote\.php\/dav\/files\/[^/]+\/(.+)$/.exec((config as { url: string }).url)![1]!;
@@ -309,7 +387,7 @@ describe.skipIf(!NC)('suggestions without an account on a real Nextcloud', () =>
     await realFetch(`${c0.url}moved-probe.txt`, { method: 'PUT', headers: { Authorization: basic }, body: 'still here' });
     const id = newGuestInbox().id;
     const made = await makeDropResult(c0, id, { fetch: realFetch as FetchLike });
-    expect(made.ok).toBe(true);
+    expect(made).toMatchObject({ ok: true });
     if (!made.ok) return;
     const target = `Moved ${Date.now()}/TL renamed`;
     try {

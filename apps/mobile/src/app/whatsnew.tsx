@@ -3,7 +3,8 @@
  * filterable by type and by friend; unseen items have a dot. "See on the map" shows only their
  * places on the map (like a filter). Pull to refresh runs a sync pass. Leaving the screen counts as the visit.
  * Seen is not handled: "To handle" at the top keeps what asks me for something (friend requests,
- * proposed translations, suggestions without an account on my maps, my places that may be closed
+ * proposed translations, each suggestion without an account and join request on the maps I created
+ * or moderate (accept or refuse from the item), my places that may be closed
  * or may now be on OpenStreetMap) until I handle it or tap "Ignore"; below, the history (read
  * items too, newest first), with « Rien de nouveau pour l’instant » when empty.
  * My own places that may no longer exist according to OpenStreetMap (closed-place check, import) are
@@ -34,6 +35,7 @@ import { PhotoStrip } from '../photos/PhotoStrip';
 import { myPlaceIdFor } from '../places/myPlace';
 import { ProposedTranslations, useProposals } from '../translation/ProposedTranslations';
 import { useCommunities } from '../community/CommunityList';
+import { guestTodos, type GuestTodo } from '../community/guestTodo';
 import type { Href } from 'expo-router';
 import { LinkifiedText } from '../components/LinkifiedText';
 import { NotifyOffer, useClearOnOpen } from '../notify/Notify';
@@ -70,11 +72,80 @@ function FriendRequests() {
   );
 }
 
-/** Suggestions without an account waiting on maps I moderate: one row per map, to its screen. */
-function useGuestWaiting(): { id: string; name: string; count: number }[] {
+/** Suggestions without an account and join requests waiting on maps I created or moderate: one item each. */
+function useGuestTodos(): GuestTodo[] {
   const ctl = useSync().controller();
   const maps = useCommunities();
-  return ctl ? maps.map((m) => ({ id: m.id, name: m.name, count: ctl.pendingGuestSuggestions(m.id).length })).filter((m) => m.count > 0) : [];
+  return ctl ? guestTodos(maps, (m) => ctl.pendingGuestSuggestions(m), (m) => ctl.pendingGuestJoins(m)) : [];
+}
+
+/**
+ * « Nouvelle suggestion de {pseudo} sur « {map} » » (a place or a comment), or a join request: a tap
+ * opens the map's screen at that suggestion; « Accepter » (as sent) and « Refuser » answer from here.
+ */
+function GuestTodoItem({ g }: { g: GuestTodo }) {
+  const c = useUiColors();
+  const { t } = useI18n();
+  const router = useRouter();
+  const ctl = useSync().controller();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const map = g.map || t('community.unnamed');
+  const from = g.from || t('community.member.noName');
+  const title = g.kind === 'join' ? t('wn.guestJoin', { from, map }) : t('wn.guestNew', { from, map });
+  const detail = g.kind === 'place' ? t('wn.guestPlace', { name: g.what }) : g.kind === 'comment' ? t('wn.guestComment', { name: g.what, text: g.text }) : null;
+  const answer = (yes: boolean) => {
+    if (!ctl || busy) return;
+    setBusy(true);
+    setFailed(false);
+    const p = g.join ? ctl.processGuestJoin(g.mapId, g.join, yes) : g.pending ? ctl.processGuestSuggestion(g.mapId, g.pending, yes ? g.pending.suggestion : null, yes ? (g.pending.details ?? null) : undefined) : Promise.resolve();
+    void Promise.resolve(p).then(
+      () => setBusy(false),
+      () => (setBusy(false), setFailed(true)),
+    );
+  };
+  return (
+    <View style={styles.todoRow} testID="whatsnew-todo-guest">
+      <Pressable
+        onPress={() => router.push(`/community/${encodeURIComponent(g.mapId)}?guest=${encodeURIComponent(g.sid)}` as Href)}
+        style={({ pressed }) => [styles.item, { flex: 1, borderColor: c.border, backgroundColor: pressed ? c.surfaceAlt : c.surface }]}
+        accessibilityRole="button"
+        accessibilityLabel={detail ? `${title}. ${detail}` : title}
+        testID={`whatsnew-guest-${g.kind}`}
+      >
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ color: c.text, fontSize: 15, fontWeight: '600' }} maxFontSizeMultiplier={2}>
+            {title}
+          </Text>
+          {detail ? (
+            <Text style={{ color: c.textMuted, fontSize: 14 }} maxFontSizeMultiplier={2} numberOfLines={3}>
+              {detail}
+            </Text>
+          ) : null}
+          {failed ? (
+            <Text style={{ color: c.warning, fontSize: 13 }} maxFontSizeMultiplier={2} testID="whatsnew-guest-failed">
+              {t('community.guest.failed')}
+            </Text>
+          ) : null}
+        </View>
+      </Pressable>
+      <Button
+        label={t(g.kind === 'join' ? 'community.guest.joinAdmit' : 'community.guest.accept')}
+        disabled={busy}
+        onPress={() => answer(true)}
+        accessibilityLabel={`${t(g.kind === 'join' ? 'community.guest.joinAdmit' : 'community.guest.accept')}: ${title}`}
+        testID="whatsnew-guest-accept"
+      />
+      <Button
+        kind="secondary"
+        label={t(g.kind === 'join' ? 'community.guest.joinIgnore' : 'community.guest.refuse')}
+        disabled={busy}
+        onPress={() => answer(false)}
+        accessibilityLabel={`${t(g.kind === 'join' ? 'community.guest.joinIgnore' : 'community.guest.refuse')}: ${title}`}
+        testID="whatsnew-guest-refuse"
+      />
+    </View>
+  );
 }
 
 function WhatsNewScreen() {
@@ -103,7 +174,7 @@ function WhatsNewScreen() {
   const entries = useMemo(() => all.filter((e) => !needsAction(e, dismissed)), [all, dismissed]);
   const requests = useContacts()?.friendRequests().length ?? 0;
   const proposals = useProposals().length;
-  const guest = useGuestWaiting();
+  const guest = useGuestTodos();
   const todoCount = todo.length + requests + proposals + guest.length;
   const owners = useMemo(() => [...new Set(entries.filter((e) => !isOwnEntry(e) && e.kind !== 'mapDeleted').map((e) => e.owner))], [entries]);
   const shown = useMemo(() => filterEntries(entries, { type, owner }), [entries, type, owner]);
@@ -243,18 +314,8 @@ function WhatsNewScreen() {
             </Text>
             <FriendRequests />
             <ProposedTranslations showPlace />
-            {guest.map((m) => (
-              <Pressable
-                key={m.id}
-                onPress={() => router.push(`/community/${encodeURIComponent(m.id)}` as Href)}
-                style={({ pressed }) => [styles.item, { borderColor: c.border, backgroundColor: pressed ? c.surfaceAlt : c.surface }]}
-                accessibilityRole="button"
-                testID="whatsnew-todo-guest"
-              >
-                <Text style={{ flex: 1, color: c.text, fontSize: 15, fontWeight: '600' }} maxFontSizeMultiplier={2}>
-                  {t('wn.guestWaiting', { count: m.count, map: m.name || t('community.unnamed') })}
-                </Text>
-              </Pressable>
+            {guest.map((g) => (
+              <GuestTodoItem key={g.key} g={g} />
             ))}
             {todo.map((e) => item(e, true))}
             <NotifyOffer todo={todoCount} />

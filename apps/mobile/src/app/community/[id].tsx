@@ -124,7 +124,10 @@ function CommunityMapScreen() {
   const sync = useSync();
   const ctl = sync.controller();
   const { version } = useData();
-  const params = useLocalSearchParams<{ id: string; p?: string }>();
+  const params = useLocalSearchParams<{ id: string; p?: string; guest?: string }>();
+  // Opened from What's new « À traiter » at a suggestion without an account: scrolled to it.
+  const focusGuest = typeof params.guest === 'string' ? params.guest : undefined;
+  const [guestY, setGuestY] = useState<number | null>(null);
   const id = typeof params.id === 'string' ? params.id : '';
   const maps = useCommunities();
   const info = maps.find((m) => m.id === id) ?? null;
@@ -260,7 +263,7 @@ function CommunityMapScreen() {
   };
 
   return (
-    <StorageScreen title={name} testID="community-map-screen">
+    <StorageScreen title={name} testID="community-map-screen" scrollY={focusGuest ? guestY : null}>
       <Muted testID="community-map-meta">{communityMeta(t, info)}</Muted>
       {info.gone && <Banner tone="warning" testID="community-map-gone">{t('community.gone')}</Banner>}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -429,16 +432,19 @@ function CommunityMapScreen() {
       </Section>
 
       {authority && !info.gone && (
-        <GuestSuggestions
-          mapId={id}
-          creator={role === 'creator'}
-          on={state?.guests.on ?? true}
-          tags={state ? communityTagsByUse(state.places.values()) : []}
-          hasDrop={(() => {
-            const g = svc.local(id)?.guest;
-            return g ? !!g.drop : null;
-          })()}
-        />
+        <View onLayout={(e) => focusGuest && guestY === null && setGuestY(e.nativeEvent.layout.y)}>
+          <GuestSuggestions
+            mapId={id}
+            {...(focusGuest && { focus: focusGuest })}
+            creator={role === 'creator'}
+            on={state?.guests.on ?? true}
+            tags={state ? communityTagsByUse(state.places.values()) : []}
+            hasDrop={(() => {
+              const g = svc.local(id)?.guest;
+              return g ? !!g.drop : null;
+            })()}
+          />
+        </View>
       )}
 
       {authority && (

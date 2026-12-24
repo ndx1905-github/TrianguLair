@@ -119,7 +119,9 @@ server sends CORS headers. The app sends them itself (`lib/Dav/FriendsCorsPlugin
 
 - **only for the links the app made for a TrianguLair folder**: the folder's current read-only, password-less link,
   or a link the app handed out for a previous folder (friends keep the old address until your app publishes the new
-  one). Any other public link of your Nextcloud gets no CORS header;
+  one). A TrianguLair folder is the one this app's setting names, or any folder holding the app's own files at its
+  top (`index.json`, `vault.bin`): the app's storage settings may name another folder (settings typed as WebDAV, a
+  folder chosen on a phone). Any other public link of your Nextcloud gets no CORS header;
 - **only for reading**: `GET`, `HEAD`, `PROPFIND` get `Access-Control-Allow-Origin: *` and
   `Access-Control-Expose-Headers: ETag, OC-ETag, Content-Length, Content-Range, Content-Type, Last-Modified,
   Accept-Ranges, DAV`; their preflight (`OPTIONS` asking for one of them) is answered `204` with
@@ -372,7 +374,10 @@ to set up (lib/Service/ModerationNotifier.php, lib/Notification/Notifier.php):
   its upload-only link: a suggestion without an account on a community map they created or moderate,
   a suggestion through a personal link, a friend's answer to an invitation), and, for the
   administrator who registered the requests key, a new [account request](#account-requests). A
-  device transfer's drop (shared with the label `triangulair-quiet` by the app) notifies nobody.
+  device transfer's drop (shared with the label `triangulair-quiet` by the app) notifies nobody. The
+  user notified is the one who made the upload-only link (their app did). Up to 0.9.0-beta.57, a drop
+  in a folder other than this app's setting was not recognised: a same-origin page or a phone could
+  still upload to it (no CORS needed), but nobody was notified.
 - **What it says**: « New content to moderate in TrianguLair » (French « Nouveau contenu à modérer
   dans TrianguLair »), with « Suggestions or answers waiting: N » or « Account requests waiting: N ».
   Nothing of the content (it is encrypted anyway). The server cannot tell a community map's inbox
@@ -381,6 +386,8 @@ to set up (lib/Service/ModerationNotifier.php, lib/Notification/Notifier.php):
   when it is shown). A new alert at most every 10 minutes.
 - **Link**: the standalone web app's What's new (« À traiter » at its top), or "Invite someone on my
   server" for account requests.
+- **Each new alert also sends the Web Push** below (same event); the server records when it last did
+  (user preference `push_sent_at`).
 - **Cleared** when the app opens What's new (`DELETE api/v1/notify`, logged-in user), and for
   account requests when the administrator opens them or none is pending any more.
 - It reaches the user through Nextcloud's bell, its desktop and phone apps and their push (the

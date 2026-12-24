@@ -230,6 +230,7 @@ export const communityFr: Messages = {
   'community.guest.comment': 'Commentaire sur « {name} »',
   'community.guest.from': 'De « {from} » (sans compte)',
   'community.guest.edited': '· modifiée par son auteur',
+  'community.guest.focused': 'Ouverte depuis les Nouveautés',
   'community.guest.name': 'Nom du lieu',
   'community.guest.text': 'Commentaire',
   'community.guest.accept': 'Accepter',

@@ -111,6 +111,10 @@ import { BLOCKED_STATE, BLOCKED_VALUE, REPORTED_STATE, parseBlocked, parseReport
 import { deleteAllContent, type DeleteAllSummary, type DeleteStep } from '../privacy/deleteAll';
 
 const INDEX = 'index.json';
+/** How often sync passes read my guest inboxes (suggestions without an account, join requests), and how soon after the app comes back to the foreground. */
+export const GUEST_READ_MS = 3 * 60_000;
+export const GUEST_FOCUS_MS = 20_000;
+
 /** Delays before making my guest inbox's drop again after failures in a row (then the last one). */
 const GUEST_DROP_BACKOFF = [60_000, 5 * 60_000, 30 * 60_000, 2 * 3600_000, 6 * 3600_000];
 /** How often a working drop is checked (share there, expiry, upload test). */
@@ -889,8 +893,12 @@ export class SyncController implements StorageMoveHooks {
   private afterPass(engine: SyncEngine, report: SyncReport, firstRead: ReadonlySet<string>): void {
     this.lastPassAt = this.now();
     if (!report.wiped && engine.own && engine.personalLinks().length) void this.refreshSuggestions().catch(() => undefined);
-    // Admission tickets given with accepted account requests: their join requests are admitted without waiting for a screen.
-    if (!report.wiped && engine.own) for (const m of safe(() => engine.communities.ticketMaps(), [])) void this.refreshGuestSuggestions(m).catch(() => undefined);
+    // Suggestions without an account and join requests on the maps I created or moderate (What's
+    // new « À traiter », the bell, the app's icon): read in the background, at most every
+    // GUEST_READ_MS (or sooner after the app comes back to the foreground), not only when the map's
+    // screen opens. Maps with admission tickets I gave: every pass (their join requests are admitted
+    // without waiting for a screen).
+    if (!report.wiped && engine.own) void this.refreshAllGuestSuggestions(engine).catch(() => undefined);
     // My guest inboxes' drops: made again when missing, checked now and then (each at most once per pass, with a delay after failures).
     if (!report.wiped && engine.own) for (const m of safe(() => engine.communities.guestInboxMaps(), [])) void this.ensureGuestInbox(m).catch(() => undefined);
     // Community maps deleted by their creator (a verified tombstone): one What's new entry each, then
@@ -1037,6 +1045,8 @@ export class SyncController implements StorageMoveHooks {
   // ------------------------------------------------------------------ lifecycle
 
   foreground(reason: 'launch' | 'foreground' = 'foreground'): Promise<void> {
+    // Back in the foreground: my guest inboxes are read at the next pass (GUEST_FOCUS_MS after the last read at the soonest).
+    this.guestReadFocus = true;
     return this.scheduler.appForeground(reason);
   }
 
@@ -1555,6 +1565,40 @@ export class SyncController implements StorageMoveHooks {
     svc.setGuestInbox(mapId, bare);
     failed(r.problem);
     return changed();
+  }
+
+  /** When my guest inboxes were last read by a sync pass (ms), and whether the app came back to the foreground since. */
+  private guestReadAt = 0;
+  private guestReadFocus = false;
+  private guestReadBusy: Promise<void> | null = null;
+
+  /**
+   * A sync pass reads my guest inboxes (suggestions without an account, join requests) of every map
+   * I created or moderate: at most every GUEST_READ_MS, or GUEST_FOCUS_MS after the app came back to
+   * the foreground; maps with an admission ticket at every pass. Returns once read.
+   */
+  async refreshAllGuestSuggestions(engine?: SyncEngine): Promise<void> {
+    if (this.guestReadBusy) return this.guestReadBusy;
+    const e = engine ?? (await this.engineReady());
+    if (!e.own) return;
+    const now = this.now();
+    const due = now - this.guestReadAt >= (this.guestReadFocus ? GUEST_FOCUS_MS : GUEST_READ_MS);
+    const maps = new Set(safe(() => e.communities.ticketMaps(), [] as string[]));
+    if (due) for (const m of safe(() => e.communities.guestInboxMaps(), [] as string[])) maps.add(m);
+    if (!maps.size) return;
+    if (due) {
+      this.guestReadAt = now;
+      this.guestReadFocus = false;
+    }
+    this.guestReadBusy = (async () => {
+      for (const m of maps) await this.refreshGuestSuggestions(m).catch(() => undefined);
+    })().finally(() => (this.guestReadBusy = null));
+    return this.guestReadBusy;
+  }
+
+  /** Resolves once the guest inbox read a sync pass started (if any) is done. */
+  guestReadIdle(): Promise<void> {
+    return this.guestReadBusy ?? Promise.resolve();
   }
 
   /** Suggestions without an account read last for this map. */
