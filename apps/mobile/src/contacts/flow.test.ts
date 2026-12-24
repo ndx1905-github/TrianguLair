@@ -445,8 +445,13 @@ describe('invitation by link and return link', () => {
     expect(await problemOf(alice.svc.receiveAnswer(inv.link))).toBe('wrong-kind');
 
     // Withdrawn: the link stops working.
+    const rec = alice.engine.book.records.invitations.find((r) => r.id === inv.id)!;
     await alice.svc.cancelInvitation(inv.id);
     expect(alice.svc.invitations()).toEqual([]);
+    // Another device of mine still had it (its copy merged back): still cancelled, never listed.
+    alice.engine.book.records = { ...alice.engine.book.records, invitations: [...alice.engine.book.records.invitations, rec] };
+    expect(alice.svc.invitations()).toEqual([]);
+    expect(alice.engine.book.invitations().map((x) => x.invitation.id)).not.toContain(inv.id);
     expect(await problemOf(bob.svc.openInvitation(inv.link))).toBe('no-longer-works');
 
     // A new sharing certificate (storage move, key change) cancels the open ones.

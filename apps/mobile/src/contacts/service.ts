@@ -42,7 +42,7 @@ import {
   type VaultRecords,
 } from '@triangulair/crypto';
 
-import { friendRequestKey, friendRequestsOf, inviteDropPath, newInboxFile, openInviteDrop, sealInviteAnswer, withFriendRequest } from '@triangulair/sync';
+import { cancelledInvitationsOf, friendRequestKey, friendRequestsOf, inviteDropPath, newInboxFile, openInviteDrop, sealInviteAnswer, withCancelledInvitation, withFriendRequest } from '@triangulair/sync';
 
 import { uploadToDrop } from './dropUpload';
 import { buildInvitationLink, buildReturnLink, findLink, LinkKindError, returnLinkBytes, withName } from './links';
@@ -371,7 +371,9 @@ class Service implements ContactsService {
 
   private opened(): { invitation: OwnerInvitation; answers: Uint8Array[]; accepted?: string }[] {
     const out: { invitation: OwnerInvitation; answers: Uint8Array[]; accepted?: string }[] = [];
+    const cancelled = cancelledInvitationsOf(this.records());
     for (const rec of this.records().invitations) {
+      if (rec.id in cancelled) continue; // cancelled on a device of mine: hidden even before the next merge
       try {
         out.push(invitationFromRecord(rec, this.owner));
       } catch {
@@ -427,10 +429,12 @@ class Service implements ContactsService {
   }
 
   async cancelInvitation(id: string): Promise<void> {
+    // The drop: removed now, or at a later pass if this fails (`poll`).
     await this.port.removeInviteDrop?.(id).catch(() => undefined);
     // Withdrawn: no longer listed, so the link stops working, and no longer a recipient (the
-    // packs it could open are re-sealed for the others at this publication).
-    this.dropInvitation(id);
+    // packs it could open are re-sealed for the others at this publication). A tombstone in my
+    // vault keeps it cancelled on all my devices: one that still has it does not bring it back.
+    this.port.updateRecords((r) => withCancelledInvitation(r, id, this.now()));
     this.local.update((s) => {
       delete s.labels[id];
     });
@@ -704,6 +708,13 @@ class Service implements ContactsService {
     const p = this.port;
     if (!p.inviteDropIds || !p.readInviteInbox || !p.dropInviteFile) return 0;
     const ids = new Set(p.inviteDropIds());
+    // Drops of invitations cancelled (on any of my devices) that could not be removed then: again.
+    const cancelled = cancelledInvitationsOf(this.records());
+    for (const id of ids) {
+      if (!(id in cancelled)) continue;
+      ids.delete(id);
+      await p.removeInviteDrop?.(id).catch(() => undefined);
+    }
     let n = 0;
     for (const x of this.opened()) {
       const id = x.invitation.id;
