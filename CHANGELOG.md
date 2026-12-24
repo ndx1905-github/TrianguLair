@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.60] - 2026-12-24
+
+Translations: Nextcloud Assistant used only when it really works (scheduled tasks polled), silent fallback to Ollama, clear error reasons; drop probe no longer writes files.
+
 ### Fixed
 
 - **Translations through my Nextcloud fall back to my Ollama when its Assistant does not actually translate** (user report, 0.9.0-beta.59: « Tester » said « Mon Nextcloud a répondu par une erreur », and nextcloud.log showed « Failed to get a provider for the translate task »). Nextcloud's translation now counts as available only when Nextcloud names the provider that would run Task Processing's translate task (or a translation provider offers languages); the task carries the provider's language codes (`detect_language` when the source is unknown), this app, the user and a custom id; a synchronous provider runs at once, any other is scheduled and polled until its worker answers, 30 seconds at most (90 for « Tester », for a model that is loading), where Nextcloud's own `runTask` waited forever. A failed task's error message is the reason shown when no Ollama takes over. Which source answered and why one was skipped are logged at info level (never the text). When it fails in any way, the request goes to my Ollama server silently (an info line, not an error) and Nextcloud's translation is left aside for 10 minutes; « Tester » always tries it again and says which source answered. Without an Ollama address in Nextcloud › Settings › TrianguLair, the one my TrianguLair uses is tried; without a model, the server's first chat model. Thinking models (qwen3.5…): `think: false`, any `<think>…</think>` removed, `keep_alive`, 120 seconds for the test (a model's first load can exceed a minute).
