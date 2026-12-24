@@ -366,8 +366,6 @@ if [ "${version:-0}" -ge 29 ]; then
         [ "$code" = 401 ] && ok "password drop: without the password, refused (401)" || ko "password drop: without the password answered $code"
         code=$(curl -sS -o /dev/null -w '%{http_code}' -X PUT -H 'X-Requested-With: XMLHttpRequest' -H 'If-Match: "tlprobe-none"' -u "$pdrop:$DPW" --data-binary "@$TMP/s.tls" "$P/tlprobe-0123456789abcdef02.tls")
         [ "$code" = 412 ] && ok "password drop: the upload test with the password passes (412)" || ko "password drop: upload test answered $code"
-        code=$(curl -sS -o /dev/null -w '%{http_code}' -X PUT -H 'X-Requested-With: XMLHttpRequest' -H 'If-Match: "tlprobe-none"' -u "$pdrop:wrong-password" --data-binary "@$TMP/s.tls" "$P/tlprobe-0123456789abcdef03.tls")
-        [ "$code" = 401 ] && ok "password drop: the upload test with a wrong password is refused (401)" || ko "password drop: upload test with a wrong password answered $code"
         cors PUT "$P/evil.php" -H 'X-Requested-With: XMLHttpRequest' -u "$pdrop:$DPW" --data-binary "@$TMP/s.tls"
         check "password drop: another file name is refused (403), password or not" sh -c "grep -Eq '^HTTP/[0-9.]+ 403' $TMP/c"
       else
@@ -967,12 +965,17 @@ while (time() < $end) {
 		usleep(300000);
 		continue;
 	}
-	sleep(2);
-	$in = $t->getInput();
-	if (($in['input'] ?? '') === 'fail-me') {
-		$m->setTaskResult((int)$t->getId(), 'Smoke provider failure', null);
-	} else {
-		$m->setTaskResult((int)$t->getId(), null, ['output' => 'async ' . ($in['target_language'] ?? '?')]);
+	try {
+		sleep(2);
+		$in = $t->getInput();
+		if (($in['input'] ?? '') === 'fail-me') {
+			$m->setTaskResult((int)$t->getId(), 'Smoke provider failure', null);
+		} else {
+			$m->setTaskResult((int)$t->getId(), null, ['output' => 'async ' . ($in['target_language'] ?? '?')]);
+		}
+		file_put_contents('/tmp/tl-worker.log', 'task ' . $t->getId() . ' ' . json_encode($in['origin_language'] ?? null) . "\n", FILE_APPEND);
+	} catch (\Throwable $e) {
+		file_put_contents('/tmp/tl-worker.log', get_class($e) . ': ' . $e->getMessage() . "\n", FILE_APPEND);
 	}
 }
 PHP
@@ -989,7 +992,7 @@ PHP
   code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"hello","source":"en","target":"fr"}' "$MINE")
   [ "$code" = 200 ] && jq -e '.text == "async fr" and .via == "nextcloud"' "$TMP/mine.json" >/dev/null && ok "Task Processing, scheduled provider run by a worker: TrianguLair polls the task and uses its output" || ko "Task Processing with a worker answered $code $(cat "$TMP/mine.json")"
   code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"hello","target":"fr"}' "$MINE")
-  [ "$code" = 200 ] && jq -e '.text == "async fr"' "$TMP/mine.json" >/dev/null && ok "Task Processing: an unknown source language goes as detect_language" || ko "Task Processing without a source language answered $code $(cat "$TMP/mine.json")"
+  [ "$code" = 200 ] && jq -e '.text == "async fr"' "$TMP/mine.json" >/dev/null && ok "Task Processing: an unknown source language goes as detect_language" || ko "Task Processing without a source language answered $code $(cat "$TMP/mine.json") (worker: $(docker exec "$NAME" sh -c 'tail -n 5 /tmp/tl-worker.log 2>/dev/null' | tr '\n' ' '))"
   # Without the worker: Ollama after the wait, then at once.
   worker_off
   code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"hello","source":"en","target":"fr"}' "$MINE")

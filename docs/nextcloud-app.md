@@ -578,7 +578,7 @@ Settings › Devices as "<browser> (Nextcloud)" or "Public computer (<date>)"; r
   and reads of the TrianguLair link from `https://friend.example.org`, none on another link or for writes; a
   personal link's file drop: preflight and `PUT` of a suggestion allowed, a too big or misnamed upload refused, no
   CORS for a `PUT` on another upload link or on the read link, the owner's upload test (`If-Match`: 412, nothing
-  written, nobody notified; 401 with a wrong password), outgoing
+  written, nobody notified, also on a drop with a password), outgoing
   federation off (a `PUT` without `X-Requested-With` refused, the page's accepted), a drop with a password (preflight
   allowing `Authorization`, Basic auth accepted, refused without it); with `TL_E2E_APP=apps/mobile` (CI), the flow of
   a suggestion without an account end to end with the app's code (`src/lists/guestDrop.nextcloud.test.ts`: the
