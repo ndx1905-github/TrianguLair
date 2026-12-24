@@ -313,10 +313,19 @@ if [ "${version:-0}" -ge 29 ]; then
       check "push: a subscription is kept" jq -e '.subscriptions == 1' "$TMP/wp.json"
       wp -X DELETE -d '{"endpoint":"https://fcm.googleapis.com/fcm/send/smoke"}' "$BASE/index.php/apps/triangulair/api/v1/notify/push" -o "$TMP/wp.json"
       check "push: and removed" jq -e '.subscriptions == 0' "$TMP/wp.json"
-      # The owner's app's upload test (tlprobe-…): taken, but nobody is notified.
-      cors PUT "$D/tlprobe-0123456789abcdef01.tls" -H 'Content-Type: application/octet-stream' -H 'X-Requested-With: XMLHttpRequest' --data-binary "@$TMP/s.tls"
+      # The owner's app's upload test (tlprobe-…, src/lists/drops.ts probeDrop): with an If-Match no
+      # file has, Nextcloud goes through every check and answers 412 without writing anything (a
+      # real upload to a file drop makes Nextcloud 34 log « Cannot set extra headers for
+      # non-existing file » at error level); nobody is notified; its preflight allows If-Match.
+      cors OPTIONS "$D/tlprobe-0123456789abcdef01.tls" -H 'Access-Control-Request-Method: PUT' -H 'Access-Control-Request-Headers: content-type, if-match, x-requested-with'
+      if [ "${version:-0}" -ge 31 ]; then
+        check "drop: the upload test's preflight allows If-Match" sh -c "grep -i '^access-control-allow-headers:' $TMP/c | grep -qi 'If-Match'"
+      fi
+      cors PUT "$D/tlprobe-0123456789abcdef01.tls" -H 'Content-Type: application/octet-stream' -H 'X-Requested-With: XMLHttpRequest' -H 'If-Match: "tlprobe-none"' --data-binary "@$TMP/s.tls"
       notes drop > "$TMP/n.json"
-      grep -Eq '^HTTP/[0-9.]+ 20[1-4]' "$TMP/c" && jq -e 'length == 0' "$TMP/n.json" >/dev/null && ok "drop: the owner's upload test is taken and notifies nobody" || ko "drop: upload test ($(head -n1 "$TMP/c"), $(cat "$TMP/n.json"))"
+      grep -Eq '^HTTP/[0-9.]+ 412' "$TMP/c" && grep -qi '^access-control-allow-origin: \*' "$TMP/c" && jq -e 'length == 0' "$TMP/n.json" >/dev/null && ok "drop: the owner's upload test passes every check (412, ACAO *) and notifies nobody" || ko "drop: upload test ($(head -n1 "$TMP/c"), $(cat "$TMP/n.json"))"
+      code=$(curl -sS -o /dev/null -w '%{http_code}' -u "$ADMIN:$PASS" "$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox/abcdefghijkl/tlprobe-0123456789abcdef01.tls")
+      [ "$code" = 404 ] && ok "drop: the upload test leaves no file" || ko "drop: the upload test's file is there ($code)"
       # Outgoing federated shares off: public WebDAV refuses every PUT without X-Requested-With
       # (401), the cause of « the map's drop did not answer » in 0.9.0-beta.54; the page sends it.
       occ config:app:set files_sharing outgoing_server2server_share_enabled --value=no >/dev/null
@@ -355,6 +364,10 @@ if [ "${version:-0}" -ge 29 ]; then
         check "password drop: the suggestion is in the owner's inbox" sh -c "curl -fsS -u '$ADMIN:$PASS' -o /dev/null '$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox/pwslot123456/lz0abi-AAAAAAAAAAAA.tls'"
         code=$(curl -sS -o /dev/null -w '%{http_code}' -X PUT -H 'X-Requested-With: XMLHttpRequest' --data-binary "@$TMP/s.tls" "$P/lz0abj-AAAAAAAAAAAA.tls")
         [ "$code" = 401 ] && ok "password drop: without the password, refused (401)" || ko "password drop: without the password answered $code"
+        code=$(curl -sS -o /dev/null -w '%{http_code}' -X PUT -H 'X-Requested-With: XMLHttpRequest' -H 'If-Match: "tlprobe-none"' -u "$pdrop:$DPW" --data-binary "@$TMP/s.tls" "$P/tlprobe-0123456789abcdef02.tls")
+        [ "$code" = 412 ] && ok "password drop: the upload test with the password passes (412)" || ko "password drop: upload test answered $code"
+        code=$(curl -sS -o /dev/null -w '%{http_code}' -X PUT -H 'X-Requested-With: XMLHttpRequest' -H 'If-Match: "tlprobe-none"' -u "$pdrop:wrong-password" --data-binary "@$TMP/s.tls" "$P/tlprobe-0123456789abcdef03.tls")
+        [ "$code" = 401 ] && ok "password drop: the upload test with a wrong password is refused (401)" || ko "password drop: upload test with a wrong password answered $code"
         cors PUT "$P/evil.php" -H 'X-Requested-With: XMLHttpRequest' -u "$pdrop:$DPW" --data-binary "@$TMP/s.tls"
         check "password drop: another file name is refused (403), password or not" sh -c "grep -Eq '^HTTP/[0-9.]+ 403' $TMP/c"
       else
@@ -584,14 +597,23 @@ rsealed=$(sql "select sealed from oc_triangulair_requests where req_id = '$rid2'
 owner -X PUT -d '{"enabled":false}' "$API/hosting/admin" -o /dev/null
 
 # "Share my Ollama with my friends" (lib/Controller/TranslateController.php): a stub Ollama on the
-# server's loopback (PHP's built-in server; it refuses a request without think:false and
-# stream:false, and writes nothing), the owner's settings, the public route with a token, CORS, the
+# server's loopback (PHP's built-in server; it refuses a request without think:false, stream:false
+# and keep_alive, answers 404 for another model than stub:1, lists its models, writes nothing), the owner's settings, the public route with a token, CORS, the
 # daily limit, rotation, sharing off, revocation, and no text left anywhere on the server.
 docker exec -i "$NAME" sh -c 'cat > /tmp/tl-ollama-stub.php' <<'PHP'
 <?php
 $in = json_decode((string)file_get_contents('php://input'), true);
 header('Content-Type: application/json');
-if ($_SERVER['REQUEST_URI'] !== '/api/chat' || !is_array($in) || ($in['think'] ?? null) !== false || ($in['stream'] ?? null) !== false || ($in['model'] ?? '') !== 'stub:1') {
+if ($_SERVER['REQUEST_URI'] === '/api/tags') {
+  echo json_encode(['models' => [['name' => 'nomic-embed-text:latest'], ['name' => 'stub:1']]]);
+  return;
+}
+if ($_SERVER['REQUEST_URI'] === '/api/chat' && is_array($in) && ($in['model'] ?? '') !== 'stub:1') {
+  http_response_code(404);
+  echo json_encode(['error' => "model '" . ($in['model'] ?? '') . "' not found"]);
+  return;
+}
+if ($_SERVER['REQUEST_URI'] !== '/api/chat' || !is_array($in) || ($in['think'] ?? null) !== false || ($in['stream'] ?? null) !== false || !isset($in['keep_alive'])) {
   http_response_code(400);
   echo '{"error":"unexpected request"}';
   return;
@@ -676,9 +698,19 @@ code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"four","target":"fr"}' "$MINE
 owner "$API/translate/settings" -o "$TMP/ts.json"
 check "my server: own count separate from the friends' count" jq -e '.settings.ownUsedToday == 3 and .settings.usedToday != 3' "$TMP/ts.json"
 owner -X PUT -d '{"model":"","ownDaily":1000}' "$API/translate/settings" -o /dev/null
-code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"none","target":"fr"}' "$MINE")
-[ "$code" = 503 ] && jq -e '.error == "notConfigured"' "$TMP/mine.json" >/dev/null && ok "my server: without a model 503 notConfigured" || ko "my server: not configured answered $code"
-owner -X PUT -d '{"model":"stub:1"}' "$API/translate/settings" -o /dev/null
+code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"auto","target":"fr"}' "$MINE")
+[ "$code" = 200 ] && jq -e '.text == "Bonjour le monde" and .via == "ollama"' "$TMP/mine.json" >/dev/null && ok "my server: without a model, the server's first chat model" || ko "my server: without a model answered $code $(cat "$TMP/mine.json")"
+# Why it failed, in the route's answer (what the app shows): the model, the address as this server sees it.
+owner -X PUT -d '{"model":"qwen3.5:9b"}' "$API/translate/settings" -o /dev/null
+code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"missing","target":"fr"}' "$MINE")
+[ "$code" = 502 ] && jq -e '.error == "modelNotFound" and .model == "qwen3.5:9b" and .url == "http://127.0.0.1:11434" and (.message | test("qwen3.5:9b"))' "$TMP/mine.json" >/dev/null && ok "my server: a missing model is named (modelNotFound, address, model)" || ko "my server: missing model answered $code $(cat "$TMP/mine.json")"
+owner -X PUT -d '{"model":"stub:1","url":"http://127.0.0.1:11435"}' "$API/translate/settings" -o /dev/null
+code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"down","target":"fr"}' "$MINE")
+[ "$code" = 502 ] && jq -e '.error == "unreachable" and .url == "http://127.0.0.1:11435" and (.message | test("11435"))' "$TMP/mine.json" >/dev/null && ok "my server: Ollama unreachable, with the address as the server sees it" || ko "my server: unreachable answered $code $(cat "$TMP/mine.json")"
+owner -X PUT -d '{"url":""}' "$API/translate/settings" -o /dev/null
+code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"none","target":"fr","test":true}' "$MINE")
+[ "$code" = 503 ] && jq -e '.error == "notConfigured" and (.message | length > 0)' "$TMP/mine.json" >/dev/null && ok "my server: no source at all, said so (503 notConfigured, message)" || ko "my server: not configured answered $code $(cat "$TMP/mine.json")"
+owner -X PUT -d '{"url":"http://127.0.0.1:11434","model":"stub:1"}' "$API/translate/settings" -o /dev/null
 # Addresses under the default `private` policy: Tailscale / Headscale (100.64.0.0/10, fd7a:…) are
 # private; just outside 100.64.0.0/10 is public; link-local stays refused.
 for a in 'http://100.64.0.1:11434' 'http://100.127.255.254:11434' 'http://[fd7a:115c:a1e0::1]:11434'; do
@@ -793,7 +825,7 @@ fi
 # restarts the server (its app cache): a test app registers a
 # translation provider (OCP\Translation\ITranslationProvider, Nextcloud 26 and later; on 30 and
 # later Nextcloud may also offer it through Task Processing). TrianguLair then uses it, for the user
-# and their friends, before the user's Ollama, and the settings page says there is nothing to set.
+# and their friends, before the user's Ollama, which the settings page still offers as its fallback.
 docker exec -i "$NAME" sh -c 'mkdir -p /var/www/html/custom_apps/tlfaketranslate/appinfo /var/www/html/custom_apps/tlfaketranslate/lib/AppInfo && cat > /var/www/html/custom_apps/tlfaketranslate/appinfo/info.xml' <<'XML'
 <?xml version="1.0"?>
 <info>
@@ -847,7 +879,7 @@ owner -X PUT -d '{"enabled":true}' "$API/translate/settings" -o /dev/null
 owner -X POST "$API/translate/token" -o "$TMP/tok3.json"
 code=$(tpost -H "X-TrianguLair-Token: $(jq -r '.token // empty' "$TMP/tok3.json")" -d '{"text":"hello","source":"en","target":"fr"}')
 [ "$code" = 200 ] && jq -e '.text == "smoke fr"' "$TMP/tr.json" >/dev/null && ok "Nextcloud's own translation: friends' translations too" || ko "Nextcloud translation for friends answered $code $(cat "$TMP/tr.json")"
-check "settings page: Nextcloud's translation, nothing to set (no Ollama field)" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' > $TMP/personal.html; grep -q 'nothing to set' $TMP/personal.html && ! grep -q 'id=\"triangulair-tshare-url\"' $TMP/personal.html"
+check "settings page: Nextcloud's translation first, my Ollama as its fallback (folded)" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' > $TMP/personal.html; ! grep -q 'nothing to set' $TMP/personal.html && grep -q 'Or an Ollama server' $TMP/personal.html && grep -q 'id=\"triangulair-tshare-url\"' $TMP/personal.html"
 owner -X DELETE "$API/translate/token" -o /dev/null
 occ app:disable tlfaketranslate >/dev/null 2>&1 || true
 docker restart "$NAME" >/dev/null
@@ -855,6 +887,99 @@ for _ in $(seq 1 60); do curl -fsS "$BASE/status.php" >/dev/null 2>&1 && break; 
 code=$(mine -u "$ADMIN:$apppw" "$MINE")
 [ "$code" = 200 ] && jq -e '.source == "ollama" and .model == "stub:1"' "$TMP/mine.json" >/dev/null && ok "no Nextcloud translation any more: my Ollama again" || ko "after disabling the provider answered $code $(cat "$TMP/mine.json")"
 docker exec "$NAME" rm -rf /var/www/html/custom_apps/tlfaketranslate
+
+# Task Processing's translate type offered, but nobody runs it (Nextcloud 30 and later: a provider
+# that is not synchronous and that no worker serves, as an Assistant whose backend is down: « Failed
+# to get a provider for the translate task »). TrianguLair waits a little, then falls back to the
+# user's Ollama silently (debug, not an error), leaves Nextcloud's translation aside for a while,
+# and the settings page shows the Ollama fields (not « nothing to set »).
+if [ "${version:-0}" -ge 30 ]; then
+  docker exec -i "$NAME" sh -c 'mkdir -p /var/www/html/custom_apps/tlfaketp/appinfo /var/www/html/custom_apps/tlfaketp/lib/AppInfo && cat > /var/www/html/custom_apps/tlfaketp/appinfo/info.xml' <<'XML'
+<?xml version="1.0"?>
+<info>
+  <id>tlfaketp</id>
+  <name>Smoke Task Processing</name>
+  <summary>Test Task Processing provider nobody runs</summary>
+  <description>A translate provider that no worker serves, for the TrianguLair smoke test.</description>
+  <version>1.0.0</version>
+  <licence>agpl</licence>
+  <author>Test</author>
+  <namespace>TlFakeTp</namespace>
+  <category>tools</category>
+  <dependencies><nextcloud min-version="30" max-version="99"/></dependencies>
+</info>
+XML
+  docker exec -i "$NAME" sh -c 'cat > /var/www/html/custom_apps/tlfaketp/lib/AppInfo/Application.php' <<'PHP'
+<?php
+declare(strict_types=1);
+namespace OCA\TlFakeTp\AppInfo;
+use OCP\AppFramework\App;
+use OCP\AppFramework\Bootstrap\IBootContext;
+use OCP\AppFramework\Bootstrap\IBootstrap;
+use OCP\AppFramework\Bootstrap\IRegistrationContext;
+class Application extends App implements IBootstrap {
+	public function __construct() { parent::__construct('tlfaketp'); }
+	public function register(IRegistrationContext $context): void { $context->registerTaskProcessingProvider(\OCA\TlFakeTp\Provider::class); }
+	public function boot(IBootContext $context): void {}
+}
+PHP
+  docker exec -i "$NAME" sh -c 'cat > /var/www/html/custom_apps/tlfaketp/lib/Provider.php' <<'PHP'
+<?php
+declare(strict_types=1);
+namespace OCA\TlFakeTp;
+use OCP\TaskProcessing\IProvider;
+use OCP\TaskProcessing\ShapeEnumValue;
+class Provider implements IProvider {
+	public function getId(): string { return 'tlfaketp-translate'; }
+	public function getName(): string { return 'Smoke assistant nobody runs'; }
+	public function getTaskTypeId(): string { return 'core:text2text:translate'; }
+	public function getExpectedRuntime(): int { return 1; }
+	public function getOptionalInputShape(): array { return []; }
+	public function getOptionalOutputShape(): array { return []; }
+	public function getInputShapeEnumValues(): array {
+		$l = [new ShapeEnumValue('English', 'en'), new ShapeEnumValue('French', 'fr')];
+		return ['origin_language' => $l, 'target_language' => $l];
+	}
+	public function getInputShapeDefaults(): array { return []; }
+	public function getOptionalInputShapeEnumValues(): array { return []; }
+	public function getOptionalInputShapeDefaults(): array { return []; }
+	public function getOutputShapeEnumValues(): array { return []; }
+	public function getOptionalOutputShapeEnumValues(): array { return []; }
+}
+PHP
+  docker exec "$NAME" chown -R www-data:www-data /var/www/html/custom_apps/tlfaketp
+  occ app:enable tlfaketp >/dev/null 2>&1 || true
+  docker restart "$NAME" >/dev/null
+  for _ in $(seq 1 60); do curl -fsS "$BASE/status.php" >/dev/null 2>&1 && break; sleep 2; done
+  docker exec -d -u www-data "$NAME" php -S 127.0.0.1:11434 /tmp/tl-ollama-stub.php
+  sleep 1
+  log_lines=$(docker exec "$NAME" sh -c 'wc -l < /var/www/html/data/nextcloud.log 2>/dev/null || echo 0' | tr -d ' \r')
+  code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"hello","source":"en","target":"fr"}' "$MINE")
+  [ "$code" = 200 ] && jq -e '.text == "Bonjour le monde" and .via == "ollama"' "$TMP/mine.json" >/dev/null && ok "Task Processing without a working provider: falls back to my Ollama" || ko "Task Processing without a working provider answered $code $(cat "$TMP/mine.json")"
+  code=$(mine -u "$ADMIN:$apppw" "$MINE")
+  [ "$code" = 200 ] && jq -e '.ready == true and .source == "ollama"' "$TMP/mine.json" >/dev/null && ok "Task Processing without a working provider: the state says Ollama now" || ko "Task Processing state answered $code $(cat "$TMP/mine.json")"
+  start=$(date +%s)
+  code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"again","source":"en","target":"fr"}' "$MINE")
+  [ "$code" = 200 ] && [ $(( $(date +%s) - start )) -lt 10 ] && ok "Task Processing without a working provider: left aside a while (the next one goes to Ollama at once)" || ko "Task Processing second request answered $code in $(( $(date +%s) - start )) s"
+  check "settings page: Nextcloud's translation failed, the Ollama fields shown (not « nothing to set »)" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' > $TMP/personal.html; ! grep -q 'nothing to set' $TMP/personal.html && grep -q 'id=\"triangulair-tshare-url\"' $TMP/personal.html && grep -q 'failed a moment ago' $TMP/personal.html && grep -q '<details id=\"triangulair-tself\" open' $TMP/personal.html"
+  code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"Hello","source":"en","target":"fr","test":true}' "$MINE")
+  [ "$code" = 200 ] && jq -e '.via == "ollama"' "$TMP/mine.json" >/dev/null && ok "Task Processing without a working provider: the settings' test tries it again, then Ollama" || ko "Task Processing test answered $code $(cat "$TMP/mine.json")"
+  docker exec "$NAME" sh -c "tail -n +$(( ${log_lines:-0} + 1 )) /var/www/html/data/nextcloud.log 2>/dev/null" > "$TMP/tplog" || true
+  if jq -e -s 'map(select(.level >= 3 and ((.app // "") == "triangulair" or ((.message // "") | test("TrianguLair|triangulair"))))) | length == 0' "$TMP/tplog" >/dev/null 2>&1; then
+    ok "Task Processing without a working provider: no error from TrianguLair in nextcloud.log"
+  else
+    ko "Task Processing fallback logged errors: $(jq -c -s 'map(select(.level >= 3)) | .[0:3]' "$TMP/tplog" 2>/dev/null | head -c 600)"
+  fi
+  docker exec "$NAME" sh -c 'pkill -f tl-ollama-stub || true' >/dev/null 2>&1
+  occ app:disable tlfaketp >/dev/null 2>&1 || true
+  docker exec "$NAME" rm -rf /var/www/html/custom_apps/tlfaketp
+fi
+
+# The drops' upload tests (and everything above) left no error line about a probe in nextcloud.log
+# (« Cannot set extra headers for non-existing file '…/tlprobe-….tls' »).
+docker exec "$NAME" sh -c 'cat /var/www/html/data/nextcloud.log 2>/dev/null' > "$TMP/nclog" || true
+n=$(jq -s 'map(select(.level >= 3 and ((.message // "") | test("tlprobe")))) | length' "$TMP/nclog" 2>/dev/null || grep -c 'tlprobe' "$TMP/nclog")
+[ "${n:-0}" = 0 ] && ok "drops: no error about an upload test in nextcloud.log" || ko "drops: $n error line(s) about an upload test in nextcloud.log ($(grep -m1 tlprobe "$TMP/nclog" | head -c 300))"
 
 # Clean removal.
 occ app:disable triangulair >/dev/null

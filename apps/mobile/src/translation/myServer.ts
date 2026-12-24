@@ -22,7 +22,7 @@ import type { NextcloudUrls } from '../nextcloud/env';
 import { refreshSessionToken, sessionFetch, sessionToken } from '../nextcloud/session';
 import type { StorageConfig } from '../storage/config';
 import { nextcloudShape, notNextcloudReason } from '../storage/nextcloudDetect';
-import { OWNER_SERVER_TIMEOUT_MS, OwnerServerError, problemOf, type OwnerServerProblem } from './ownerServer';
+import { detailOf, OWNER_SERVER_TIMEOUT_MS, OwnerServerError, problemOf, type OwnerServerProblem } from './ownerServer';
 import type { TranslationProvider, TranslationRequest } from './providers';
 import { sameLanguage } from './languages';
 
@@ -121,7 +121,7 @@ export async function myServerTranslate(
   text: string,
   target: string,
   source?: string | null,
-  opts: { signal?: AbortSignal; timeoutMs?: number } = {},
+  opts: { signal?: AbortSignal; timeoutMs?: number; test?: boolean } = {},
 ): Promise<string> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? OWNER_SERVER_TIMEOUT_MS);
@@ -132,7 +132,7 @@ export async function myServerTranslate(
     res = await t.fetch(t.url, {
       method: 'POST',
       headers: { ...t.headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, target, ...(source && { source }) }),
+      body: JSON.stringify({ text, target, ...(source && { source }), ...(opts.test && { test: true }) }),
       cache: 'no-store',
       signal: ctrl.signal,
     });
@@ -143,7 +143,7 @@ export async function myServerTranslate(
     clearTimeout(timer);
     opts.signal?.removeEventListener('abort', onAbort);
   }
-  if (!res.ok) throw new OwnerServerError(problemOf(res.status), res.status);
+  if (!res.ok) throw new OwnerServerError(problemOf(res.status), res.status, await detailOf(res));
   let body: unknown;
   try {
     body = await res.json();
@@ -153,6 +153,49 @@ export async function myServerTranslate(
   const out = body && typeof body === 'object' && typeof (body as { text?: unknown }).text === 'string' ? (body as { text: string }).text.trim() : '';
   if (!out) throw new OwnerServerError('empty');
   return out.slice(0, 20_000);
+}
+
+/**
+ * The settings' « Test »: my server tries its Nextcloud's translation again and gives Ollama up to
+ * 120 s (a model's first load), so the app waits a little longer.
+ */
+export const MY_SERVER_TEST_TIMEOUT_MS = 130_000;
+
+/**
+ * What to say about my server's failure: the reason its route gave (no source, Ollama unreachable
+ * at the address as my server sees it, model not found, timeout, HTTP n), else the general text of
+ * the problem. `key` is an i18n key, `params` its values.
+ */
+export function myServerErrorText(e: unknown): { key: string; params?: Record<string, string> } {
+  if (!(e instanceof OwnerServerError)) return { key: 'translation.myServer.unreachable' };
+  const d = e.detail ?? {};
+  const url = d.url ?? '';
+  switch (d.code) {
+    case 'notConfigured':
+      return { key: 'translation.myServer.notConfigured' };
+    case 'unreachable':
+      if (url) return { key: 'translation.myServer.ollamaUnreachable', params: { url } };
+      break;
+    case 'timeout':
+      if (url) return { key: 'translation.myServer.ollamaTimeout', params: { url } };
+      break;
+    case 'modelNotFound':
+      return { key: 'translation.myServer.modelNotFound', params: { url, model: d.model ?? '' } };
+    case 'noModel':
+      return { key: 'translation.myServer.noModel', params: { url } };
+    case 'ollama':
+      return { key: 'translation.myServer.ollamaHttp', params: { url, status: String(d.status ?? '') } };
+    case 'addressNotAllowed':
+      return { key: 'translation.myServer.addressNotAllowed', params: { url } };
+    case 'empty':
+      if (url) return { key: 'translation.myServer.ollamaEmpty', params: { url } };
+      break;
+  }
+  if (e.problem === 'http') {
+    const status = String(e.status ?? '');
+    return d.message ? { key: 'translation.myServer.httpMessage', params: { status, message: d.message } } : { key: 'translation.myServer.httpStatus', params: { status } };
+  }
+  return { key: `translation.myServer.${e.problem}` };
 }
 
 export const MY_SERVER_STATE_TTL_MS = 10 * 60_000;

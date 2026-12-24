@@ -22,7 +22,7 @@ import { ToggleRow } from '../firstLaunch/ToggleRow';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { myServer, translationSettingsChanged, useBackgroundState, useMyServerTarget, useTranslationSettingsVersion } from './agent';
-import { fetchMyServerState, myServerTranslate, translationSettingsLayout, type MyServerView } from './myServer';
+import { fetchMyServerState, MY_SERVER_TEST_TIMEOUT_MS, myServerErrorText, myServerTranslate, translationSettingsLayout, type MyServerView } from './myServer';
 import { useNextcloud } from '../nextcloud/state';
 import { saveBrowserOllama } from '../nextcloud/translateShare';
 import { OwnerServerError, type OwnerServerProblem } from './ownerServer';
@@ -82,11 +82,12 @@ export function TranslationSettings() {
     setMyStatus(null);
     myServer.reset();
     try {
-      const out = await myServerTranslate(target, 'Hello', locale.startsWith('en') ? 'fr' : locale, 'en');
+      const out = await myServerTranslate(target, 'Hello', locale.startsWith('en') ? 'fr' : locale, 'en', { test: true, timeoutMs: MY_SERVER_TEST_TIMEOUT_MS });
       setMyStatus(t('translation.myServer.testOk', { text: out.slice(0, 200) }));
       setMy({ kind: 'state', s: await fetchMyServerState(target) });
     } catch (e) {
-      setMyStatus(t(`translation.myServer.${problemOfError(e)}`));
+      const m = myServerErrorText(e);
+      setMyStatus(t(m.key, m.params));
     } finally {
       setMyTesting(false);
     }

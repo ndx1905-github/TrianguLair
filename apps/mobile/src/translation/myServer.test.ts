@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { en } from '../i18n/en';
 import { fr } from '../i18n/fr';
 import type { StorageConfig, WebDavConfig } from '../storage/config';
-import { myServerProvider, myServerTarget, myServerTranslate, parseMyServerState, translationSettingsLayout, type MyServerTarget } from './myServer';
+import { myServerErrorText, myServerProvider, myServerTarget, myServerTranslate, parseMyServerState, translationSettingsLayout, type MyServerTarget } from './myServer';
 import { OwnerServerError } from './ownerServer';
 import { chooseProvider, orderProviders, type TranslationProvider, type TranslationRequest } from './providers';
 
@@ -148,6 +148,38 @@ describe('my server: translating and its refusals', () => {
     expect(offline).toBe('unreachable');
     const empty = await myServerTranslate(target(async () => json({ text: '  ' })), 'a', 'en').catch((e: OwnerServerError) => e.problem);
     expect(empty).toBe('empty');
+  });
+
+  it('the settings\' test: asks my server to try again (test: true)', async () => {
+    const f = vi.fn(async (_u: string, _i?: RequestInit) => json({ text: 'Bonjour', via: 'ollama' }));
+    expect(await myServerTranslate(target(f), 'Hello', 'fr', 'en', { test: true })).toBe('Bonjour');
+    expect(JSON.parse(f.mock.calls[0]![1]!.body as string)).toEqual({ text: 'Hello', target: 'fr', source: 'en', test: true });
+  });
+
+  it('says the reason my server gave: no source, Ollama unreachable at its address, model not found, timeout, HTTP n', async () => {
+    const why = async (status: number, body: unknown) => {
+      const e = await myServerTranslate(target(async () => json(body, status)), 'a', 'en').catch((x: unknown) => x);
+      const m = myServerErrorText(e);
+      return { ...m, fr: (fr[m.key] as string).replace(/\{(\w+)\}/g, (_, k: string) => m.params?.[k] ?? '') };
+    };
+    const url = 'http://[fd7a:115c:a1e0::c]:11434';
+    expect(await why(503, { error: 'notConfigured', message: 'No translation source' })).toMatchObject({ key: 'translation.myServer.notConfigured' });
+    const down = await why(502, { error: 'unreachable', message: `This Nextcloud cannot reach the Ollama server ${url}.`, url, model: 'qwen3.5:4b' });
+    expect(down).toMatchObject({ key: 'translation.myServer.ollamaUnreachable', params: { url } });
+    expect(down.fr).toBe(`Mon Nextcloud ne joint pas le serveur Ollama à l’adresse ${url}.`);
+    expect(await why(502, { error: 'modelNotFound', url, model: 'qwen3.5:9b' })).toMatchObject({ key: 'translation.myServer.modelNotFound', params: { url, model: 'qwen3.5:9b' } });
+    expect(await why(504, { error: 'timeout', url })).toMatchObject({ key: 'translation.myServer.ollamaTimeout', params: { url } });
+    expect((await why(502, { error: 'ollama', url, status: 500 })).fr).toBe(`Le serveur Ollama à l’adresse ${url} a répondu par une erreur (HTTP 500).`);
+    // Not one of ours (a proxy's page, a PHP error): the HTTP status, and the message when there is one.
+    expect((await why(500, { message: 'Internal Server Error' })).fr).toBe('Mon Nextcloud a répondu par une erreur (HTTP 500) : Internal Server Error');
+    const plain = await myServerTranslate(target(async () => new Response('<html>Bad gateway</html>', { status: 500 })), 'a', 'en').catch((x: unknown) => x);
+    expect(myServerErrorText(plain)).toEqual({ key: 'translation.myServer.httpStatus', params: { status: '500' } });
+    // An older server (no detail): the problem's general text.
+    expect(myServerErrorText(new OwnerServerError('limit', 429))).toEqual({ key: 'translation.myServer.limit' });
+    for (const k of ['notConfigured', 'ollamaUnreachable', 'ollamaTimeout', 'modelNotFound', 'noModel', 'ollamaHttp', 'addressNotAllowed', 'ollamaEmpty', 'httpStatus', 'httpMessage']) {
+      expect(en[`translation.myServer.${k}`]).toBeTruthy();
+      expect(fr[`translation.myServer.${k}`]).toBeTruthy();
+    }
   });
 
   it('daily limit reached: steps aside until the next UTC day', async () => {

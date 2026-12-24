@@ -678,9 +678,13 @@ describe('SyncController: my guest inbox’s drop heals itself', () => {
       expect(svc().local(id)!.guest!.drop).toEqual({ kind: 'webdav', url: 'https://cloud.example/public.php/dav/files/Tok1/', share: '1' });
       expect(u.ctl.guestDropStatus(id)).toEqual({ state: 'ready' });
       expect(nc.st.probes).toBe(1); // the new drop's upload test
-      // Working: the next pass does not check again before 12 hours; the map screen does.
+      // Working: the next pass does not check again before 12 hours; the map screen checks its
+      // share, but the upload test that passed is not repeated before a day.
       expect(await u.ctl.ensureGuestInbox(id)).toBe(false);
       clock += 10_000;
+      expect(await u.ctl.ensureGuestInbox(id, { force: true })).toBe(false);
+      expect(nc.st.probes).toBe(1);
+      clock += 24 * 3600_000;
       expect(await u.ctl.ensureGuestInbox(id, { force: true })).toBe(false);
       expect(nc.st.probes).toBe(2);
       // Its share deleted in Files: the next check makes a new one.

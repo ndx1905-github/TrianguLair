@@ -23,8 +23,42 @@ export const OWNER_SERVER_MAX_CHARS = 10_000;
 
 export type OwnerServerProblem = 'unauthorized' | 'off' | 'tooLong' | 'limit' | 'unavailable' | 'timeout' | 'unreachable' | 'http' | 'empty';
 
+/**
+ * What the server said about a failure (TranslateController: `{error, message, url?, model?,
+ * status?}`): its error code, its message (English), the Ollama address as that server sees it, the
+ * model, the HTTP status Ollama answered.
+ */
+export interface OwnerServerDetail {
+  code?: string;
+  message?: string;
+  url?: string;
+  model?: string;
+  status?: number;
+}
+
+/** The detail of a refusal's JSON body, or undefined. */
+export async function detailOf(res: Response): Promise<OwnerServerDetail | undefined> {
+  let j: unknown;
+  try {
+    j = await res.json();
+  } catch {
+    return undefined;
+  }
+  if (!j || typeof j !== 'object') return undefined;
+  const o = j as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 300) : undefined);
+  const d: OwnerServerDetail = {
+    ...(str(o['error']) && { code: str(o['error']) }),
+    ...(str(o['message']) && { message: str(o['message']) }),
+    ...(str(o['url']) && { url: str(o['url']) }),
+    ...(str(o['model']) && { model: str(o['model']) }),
+    ...(typeof o['status'] === 'number' && Number.isInteger(o['status']) && { status: o['status'] as number }),
+  };
+  return Object.keys(d).length ? d : undefined;
+}
+
 export class OwnerServerError extends Error {
-  constructor(readonly problem: OwnerServerProblem, readonly status?: number) {
+  constructor(readonly problem: OwnerServerProblem, readonly status?: number, readonly detail?: OwnerServerDetail) {
     super(`owner server: ${problem}${status ? ` (${status})` : ''}`);
     this.name = 'OwnerServerError';
   }

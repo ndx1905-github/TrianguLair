@@ -121,6 +121,8 @@ const GUEST_DROP_BACKOFF = [60_000, 5 * 60_000, 30 * 60_000, 2 * 3600_000, 6 * 3
 const GUEST_DROP_CHECK_MS = 12 * 3600_000;
 /** The map screen's own requests (each opening, "Retry"): at most one in this time. */
 const GUEST_DROP_FORCE_MS = 5_000;
+/** An upload test that passed is not repeated before this (the share's own check still runs at each opening). */
+const GUEST_DROP_PROBE_MS = 24 * 3600_000;
 
 /**
  * Where my guest inbox's drop stands (community/GuestSuggestions.tsx): ready (with what the server
@@ -1436,7 +1438,7 @@ export class SyncController implements StorageMoveHooks {
   /** Where my guest inbox's drop stands, per map (this session): shown in the map screen. */
   private guestDropState = new Map<string, GuestDropStatus>();
   /** Retries and checks of my guest inboxes' drops: when the next may run, failures in a row, last check. */
-  private guestDropTimes = new Map<string, { next: number; fails: number; checked: number; forced: number }>();
+  private guestDropTimes = new Map<string, { next: number; fails: number; checked: number; forced: number; probed: number }>();
   private guestDropBusy = new Map<string, Promise<boolean>>();
 
   /**
@@ -1465,7 +1467,8 @@ export class SyncController implements StorageMoveHooks {
    *   another origin than my Nextcloud): made again when the map screen opens (`force`) and at
    *   most once per sync pass, with a growing delay after each failure (GUEST_DROP_BACKOFF);
    * - **a drop**: checked (its share still there and upload-only, an enforced expiry pushed back, an
-   *   upload test) when the map screen opens and every GUEST_DROP_CHECK_MS; one that no longer
+   *   upload test, at most once per GUEST_DROP_PROBE_MS while it passes) when the map screen opens
+   *   and every GUEST_DROP_CHECK_MS; one that no longer
    *   works is removed and made again.
    * What changes is published at the next pass. Returns whether my inbox changed.
    */
@@ -1484,7 +1487,7 @@ export class SyncController implements StorageMoveHooks {
     const c = this.d.access.config();
     if (!svc || !c) return false;
     const now = this.now();
-    const times = this.guestDropTimes.get(mapId) ?? { next: 0, fails: 0, checked: 0, forced: 0 };
+    const times = this.guestDropTimes.get(mapId) ?? { next: 0, fails: 0, checked: 0, forced: 0, probed: 0 };
     this.guestDropTimes.set(mapId, times);
     const failed = (problem: DropProblem) => {
       this.guestDropState.set(mapId, { state: 'none', problem });
@@ -1507,6 +1510,7 @@ export class SyncController implements StorageMoveHooks {
       made(r);
       const h = await checkDropHealth(c, inbox, r.drop, { probe: true });
       if (h.state === 'refused') this.guestDropState.set(mapId, { state: 'none', problem: h.problem });
+      else if (h.state === 'ok' || h.state === 'renewed') times.probed = now;
     };
     if (svc.needsGuestInbox(mapId)) {
       const g = newGuestInbox();
@@ -1543,7 +1547,10 @@ export class SyncController implements StorageMoveHooks {
       return true;
     }
     if (!force && now - times.checked < GUEST_DROP_CHECK_MS) return false;
-    const h = await checkDropHealth(c, g.id, g.drop, { probe: true });
+    // The upload test at most once a day while it passes (each one is a file through the drop);
+    // again at once after a failure.
+    const probe = this.guestDropState.get(mapId)?.state !== 'ready' || now - times.probed >= GUEST_DROP_PROBE_MS;
+    const h = await checkDropHealth(c, g.id, g.drop, { probe });
     if (h.state === 'unknown') {
       // No answer: try again later, keep what is published.
       if (h.problem) this.guestDropState.set(mapId, { state: 'unchecked', problem: h.problem });
@@ -1553,6 +1560,7 @@ export class SyncController implements StorageMoveHooks {
     if (h.state === 'ok' || h.state === 'renewed') {
       times.checked = now;
       times.fails = 0;
+      if (probe) times.probed = now;
       this.guestDropState.set(mapId, { state: 'ready', ...(g.drop.kind === 'webdav' && g.drop.password && { passwordEnforced: true }), ...(g.drop.kind === 'webdav' && h.expires && { expires: h.expires }) });
       return false;
     }
