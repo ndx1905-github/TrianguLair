@@ -377,7 +377,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
       )}
 
       {/* Everyone's comments first, right under the name (mine, then each friend's). */}
-      <CommentsSection placeId={placeId} myComment={save?.comment ?? ''} myLang={save?.commentLang ?? null} myWarning={!!save?.warning} friendTags={!save && friendSaves.length > 1} minePlace={!!save} />
+      <CommentsSection placeId={placeId} myComment={save?.comment ?? ''} myLang={save?.commentLang ?? null} myWarning={!!save?.warning} friendTags={!save && friendSaves.length > 1} />
       {save ? <ProposedTranslations placeId={placeId} /> : null}
 
       {/* Only what exists: ♥, "Not tested yet", and my price level in the detailed form ("tested" is the default, not shown). */}

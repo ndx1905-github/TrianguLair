@@ -60,6 +60,8 @@ export interface CommunityReview {
   guest?: true;
   /** That suggestion claimed by the visitor's account (guest.ts claims): `name` is its pseudonym. */
   claimedBy?: string;
+  /** That suggestion's claim key (guest.ts claims): the visitor's browser, which holds its token, can tell it is its own. */
+  gk?: string;
   comment?: string;
   lang?: string;
   /** Their own opinion (minor 2): coup de cœur (`love`) or to test (`try`). */
@@ -356,6 +358,7 @@ export function mergeCommunity(input: MergeInput): CommunityState {
       member: x.by,
       name: (cl && nameOf(cl)) || (op.g ?? nameOf(x.by)),
       ...(op.g && { guest: true as const }),
+      ...(op.g && op.gk && { gk: op.gk }),
       ...(cl && { claimedBy: cl }),
       ...(op.comment !== undefined && { comment: op.comment }),
       ...(op.lang !== undefined && { lang: op.lang }),

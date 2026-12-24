@@ -1,11 +1,15 @@
 /**
  * Everyone's comments, together at the top of the card (right under the name): mine first, then
- * each friend who saved the place, then the contributors of community maps, most recent first
- * within each, each under its author ("My comment", "Commentaire d'Alex", with their colour dot).
+ * each friend who saved the place, then the contributors of community maps (accepted suggestions
+ * without an account included), most recent first within each, each under its author ("My comment",
+ * "Commentaire d'Alex", with their colour dot) and with their coup de cœur / to test bubble.
  * Comments only: no star ratings (gone in 0.9.0-beta.49), no community tags or history (those are
- * on the community map's screen). On my own places, my friends' comments are here too, but not the
- * community maps' reviews: a place of mine that is also in a map says so in one line ("Also in the
- * map …", MyPlaceInMaps).
+ * on the community map's screen, or in "Also in the map …", MyPlaceInMaps). The "N friends" block
+ * below only says who saved it.
+ *
+ * My own contributions to a community map are mine, never another person (places/cardComments.ts):
+ * the same text as my comment shows once; a different one shows as a discreet line under my comment
+ * ("In the map “M”: …"). A community map itself is not a person: its save never shows here.
  *
  * A long comment is folded to a few lines, with "Show more". A friend's private comment never
  * reaches me, and one they marked private on their save is not shown. A friend's comment shows in
@@ -21,7 +25,7 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { communityOfOwner } from '@triangulair/sync';
+import type { CommunityFav } from '@triangulair/sync';
 import { ownerName } from '../sync/ownerName';
 
 import { useData } from '../data/DataProvider';
@@ -31,7 +35,10 @@ import { friendCommentLabel, friendTagColor } from '../places/friendCard';
 import { useTags } from '../data/usePlaces';
 import { useFriendColors } from '../sync/friendColors';
 import { FriendDot } from '../sync/FriendsPicker';
-import { friendSavesOf } from '../sync/FriendsSection';
+import { cardComments } from '../places/cardComments';
+import { useMyCommunityOwners } from '../community/useMyCommunityOwners';
+import { FavBubble } from '../community/ContribFields';
+import { favOfStatus } from '../community/fromMine';
 import { CommentText, langProps } from '../translation/CommentText';
 import { friendTagPath } from '../tags/friendTags';
 import { Pill } from './ui';
@@ -47,11 +54,8 @@ export function CommentsSection({
   myLang = null,
   myWarning = false,
   friendTags = false,
-  minePlace = false,
 }: {
   placeId: string;
-  /** The place is one of mine: community maps' reviews stay off its card. */
-  minePlace?: boolean;
   myComment: string;
   myLang?: string | null;
   /** My "Read before going". */
@@ -74,37 +78,43 @@ export function CommentsSection({
     }
     return m;
   }, [repo, placeId, version, friendTags]);
-  const friends = useMemo(
-    () =>
-      friendSavesOf(repo.savesForPlace(placeId), repo.meId)
-        .filter((s) => !(minePlace && communityOfOwner(s.ownerId)))
-        .map((s) => ({ s, text: s.commentVisibility !== 'private' ? s.comment.trim() : '', tags: tagsBySave.get(s.id) ?? [], community: !!communityOfOwner(s.ownerId) }))
-        .filter((x) => x.text || x.tags.length > 0)
-        // Warnings first, then friends before community contributors (a stable sort keeps the most recent first otherwise).
-        .sort((a, b) => Number(!!b.s.warning && !!b.text) - Number(!!a.s.warning && !!a.text) || Number(a.community) - Number(b.community)),
-    [repo, placeId, version, tagsBySave, minePlace],
-  );
+  const mineOwners = useMyCommunityOwners();
   const mine = myComment.trim();
-  if (!mine && friends.length === 0) return null;
+  const { mineInMaps, others } = useMemo(
+    () => cardComments({ saves: repo.savesForPlace(placeId), meId: repo.meId, mine: mineOwners, myComment: mine, keep: (s) => (tagsBySave.get(s.id) ?? []).length > 0 }),
+    [repo, placeId, version, tagsBySave, mineOwners, mine],
+  );
+  const friends = others.map((x) => ({ ...x, tags: tagsBySave.get(x.save.id) ?? [] }));
+  if (!mine && mineInMaps.length === 0 && friends.length === 0) return null;
   const nameOf = (id: string) => ownerName(repo, id, t);
   return (
     <View style={styles.root} testID="card-comments">
-      {mine ? (
+      {mine || mineInMaps.length > 0 ? (
         <View style={[styles.quote, { borderColor: myWarning ? c.warning : c.accent }, myWarning && { backgroundColor: c.warning + '1F' }]} testID="card-my-comment" {...(myWarning && { accessibilityLabel: `${t('save.warning')}. ${mine}` })}>
           <Text style={[styles.who, { color: myWarning ? c.warning : c.textMuted }]} maxFontSizeMultiplier={2} testID={myWarning ? 'card-warning' : undefined}>
             {myWarning ? `⚠ ${t('save.warning')}` : t('card.myComment')}
           </Text>
-          <Folding text={mine} never={myWarning}>
-            {(lines) => (
-              <Text style={[styles.text, { color: c.text }]} maxFontSizeMultiplier={2} numberOfLines={lines} {...langProps(myLang)}>
-                <LinkifiedText text={mine} />
-              </Text>
-            )}
-          </Folding>
+          {mine ? (
+            <Folding text={mine} never={myWarning}>
+              {(lines) => (
+                <Text style={[styles.text, { color: c.text }]} maxFontSizeMultiplier={2} numberOfLines={lines} {...langProps(myLang)}>
+                  <LinkifiedText text={mine} />
+                </Text>
+              )}
+            </Folding>
+          ) : null}
+          {/* My review in a community map when it differs from my comment: mine, discreetly, never another person. */}
+          {mineInMaps.map((x) => (
+            <Text key={x.save.id} style={[styles.inMap, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="card-my-comment-in-map" {...langProps(x.save.commentLang ?? null)}>
+              {`${t('community.mine.inMapComment', { map: repo.getPerson(x.map)?.displayName || t('community.unnamed') })} `}
+              <LinkifiedText text={x.text} />
+            </Text>
+          ))}
         </View>
       ) : null}
-      {friends.map(({ s, text, tags }) => {
+      {friends.map(({ save: s, text, tags }) => {
         const name = nameOf(s.ownerId);
+        const fav: CommunityFav | null = favOfStatus(s.status);
         return (
           <View key={s.id} style={[styles.quote, { borderColor: s.warning && text ? c.warning : colorOf(s.ownerId) }, !!s.warning && !!text && { backgroundColor: c.warning + '1F' }]} testID="card-friend-comment-top">
             {s.warning && text ? (
@@ -117,6 +127,7 @@ export function CommentsSection({
               <Text style={[styles.who, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="card-friend-comment-label">
                 {text ? friendCommentLabel(name, t, locale) : name}
               </Text>
+              {fav ? <FavBubble fav={fav} size={16} /> : null}
             </View>
             {text ? (
               <Folding text={text}>
@@ -175,5 +186,6 @@ const styles = StyleSheet.create({
   whoRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   who: { fontSize: 13, fontWeight: '600' },
   text: { fontSize: 16, lineHeight: 22 },
+  inMap: { fontSize: 14, lineHeight: 20, marginTop: 4 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
 });
