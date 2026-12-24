@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.57] - 2026-12-24
+
+Fixed: a confirmed closure came back in "To handle", and a cancelled invitation link came back in Friends.
+
 ### Fixed
 
 - **A confirmed closure no longer comes back in What's new › « À traiter »** (« Votre lieu « X » n'existe peut-être plus d'après OpenStreetMap », dated again after each check, while the card said « Fermé (vous l'avez confirmé) »): an entry recorded by a check that read my answers before they arrived (the card's check while I answered, or another device before the sync) was dated after the answer, so it never counted as answered, and such a check could write « maybe closed » over the confirmed closure. A check now applies my answers as they are when its result is written; a confirmed closure never makes a new entry (until « Il a rouvert »), counts on all my devices whatever OSM data they have, and settles every entry of the place; entries of places that need nothing any more (closed, answered, or no longer flagged in the place cache) leave « À traiter » on the next load. « Toujours ouvert » keeps the place quiet while the OSM closure tags stay the same; a material OSM change flags it again. Tests: confirmed closure then repeated checks (including a late answer), stale entries, synced closure with different OSM data, « Toujours ouvert » with an unchanged then changed OSM state, « Il a rouvert ».
