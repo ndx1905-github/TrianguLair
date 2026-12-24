@@ -352,9 +352,10 @@ export const PROBE_PREFIX = 'tlprobe-';
  * The upload test, without leaving a file: the probe's PUT carries `If-Match` with an entity tag no
  * file has, so Nextcloud goes through everything a suggestion goes through (the drop's password,
  * public WebDAV's own checks, the TrianguLair app's drop checks) and then answers 412 Precondition
- * Failed instead of writing. A real upload to a file drop makes some Nextcloud versions log an error
- * (« Cannot set extra headers for non-existing file »: the uploader may not read what it just
- * wrote), which a test repeated on every opening turned into log spam. A server that wrote the file
+ * Failed instead of writing (an empty body: nothing is left unread on a kept-alive connection). A
+ * real upload to a file drop makes some Nextcloud versions log an error (« Cannot set extra headers
+ * for non-existing file »: the uploader may not read what it just wrote), which a test repeated on
+ * every opening turned into log spam. A server that wrote the file
  * anyway (2xx) passed too: the file is then deleted with my own access. A server whose TrianguLair
  * app predates this test refuses `If-Match` in a browser's preflight: the probe is then not run
  * (`unknown`, the share's own checks stand).
@@ -370,7 +371,8 @@ async function probeDrop(t: NcTarget, linkId: string, drop: Extract<DropRecord, 
   try {
     const res = await f(drop.url + name, {
       method: 'PUT',
-      body: new Blob([new Uint8Array(64) as BlobPart], { type: 'application/octet-stream' }),
+      // No body: nothing left unread on the connection when Nextcloud answers 412 before reading it.
+      body: new Blob([], { type: 'application/octet-stream' }),
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
       headers: { ...dropPutHeaders(drop), 'If-Match': PROBE_IF_MATCH },

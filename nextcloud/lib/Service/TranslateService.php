@@ -243,7 +243,8 @@ class TranslateService {
 		}
 		foreach ([$tag, strtolower(explode('-', $tag)[0])] as $want) {
 			foreach ($list as $v) {
-				if (strcasecmp(str_replace('_', '-', $v), $want) === 0) {
+				// pt_BR and pt-BR alike; detect_language as it is.
+				if (strcasecmp($v, $want) === 0 || strcasecmp(str_replace('_', '-', $v), $want) === 0) {
 					return $v;
 				}
 			}
