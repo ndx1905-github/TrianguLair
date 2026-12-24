@@ -25,7 +25,7 @@ import { ensureNextcloudShare, type NextcloudConfig } from './config';
 import { computerUrl } from './install';
 import type { NextcloudUrls } from './env';
 import { reloadNextcloud, setNextcloudProblem, useNextcloud } from './state';
-import { folderChanged, isSessionConfig, sessionStorageConfig } from './storage';
+import { folderChanged, isSessionConfig, renamedFolderConfig, sessionStorageConfig } from './storage';
 
 /** The session settings of the folder the Nextcloud app names, its public link made if needed. */
 async function folderConfig(urls: NextcloudUrls, config: NextcloudConfig) {
@@ -63,6 +63,12 @@ export function NextcloudAutoStorage() {
     tried.current = true;
     connect(nc.urls, config, storage, { kind: 'primary' }).catch((e: unknown) => console.warn('Could not connect the Nextcloud folder', e));
   }, [nc.urls, nc.config, storage, primary]);
+  // The folder moved or renamed in Nextcloud Files (the page's session settings): followed at once.
+  const renamed = storage.loaded ? renamedFolderConfig(storage.state.current, nc.config?.user ?? null, nc.config?.share ?? null) : null;
+  useEffect(() => {
+    if (renamed) void storage.updateCurrent(renamed).catch((e: unknown) => console.warn('Could not follow the renamed folder', e));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [renamed?.url]);
   return null;
 }
 
@@ -100,7 +106,7 @@ export function NextcloudStorageCard() {
   const config = nc.config!;
   const cur = storage.state.current;
   const share = config.share;
-  const moved = folderChanged(cur, user);
+  const moved = folderChanged(cur, user) && !renamedFolderConfig(cur, user, share);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);

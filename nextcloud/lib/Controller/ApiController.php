@@ -96,16 +96,19 @@ class ApiController extends Controller {
 
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'PUT', url: '/api/v1/settings')]
-	public function settings(?string $folder = null, ?string $ollamaUrl = null): DataResponse {
+	public function settings(?string $folder = null, ?string $ollamaUrl = null, ?bool $move = null): DataResponse {
 		$uid = $this->uid();
 		if ($uid === null) {
 			return new DataResponse(['error' => 'notLoggedIn'], Http::STATUS_UNAUTHORIZED);
 		}
 		if ($folder !== null) {
 			try {
-				$this->folders->setFolder($uid, $folder);
+				// `move`: the existing folder is moved or renamed (its links follow it); otherwise another folder is chosen.
+				$move === true ? $this->folders->moveFolder($uid, $folder) : $this->folders->setFolder($uid, $folder);
 			} catch (\InvalidArgumentException) {
 				return new DataResponse(['error' => 'invalidFolder'], Http::STATUS_BAD_REQUEST);
+			} catch (\Throwable $e) {
+				return new DataResponse(['error' => $e->getMessage() === 'exists' ? 'folderExists' : 'moveFailed'], Http::STATUS_CONFLICT);
 			}
 		}
 		if ($ollamaUrl !== null) {

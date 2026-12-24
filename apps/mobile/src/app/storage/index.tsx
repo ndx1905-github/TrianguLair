@@ -18,6 +18,7 @@ import { protocolOf, writeAddressOf } from '../../storage/config';
 import { runConnectionTest, type TestStep } from '../../storage/connectionTest';
 import { Muted, Section, StorageScreen, TestResults } from '../../storage/components';
 import { useStorage } from '../../storage/StorageProvider';
+import { MoveFolderSection } from '../../storage/MoveFolder';
 
 function Address({ label, value, testID }: { label: string; value: string; testID?: string }) {
   const c = useUiColors();
@@ -93,6 +94,7 @@ function StorageOverview() {
         )}
       </Section>
 
+      <MoveFolderSection />
       <HostedStorageNotice />
       {NEXTCLOUD_BUILD && <NextcloudStorageCard />}
 

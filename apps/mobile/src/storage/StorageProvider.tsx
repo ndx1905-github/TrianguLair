@@ -11,6 +11,7 @@ import { readAdapter, writeAdapter } from './adapters';
 import { storageMoveHooks, type OpenInvitationSummary, type StorageAccess } from './interfaces';
 import { REDIRECT_KEEP_MS } from './migration';
 import { keepNextcloudFields, upgradeToNextcloud } from './nextcloudDetect';
+import { healNextcloudFolder, learnFileId, onFolderMoved } from './nextcloudFolder';
 import { LOCAL_ONLY, afterMove, parseStorageState, recoverPendingMove, serializeStorageState, type StorageState } from './state';
 
 export interface SwitchResult {
@@ -109,6 +110,27 @@ export function StorageProvider({ children }: { children: ReactNode }) {
       })
       .catch((e: unknown) => console.warn('Could not mark the storage settings as Nextcloud ones', e));
   }, [loaded, secrets, save, state.current]);
+
+  // The Nextcloud folder's file id, learned once (to find it again after a move or rename in
+  // Nextcloud Files); at start, a folder already moved is followed at once.
+  useEffect(() => {
+    if (!loaded || !secrets) return;
+    const cur = stateRef.current.current;
+    void (async () => {
+      const next = (await healNextcloudFolder(cur)) ?? (await learnFileId(cur));
+      if (next && stateRef.current.current === cur) await save({ ...stateRef.current, current: next });
+    })().catch((e: unknown) => console.warn('Could not check the Nextcloud folder', e));
+  }, [loaded, secrets, save, state.current]);
+
+  // A write found the folder at a new address (storage/adapters.ts): the settings follow it.
+  useEffect(
+    () =>
+      onFolderMoved((next, from) => {
+        const cur = stateRef.current.current;
+        if (cur?.kind === 'webdav' && cur.url === from) void save({ ...stateRef.current, current: { ...cur, url: next.url } }).catch(() => undefined);
+      }),
+    [save],
+  );
 
   const switchTo = useCallback(
     async (to: StorageConfig, master: MasterKeySource): Promise<SwitchResult> => {

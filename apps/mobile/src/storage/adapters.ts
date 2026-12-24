@@ -6,6 +6,7 @@ import { HostedAdapter, HttpsReadOnlyAdapter, S3Adapter, WebDavAdapter, type Fet
 
 import { appPasswordFetch, isSameOrigin, refreshSessionToken, sessionFetch, sessionToken } from '../nextcloud/session';
 import type { StorageConfig } from './config';
+import { beforeCreateRoot } from './nextcloudFolder';
 
 export interface AdapterOptions {
   fetch?: FetchLike;
@@ -32,12 +33,15 @@ export function writeAdapter(c: StorageConfig, opts: AdapterOptions = {}): Stora
     // cookie Nextcloud ignores the Authorization header, takes the session, and refuses every
     // PROPFIND/PUT/DELETE without the session's CSRF token: "HTTP 401" with a correct password.
     const sameOriginNextcloud = isSameOrigin(c.url);
+    const davFetch = sameOriginNextcloud ? appPasswordFetch(f) : f;
     return new WebDavAdapter({
       baseUrl: c.url,
       auth: { username: c.username, password: c.password },
       publicBaseUrl: c.readUrl,
       conditionalWrites: opts.conditionalWrites ?? c.conditionalWrites,
-      ...(sameOriginNextcloud ? { fetch: appPasswordFetch(f) } : f ? { fetch: f } : {}),
+      ...(davFetch ? { fetch: davFetch } : {}),
+      // A Nextcloud folder moved or renamed in Files: followed by its file id, not recreated empty (storage/nextcloudFolder.ts).
+      ...(c.nextcloud?.fileId && { beforeCreateRoot: () => beforeCreateRoot(c, davFetch) }),
     });
   }
   if (c.kind === 'hosted') {

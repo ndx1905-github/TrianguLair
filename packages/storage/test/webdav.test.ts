@@ -75,6 +75,27 @@ describe('WebDAV specifics', () => {
     }
   });
 
+  it('asks before creating a missing base folder (a moved folder is not recreated empty at its old address)', async () => {
+    const srv = await startDav();
+    try {
+      const auth = { username: 'alice', password: 's3cret' };
+      let asked = 0;
+      const moved = new WebDavAdapter({ baseUrl: `${srv.url}/dav/Moved/`, auth, beforeCreateRoot: async () => { asked++; throw new Error('folder moved'); } });
+      await expect(moved.put('index.json', new TextEncoder().encode('{}'))).rejects.toThrow('folder moved');
+      expect(asked).toBe(1);
+      const plain = new WebDavAdapter({ baseUrl: `${srv.url}/dav/Moved/`, auth });
+      expect(await plain.head('index.json')).toBeNull();
+      // Existing folder: not asked.
+      const fine = new WebDavAdapter({ baseUrl: `${srv.url}/dav/Here/`, auth, beforeCreateRoot: async () => void asked++ });
+      await fine.put('a/b.bin', new Uint8Array(1));
+      expect(asked).toBe(2);
+      await fine.put('c/d.bin', new Uint8Array(1));
+      expect(asked).toBe(2);
+    } finally {
+      await srv.close();
+    }
+  });
+
   it('probe detects a server that ignores conditional headers (webdav-server)', async () => {
     const srv = await startWebdavServer();
     try {

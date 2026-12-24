@@ -56,17 +56,91 @@ class FolderService {
 		return implode('/', array_map('trim', $segments));
 	}
 
+	/** The folder's file id, remembered to follow it when it is moved or renamed in Files. */
+	private const FOLDER_ID_KEY = 'folder_id';
+
+	/**
+	 * The folder setting. Once the folder exists its file id is remembered: moved or renamed in
+	 * Nextcloud Files (or by the app, a WebDAV MOVE), it is found again by that id and the setting
+	 * follows it, so the web app and the automatic public link keep pointing to it.
+	 */
 	public function folder(string $uid): string {
 		$v = $this->config->getUserValue($uid, Application::APP_ID, 'folder', '');
-		return self::validFolder($v) ?? Application::DEFAULT_FOLDER;
+		$path = self::validFolder($v) ?? Application::DEFAULT_FOLDER;
+		$id = (int)$this->config->getUserValue($uid, Application::APP_ID, self::FOLDER_ID_KEY, '0');
+		try {
+			$home = $this->rootFolder->getUserFolder($uid);
+			if ($home->nodeExists($path)) {
+				$node = $home->get($path);
+				if ($node instanceof Folder && ($id === 0 || $node->getId() === $id)) {
+					if ($id === 0) {
+						$this->config->setUserValue($uid, Application::APP_ID, self::FOLDER_ID_KEY, (string)$node->getId());
+					}
+					return $path;
+				}
+			}
+			if ($id > 0) {
+				foreach ($home->getById($id) as $node) {
+					if (!$node instanceof Folder) {
+						continue;
+					}
+					$moved = self::validFolder($home->getRelativePath($node->getPath()) ?? '');
+					if ($moved !== null) {
+						$this->config->setUserValue($uid, Application::APP_ID, 'folder', $moved);
+						return $moved;
+					}
+				}
+			}
+		} catch (\Throwable $e) {
+			$this->logger->debug('TrianguLair: folder lookup failed', ['exception' => $e, 'app' => Application::APP_ID]);
+		}
+		return $path;
 	}
 
+	/** Another folder chosen: its file id is learned anew. */
 	public function setFolder(string $uid, string $path): string {
 		$valid = self::validFolder($path);
 		if ($valid === null) {
 			throw new \InvalidArgumentException('invalid folder');
 		}
 		$this->config->setUserValue($uid, Application::APP_ID, 'folder', $valid);
+		$this->config->deleteUserValue($uid, Application::APP_ID, self::FOLDER_ID_KEY);
+		return $valid;
+	}
+
+	/**
+	 * Moves or renames the existing folder to `$path` (its new parents made when missing; nothing is
+	 * copied, its shares follow it), or chooses `$path` when there is no folder yet. The app's
+	 * devices find it again by its file id.
+	 */
+	public function moveFolder(string $uid, string $path): string {
+		$valid = self::validFolder($path);
+		if ($valid === null) {
+			throw new \InvalidArgumentException('invalid folder');
+		}
+		$current = $this->existingFolder($uid);
+		if ($current === null) {
+			return $this->setFolder($uid, $valid);
+		}
+		$home = $this->rootFolder->getUserFolder($uid);
+		if ($home->getRelativePath($current->getPath()) === '/' . $valid) {
+			return $valid;
+		}
+		if ($home->nodeExists($valid)) {
+			throw new \RuntimeException('exists');
+		}
+		$parent = $home;
+		$segments = explode('/', $valid);
+		array_pop($segments);
+		foreach ($segments as $segment) {
+			$parent = $parent->nodeExists($segment) ? $parent->get($segment) : $parent->newFolder($segment);
+			if (!$parent instanceof Folder) {
+				throw new \RuntimeException('not a folder');
+			}
+		}
+		$current->move($home->getPath() . '/' . $valid);
+		$this->config->setUserValue($uid, Application::APP_ID, 'folder', $valid);
+		$this->config->setUserValue($uid, Application::APP_ID, self::FOLDER_ID_KEY, (string)$current->getId());
 		return $valid;
 	}
 
