@@ -83,9 +83,7 @@ class ModerationNotifier {
 	/** The user has seen (or handled) it: the notification goes, the count restarts. */
 	public function clear(string $uid, ?string $kind = null): void {
 		foreach ($kind === null ? self::KINDS : [$kind] as $k) {
-			if ($this->config->getUserValue($uid, Application::APP_ID, 'notify_' . $k . '_count', '') === '') {
-				continue;
-			}
+			// Always: a notification left without its count (or shown by another server of a cluster) goes too.
 			$this->config->deleteUserValue($uid, Application::APP_ID, 'notify_' . $k . '_count');
 			$this->config->deleteUserValue($uid, Application::APP_ID, 'notify_' . $k . '_at');
 			try {

@@ -1,5 +1,5 @@
 /** Pieces shared by the storage screens: form fields, test results with fixes, master key prompt. */
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useRouter } from 'expo-router';
@@ -18,15 +18,21 @@ import type { Fix, StepStatus, TestStep } from './connectionTest';
 import { cleanWordText, looksPasted, wordsFromText } from '../devices/words';
 
 /** Screen frame of the storage screens: header, one centered column (640 pt). */
-export function StorageScreen({ title, children, testID }: { title: string; children: ReactNode; testID?: string }) {
+export function StorageScreen({ title, children, testID, scrollY }: { title: string; children: ReactNode; testID?: string; scrollY?: number | null }) {
   const c = useUiColors();
   const insets = useSafeAreaInsets();
   const { gutter } = useLayout();
   const router = useRouter();
+  const scroll = useRef<ScrollView>(null);
+  // Scrolled once to a part of the screen (`scrollY`: its offset in the column, e.g. a map's suggestion opened from What's new).
+  useEffect(() => {
+    if (typeof scrollY === 'number') scroll.current?.scrollTo({ y: Math.max(0, scrollY - 8), animated: true });
+  }, [scrollY]);
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
       <ScreenHeader title={title} onBack={() => (router.canGoBack() ? router.back() : router.replace('/settings'))} />
       <ScrollView
+        ref={scroll}
         contentContainerStyle={{ paddingLeft: gutter + insets.left, paddingRight: gutter + insets.right, paddingBottom: insets.bottom + 32, alignItems: 'center' }}
         keyboardShouldPersistTaps="handled"
         testID={testID}

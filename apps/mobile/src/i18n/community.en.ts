@@ -231,6 +231,7 @@ export const communityEn: Messages = {
   'community.guest.comment': 'Comment on “{name}”',
   'community.guest.from': 'From “{from}” (no account)',
   'community.guest.edited': '· edited by its author',
+  'community.guest.focused': 'Opened from What’s new',
   'community.guest.name': 'Name of the place',
   'community.guest.text': 'Comment',
   'community.guest.accept': 'Accept',

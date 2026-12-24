@@ -25,7 +25,7 @@ import { LinkifiedText } from '../components/LinkifiedText';
 import { dropStatusText } from './dropStatus';
 import { FavBubble, FavToggles, MapTagPicker, StatusPicker, detailsOf, tagLabel, type TagRef } from './ContribFields';
 
-export function GuestSuggestions({ mapId, creator, on, hasDrop, tags = [] }: { mapId: string; creator: boolean; on: boolean; hasDrop: boolean | null; tags?: CommunityTag[] }) {
+export function GuestSuggestions({ mapId, creator, on, hasDrop, tags = [], focus }: { mapId: string; creator: boolean; on: boolean; hasDrop: boolean | null; tags?: CommunityTag[]; focus?: string }) {
   const { t } = useI18n();
   const ctl = useSync().controller();
   const [dropStatus, setDropStatus] = useState<GuestDropStatus | null>(() => ctl?.guestDropStatus(mapId) ?? null);
@@ -129,7 +129,8 @@ export function GuestSuggestions({ mapId, creator, on, hasDrop, tags = [] }: { m
         {items.length === 0 ? (
           <Muted testID="community-guest-none">{t('community.guest.none')}</Muted>
         ) : (
-          items.map((g) => <Item key={g.sid} g={g} tags={tags} onAccept={(s, x) => process(g, s, x)} onRefuse={() => process(g, null)} />)
+          // The one opened from What's new comes first, marked.
+          [...items].sort((a, b) => Number(b.sid === focus) - Number(a.sid === focus)).map((g) => <Item key={g.sid} g={g} tags={tags} focused={g.sid === focus} onAccept={(s, x) => process(g, s, x)} onRefuse={() => process(g, null)} />)
         )}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           <Button kind="secondary" label={t('community.guest.refresh')} onPress={refresh} testID="community-guest-refresh" />
@@ -171,7 +172,7 @@ function DetailsLine({ s, x }: { s: Suggestion; x: GuestDetails | undefined }) {
   );
 }
 
-function Item({ g, tags: mapTags, onAccept, onRefuse }: { g: GuestPending; tags: CommunityTag[]; onAccept: (s: Suggestion, x?: GuestDetails | null) => void; onRefuse: () => void }) {
+function Item({ g, tags: mapTags, focused, onAccept, onRefuse }: { g: GuestPending; tags: CommunityTag[]; focused?: boolean; onAccept: (s: Suggestion, x?: GuestDetails | null) => void; onRefuse: () => void }) {
   const { t } = useI18n();
   const s = g.suggestion;
   const x = g.details;
@@ -194,6 +195,7 @@ function Item({ g, tags: mapTags, onAccept, onRefuse }: { g: GuestPending; tags:
   const missingCategory = editing && s.kind === 'place' && tags.length === 0 && !other?.trim();
   return (
     <Card testID={`community-guest-${s.kind === 'place' ? s.name : (s.placeName ?? s.place)}`}>
+      {focused && <Muted testID="community-guest-focused">{t('community.guest.focused')}</Muted>}
       <Strong>{s.kind === 'place' ? t('community.guest.place', { name: s.name }) : t('community.guest.comment', { name: s.placeName ?? '' })}</Strong>
       <Muted testID="community-guest-from">{`${t('community.guest.from', { from: s.from ?? '' })}${g.edited ? ` ${t('community.guest.edited')}` : ''}`}</Muted>
       {s.kind === 'place' && s.where ? <Muted>{s.where}</Muted> : null}

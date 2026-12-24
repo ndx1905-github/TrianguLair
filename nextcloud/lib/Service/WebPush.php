@@ -158,6 +158,8 @@ class WebPush {
 		if ($list === []) {
 			return;
 		}
+		// When this server last woke the user's browsers (diagnostics; checked by the CI's end-to-end test).
+		$this->config->setUserValue($uid, Application::APP_ID, 'push_sent_at', (string)time());
 		$client = $this->clients->newClient();
 		$gone = [];
 		foreach ($list as $endpoint) {
