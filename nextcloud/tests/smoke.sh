@@ -1002,7 +1002,7 @@ PHP
   start=$(date +%s)
   code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"again","source":"en","target":"fr"}' "$MINE")
   [ "$code" = 200 ] && [ $(( $(date +%s) - start )) -lt 10 ] && ok "Task Processing nobody runs: left aside a while (the next one goes to Ollama at once)" || ko "Task Processing second request answered $code in $(( $(date +%s) - start )) s"
-  check "settings page: Nextcloud's translation failed, the Ollama fields shown (not « nothing to set »)" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' > $TMP/personal.html; ! grep -q 'nothing to set' $TMP/personal.html && grep -q 'id=\"triangulair-tshare-url\"' $TMP/personal.html && grep -q 'failed a moment ago' $TMP/personal.html && grep -q '<details id=\"triangulair-tself\" open' $TMP/personal.html"
+  check "settings page: Nextcloud's translation failed, one source: my Ollama server, its fields there" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' > $TMP/personal.html; ! grep -q 'nothing to set' $TMP/personal.html && grep -q 'id=\"triangulair-tshare-url\"' $TMP/personal.html && grep -q 'Translation: your Ollama server' $TMP/personal.html && grep -q 'Assistant failed a moment ago' $TMP/personal.html"
   # A failed task and no Ollama: the route says why (the settings' test tries Nextcloud again).
   worker_on
   owner -X PUT -d '{"url":""}' "$API/translate/settings" -o /dev/null

@@ -97,13 +97,15 @@ $problems = [
 		$ollamaSet = $ts['url'] !== '' && $ts['model'] !== '';
 		// One source, shown as such: this Nextcloud's Assistant when it works, else the Ollama
 		// server set here. The other method's fields appear only when that source does not work.
-		$broken = $nc === null && ($ts['nextcloudBroken'] || !$ollamaSet);
 		?>
 		<p id="triangulair-tsource">
 		<?php if ($nc !== null): ?>
 			<?php p($nc !== '' ? $l->t('Translation: Nextcloud Assistant (%s) — works', [$nc]) : $l->t('Translation: Nextcloud Assistant — works')); ?>
 		<?php elseif ($ollamaSet): ?>
 			<?php p($l->t('Translation: your Ollama server (%s)', [$ts['model']])); ?>
+			<?php if ($ts['nextcloudBroken']): ?>
+				<?php p($l->t('(This Nextcloud\'s Assistant failed a moment ago.)')); ?>
+			<?php endif; ?>
 		<?php elseif ($ts['nextcloudBroken']): ?>
 			<?php p($l->t('Translation: Nextcloud Assistant — does not work (it failed a moment ago).')); ?>
 		<?php else: ?>

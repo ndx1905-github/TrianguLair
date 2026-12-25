@@ -90,6 +90,7 @@ OC.L10N.register(
         "Use another method: my Ollama server": "Utiliser une autre méthode : mon serveur Ollama",
         "This server calls your Ollama server for you and your devices, so it may stay on a private network (this server, your home network, Tailscale or Headscale). The texts are not stored.": "Ce serveur appelle votre serveur Ollama pour vous et vos appareils : il peut donc rester sur un réseau privé (ce serveur, votre réseau domestique, Tailscale ou Headscale). Les textes ne sont pas conservés.",
         "Whether your friends may use your translation to read your comments is chosen in TrianguLair: Settings › Translation.": "Le fait que vos amis puissent utiliser votre traduction pour lire vos commentaires se choisit dans TrianguLair : Réglages › Traduction.",
-        "A key for your friends is active (used %s times today).": "Une clé pour vos amis est active (utilisée %s fois aujourd’hui)."
+        "A key for your friends is active (used %s times today).": "Une clé pour vos amis est active (utilisée %s fois aujourd’hui).",
+        "(This Nextcloud's Assistant failed a moment ago.)": "(L’Assistant de ce Nextcloud a échoué il y a un instant.)"
     },
 "nplurals=3; plural=(n == 0 || n == 1) ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;");
