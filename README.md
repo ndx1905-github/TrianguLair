@@ -15,15 +15,18 @@ distributed for now (the code base is still one Expo app; no APK or .ipa is buil
 
 ## What it does
 
-- **Save places** from OpenStreetMap search, nearby places or a point on the map; tags, status (to try, liked…),
-  comments, personal photos (stripped of their metadata), zones and lists. Filters by tag, status, "open now",
-  zone, and editing many places at once from the list (select, then delete, tag, list or set a status).
-- **Share with friends**: an invitation link, then each friend reads what you chose to show them. On the map you
-  choose whose places you see (only yours, one friend, several, everyone), each friend has a colour, and small dots
-  on the pins show who else has a place.
-- **Your own storage**: Nextcloud or any WebDAV, S3, SFTP; everything on it is encrypted. Several devices (phones and
-  the web app) share one identity; a recovery kit brings everything back on a new phone.
-- **Import and export**: Google Takeout, other place-saving apps' exports, KML/KMZ, CSV, GeoJSON (with your photos).
+- **Save places** from OpenStreetMap search, the base map or a point on the map: tags and sub-tags, coup de cœur or
+  "to try", comments (links clickable), personal photos (stripped of their metadata), zones (areas and lines) and
+  lists. Filters by tag, status, "open now" and zone. Places that may have closed are flagged from OpenStreetMap.
+- **Share with friends**: an invitation link, then each friend reads what you chose to show them. Their comments
+  show at the top of a place's card; on the map you choose whose places you see.
+- **Community maps**: a map several people contribute to, with moderators. Anyone with its link can view it in a
+  browser and suggest a place or a comment with a pseudonym, without an account; moderators accept or refuse.
+- **Public lists**: one link per list, without your name or your other lists; plain GeoJSON, viewable in uMap.
+- **Your own storage**: Nextcloud or any WebDAV, S3, SFTP; everything on it is encrypted. Several devices share one
+  identity; a recovery kit brings everything back on a new device.
+- **Translation of comments**, on the device or through your Nextcloud (its Assistant, or an Ollama it reaches).
+- **Import and export**: Google Takeout, other place-saving apps' exports, KML/KMZ, CSV, spreadsheets, GeoJSON.
 - **Works offline**, in English and French, light and dark.
 
 ## Install
@@ -32,9 +35,11 @@ distributed for now (the code base is still one Expo app; no APK or .ipa is buil
   Home Screen); it then opens like an app and works offline. Hosting it next to Nextcloud on YunoHost:
   [docs/self-host-web.md](docs/self-host-web.md). On an iPhone, links open in Safari, not in the home-screen app:
   copy the link and paste it in the app (Settings › I have a link); the app says so when a link is opened in Safari.
-- Or install it as a **Nextcloud app** (Nextcloud 28 to 35): it opens from the Nextcloud menu, keeps your places in
-  a folder of your files with nothing to set up, and adds your phone with a QR code. Each release has it as
-  `TrianguLair-nextcloud-app-<version>.tar.gz` (one folder, `triangulair`, to extract into `custom_apps`):
+- Or install it as a **Nextcloud app** (Nextcloud 28 to 36): it opens from the Nextcloud menu, keeps your places in
+  a folder of your files with nothing to set up, adds your other devices with a QR code, can host accounts for
+  people without a server, and notifies you when something waits for moderation. Each release has it as
+  `TrianguLair-nextcloud-app-<version>.tar.gz` (one folder, `triangulair`, to extract into your apps folder, then
+  `occ upgrade`); the release `latest-beta` always holds the newest one under a fixed address:
   [docs/nextcloud-app.md](docs/nextcloud-app.md).
 
 ## Principles
@@ -47,6 +52,7 @@ distributed for now (the code base is still one Expo app; no APK or .ipa is buil
 - **Open data**: places come from OpenStreetMap (Overpass, Photon/Nominatim),
   photos of the place from Wikimedia Commons (only those its OSM tags tie to it), base map from OpenFreeMap.
 - **Interoperable**: public lists are plain GeoJSON, viewable in uMap.
+- **You can leave**: a hosted account can move to your own storage at any time; the host never reads your places.
 
 ## Repository layout
 
@@ -56,9 +62,9 @@ distributed for now (the code base is still one Expo app; no APK or .ipa is buil
 | `packages/storage` | Storage adapters: WebDAV, S3, SFTP, HTTPS |
 | `packages/data` | Local data: SQLite with spatial and full-text indexes, Yjs merging |
 | `packages/osm` | OpenStreetMap client: Overpass, Photon/Nominatim, place cards, closed places |
-| `packages/import` | Import (Google Takeout, Mapstr, Pin Drop, KML, CSV) and GeoJSON export |
-| `packages/sync` | Sync and sharing: publishing, friends, lists, devices, photos |
-| `apps/mobile` | Expo / React Native app (iOS, Android, and an installable web app) |
+| `packages/import` | Import (Google Takeout, Mapstr, Pin Drop, KML, CSV, spreadsheets) and GeoJSON export |
+| `packages/sync` | Sync and sharing: publishing, friends, lists, community maps, devices, photos |
+| `apps/mobile` | Expo / React Native app, released as the installable web app |
 | `nextcloud` | The Nextcloud app (PHP), which serves the web app ([docs/nextcloud-app.md](docs/nextcloud-app.md)) |
 | `docs/SPEC.md` | Full specification — the source of truth |
 | `docs/TASKS.md` | Spec broken down into tasks |
@@ -98,15 +104,15 @@ npm run e2e -- --headed -g "French"    # one test, with a visible browser
 ```
 
 `E2E_PORT` changes the port. Rebuild `dist/` after changing the app. The tests cover first launch, places, filters,
-zones and lists, bulk editing, import and export, storage setup and sync between people and devices, invitations,
-shared lists, friends on the map, photos, recovery from the kit, the trash, privacy actions, error cases, the
-installable web app (offline, sub-path, updates), French and dark mode.
+zones and lists, import and export, storage setup and sync between people and devices, invitations, shared and
+public lists, community maps and suggestions without an account, What's new, photos, recovery from the kit, the
+trash, privacy actions, error cases, the installable web app (offline, sub-path, updates), French and dark mode.
 
 ## Releases
 
 Builds are published as GitHub Releases (the web app as two zips, for the root of a domain and for `/triangulair/`,
-the Nextcloud app archive, SHA-256 checksums; no native executables)
-by the manual *Release* workflow (`.github/workflows/release.yml`), with the matching [CHANGELOG.md](CHANGELOG.md)
+the Nextcloud app archive, SHA-256 checksums; no native executables; the release `latest-beta` repeats the newest
+files under names without a version) by the manual *Release* workflow (`.github/workflows/release.yml`), with the matching [CHANGELOG.md](CHANGELOG.md)
 section as notes. Installing them: [docs/beta-testing.md](docs/beta-testing.md). Hosting the web app
 (installable on an iPhone from Safari, works offline) on YunoHost next to Nextcloud:
 [docs/self-host-web.md](docs/self-host-web.md).
