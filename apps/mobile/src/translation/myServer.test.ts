@@ -7,7 +7,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { en } from '../i18n/en';
 import { fr } from '../i18n/fr';
 import type { StorageConfig, WebDavConfig } from '../storage/config';
-import { myServerErrorText, myServerProvider, myServerTarget, myServerTranslate, parseMyServerState, translationSettingsLayout, type MyServerTarget } from './myServer';
+import { myServerErrorText, myServerProvider, myServerTarget, myServerTranslate, parseMyServerState, type MyServerTarget } from './myServer';
+import { pickActiveSource } from './providers';
 import { OwnerServerError } from './ownerServer';
 import { chooseProvider, orderProviders, type TranslationProvider, type TranslationRequest } from './providers';
 
@@ -218,20 +219,30 @@ describe('my server: translating and its refusals', () => {
   });
 });
 
-describe('Settings › Translation: three cases', () => {
-  it('no Nextcloud (another WebDAV, S3, no storage): the browser\'s Ollama is the main setting', () => {
-    expect(translationSettingsLayout(null)).toEqual({ status: 'none', direct: 'main' });
+describe('Settings › Translation: one active source', () => {
+  const env = { chosen: null, myServer: 'none', onDevice: false, ollama: false } as const;
+  it('no Nextcloud of mine: my saved Ollama, else the browser\'s translator, else none', () => {
+    expect(pickActiveSource({ ...env, ollama: true, onDevice: true })).toBe('ollama');
+    expect(pickActiveSource({ ...env, onDevice: true })).toBe('on-device');
+    expect(pickActiveSource(env)).toBeNull();
   });
 
-  it('my Nextcloud translates (Assistant or Ollama): status, the browser\'s Ollama under « Avancé »', () => {
-    expect(translationSettingsLayout({ kind: 'state', s: ASSISTANT })).toEqual({ status: 'ready', direct: 'advanced' });
-    expect(translationSettingsLayout({ kind: 'state', s: READY })).toEqual({ status: 'ready', direct: 'advanced' });
+  it('my Nextcloud first (ready or not asked yet); a saved browser Ollama is then ignored', () => {
+    expect(pickActiveSource({ ...env, myServer: 'ready', ollama: true, onDevice: true })).toBe('my-server');
+    expect(pickActiveSource({ ...env, myServer: 'unknown', ollama: true })).toBe('my-server');
+    expect(pickActiveSource({ ...env, myServer: 'not-ready', ollama: true })).toBeNull();
+    expect(pickActiveSource({ ...env, myServer: 'not-ready', onDevice: true })).toBe('on-device');
   });
 
-  it('my Nextcloud without translation: where to set it, and the browser\'s Ollama as the alternative', () => {
-    expect(translationSettingsLayout({ kind: 'state', s: { ...READY, ready: false, source: null } })).toEqual({ status: 'notSet', direct: 'alternative' });
-    expect(translationSettingsLayout({ kind: 'state', s: { ...READY, allowed: false } })).toEqual({ status: 'disabled', direct: 'alternative' });
-    expect(translationSettingsLayout({ kind: 'error', problem: 'unreachable' })).toEqual({ status: 'error', direct: 'alternative' });
-    expect(translationSettingsLayout({ kind: 'checking' }).direct).toBe('alternative');
+  it('a method chosen under « Use another method » wins while it is there', () => {
+    expect(pickActiveSource({ ...env, chosen: 'ollama', myServer: 'ready', ollama: true })).toBe('ollama');
+    expect(pickActiveSource({ ...env, chosen: 'on-device', myServer: 'ready', onDevice: true })).toBe('on-device');
+    expect(pickActiveSource({ ...env, chosen: 'ollama', myServer: 'ready', ollama: false })).toBe('my-server');
+  });
+
+  it('only the active source of mine is offered to the readers\' and the queue\'s requests', async () => {
+    const mk = (id: string) => ({ id, scope: 'mine' as const, canTranslate: async () => true, translate: async () => id });
+    // chooseProvider takes the first of the list it is given: translationProviders() gives only the active one.
+    expect((await chooseProvider({ text: 'Bonjour', source: 'fr', target: 'en', author: null }, [mk('on-device')]))?.id).toBe('on-device');
   });
 });

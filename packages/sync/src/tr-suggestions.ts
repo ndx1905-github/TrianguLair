@@ -33,6 +33,13 @@ export interface TrSuggestion {
   text: string;
   /** Day it was proposed (`YYYY-MM-DD`). */
   at: string;
+  /**
+   * Made automatically by the reader's background translation (not written by them): the author's
+   * app attaches it on its own, as an automatic version beside the original, when the comment still
+   * has that hash and no version in that language (the author can remove it). Older apps ignore
+   * the field and show it as an ordinary proposal.
+   */
+  auto?: true;
 }
 
 /** Proposals to one friend in one pack (the newest first when there are more). */
@@ -51,20 +58,20 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 /** One proposal as read from untrusted data, or null (tolerant: a bad record is skipped, never an error). */
 export function decodeTrSuggestion(v: unknown): TrSuggestion | null {
   if (!isObj(v)) return null;
-  const { place, lang, src, text, at } = v;
+  const { place, lang, src, text, at, auto } = v;
   if (typeof place !== 'string' || place.length > 100 || (!parseOsmPlaceId(place) && !isLocalPlaceId(place))) return null;
   if (typeof lang !== 'string' || normalizeLangTag(lang) !== lang) return null;
   if (typeof src !== 'string' || !SRC_RE.test(src)) return null;
   if (typeof text !== 'string' || !text.trim() || text.length > MAX_TRANSLATION_CHARS || CONTROL_RE.test(text)) return null;
   if (typeof at !== 'string' || !DAY_RE.test(at) || !Number.isFinite(Date.parse(at))) return null;
-  return { place, lang, src, text, at };
+  return { place, lang, src, text, at, ...(auto === true && { auto: true as const }) };
 }
 
 /** The value stored in my document for a proposal (canonical JSON). */
 export function encodeTrSuggestion(s: TrSuggestion): string {
   const d = decodeTrSuggestion(s);
   if (!d) throw new TypeError('invalid translation proposal');
-  return JSON.stringify({ place: d.place, lang: d.lang, src: d.src, text: d.text, at: d.at });
+  return JSON.stringify({ place: d.place, lang: d.lang, src: d.src, text: d.text, at: d.at, ...(d.auto && { auto: true }) });
 }
 
 /** The key of a proposal in my document: the friend (their identity), their place, the language. */
@@ -79,7 +86,7 @@ export function parseTrSuggestionKey(k: string): { friend: string; place: string
 export function suggestionsBody(list: readonly TrSuggestion[]): Uint8Array {
   const items = [...list]
     .sort((a, b) => (a.place < b.place ? -1 : a.place > b.place ? 1 : a.lang < b.lang ? -1 : a.lang > b.lang ? 1 : 0))
-    .map((s) => ({ place: s.place, lang: s.lang, src: s.src, text: s.text, at: s.at }));
+    .map((s) => ({ place: s.place, lang: s.lang, src: s.src, text: s.text, at: s.at, ...(s.auto && { auto: true }) }));
   const meta = { kind: 'lists', version: LISTS_VERSION, minor: TR_SUGGESTIONS_MINOR, lists: [], translation_suggestions: items };
   return utf8(JSON.stringify({ type: 'FeatureCollection', triangulair: meta, features: [] }));
 }

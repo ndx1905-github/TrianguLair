@@ -31,6 +31,8 @@ import {
   type TrashItemRef,
 } from './crdt/doc.ts';
 import { readTrSuggestions, writeTrSuggestions } from './crdt/trSuggestions.ts';
+import { readAutoTr, readAutoTrEntry, writeAutoTr } from './crdt/autoTr.ts';
+import { readTagLabelsAuto } from './crdt/doc.ts';
 import { readClosureAnswers, writeClosureAnswers, type ClosureAnswer } from './crdt/closureAnswers.ts';
 import { readCommunities, readCommunity, writeCommunity, type CommunityEntry, type CommunityValue } from './crdt/community.ts';
 import { emptyTouched, projectAll, projectChanges, saveIdFor, trackChanges, type Touched } from './crdt/project.ts';
@@ -533,6 +535,24 @@ export class DataStore {
   /** Sets or removes proposals in one change (published like any other change). */
   editTrSuggestions(patch: Readonly<Record<string, string | null>>): void {
     this.apply((doc) => doc.transact(() => writeTrSuggestions(doc, patch), 'trSuggestions'));
+  }
+  // ---------------------------------------------------------------- automatic translations (crdt/autoTr.ts)
+
+  /** Automatic translations of comments I read and the queue's claims (key → JSON text), from my document. */
+  autoTr(): Record<string, string> {
+    return readAutoTr(this.doc);
+  }
+  /** One entry of `autoTr`, or null. */
+  autoTrEntry(key: string): string | null {
+    return readAutoTrEntry(this.doc, key);
+  }
+  /** Sets or removes entries in one change (synced to my devices, never published). */
+  editAutoTr(patch: Readonly<Record<string, string | null>>): void {
+    this.apply((doc) => doc.transact(() => writeAutoTr(doc, patch), 'autoTr'));
+  }
+  /** Tag labels filled automatically (tag id → language → hash of the label they were translated from). */
+  tagLabelsAuto(): Record<string, Record<string, string>> {
+    return readTagLabelsAuto(this.doc);
   }
   // ---------------------------------------------------------------- closure answers (crdt/closureAnswers.ts)
 

@@ -24,6 +24,7 @@ import type { TranslationProvider as CommentAuthorProvider } from './provider';
 import { onDeviceAvailability, translateOnDevice } from './onDevice';
 import { ollamaConfig, ollamaTranslate } from './ollama';
 import { sameLanguage } from './languages';
+import { getSetting, removeSetting, setSetting } from '../data/deviceSettings';
 
 export interface TranslationRequest {
   text: string;
@@ -114,9 +115,74 @@ export function registerTranslationProvider(p: TranslationProvider, priority = 3
   };
 }
 
-/** Every provider, in order of preference. */
+// ------------------------------------------------------------------ one active source
+
+/** The sources of my own translations, one of which is active at a time. */
+export type SourceId = 'my-server' | 'on-device' | 'ollama';
+const SOURCE_KEY = 'translation.source';
+
+/** The source I chose under « Use another method » (this device), or null: automatic. */
+export function chosenSource(): SourceId | null {
+  const v = getSetting(SOURCE_KEY);
+  return v === 'my-server' || v === 'on-device' || v === 'ollama' ? v : null;
+}
+export function setChosenSource(v: SourceId | null): void {
+  if (v) setSetting(SOURCE_KEY, v);
+  else removeSetting(SOURCE_KEY);
+}
+
+export interface SourceEnv {
+  chosen: SourceId | null;
+  /** My Nextcloud: 'none' (no Nextcloud of mine), 'unknown' (not asked yet), 'ready', 'not-ready'. */
+  myServer: 'none' | 'unknown' | 'ready' | 'not-ready';
+  /** The browser has a built-in translator. */
+  onDevice: boolean;
+  /** An Ollama server my browser calls is saved on this device. */
+  ollama: boolean;
+}
+
+/**
+ * The one source my translations use (spec "Translation: one source"): the one I chose when it is
+ * still there, else my Nextcloud (its Assistant, else the Ollama server set in it) unless it is
+ * known not to translate, else the Ollama server my browser calls when I saved one (only without a
+ * Nextcloud of mine: with one, that address is ignored unless I choose it), else the browser's
+ * built-in translator. Null:
+ * none. The other sources are not tried behind its back.
+ */
+export function pickActiveSource(e: SourceEnv): SourceId | null {
+  if (e.chosen === 'my-server' && e.myServer !== 'none') return 'my-server';
+  if (e.chosen === 'on-device' && e.onDevice) return 'on-device';
+  if (e.chosen === 'ollama' && e.ollama) return 'ollama';
+  if (e.myServer === 'ready' || e.myServer === 'unknown') return 'my-server';
+  // Without a Nextcloud of mine, an Ollama address I typed is my choice: before the built-in one.
+  if (e.ollama && e.myServer === 'none') return 'ollama';
+  if (e.onDevice) return 'on-device';
+  return null;
+}
+
+let myServerStatus: () => SourceEnv['myServer'] = () => 'none';
+/** agent.tsx tells how my Nextcloud stands (none while it is not registered). */
+export function setMyServerStatus(f: () => SourceEnv['myServer']): () => void {
+  myServerStatus = f;
+  return () => {
+    if (myServerStatus === f) myServerStatus = () => 'none';
+  };
+}
+
+/** The active source now. */
+export function activeSource(): SourceId | null {
+  return pickActiveSource({
+    chosen: chosenSource(),
+    myServer: myServerStatus(),
+    onDevice: typeof (globalThis as { Translator?: unknown }).Translator !== 'undefined',
+    ollama: ollamaConfig() !== null,
+  });
+}
+
+/** Every provider, in order of preference: of my own, only the active source. */
 export function translationProviders(): TranslationProvider[] {
-  return orderProviders([{ p: onDeviceProvider, priority: 10 }, { p: ollamaProvider, priority: 20 }, ...extra]);
+  const active = activeSource();
+  return orderProviders([{ p: onDeviceProvider, priority: 10 }, { p: ollamaProvider, priority: 20 }, ...extra]).filter((p) => p.scope !== 'mine' || p.id === active);
 }
 
 /** My own providers first (by priority), then other people's (by priority). */
@@ -142,5 +208,5 @@ export async function chooseProvider(req: TranslationRequest, providers: readonl
 
 /** Whether some provider could translate comments automatically here (the setting's default). */
 export function anyAutomaticTranslator(): boolean {
-  return ollamaConfig() !== null || extra.length > 0 || typeof (globalThis as { Translator?: unknown }).Translator !== 'undefined';
+  return activeSource() !== null || extra.length > 0;
 }

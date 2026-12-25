@@ -54,47 +54,64 @@ export function pendingTranslations(saves: readonly MySave[], targets: readonly 
   return out;
 }
 
-export type BackgroundState =
+export type PauseReason = 'offline' | 'error' | 'quota' | 'user' | 'hidden' | 'none';
+
+export type BackgroundState<T = BackgroundItem> =
   | { kind: 'off' }
   | { kind: 'idle'; remaining: number }
-  | { kind: 'working'; remaining: number; item: BackgroundItem }
-  | { kind: 'paused'; remaining: number; reason: 'offline' | 'error' };
+  | { kind: 'working'; remaining: number; item: T }
+  | { kind: 'paused'; remaining: number; reason: PauseReason; until?: number };
 
 export interface Timers {
   setTimeout(fn: () => void, ms: number): unknown;
   clearTimeout(h: unknown): void;
 }
 
-export interface BackgroundOptions {
+export interface BackgroundOptions<T = BackgroundItem> {
   /** What remains (read again before each item: the comments may have changed). */
-  pending: () => BackgroundItem[];
-  translate: (item: BackgroundItem, signal: AbortSignal) => Promise<string>;
+  pending: () => T[];
+  translate: (item: T, signal: AbortSignal) => Promise<string>;
   /** Saves the version (and its "automatic" mark). */
-  save: (item: BackgroundItem, text: string) => void;
+  save: (item: T, text: string) => void;
   online?: () => boolean;
-  onState?: (s: BackgroundState) => void;
+  /**
+   * Why not to work now (checked before each item): `user` (paused in the settings), `hidden`
+   * (the app is in the background), `quota` (the server's daily share is used: `until` when it
+   * comes back), `none` (no translation source works now); null: go on.
+   */
+  blocked?: () => { reason: 'quota' | 'user' | 'hidden' | 'none'; until?: number } | null;
+  /** Claims an item for this device (false: another device has it; the next one is tried). */
+  claim?: (item: T) => boolean;
+  /** Releases a claim (after a failure). */
+  release?: (item: T) => void;
+  onState?: (s: BackgroundState<T>) => void;
   /** Pause between two comments (default 3 s). */
   pauseMs?: number;
+  /** Items in a row before a longer pause (default 5), and that pause (default 60 s). */
+  batchSize?: number;
+  batchPauseMs?: number;
   /** Wait after an error or offline before trying again (default 2 min, doubled up to 30 min). */
   retryMs?: number;
   /** Look for new work when idle (default 1 min). */
   idleMs?: number;
+  now?: () => number;
   timers?: Timers;
 }
 
 /** The scheduler: one comment at a time, a pause between two, stop on errors, resume later. */
-export class BackgroundTranslator {
+export class BackgroundTranslator<T = BackgroundItem> {
   private timer: unknown = null;
   private ctrl: AbortController | null = null;
   private running = false;
   private failures = 0;
-  private stateNow: BackgroundState = { kind: 'off' };
+  private stateNow: BackgroundState<T> = { kind: 'off' };
+  private inBatch = 0;
   private readonly t: Timers;
-  constructor(private readonly o: BackgroundOptions) {
+  constructor(private readonly o: BackgroundOptions<T>) {
     this.t = o.timers ?? { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
   }
 
-  get state(): BackgroundState {
+  get state(): BackgroundState<T> {
     return this.stateNow;
   }
 
@@ -119,11 +136,11 @@ export class BackgroundTranslator {
     if (!this.running || this.ctrl) return;
     const s = this.stateNow;
     // Between two comments the pause is kept, and a failing server is not asked again sooner.
-    if ((s.kind === 'idle' && s.remaining > 0) || (s.kind === 'paused' && s.reason === 'error')) return;
+    if ((s.kind === 'idle' && s.remaining > 0) || (s.kind === 'paused' && (s.reason === 'error' || s.reason === 'quota'))) return;
     this.schedule(0);
   }
 
-  private set(s: BackgroundState): void {
+  private set(s: BackgroundState<T>): void {
     this.stateNow = s;
     this.o.onState?.(s);
   }
@@ -149,7 +166,21 @@ export class BackgroundTranslator {
       this.schedule(this.o.retryMs ?? 120_000);
       return;
     }
-    const item = list[0]!;
+    const b = this.o.blocked?.();
+    if (b) {
+      this.set({ kind: 'paused', remaining: list.length, reason: b.reason, ...(b.until !== undefined && { until: b.until }) });
+      const now = this.o.now?.() ?? Date.now();
+      const wait = b.reason === 'quota' && b.until !== undefined ? Math.max(60_000, Math.min(b.until - now, 6 * 3600_000)) : b.reason === 'quota' ? 30 * 60_000 : this.o.idleMs ?? 60_000;
+      this.schedule(wait);
+      return;
+    }
+    const item = this.o.claim ? list.find((x) => this.o.claim!(x)) : list[0];
+    if (item === undefined) {
+      // Everything left is another device's for now.
+      this.set({ kind: 'idle', remaining: list.length });
+      this.schedule(this.o.idleMs ?? 60_000);
+      return;
+    }
     this.set({ kind: 'working', remaining: list.length, item });
     const ctrl = (this.ctrl = new AbortController());
     try {
@@ -159,9 +190,14 @@ export class BackgroundTranslator {
       this.failures = 0;
       this.ctrl = null;
       this.set({ kind: 'idle', remaining: Math.max(0, list.length - 1) });
-      this.schedule(this.o.pauseMs ?? 3_000);
+      this.inBatch++;
+      if (this.inBatch >= (this.o.batchSize ?? 5)) {
+        this.inBatch = 0;
+        this.schedule(this.o.batchPauseMs ?? 60_000);
+      } else this.schedule(this.o.pauseMs ?? 3_000);
     } catch {
       this.ctrl = null;
+      this.o.release?.(item);
       if (!this.running) return;
       this.failures++;
       const wait = Math.min((this.o.retryMs ?? 120_000) * 2 ** (this.failures - 1), 30 * 60_000);

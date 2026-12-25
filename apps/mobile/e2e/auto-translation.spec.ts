@@ -8,7 +8,12 @@
  *   reload), and I can propose it to her;
  * - turned off in the settings: nothing is sent;
  * - background translation of my comments: with the setting on, my French comment gets an English
- *   version from my server, marked "Translated automatically", and the settings count what is left.
+ *   version from my server, marked "Translated automatically", and the settings count what is done;
+ * - the whole stock (a French reader): without opening anything, a friend's English comment and my
+ *   own English comment are translated in the background; the friend's then shows « Traduit
+ *   automatiquement · Voir l'original » from my synced data, with no new request.
+ *
+ * The background queue is on by default: the tests that count requests exactly turn it off.
  */
 import type { Page, Route } from '@playwright/test';
 
@@ -39,7 +44,7 @@ async function mockOllama(page: Page, settings: Record<string, string> = {}): Pr
     if (sessionStorage.getItem('tl-e2e-init')) return;
     sessionStorage.setItem('tl-e2e-init', '1');
     for (const [k, v] of Object.entries(s)) localStorage.setItem(`triangulair:${k}`, v);
-  }, { 'translation.ollama': JSON.stringify({ url: OLLAMA, model: 'llama3.2:3b' }), ...settings });
+  }, { 'translation.ollama': JSON.stringify({ url: OLLAMA, model: 'llama3.2:3b' }), 'translation.background': JSON.stringify({ on: false, targets: [] }), ...settings });
   return asked;
 }
 
@@ -108,6 +113,40 @@ test('background translation: my French comment gets an English version from my 
   await expect(card.getByTestId('comment-version-auto-en')).toHaveCount(0);
 
   await page.goto('/settings/translation');
-  await expect(page.getByTestId('settings-translation-bg')).toHaveAttribute('aria-checked', 'true', { timeout: 30_000 });
-  await expect(page.getByTestId('settings-bg-status')).toHaveText(/\d+ comments? left/);
+  await expect(page.getByTestId('settings-translation-auto')).toHaveAttribute('aria-checked', 'true', { timeout: 30_000 });
+  await expect(page.getByTestId('settings-bg-progress')).toHaveText(/^\d+ \/ \d+ comments translated$/);
+  // One source, shown as such: my Ollama server (no Nextcloud here), the other methods hidden.
+  await expect(page.getByTestId('settings-translation-source-line')).toContainText('Translation: my Ollama server (llama3.2:3b)');
+  await expect(page.getByTestId('settings-ollama-url')).toHaveCount(0);
+});
+
+test.describe('a French reader', () => {
+  test.use({ locale: 'fr-FR' });
+
+  test('the whole stock is translated in the background; a friend\'s comment then shows « Traduit automatiquement · Voir l\'original »', async ({ page }) => {
+    test.setTimeout(180_000);
+    const FLORE = { id: demo(14), lat: 48.8541, lon: 2.3326 };
+    const EN_FRIEND = 'Pricey, but the terrace is perfect for people-watching in the morning.';
+    const EN_MINE = 'Oysters on Sunday morning.';
+    const asked = await mockOllama(page, { 'translation.background': JSON.stringify({ on: true, targets: [] }) });
+    await openMap(page);
+    // Nothing opened: the queue finds both (mine and my friend's, English → French).
+    await expect.poll(() => asked.prompts.includes(EN_FRIEND) && asked.prompts.includes(EN_MINE), { timeout: 90_000 }).toBe(true);
+    expect(asked.systems[asked.prompts.indexOf(EN_FRIEND)]).toContain('from English to French');
+    // Léa's French comment is in my language: never sent.
+    expect(asked.prompts).not.toContain(LEA_FR);
+    const before = asked.prompts.length;
+    await openPin(page, FLORE.id, FLORE.lat, FLORE.lon);
+    const card = page.getByTestId('place-card').filter({ visible: true });
+    const body = card.getByTestId('card-friend-comment-body-text');
+    await expect(body).toHaveText(`FR: ${EN_FRIEND}`);
+    await expect(card.getByTestId('comment-translated-note')).toHaveText('Traduit automatiquement');
+    await card.getByTestId('comment-show-original').click();
+    await expect(body).toHaveText(EN_FRIEND);
+    // From my synced data: no new request for it.
+    expect(asked.prompts.slice(before)).not.toContain(EN_FRIEND);
+
+    await page.goto('/settings/translation');
+    await expect(page.getByTestId('settings-bg-progress')).toHaveText(/^\d+ \/ \d+ commentaires traduits$/, { timeout: 30_000 });
+  });
 });

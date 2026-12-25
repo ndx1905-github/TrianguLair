@@ -84,7 +84,7 @@ export const DEMO_PLACES: DemoPlace[] = [
   { id: p(11), name: 'Musée Rodin', lat: 48.8553, lon: 2.3158, tags: ['museum', 'park'], ownerIsMe: false, category: 'tourism=museum', osmTags: { tourism: 'museum', museum: 'art', opening_hours: 'Tu-Su 10:00-18:30', fee: 'yes', outdoor_seating: 'yes' }, ageDays: 25 },
   { id: p(12), name: 'Marché des Enfants Rouges', lat: 48.8628, lon: 2.3618, tags: ['restaurant', 'shop'], ownerIsMe: true, category: 'amenity=marketplace', osmTags: { amenity: 'marketplace', opening_hours: 'Tu-Sa 08:30-20:30; Su 08:30-17:00', outdoor_seating: 'yes', 'diet:vegetarian': 'yes', cuisine: 'moroccan;japanese;italian' }, status: 'tried', price: 2, comment: 'Moroccan stall at the back.', ageDays: 3 },
   { id: p(13), name: 'Hôtel Grand Amour', lat: 48.8746, lon: 2.3597, tags: ['hotel', 'bar', 'restaurant', 'cafe'], ownerIsMe: false, category: 'tourism=hotel', osmTags: { tourism: 'hotel', outdoor_seating: 'yes' }, ageDays: 50 },
-  { id: p(14), name: 'Café de Flore', lat: 48.8541, lon: 2.3326, tags: ['cafe'], ownerIsMe: false, category: 'amenity=cafe', osmTags: { amenity: 'cafe', opening_hours: 'Mo-Su 07:30-01:30', outdoor_seating: 'yes' }, ageDays: 70 },
+  { id: p(14), name: 'Café de Flore', lat: 48.8541, lon: 2.3326, tags: ['cafe'], ownerIsMe: false, category: 'amenity=cafe', osmTags: { amenity: 'cafe', opening_hours: 'Mo-Su 07:30-01:30', outdoor_seating: 'yes' }, comment: 'Pricey, but the terrace is perfect for people-watching in the morning.', commentLang: 'en', ageDays: 70 },
   { id: p(15), name: 'Philharmonie de Paris', lat: 48.8918, lon: 2.3939, tags: ['music', 'view'], ownerIsMe: true, category: 'amenity=concert_hall', osmTags: { amenity: 'concert_hall', opening_hours: 'Tu-Su 12:00-20:00' }, ageDays: 100 },
 ];
 

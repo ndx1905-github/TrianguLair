@@ -34,6 +34,7 @@ export type {
 } from './sqlite/repository.ts';
 export {
   createDataDoc,
+  readTagLabelsAuto,
   loadDataDoc,
   baseDocUpdate,
   clientIdFor,
@@ -85,6 +86,7 @@ export {
   type CommunityValue,
 } from './crdt/community.ts';
 export { planWarningRevert, applyWarningRevert, revertWarningMigration, type WarningRevertPlan, type WarningRevertResult, type WarningRevertStore } from './crdt/warningRevert.ts';
+export { AUTO_TR_ROOT, MAX_AUTO_TR, readAutoTr, writeAutoTr } from './crdt/autoTr.ts';
 export { MAX_TR_SUGGESTIONS, TR_SUGGESTIONS_ROOT, readTrSuggestions, writeTrSuggestions } from './crdt/trSuggestions.ts';
 export { CLOSURE_ANSWERS_ROOT, CLOSURE_DECISIONS, MAX_CLOSURE_ANSWERS, asClosureAnswer, isNewerAnswer, readClosureAnswers, writeClosureAnswers, type ClosureAnswer, type ClosureDecision } from './crdt/closureAnswers.ts';
 export { applyBulkEdit, type BulkEdit, type BulkResult } from './bulk.ts';

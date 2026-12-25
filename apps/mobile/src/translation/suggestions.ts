@@ -11,6 +11,8 @@
  */
 import { decodeTrSuggestion, encodeTrSuggestion, parseTrSuggestionKey, trSuggestionKey, type TrSuggestion } from '@triangulair/sync';
 
+import { MAX_COMMENT_TRANSLATIONS, primaryLang } from '@triangulair/data';
+
 import { getSetting, setSetting } from '../data/deviceSettings';
 import { commentHash } from './hash';
 
@@ -33,12 +35,17 @@ export function proposalEntry(friend: string, place: string, lang: string, origi
   return [trSuggestionKey(friend, place, lang), encodeTrSuggestion({ place, lang, src: commentHash(original), text: text.trim(), at: day(now) })];
 }
 
-/** My proposal to `friend` for this place and language, if any (whatever its state). */
+/**
+ * My proposal to `friend` for this place and language, if any (whatever its state). An automatic
+ * one (sent by the background translation) is not "proposed by me": null, and proposing by hand
+ * replaces it.
+ */
 export function myProposal(entries: Readonly<Record<string, string>>, friend: string, place: string, lang: string): TrSuggestion | null {
   const v = entries[trSuggestionKey(friend, place, lang)];
   if (!v) return null;
   try {
-    return decodeTrSuggestion(JSON.parse(v));
+    const s = decodeTrSuggestion(JSON.parse(v));
+    return s && !s.auto ? s : null;
   } catch {
     return null;
   }
@@ -74,6 +81,8 @@ export function pendingProposals(incoming: readonly IncomingProposal[], mine: (p
     if (commentHash(save.comment) !== p.s.src) continue; // stale: the original changed
     if ((save.commentTr?.[p.s.lang] ?? '').trim() === p.s.text.trim()) continue; // accepted
     if (refused.has(proposalId(p))) continue;
+    // A friend's automatic translation is attached on its own (`autoAttachments`), never asked.
+    if (p.s.auto) continue;
     const k = `${p.s.place}\n${p.s.lang}`;
     const cur = best.get(k);
     if (!cur || p.s.at > cur.s.at) best.set(k, p);
@@ -103,6 +112,34 @@ export function proposalsToWithdraw(entries: Readonly<Record<string, string>>, t
     const c = theirs(key.friend, key.place);
     if (c === undefined) continue;
     if (c === null || !c.comment.trim() || commentHash(c.comment) !== s.src || (c.commentTr?.[s.lang] ?? '').trim() === s.text.trim()) out.push(k);
+    // An automatic one is done once their comment has any version in that language (theirs wins).
+    else if (s.auto && Object.keys(c.commentTr ?? {}).some((l) => primaryLang(l) === primaryLang(s!.lang))) out.push(k);
   }
   return out;
+}
+
+/** The entry for my automatic translation of a friend's comment, sent to that friend only (author side attaches it). */
+export function autoProposalEntry(friend: string, place: string, lang: string, original: string, text: string, now = Date.now()): [string, string] {
+  return [trSuggestionKey(friend, place, lang), encodeTrSuggestion({ place, lang, src: commentHash(original), text: text.trim().slice(0, 5000), at: day(now), auto: true })];
+}
+
+/**
+ * Author side: friends' automatic translations of my comments to attach, without asking: the
+ * comment still has the hash they translate and has no version in that language (a version I
+ * wrote, or one already attached, is never replaced). One per place and language (the newest).
+ * The version then goes with my comment, under its visibility, like any version of mine.
+ */
+export function autoAttachments(incoming: readonly IncomingProposal[], mine: (place: string) => CommentState | null): { place: string; lang: string; text: string; src: string }[] {
+  const best = new Map<string, IncomingProposal>();
+  for (const p of incoming) {
+    if (!p.s.auto) continue;
+    const save = mine(p.s.place);
+    if (!save?.comment.trim() || commentHash(save.comment) !== p.s.src) continue;
+    if (Object.keys(save.commentTr ?? {}).some((l) => primaryLang(l) === primaryLang(p.s.lang))) continue;
+    if (Object.keys(save.commentTr ?? {}).length >= MAX_COMMENT_TRANSLATIONS) continue;
+    const k = `${p.s.place}\n${primaryLang(p.s.lang)}`;
+    const cur = best.get(k);
+    if (!cur || p.s.at > cur.s.at) best.set(k, p);
+  }
+  return [...best.values()].map((p) => ({ place: p.s.place, lang: p.s.lang, text: p.s.text, src: p.s.src }));
 }

@@ -100,3 +100,76 @@ export async function detectLanguage(text: string, scope: unknown = globalThis):
   }
   return detectLanguageLocally(t);
 }
+
+/**
+ * French or English, for the automatic French ↔ English translation of the stock of comments:
+ * 'fr', 'en', or null (unknown: another language, too short to tell, or mixed). Fast and local:
+ * the common-word scores above plus character statistics (accented letters, elisions, English
+ * contractions and "-ing"/"-ly" endings). Rules:
+ *
+ * - fewer than 2 words, or fewer than 8 letters: unknown, unless a sign only French has (an
+ *   elision "l'", "ç", "œ", or a French-only accent) or an English contraction ("don't") is there;
+ * - another of the heuristic's languages scoring at least as much as French or English: unknown;
+ * - French and English both clearly present (the weaker one at least 40% of the stronger one, e.g.
+ *   a sentence in each): mixed, unknown;
+ * - otherwise the stronger one when it has at least 2 points (1.5 for a text of at most 4 words).
+ */
+// More words for French ↔ English only (short comments: opening days, prices, places).
+const FR_EXTRA = new Set(['meilleur', 'meilleure', 'ville', 'ouvert', 'ouverte', 'fermé', 'fermée', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche', 'soir', 'midi', 'matin', 'génial', 'excellent', 'délicieux', 'adresse', 'facile', 'trop', 'mais', 'aussi', 'toujours', 'jamais', 'rien', 'tout', 'tous', 'quartier', 'terrasse', 'prix', 'carte', 'service', 'super', 'bien', 'qui', 'que', 'un', 'il', 'y', 'à', 'en', 'la', 'de', 'ne', 'se', 'sans', 'après', 'avant', 'chaud', 'froid', 'attente', 'réserver', 'conseillé', 'ambiance']);
+const EN_EXTRA = new Set(['closed', 'open', 'late', 'early', 'perfect', 'in', 'on', 'at', 'town', 'only', 'lunch', 'dinner', 'breakfast', 'spot', 'cheap', 'expensive', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'mondays', 'sundays', 'after', 'before', 'cozy', 'cosy', 'awesome', 'tasty', 'service', 'worth', 'wait', 'book', 'busy', 'quiet', 'view', 'gig', 'a', 'an', 'be', 'was', 'all', 'no', 'out', 'what', 'just', 'here', 'too', 'always', 'never', 'nothing', 'by', 'about', 'than', 'excellent', 'parking', 'terrace', 'beer', 'coffee', 'nice', 'cash']);
+
+function frEnScores(t: string, words: readonly string[]): { fr: number; en: number; s: Record<string, number> } {
+  const s = heuristicScores(t);
+  let fr = s.fr ?? 0;
+  let en = s.en ?? 0;
+  for (const w of words) {
+    // Words both lists have ("service", "excellent", "parking"…) count for neither.
+    const f = FR_EXTRA.has(w);
+    const e = EN_EXTRA.has(w);
+    if (f && !e) fr += 0.75;
+    if (e && !f) en += 0.75;
+  }
+  // Character statistics: French accents (rare in English), English contractions and endings.
+  fr += Math.min(3, (t.match(/[éèêàùâîôûëï]/giu) ?? []).length * 0.5);
+  en += Math.min(3, (t.match(/\b\p{L}+['’](?:t|s|re|ve|ll|d|m)\b/giu) ?? []).length);
+  en += Math.min(2, words.filter((w) => /^\p{L}{3,}(?:ing|ly)$/u.test(w)).length * 0.5);
+  return { fr, en, s };
+}
+
+const wordsOf = (t: string): string[] => t.toLowerCase().split(/[^\p{L}'’]+/u).filter((w) => /\p{L}/u.test(w));
+
+export function detectFrEn(text: string): 'fr' | 'en' | null {
+  const t = text.normalize('NFC').trim().slice(0, 5000);
+  const words = wordsOf(t);
+  const letters = (t.match(/\p{L}/gu) ?? []).length;
+  if (!words.length || letters === 0) return null;
+  // Mostly non-Latin letters (Cyrillic, CJK, Arabic…): neither.
+  const latin = (t.match(/[a-zàâäæçéèêëîïôœùûüÿ]/giu) ?? []).length;
+  if (latin < letters * 0.8) return null;
+  const { fr, en, s } = frEnScores(t, words);
+  const others = HEURISTIC_LANGS.filter((l) => l !== 'fr' && l !== 'en').map((l) => s[l] ?? 0);
+  const best = Math.max(fr, en);
+  if (best <= 0 || Math.max(...others) >= best) return null;
+  const short = words.length < 2 || letters < 8;
+  const strongFr = /[œç]|\b(?:l|d|qu|j|n|c|s)['’]\p{L}/iu.test(t);
+  const strongEn = /\b\p{L}+n['’]t\b|\b(?:i|you|we|they)['’](?:m|re|ve|ll)\b/iu.test(t);
+  if (short) {
+    if (strongFr && !strongEn) return 'fr';
+    if (strongEn && !strongFr) return 'en';
+    return null;
+  }
+  const weak = Math.min(fr, en);
+  if (weak >= 1 && weak >= best * 0.4) return null;
+  // One sentence in each language ("Very good. Très bon accueil."): mixed.
+  const won = new Set<string>();
+  for (const part of t.split(/[.!?;\n]+/u)) {
+    const w = wordsOf(part);
+    if (w.length < 2) continue;
+    const x = frEnScores(part, w);
+    if (Math.max(x.fr, x.en) >= 1.5 && Math.min(x.fr, x.en) === 0) won.add(x.fr > x.en ? 'fr' : 'en');
+  }
+  if (won.size > 1) return null;
+  const min = words.length <= 4 ? 1.5 : 2;
+  if (best < min) return null;
+  return fr > en ? 'fr' : 'en';
+}

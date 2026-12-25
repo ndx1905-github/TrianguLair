@@ -41,14 +41,25 @@ sudo -u www-data php ../occ app:enable triangulair
 If the app's pages answer "Page not found" right after enabling it (seen on Nextcloud 35 with APCu), restart the
 web server or PHP-FPM once: its memory cache still holds the routes from before.
 
-To update, replace the folder with the new one and run `occ upgrade` if Nextcloud asks for it. The release `latest-beta` always
-holds the newest build under a fixed address, so an update script never changes:
+To update, replace the folder with the new one, run `occ upgrade` if Nextcloud asks for it, then **restart PHP-FPM**
+(or the web server running PHP): PHP's memory cache (OPcache, APCu) still holds the app's routes from before, so a
+route added by the new version answers 404 until then (seen with `api/v1/translate/mine`). The release `latest-beta`
+always holds the newest build under a fixed address, so an update script never changes:
 
 ```sh
 cd /tmp && curl -fLO https://github.com/ndx1905-github/TrianguLair/releases/download/latest-beta/TrianguLair-nextcloud-app.tar.gz
 cd /var/www/nextcloud/custom_apps && sudo rm -rf triangulair
 sudo -u www-data tar xzf /tmp/TrianguLair-nextcloud-app.tar.gz
 sudo -u www-data php ../occ upgrade
+sudo systemctl restart php8.3-fpm          # your PHP version; or: sudo systemctl restart apache2
+```
+
+On **YunoHost**, Nextcloud has its own PHP-FPM pool; the PHP version is the one in the folder holding
+`nextcloud.conf`:
+
+```sh
+ls /etc/php/*/fpm/pool.d/nextcloud.conf    # e.g. /etc/php/8.3/fpm/pool.d/nextcloud.conf → PHP 8.3
+sudo systemctl restart php8.3-fpm
 ```
  Nextcloud's code
 integrity check only covers its own apps and signed ones, so an unsigned archive shows no warning.
@@ -204,17 +215,29 @@ answered and why one was skipped are logged at info level too, never the text) a
 translation is left aside for 10 minutes; the Test button always tries it again and says which source answered. A
 failure answers `{error, message, url?, model?, status?}`: no source configured, Ollama unreachable (with its address
 as the server sees it), model not found, timeout, Ollama's HTTP status; the app and the settings page show that
-reason. The settings page says which source is used: this Nextcloud's translation first, with the Ollama fields
-folded under « Or an Ollama server » as its fallback, or the Ollama fields shown open when it is not available (or
-failed a moment ago). One switch, "My friends can also use it to translate my comments", with the friends' daily limit, applies to either.
+reason (the fallback is an internal safety: the pages state one source).
 
-In TrianguLair › Settings › Translation the user sees « Traduction par votre Nextcloud : prête (Assistant : … /
-Ollama, modèle …) » or « Pas de traduction sur votre Nextcloud : demandez à l'administrateur… », with a test. The
-app uses this when its storage is this Nextcloud (with an app password, from wherever the web app is served) or when
-it is served by this Nextcloud and the user is logged in. Without a Nextcloud (another WebDAV, S3, no storage), an
-Ollama server the browser calls directly is the app's main setting; with a Nextcloud that translates, that field is
-folded under « Avancé (sans Nextcloud) ». Order in the app: the browser's on-device translator when its language
-pair is ready, then this server (« Traduit par mon serveur »), then the browser-called Ollama.
+**One source, shown as such.** Nextcloud › Settings › TrianguLair › Translations says « Translation: Nextcloud
+Assistant (…) — works » with a Test button, and then shows no Ollama fields; without a working Assistant, it says
+« Translation: your Ollama server (model) » with the Ollama fields folded under « Change the Ollama server », or
+open (« Use another method: my Ollama server ») when none is set or the Assistant failed; a failed Test opens them.
+TrianguLair › Settings › Translation does the same: « Traduction : <source> — fonctionne » and « Tester », the other
+methods (this browser's translator, an Ollama server the browser calls) only under « Utiliser une autre méthode »,
+offered when the source does not work, with « Réinitialiser » to go back to the automatic choice. The app's
+automatic choice: this server when the app's storage is this Nextcloud (with an app password, from wherever the web
+app is served) or when it is served by this Nextcloud and the user is logged in, unless it is known not to
+translate; else (no Nextcloud) a browser-called Ollama server saved on the device; else the browser's built-in
+translator. Settings of unused methods stay stored but are not shown or used.
+
+**Translating the whole stock.** With « Traduire automatiquement les commentaires (français ↔ anglais) » (on by
+default), the app translates in the background, through this route, every comment in French or English into the
+other language: the user's own comments and tags (published with them), and the comments the user reads (kept in
+the user's encrypted data, for all their devices). It counts against the user's own daily limit (`ownDaily`, 1,000
+by default) and **stops at 80 % of it** (800 a day), so on-screen translations still work; it goes on the next UTC
+day. A stock of 1,140 comments therefore takes two days with the default limit. To go faster, raise the user's limit
+(at most 10,000): `PUT api/v1/translate/settings` with `{"ownDaily": 3000}`, logged in as that user (each user
+sets their own; nothing to change for the others). A model on a small machine
+translates a comment in a few seconds; the queue sends one at a time, 10 in a row, then pauses 20 seconds.
 
 The user's route: `GET <webroot>/index.php/apps/triangulair/api/v1/translate/mine` → `{allowed, ready, source,
 provider, model, daily, maxChars, usedToday}` (`source`: `nextcloud` or `ollama`; never the Ollama address), `POST`
@@ -257,20 +280,23 @@ Tailscale and Headscale addresses (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) are p
 Your friends' apps translate **the comments you wrote** with your Nextcloud's translation source (above: its
 Assistant, else your Ollama server, which only your Nextcloud reaches, without exposing it to the internet).
 
-1. Nextcloud › Settings › TrianguLair › Translations: with a translation source (above), tick "My friends can also
-   use it to translate my comments" and choose the number of translations per day for all your friends (200 by
-   default).
-2. Open TrianguLair on this Nextcloud: Settings › Translation › "Share with my friends". It asks the server for a key
-   (a random token, shown only to your app: the server keeps its SHA-256), keeps it with the endpoint in your
-   recovery vault, and your next publication puts both in an encrypted pack only your friends who see everything you
-   share can open (not contacts restricted to some lists, never in lists, link-only lists or the public file).
+1. Open TrianguLair on this Nextcloud: Settings › Translation › « My friends can use my translation to read my
+   comments » (French « Mes amis peuvent utiliser ma traduction pour lire mes commentaires »): the **only** place
+   for this choice (the Nextcloud settings page no longer has it). It works whatever the source (Assistant or
+   Ollama). Turning it on sets sharing on in this server (`tshare_enabled`, through `PUT api/v1/translate/settings`)
+   and asks it for a key (a random token, shown only to your app: the server keeps its SHA-256), kept with the
+   endpoint in your recovery vault; your next publication puts both in an encrypted pack only your friends who see
+   everything you share can open (not contacts restricted to some lists, never in lists, link-only lists or the
+   public file). The friends' daily limit (200 by default) is the small field next to the switch.
+2. Since your comments' French and English versions are now published with them (Translating the whole stock,
+   above), your friends rarely need it: it serves friends who read in another language.
 3. A friend's app, reading one of **your** comments in another language with no translator on its device, sends it
    to `POST <webroot>/index.php/apps/triangulair/translate` with the key (`X-TrianguLair-Token`, or
    `Authorization: Bearer`) and shows "Translated by <you>'s server". It never sends anyone else's comment there.
 
 "Make a new key" in the app makes the old one stop working at once (friends get the new one with your next update);
-"Revoke the key" in the Nextcloud settings or turning sharing off stops it too, and turning "Share with my friends"
-off in the app also removes the key from your next publication.
+turning the switch off revokes the key, turns sharing off on the server and removes the key from your next
+publication. While a key is active, the Nextcloud settings page shows it with « Revoke the key » (a safety).
 
 The route: `{text, target, source?}` → `{text}`. 401 without a valid key (wrong keys are throttled by Nextcloud's
 brute-force protection), 403 when sharing is off, 413 over your length limit, 429 over your daily limit (and 60

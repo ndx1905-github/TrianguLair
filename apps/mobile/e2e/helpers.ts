@@ -50,6 +50,15 @@ export async function preparePage(page: Page, dark = false): Promise<string[]> {
     if (m.type() === 'warning' || m.type() === 'error') consoleLog(page).push(`${m.type()}: ${m.text().slice(0, 300)}`);
   });
   await page.clock.setSystemTime(NOW);
+  // The background translation queue (on by default) would translate the demo data with any
+  // translator a test sets up: off unless a test turns it on (only when not set yet).
+  await page.addInitScript(() => {
+    try {
+      if (localStorage.getItem('triangulair:translation.background') === null) localStorage.setItem('triangulair:translation.background', JSON.stringify({ on: false, targets: [] }));
+    } catch {
+      // storage blocked: nothing to do
+    }
+  });
   // On the context, so the service worker's requests (base map cache, PWA build) are answered too.
   await page.context().route('https://tiles.openfreemap.org/**', (r) => fulfillOpenFreeMap(r, dark));
   await page.route(

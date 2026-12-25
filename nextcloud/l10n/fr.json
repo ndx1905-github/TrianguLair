@@ -79,7 +79,17 @@
         "The Ollama server at {url} answered with an error (HTTP {status}).": "Le serveur Ollama à l’adresse {url} a répondu par une erreur (HTTP {status}).",
         "The Ollama server at {url} gave an empty answer.": "Le serveur Ollama à l’adresse {url} a donné une réponse vide.",
         "Your Nextcloud answered with an error (HTTP {status}).": "Votre Nextcloud a répondu par une erreur (HTTP {status}).",
-        "This Nextcloud's translation failed ({error}) and no Ollama server is set.": "La traduction de ce Nextcloud a échoué ({error}) et aucun serveur Ollama n’est indiqué."
+        "This Nextcloud's translation failed ({error}) and no Ollama server is set.": "La traduction de ce Nextcloud a échoué ({error}) et aucun serveur Ollama n’est indiqué.",
+        "Translation: Nextcloud Assistant (%s) — works": "Traduction : Assistant Nextcloud (%s) — fonctionne",
+        "Translation: Nextcloud Assistant — works": "Traduction : Assistant Nextcloud — fonctionne",
+        "Translation: your Ollama server (%s)": "Traduction : votre serveur Ollama (%s)",
+        "Translation: Nextcloud Assistant — does not work (it failed a moment ago).": "Traduction : Assistant Nextcloud — ne fonctionne pas (il a échoué il y a un instant).",
+        "No translation yet: this Nextcloud has no Assistant translation set up by its administrator.": "Pas encore de traduction : ce Nextcloud n’a pas de traduction par l’Assistant réglée par son administrateur.",
+        "Change the Ollama server": "Changer de serveur Ollama",
+        "Use another method: my Ollama server": "Utiliser une autre méthode : mon serveur Ollama",
+        "This server calls your Ollama server for you and your devices, so it may stay on a private network (this server, your home network, Tailscale or Headscale). The texts are not stored.": "Ce serveur appelle votre serveur Ollama pour vous et vos appareils : il peut donc rester sur un réseau privé (ce serveur, votre réseau domestique, Tailscale ou Headscale). Les textes ne sont pas conservés.",
+        "Whether your friends may use your translation to read your comments is chosen in TrianguLair: Settings › Translation.": "Le fait que vos amis puissent utiliser votre traduction pour lire vos commentaires se choisit dans TrianguLair : Réglages › Traduction.",
+        "A key for your friends is active (used %s times today).": "Une clé pour vos amis est active (utilisée %s fois aujourd’hui)."
     },
     "pluralForm": "nplurals=3; plural=(n == 0 || n == 1) ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;"
 }

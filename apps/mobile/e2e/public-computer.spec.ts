@@ -10,7 +10,8 @@ import { expect, openCardBySearch, openMap, test } from './helpers';
 const stored = (page: import('@playwright/test').Page) =>
   page.evaluate(async () => ({
     databases: ((await indexedDB.databases?.()) ?? []).map((d) => d.name).filter((n) => n?.startsWith('triangulair')),
-    local: Object.keys(localStorage).filter((k) => k.startsWith('triangulair:')),
+    // The test harness's own key (helpers.ts preparePage: background translation off) is not the app's.
+    local: Object.keys(localStorage).filter((k) => k.startsWith('triangulair:') && k !== 'triangulair:translation.background'),
     workers: (await navigator.serviceWorker?.getRegistrations?.())?.length ?? 0,
     mark: sessionStorage.getItem('triangulair:public-session'),
   }));
