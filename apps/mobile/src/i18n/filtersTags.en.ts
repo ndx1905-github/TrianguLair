@@ -136,6 +136,7 @@ export const enFiltersTags: Messages = {
   'tags.pickTag': 'Show {person}’s “{name}” as:',
   'tags.clash': 'Same color as your “{name}”',
   'tags.nameIn': 'Name in {lang}',
+  'tags.autoTranslated': 'Translated automatically: correct it if needed.',
   'tags.lang.fr': 'French',
   'tags.lang.en': 'English',
   'tags.tidy': 'Tidy my tags',

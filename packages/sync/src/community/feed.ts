@@ -62,6 +62,19 @@
  * [{"k": gk, "s": signature}] in their own feed, and readers attribute those operations to them
  * (guest.ts `signGuestClaim`, merge.ts).
  *
+ * **Translations of a review** (minor 4, after 0.9.0-beta.60): a `review` with a comment may carry
+ * `tr` = {"<language>": "<text>", …}: the author's versions of the comment in other languages (at
+ * most 6, each at most 5,000 characters, like a place's `comment_tr`), and `tra` = ["<language>",
+ * …]: those of them made automatically by the author's device (readers show "Translated
+ * automatically · Show original"). The comment itself is unchanged. Earlier readers ignore both
+ * (a higher minor is read leniently) and show the original.
+ *
+ * A new operation `tr` (minor 4) lets any contributor publish an automatic translation of someone
+ * else's review in the map's own data, readable by exactly the map's readers: `p`, `of` (the
+ * review's author key; `g`: the visitor's pseudonym for an accepted suggestion), `src` (the hash of
+ * the comment it translates: `reviewSrc`), `lang`, `text`. Readers attach it to that review only
+ * while its comment still has that hash, and never over a version of the review's author.
+ *
  * **Tombstone** (minor 2): when the creator deletes the map, their feed for it is replaced by
  *
  *   {"triangulair":{"kind":"community","version":1,"minor":2},"map":"<uuid>","creator":"ed25519:…",
@@ -76,8 +89,8 @@
  * Readers refuse a body that breaks any rule below (strict, like places payloads), unless it
  * declares a higher `minor` than theirs, in which case unknown fields are ignored.
  */
-import { assertValidGeometry, isLocalPlaceId, normalizeLangTag, parseOsmPlaceId, type PlaceGeometry } from '@triangulair/data';
-import { parseKey } from '@triangulair/crypto';
+import { assertValidGeometry, cleanCommentTr, isLocalPlaceId, normalizeLangTag, parseOsmPlaceId, type PlaceGeometry } from '@triangulair/data';
+import { packHash, parseKey } from '@triangulair/crypto';
 import { PayloadError } from '../errors.ts';
 import { COLOR_RE, ICON_RE, MAX_FUTURE_MS } from '../features.ts';
 import { parseJsonBody, utf8 } from '../payload.ts';
@@ -90,7 +103,7 @@ export const COMMUNITY_VERSION = 1;
  * 2 (the release after 0.9.0-beta.53): `url` and `status` of `add`, the `info` operation, `fav` of `review`; a tombstone.
  * 3 (same release): the `gk` of accepted suggestions and `member.claims` (guest.ts, claims).
  */
-export const COMMUNITY_MINOR = 3;
+export const COMMUNITY_MINOR = 4;
 /** Minor of a tombstone (`deleted`, the map was deleted by its creator; same release as minor 2). */
 export const COMMUNITY_TOMBSTONE_MINOR = 2;
 /** Claims of accepted suggestions in one feed (`member.claims`, minor 3). */
@@ -141,7 +154,8 @@ export type CommunityOp =
   | (OpBase & { t: 'tag'; tag: CommunityTag; on: boolean })
   | (OpBase & { t: 'info'; f: 'url'; v: string | null })
   | (OpBase & { t: 'info'; f: 'status'; v: CommunityStatus | null })
-  | (OpBase & { t: 'review'; comment?: string; lang?: string; g?: string; gk?: string; fav?: CommunityFav });
+  | (OpBase & { t: 'review'; comment?: string; lang?: string; g?: string; gk?: string; fav?: CommunityFav; tr?: Record<string, string>; tra?: string[] })
+  | (OpBase & { t: 'tr'; of: string; g?: string; src: string; lang: string; text: string });
 
 /** A claim of an accepted suggestion (guest.ts). */
 export interface GuestClaim {
@@ -232,6 +246,8 @@ function opOut(o: CommunityOp): Record<string, unknown> {
       return { ...base, f: o.f, v: typeof o.v === 'string' ? cleanLine(o.v, o.f === 'name' ? 500 : 200) : o.v };
     case 'tag':
       return { ...base, tag: tagOut(o.tag), on: o.on };
+    case 'tr':
+      return { ...base, of: o.of, ...(o.g && { g: cleanLine(o.g, MAX_PSEUDONYM_CHARS) }), src: o.src, lang: o.lang, text: cleanText(o.text, 5000) };
     case 'review':
       return {
         ...base,
@@ -240,8 +256,18 @@ function opOut(o: CommunityOp): Record<string, unknown> {
         ...(o.g && { g: cleanLine(o.g, MAX_PSEUDONYM_CHARS) }),
         ...(o.g && o.gk && { gk: o.gk }),
         ...(o.fav && COMMUNITY_FAVS.includes(o.fav) && { fav: o.fav }),
+        ...reviewTrOut(o),
       };
   }
+}
+
+/** A review's versions in other languages as written (minor 4): only with a comment, `tra` within `tr`. */
+function reviewTrOut(o: { comment?: string; tr?: Record<string, string>; tra?: string[] }): { tr?: Record<string, string>; tra?: string[] } {
+  if (!o.comment || !o.tr) return {};
+  const tr = cleanCommentTr(o.tr);
+  if (!Object.keys(tr).length) return {};
+  const tra = [...new Set((o.tra ?? []).map((l) => normalizeLangTag(l)).filter((l): l is string => !!l && l in tr))].sort();
+  return { tr, ...(tra.length && { tra }) };
 }
 
 function tagOut(t: CommunityTag): CommunityTag {
@@ -412,8 +438,17 @@ function parseOp(v: unknown, lenient: boolean): CommunityOp {
       if (typeof v.on !== 'boolean') fail('bad on');
       return { ...base, t: 'tag', tag: tagOf(v.tag, lenient), on: v.on };
     }
+    case 'tr': {
+      keys(v, ['id', 'at', 't', 'p', 'of', 'g', 'src', 'lang', 'text'], lenient, 'tr.');
+      const of = keyOf(v.of, 'of');
+      if (typeof v.src !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(v.src)) fail('bad src');
+      if (typeof v.lang !== 'string' || normalizeLangTag(v.lang) !== v.lang) fail('bad lang');
+      const text = str(v.text, 5000, 'text', true);
+      if (!text.trim()) fail('empty text');
+      return { ...base, t: 'tr', of, ...(v.g !== undefined && { g: guestName(v.g) }), src: v.src, lang: v.lang, text };
+    }
     case 'review': {
-      keys(v, ['id', 'at', 't', 'p', 'comment', 'lang', 'rating', 'g', 'gk', 'fav'], lenient, 'review.');
+      keys(v, ['id', 'at', 't', 'p', 'comment', 'lang', 'rating', 'g', 'gk', 'fav', 'tr', 'tra'], lenient, 'review.');
       const o: CommunityOp = { ...base, t: 'review' };
       if (v.comment !== undefined) {
         o.comment = str(v.comment, MAX_COMMUNITY_COMMENT_CHARS, 'comment', true);
@@ -428,6 +463,16 @@ function parseOp(v: unknown, lenient: boolean): CommunityOp {
       if (v.fav !== undefined) {
         if (typeof v.fav !== 'string' || !(COMMUNITY_FAVS as readonly string[]).includes(v.fav)) fail('bad fav');
         o.fav = v.fav as CommunityFav;
+      }
+      if (v.tr !== undefined) {
+        if (!isObj(v.tr) || o.comment === undefined) fail('bad tr');
+        const tr = cleanCommentTr(v.tr);
+        if (Object.keys(tr).length !== Object.keys(v.tr).length || !Object.keys(v.tr).every((k) => k in tr)) fail('bad tr');
+        o.tr = tr;
+      }
+      if (v.tra !== undefined) {
+        if (!Array.isArray(v.tra) || !o.tr || v.tra.some((l) => typeof l !== 'string' || !(l in o.tr!))) fail('bad tra');
+        o.tra = [...new Set(v.tra as string[])];
       }
       // `rating` (earlier versions): tolerated, ignored.
       return o;
@@ -600,3 +645,8 @@ export function parseFeed(body: Uint8Array): CommunityFeed {
 
 /** Operations dated more than this far ahead are left out until then (they would win every edit). */
 export const FUTURE_OP_MS = MAX_FUTURE_MS;
+
+/** The hash a `tr` operation names: of the review's comment (NFC, trimmed), 22 characters. */
+export function reviewSrc(comment: string): string {
+  return packHash(utf8(comment.normalize('NFC').trim())).replace(/^b2b256:/, '').slice(0, 22);
+}

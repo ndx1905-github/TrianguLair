@@ -23,16 +23,20 @@ export interface BackgroundSettings {
   targets: string[];
 }
 
-/** The other app language (French ↔ English): the default target of my comments. */
-export const defaultTargets = (uiLocale: string): string[] => [uiLocale.startsWith('fr') ? 'en' : 'fr'];
+/**
+ * The default targets of my comments: French and English (a comment in one is translated into the
+ * other; `uiLocale` no longer matters, kept for callers).
+ */
+export const defaultTargets = (_uiLocale?: string): string[] => ['en', 'fr'];
 
 export function backgroundSettings(): BackgroundSettings {
   try {
     const v = JSON.parse(getSetting(BG) ?? 'null') as Partial<BackgroundSettings> | null;
     const targets = Array.isArray(v?.targets) ? v.targets.map((t) => normalizeLangTag(t)).filter((t): t is string => !!t) : [];
-    return { on: v?.on === true, targets: [...new Set(targets)].slice(0, 6) };
+    // On unless I turned it off (it acts only when a translation source works).
+    return { on: v?.on !== false, targets: [...new Set(targets)].slice(0, 6) };
   } catch {
-    return { on: false, targets: [] };
+    return { on: true, targets: [] };
   }
 }
 export function setBackgroundSettings(s: BackgroundSettings): void {
@@ -42,4 +46,25 @@ export function setBackgroundSettings(s: BackgroundSettings): void {
 /** Target languages in effect (the saved ones, else the default). */
 export function backgroundTargets(uiLocale: string, s: BackgroundSettings = backgroundSettings()): string[] {
   return s.targets.length ? s.targets : defaultTargets(uiLocale);
+}
+
+const PAUSED = 'translation.stockPaused';
+/** The background queue paused by me (Settings › Translation › Pause): this device only. */
+export function stockPaused(): boolean {
+  return getSetting(PAUSED) === '1';
+}
+export function setStockPaused(paused: boolean): void {
+  if (paused) setSetting(PAUSED, '1');
+  else removeSetting(PAUSED);
+}
+
+const DEVICE = 'translation.deviceId';
+/** A random id of this device for the queue's claims (no meaning outside them). */
+export function stockDeviceId(): string {
+  let id = getSetting(DEVICE);
+  if (!id) {
+    id = Array.from({ length: 16 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
+    setSetting(DEVICE, id);
+  }
+  return id;
 }

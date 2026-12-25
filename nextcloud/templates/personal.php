@@ -92,16 +92,32 @@ $problems = [
 		<?php if (!$ts['allowed']): ?>
 			<p class="settings-hint"><?php p($l->t('Your administrator has disabled this feature.')); ?></p>
 		<?php else: ?>
-		<?php $nc = $ts['nextcloud']; ?>
+		<?php
+		$nc = $ts['nextcloud'];
+		$ollamaSet = $ts['url'] !== '' && $ts['model'] !== '';
+		// One source, shown as such: this Nextcloud's Assistant when it works, else the Ollama
+		// server set here. The other method's fields appear only when that source does not work.
+		?>
+		<p id="triangulair-tsource">
 		<?php if ($nc !== null): ?>
-			<p id="triangulair-tsource"><?php p($nc !== '' ? $l->t('This Nextcloud has its own translation (Assistant: %s): TrianguLair uses it first, and your Ollama server below if it fails. « Test » checks with a real translation.', [$nc]) : $l->t('This Nextcloud has its own translation: TrianguLair uses it first, and your Ollama server below if it fails. « Test » checks with a real translation.')); ?></p>
+			<?php p($nc !== '' ? $l->t('Translation: Nextcloud Assistant (%s) — works', [$nc]) : $l->t('Translation: Nextcloud Assistant — works')); ?>
+		<?php elseif ($ollamaSet): ?>
+			<?php p($l->t('Translation: your Ollama server (%s)', [$ts['model']])); ?>
+			<?php if ($ts['nextcloudBroken']): ?>
+				<?php p($l->t('(This Nextcloud\'s Assistant failed a moment ago.)')); ?>
+			<?php endif; ?>
 		<?php elseif ($ts['nextcloudBroken']): ?>
-			<p id="triangulair-tsource" class="settings-hint"><?php p($l->t('This Nextcloud\'s translation (Assistant) failed a moment ago: TrianguLair uses your Ollama server below instead.')); ?></p>
+			<?php p($l->t('Translation: Nextcloud Assistant — does not work (it failed a moment ago).')); ?>
 		<?php else: ?>
-			<p class="settings-hint"><?php p($l->t('This Nextcloud has no translation set up by its administrator (Assistant). You can use your own Ollama server instead: this server calls it for you and your devices, so it may stay on a private network (this server, your home network, Tailscale or Headscale). The texts are not stored.')); ?></p>
+			<?php p($l->t('No translation yet: this Nextcloud has no Assistant translation set up by its administrator.')); ?>
 		<?php endif; ?>
-		<details id="triangulair-tself" <?php if ($nc === null) { print_unescaped('open'); } ?>>
-		<summary><?php p($nc !== null ? $l->t('Or an Ollama server') : $l->t('My Ollama server')); ?></summary>
+		</p>
+		<button type="button" class="button" id="triangulair-tself-test"><?php p($l->t('Test')); ?></button>
+		<span class="triangulair-msg" id="triangulair-ttest-msg" role="status"></span>
+		<?php if ($nc === null): ?>
+		<details id="triangulair-tself" <?php if (!$ollamaSet) { print_unescaped('open'); } ?>>
+		<summary><?php p($ollamaSet ? $l->t('Change the Ollama server') : $l->t('Use another method: my Ollama server')); ?></summary>
+		<p class="settings-hint"><?php p($l->t('This server calls your Ollama server for you and your devices, so it may stay on a private network (this server, your home network, Tailscale or Headscale). The texts are not stored.')); ?></p>
 		<form id="triangulair-tself-form">
 			<p class="triangulair-row">
 				<label for="triangulair-tshare-url"><?php p($l->t('Ollama server (as seen from this server)')); ?></label>
@@ -112,7 +128,6 @@ $problems = [
 				<input type="text" id="triangulair-tshare-model" name="model" value="<?php p($ts['model']); ?>" placeholder="qwen2.5:7b" autocomplete="off" spellcheck="false">
 			</p>
 			<button type="submit" class="button primary"><?php p($l->t('Save')); ?></button>
-			<button type="button" class="button" id="triangulair-tself-test"><?php p($l->t('Test')); ?></button>
 			<span class="triangulair-msg" id="triangulair-tself-msg" role="status"></span>
 		</form>
 		<?php if ($ts['appUrl'] !== ''): ?>
@@ -120,27 +135,13 @@ $problems = [
 		<?php endif; ?>
 		<p class="settings-hint"><?php p($l->t('An IPv6 address goes between brackets, for example http://[fd7a:115c:a1e0::1]:11434.')); ?></p>
 		</details>
-		<form id="triangulair-tshare-form">
-			<p>
-				<input type="checkbox" class="checkbox" id="triangulair-tshare-enabled" name="enabled" <?php if ($ts['enabled']) { print_unescaped('checked'); } ?>>
-				<label for="triangulair-tshare-enabled"><?php p($l->t('My friends can also use it to translate my comments')); ?></label>
-			</p>
-			<p class="triangulair-row">
-				<label for="triangulair-tshare-daily"><?php p($l->t('Translations per day, for all my friends')); ?></label>
-				<input type="number" id="triangulair-tshare-daily" name="daily" min="1" value="<?php p((string)$ts['daily']); ?>">
-			</p>
-			<button type="submit" class="button primary"><?php p($l->t('Save')); ?></button>
-			<span class="triangulair-msg" id="triangulair-tshare-msg" role="status"></span>
-		</form>
-		<p class="settings-hint"><?php p($l->t('Then open TrianguLair on this Nextcloud: Settings › Translation › Share with my friends. It gives your friends a key in the encrypted data they already read. A new key there makes the old one stop working.')); ?></p>
-		<p class="settings-hint" id="triangulair-tshare-key">
-			<?php if ($ts['tokenSet']): ?>
-				<?php p($l->t('A key is active (used %s times today).', [(string)$ts['usedToday']])); ?>
-			<?php else: ?>
-				<?php p($l->t('No key is active yet.')); ?>
-			<?php endif; ?>
-		</p>
-		<button type="button" class="button" id="triangulair-tshare-revoke" <?php if (!$ts['tokenSet']) { print_unescaped('disabled'); } ?>><?php p($l->t('Revoke the key')); ?></button>
+		<?php endif; ?>
+		<p class="settings-hint"><?php p($l->t('Whether your friends may use your translation to read your comments is chosen in TrianguLair: Settings › Translation.')); ?></p>
+		<?php if ($ts['tokenSet']): ?>
+		<p class="settings-hint" id="triangulair-tshare-key"><?php p($l->t('A key for your friends is active (used %s times today).', [(string)$ts['usedToday']])); ?></p>
+		<button type="button" class="button" id="triangulair-tshare-revoke"><?php p($l->t('Revoke the key')); ?></button>
+		<span class="triangulair-msg" id="triangulair-tshare-msg" role="status"></span>
+		<?php endif; ?>
 		<?php endif; ?>
 	</div>
 

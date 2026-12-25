@@ -704,10 +704,37 @@ export interface TagInput {
    * two devices editing two languages both keep their edit.
    */
   labels?: Readonly<Record<string, string | null>>;
+  /**
+   * Labels of `labels` filled automatically (language → hash of the label they were translated
+   * from), stored as `la:<lang>` on the tag: the tag editor shows "translated automatically". A
+   * label written without its mark (the user's correction) clears the mark; an unchanged label
+   * keeps it. Older apps keep the keys as unknown ones.
+   */
+  labelsAuto?: Readonly<Record<string, string>>;
+}
+
+/** A tag label's "filled automatically" mark (`la:<lang>`: the hash of the label it was translated from). */
+const LABEL_AUTO = 'la:';
+
+/** Tag labels filled automatically: tag id → language → source hash. */
+export function readTagLabelsAuto(doc: DataDoc): Record<string, Record<string, string>> {
+  const out: Record<string, Record<string, string>> = {};
+  for (const [id, t] of doc.getMap<unknown>('tags').entries()) {
+    if (!(t instanceof Y.Map)) continue;
+    const labels = t.get('labels');
+    for (const [k, v] of (t as YMap).entries()) {
+      if (!k.startsWith(LABEL_AUTO) || typeof v !== 'string' || v.length > 100) continue;
+      const lang = k.slice(LABEL_AUTO.length);
+      // Only a label that is still there carries a mark.
+      if (!(labels instanceof Y.Map) || typeof labels.get(lang) !== 'string') continue;
+      (out[id] ??= {})[lang] = v;
+    }
+  }
+  return out;
 }
 
 /** Writes label changes on a tag (validated first: a refused edit writes nothing). */
-function writeTagLabels(t: YMap, labels: Readonly<Record<string, string | null>>): void {
+function writeTagLabels(t: YMap, labels: Readonly<Record<string, string | null>>, auto: Readonly<Record<string, string>> = {}): void {
   const changes = new Map<string, string | null>();
   for (const [k, v] of Object.entries(labels)) {
     const lang = normalizeLangTag(k);
@@ -720,9 +747,16 @@ function writeTagLabels(t: YMap, labels: Readonly<Record<string, string | null>>
   if (changes.size === 0) return;
   const m = nestedOf(t, 'labels');
   for (const [lang, label] of changes) {
+    const mark = Object.entries(auto).find(([k]) => normalizeLangTag(k) === lang)?.[1];
     if (label === null) {
       if (m.has(lang)) m.delete(lang);
-    } else if (m.get(lang) !== label) m.set(lang, label);
+      if (t.has(LABEL_AUTO + lang)) t.delete(LABEL_AUTO + lang);
+    } else if (m.get(lang) !== label) {
+      m.set(lang, label);
+      // A label written by hand clears its mark; one filled automatically carries it.
+      if (typeof mark === 'string' && mark && mark.length <= 100) t.set(LABEL_AUTO + lang, mark);
+      else if (t.has(LABEL_AUTO + lang)) t.delete(LABEL_AUTO + lang);
+    } else if (typeof mark === 'string' && mark && t.get(LABEL_AUTO + lang) !== mark && t.has(LABEL_AUTO + lang)) t.set(LABEL_AUTO + lang, mark);
   }
 }
 
@@ -1378,7 +1412,7 @@ export class DocTx {
     for (const c of input.osmCategories ?? []) cats.set(c, true);
     // Created with the tag, so two devices adding labels later write into the same map.
     t.set('labels', new Y.Map<unknown>());
-    if (input.labels) writeTagLabels(t, input.labels);
+    if (input.labels) writeTagLabels(t, input.labels, input.labelsAuto);
     t.set('createdAt', now);
     t.set('updatedAt', now);
     return id;
@@ -1407,7 +1441,7 @@ export class DocTx {
     if (patch.color !== undefined) t.set('color', patch.color);
     if (patch.icon !== undefined) t.set('icon', patch.icon);
     if (patch.osmCategories !== undefined) setKeys(nestedOf(t, 'osmCategories'), patch.osmCategories);
-    if (patch.labels !== undefined) writeTagLabels(t, patch.labels);
+    if (patch.labels !== undefined) writeTagLabels(t, patch.labels, patch.labelsAuto);
     this.touch(t);
   }
 

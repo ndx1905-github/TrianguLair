@@ -93,7 +93,8 @@
 			try {
 				const r = await call('PUT', '/translate/settings', body)
 				if (r.ok) {
-					document.getElementById('triangulair-tshare-url').value = r.json.settings.url
+					const u = document.getElementById('triangulair-tshare-url')
+					if (u) u.value = r.json.settings.url
 					show(msg, d.saved)
 				} else {
 					const text = { invalidUrl: d.invalidTshareUrl, addressNotAllowed: d.invalidTshareUrl, invalidModel: d.invalidModel }[r.json.error] || d.error
@@ -138,26 +139,23 @@
 		// Test: a real translation through this server (counts as one of mine today): this
 		// Nextcloud's translation (tried again), else the Ollama server, which may need a minute to load its model.
 		document.getElementById('triangulair-tself-test')?.addEventListener('click', async () => {
-			show('triangulair-tself-msg', '…')
+			show('triangulair-ttest-msg', '…')
 			try {
 				const r = await call('POST', '/translate/mine', { text: 'Hello', source: 'en', target: 'fr', test: true })
 				if (r.ok && r.json.text) {
-					show('triangulair-tself-msg', (r.json.via === 'nextcloud' ? d.testOkNextcloud : d.testOkOllama).replace('{text}', r.json.text))
+					show('triangulair-ttest-msg', (r.json.via === 'nextcloud' ? d.testOkNextcloud : d.testOkOllama).replace('{text}', r.json.text))
 				} else {
-					show('triangulair-tself-msg', translateError(r), true)
+					show('triangulair-ttest-msg', translateError(r), true)
+					// Not working: the other method shows (if this page has it).
+					const other = document.getElementById('triangulair-tself')
+					if (other) other.open = true
 				}
 			} catch (err) {
-				show('triangulair-tself-msg', d.testFailed, true)
+				show('triangulair-ttest-msg', d.testFailed, true)
 			}
 		})
 
-		document.getElementById('triangulair-tshare-form')?.addEventListener('submit', (e) => {
-			e.preventDefault()
-			void saveTranslate({
-				enabled: document.getElementById('triangulair-tshare-enabled').checked,
-				daily: parseInt(document.getElementById('triangulair-tshare-daily').value, 10) || null,
-			}, 'triangulair-tshare-msg')
-		})
+		// My friends' use of my translation is chosen in TrianguLair (Settings › Translation) only.
 
 		document.getElementById('triangulair-tshare-revoke')?.addEventListener('click', async (e) => {
 			try {

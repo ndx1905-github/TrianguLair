@@ -10,14 +10,15 @@
  *   (Settings › Translation) and a translator may and can do it (providers.ts: the browser's
  *   on-device translator, else the reader's own Nextcloud's Ollama, "Translated by my server",
  *   else the reader's own Ollama server called by the browser), one comment at a time and only
- *   while it is on screen (queue.ts), kept in a cache on this device (cache.ts), never published:
- *   "Translated automatically · Show original". Otherwise a "Translate" action when the browser
+ *   while it is on screen (queue.ts), kept in my document (`autoTr`, synced to my devices, never
+ *   published: stock.ts) and in a cache on this device (cache.ts): "Translated automatically · Show
+ *   original". The background queue (agent.tsx) translates the rest of the stock the same way. Otherwise a "Translate" action when the browser
  *   can translate on the device after a tap (its model download needs one).
  * - on a friend's comment shown translated, "Propose this translation to the author": the reader
  *   can correct it and send it to that friend only (suggestions.ts).
  */
-import { MAX_TRANSLATION_CHARS, commentFor, type CommentTranslations } from '@triangulair/data';
-import { useEffect, useState } from 'react';
+import { MAX_TRANSLATION_CHARS, commentFor, primaryLang, type CommentTranslations } from '@triangulair/data';
+import { useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextStyle } from 'react-native';
 
 import { Button } from '../components/ui';
@@ -25,7 +26,8 @@ import { useMaybeData } from '../data/DataProvider';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { ownerName } from '../sync/ownerName';
-import { useTranslationSettingsVersion } from './agent';
+import { shareWithComment, useTranslationSettingsVersion } from './agent';
+import { useMaybeSync } from '../sync/SyncProvider';
 import { translationCache } from './cache';
 import { detectLanguageLocally } from './detect';
 import { commentHash } from './hash';
@@ -34,6 +36,8 @@ import { onDeviceAvailability, translateOnDevice, type OnDeviceAvailability } fr
 import { chooseProvider } from './providers';
 import { CancelledError, readerQueue } from './queue';
 import { autoTranslateComments } from './settings';
+import { frEnOf, readKey, readValue, syncedTranslation } from './stock';
+import { markVisible } from './visible';
 import { myProposal, proposalEntry } from './suggestions';
 import { LinkifiedText } from '../components/LinkifiedText';
 
@@ -81,6 +85,7 @@ export function CommentText({
   const c = useUiColors();
   const { t, locale, chosen } = useI18n();
   const data = useMaybeData();
+  const sync = useMaybeSync();
   const settings = useTranslationSettingsVersion();
   const reader = readerLanguage(locale, chosen);
   const shown = commentFor(text, lang ?? null, versions, reader);
@@ -88,10 +93,16 @@ export function CommentText({
   const [avail, setAvail] = useState<OnDeviceAvailability | null>(null);
   const [state, setState] = useState<State>({ kind: 'idle' });
   const [original, setOriginal] = useState(false);
+  // Translated already by one of my devices (synced in my document).
+  const synced = useMemo(
+    () => (data && !shown.translated && source && !sameLanguage(source, reader) ? (syncedTranslation((k) => data.store.autoTrEntry(k), text, reader)?.text ?? null) : null),
+    [data, data?.version, text, reader, source, shown.translated], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  useEffect(() => (placeId ? markVisible(placeId) : undefined), [placeId]);
 
   useEffect(() => {
     setAvail(null);
-    const cached = !shown.translated && source && !sameLanguage(source, reader) ? translationCache().peek(text, reader) : null;
+    const cached = !shown.translated && source && !sameLanguage(source, reader) ? (synced ?? translationCache().peek(text, reader)) : null;
     setState(cached ? { kind: 'done', text: cached, auto: true } : { kind: 'idle' });
     if (shown.translated || !source || sameLanguage(source, reader) || cached) return;
     let live = true;
@@ -118,7 +129,21 @@ export function CommentText({
           if (!live) return;
           if (!out) return setState({ kind: 'idle' });
           // A friend's server's translation is not cached under my own (its label names the server).
-          if (provider.scope === 'mine') await translationCache().set(text, reader, out);
+          if (provider.scope === 'mine') {
+            await translationCache().set(text, reader, out);
+            // French ↔ English: kept for all my devices (the background queue then skips it).
+            const from = frEnOf(text, lang);
+            const to = primaryLang(reader);
+            if (data && from && from !== to && (to === 'fr' || to === 'en')) {
+              try {
+                data.mutate((st) => st.editAutoTr({ [readKey(commentHash(text), to)]: readValue(out, from, Date.now()) }));
+                // And with the comment itself, under its own access (a friend's, a community map's).
+                if (placeId) shareWithComment(data, sync?.controller()?.communityService() ?? null, author, placeId, text, to, out);
+              } catch {
+                // My document is full or read-only here: the device cache keeps it.
+              }
+            }
+          }
           if (live) setState({ kind: 'done', text: out, auto: true, via: provider.id });
         } catch (e) {
           if (live && !(e instanceof CancelledError)) setState({ kind: 'idle' });
@@ -129,7 +154,7 @@ export function CommentText({
       live = false;
       cancel?.();
     };
-  }, [text, source, reader, shown.translated, author, settings]);
+  }, [text, source, reader, shown.translated, author, settings, synced]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const translate = async () => {
     if (!source) return;

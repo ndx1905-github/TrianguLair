@@ -17,6 +17,11 @@ export interface TranslateServerState {
   ready: boolean;
   /** A token is active on the server. */
   tokenSet: boolean;
+  /** Something translates on my server (its Assistant, or my Ollama server set there). */
+  sourceReady: boolean;
+  /** My friends may use it (`tshare_enabled`), and their daily limit. */
+  enabled: boolean;
+  daily: number;
   /** The public endpoint friends call. */
   translateUrl: string;
 }
@@ -37,6 +42,9 @@ export function parseTranslateState(v: Record<string, unknown>): TranslateServer
     // Sharing on, and something translates (this Nextcloud's own translation, or the Ollama server).
     ready: s['enabled'] === true && ('source' in s ? s['source'] === 'nextcloud' || s['source'] === 'ollama' : typeof s['url'] === 'string' && s['url'] !== '' && typeof s['model'] === 'string' && s['model'] !== ''),
     tokenSet: s['tokenSet'] === true,
+    sourceReady: 'source' in s ? s['source'] === 'nextcloud' || s['source'] === 'ollama' : typeof s['url'] === 'string' && s['url'] !== '' && typeof s['model'] === 'string' && s['model'] !== '',
+    enabled: s['enabled'] === true,
+    daily: typeof s['daily'] === 'number' && Number.isFinite(s['daily']) && s['daily'] > 0 ? s['daily'] : 200,
     translateUrl: typeof v['translateUrl'] === 'string' ? v['translateUrl'] : '',
   };
 }
@@ -62,6 +70,15 @@ export async function rotateTranslateToken(urls: NextcloudUrls, f?: FetchLike): 
  */
 export async function saveBrowserOllama(urls: NextcloudUrls, url: string, f?: FetchLike): Promise<void> {
   await json(await api(f)(`${urls.api}/settings`, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ ollamaUrl: url }) }), 'settings');
+}
+
+/**
+ * « My friends can use my translation to read my comments » and their daily limit: set from the
+ * app only (Settings › Translation), through the existing settings API.
+ */
+export async function saveFriendsSharing(urls: NextcloudUrls, v: { enabled?: boolean; daily?: number }, f?: FetchLike): Promise<TranslateServerState> {
+  const body = { ...(v.enabled !== undefined && { enabled: v.enabled }), ...(v.daily !== undefined && { daily: Math.max(1, Math.round(v.daily)) }) };
+  return parseTranslateState(await json(await api(f)(`${urls.api}/translate/settings`, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), 'translate settings'));
 }
 
 export async function revokeTranslateToken(urls: NextcloudUrls, f?: FetchLike): Promise<void> {

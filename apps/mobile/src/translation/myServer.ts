@@ -217,6 +217,12 @@ export interface MyServerDeps {
 export interface MyServerProvider extends TranslationProvider {
   /** Forget what the server said (after a settings change, the test button). */
   reset(): void;
+  /** What the server said last: 'unknown' before it answered, else whether it translates. */
+  status(): 'unknown' | 'ready' | 'not-ready';
+  /** Its daily limit and use today, when known (the background queue stops at 80%). */
+  quota(): { daily: number; usedToday: number } | null;
+  /** Asks the server for its state now (cached), for the background queue. */
+  refresh(): Promise<void>;
 }
 
 /**
@@ -228,6 +234,7 @@ export function myServerProvider(d: MyServerDeps): MyServerProvider {
   const now = d.now ?? (() => Date.now());
   let cache: { key: string; state: MyServerState | null; until: number } | null = null;
   let pausedUntil = 0;
+  let limitUntil = 0;
   let loading: Promise<MyServerState | null> | null = null;
 
   const state = async (t: MyServerTarget): Promise<MyServerState | null> => {
@@ -250,6 +257,21 @@ export function myServerProvider(d: MyServerDeps): MyServerProvider {
     reset() {
       cache = null;
       pausedUntil = 0;
+      limitUntil = 0;
+    },
+    status() {
+      const t = d.target();
+      if (!t || !cache || cache.key !== t.key) return 'unknown';
+      return cache.state && cache.state.allowed && cache.state.ready ? 'ready' : cache.state ? 'not-ready' : 'unknown';
+    },
+    quota() {
+      const s = cache?.state;
+      if (limitUntil > now() && s) return { daily: s.daily, usedToday: Math.max(s.usedToday, s.daily) };
+      return s ? { daily: s.daily, usedToday: s.usedToday } : null;
+    },
+    async refresh() {
+      const t = d.target();
+      if (t) await state(t);
     },
     async canTranslate(req: TranslationRequest) {
       const t = d.target();
@@ -266,7 +288,7 @@ export function myServerProvider(d: MyServerDeps): MyServerProvider {
         return out;
       } catch (e) {
         if (e instanceof OwnerServerError) {
-          if (e.problem === 'limit') pausedUntil = nextUtcDay(now());
+          if (e.problem === 'limit') pausedUntil = limitUntil = nextUtcDay(now());
           else if (e.problem === 'unavailable' || e.problem === 'timeout' || e.problem === 'unreachable') pausedUntil = now() + MY_SERVER_RETRY_MS;
           // Not configured any more, disabled, logged out: ask the server again next time.
           if (e.problem === 'unauthorized' || e.problem === 'off' || e.status === 503) cache = null;
@@ -279,20 +301,3 @@ export function myServerProvider(d: MyServerDeps): MyServerProvider {
 
 /** What Settings › Translation knows about my Nextcloud's translation. */
 export type MyServerView = { kind: 'checking' } | { kind: 'state'; s: MyServerState } | { kind: 'error'; problem: OwnerServerProblem } | null;
-
-/**
- * How Settings › Translation lays out my translators:
- * - no Nextcloud of mine (another WebDAV, S3, no storage): no status line, the Ollama server my
- *   browser calls is the main setting, shown plainly;
- * - my Nextcloud translates: its status line, and that Ollama field folded under « Avancé (sans
- *   Nextcloud) »;
- * - my Nextcloud without translation (or not answering): its status line says where to set it, and
- *   the browser's Ollama field is offered as the alternative.
- */
-export function translationSettingsLayout(view: MyServerView): { status: 'none' | 'checking' | 'ready' | 'notSet' | 'disabled' | 'error'; direct: 'main' | 'alternative' | 'advanced' } {
-  if (!view) return { status: 'none', direct: 'main' };
-  if (view.kind === 'checking') return { status: 'checking', direct: 'alternative' };
-  if (view.kind === 'error') return { status: 'error', direct: 'alternative' };
-  if (!view.s.allowed) return { status: 'disabled', direct: 'alternative' };
-  return view.s.ready ? { status: 'ready', direct: 'advanced' } : { status: 'notSet', direct: 'alternative' };
-}

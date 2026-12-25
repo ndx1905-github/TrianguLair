@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { categoryForTag } from '@triangulair/osm';
 
 import { useUiColors } from '../hooks/useUiColors';
+import { useMaybeData } from '../data/DataProvider';
 import { useI18n } from '../i18n';
 import { categoryLabel } from '../places/card';
 import type { AppTag } from '../places/model';
@@ -66,6 +67,16 @@ export function TagEditor({ tag, initialParentId = null, tags, onSave, onCancel,
   const stored = tag ? { name: tag.storedName ?? tag.name, ...(tag.labels && { labels: tag.labels }) } : null;
   const [otherName, setOtherName] = useState(stored ? tagLabel(stored, other) : '');
   const [otherTouched, setOtherTouched] = useState(!!tag);
+  // Filled by the background translation (stock.ts): « translated automatically » until I change it.
+  const data = useMaybeData();
+  const autoOther = !!tag && (() => {
+    try {
+      return !!data?.store.tagLabelsAuto()[tag.id]?.[other];
+    } catch {
+      return false;
+    }
+  })();
+  const [otherEdited, setOtherEdited] = useState(false);
   const [parentId, setParentId] = useState<string | null>(tag ? tag.parentId : initialParentId);
   const initial = tag ? { color: tag.color, icon: tag.icon } : suggestTagStyle('', tags, { parentId: initialParentId });
   const [color, setColor] = useState(initial.color);
@@ -151,6 +162,7 @@ export function TagEditor({ tag, initialParentId = null, tags, onSave, onCancel,
         onChangeText={(v) => {
           setOtherName(v);
           setOtherTouched(true);
+          setOtherEdited(true);
         }}
         placeholderTextColor={c.textMuted}
         maxLength={MAX_TAG_NAME + 10}
@@ -158,6 +170,11 @@ export function TagEditor({ tag, initialParentId = null, tags, onSave, onCancel,
         accessibilityLabel={t('tags.nameIn', { lang: t(`tags.lang.${other}`) })}
         testID="tag-name-other"
       />
+      {autoOther && !otherEdited ? (
+        <Text style={{ color: c.textMuted, fontSize: 12, marginTop: 4 }} maxFontSizeMultiplier={2} testID="tag-name-other-auto">
+          {t('tags.autoTranslated')}
+        </Text>
+      ) : null}
 
       <SectionTitle>{t('tags.parent')}</SectionTitle>
       <TagPicker

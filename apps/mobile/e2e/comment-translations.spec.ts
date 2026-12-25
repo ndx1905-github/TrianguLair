@@ -223,8 +223,13 @@ test('settings: my Ollama server is kept on this device, and tested', async ({ p
     const body = path === '/api/show' ? { capabilities: ['completion', 'thinking'] } : { models: [{ name: 'llama3.2:3b' }] };
     return r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(body) });
   });
+  // No built-in translator here: no source yet, so the methods are offered.
+  await page.addInitScript(() => {
+    delete (window as unknown as { Translator?: unknown }).Translator;
+  });
   await page.goto(autostart('/settings/translation'));
   const s = page.getByTestId('settings-translation');
+  await expect(page.getByTestId('settings-translation-source-line')).toHaveText('No translation is set up yet.', { timeout: 30_000 });
   await expect(s).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('settings-ollama-origins')).toContainText('OLLAMA_ORIGINS=http://127.0.0.1:');
   await page.getByTestId('settings-ollama-url').fill('ollama.test:11434');
@@ -234,7 +239,9 @@ test('settings: my Ollama server is kept on this device, and tested', async ({ p
   // A "thinking" model: the app says it may be slow (thinking is turned off for translations).
   await expect(page.getByTestId('settings-ollama-thinking')).toBeVisible();
   await page.getByTestId('settings-ollama-save').click();
-  await expect(page.getByTestId('settings-ollama-url')).toHaveValue('http://ollama.test:11434');
+  // Saved: it is the one source now, shown as such (its fields fold away).
+  await expect(page.getByTestId('settings-translation-source-line')).toHaveText('Translation: my Ollama server (llama3.2:3b) — set');
+  await expect(page.getByTestId('settings-ollama-url')).toHaveCount(0);
   expect(asked).toEqual(['GET /api/tags', 'POST /api/show']);
   const stored = await page.evaluate(() => localStorage.getItem('triangulair:translation.ollama'));
   expect(JSON.parse(stored!)).toEqual({ url: 'http://ollama.test:11434', model: 'llama3.2:3b' });

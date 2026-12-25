@@ -442,7 +442,7 @@ if [ "${version:-0}" -ge 29 ] && [ -n "${read_url:-}" ]; then
 fi
 check "settings page renders" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' | grep -q 'triangulair-settings'"
 curl -fsS -u "$ADMIN:$PASS" "$BASE/index.php/settings/user/triangulair" -o "$TMP/personal.html" || true
-check "settings page: one Translations section, the Ollama server field (no Nextcloud translation), no browser/CSP field" sh -c "grep -q 'id=\"triangulair-tshare-url\"' $TMP/personal.html && grep -q 'My friends can also use it' $TMP/personal.html && ! grep -q 'triangulair-ollama-form' $TMP/personal.html"
+check "settings page: one Translations section, the Ollama server field (no Nextcloud translation), no browser/CSP field, no friends' switch (chosen in the app)" sh -c "grep -q 'id=\"triangulair-tshare-url\"' $TMP/personal.html && ! grep -q 'triangulair-tshare-enabled' $TMP/personal.html && grep -q 'is chosen in TrianguLair' $TMP/personal.html && ! grep -q 'triangulair-ollama-form' $TMP/personal.html"
 # Translations (l10n/fr.json): the same page in French.
 occ user:setting "$ADMIN" core lang fr >/dev/null
 check "settings page in French" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' | grep -q 'Partage avec vos amis'"
@@ -877,7 +877,7 @@ owner -X PUT -d '{"enabled":true}' "$API/translate/settings" -o /dev/null
 owner -X POST "$API/translate/token" -o "$TMP/tok3.json"
 code=$(tpost -H "X-TrianguLair-Token: $(jq -r '.token // empty' "$TMP/tok3.json")" -d '{"text":"hello","source":"en","target":"fr"}')
 [ "$code" = 200 ] && jq -e '.text == "smoke fr"' "$TMP/tr.json" >/dev/null && ok "Nextcloud's own translation: friends' translations too" || ko "Nextcloud translation for friends answered $code $(cat "$TMP/tr.json")"
-check "settings page: Nextcloud's translation first, my Ollama as its fallback (folded)" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' > $TMP/personal.html; ! grep -q 'nothing to set' $TMP/personal.html && grep -q 'Or an Ollama server' $TMP/personal.html && grep -q 'id=\"triangulair-tshare-url\"' $TMP/personal.html"
+check "settings page: one source, Nextcloud's translation, works; the Ollama fields are gone" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' > $TMP/personal.html; grep -q 'Translation: Nextcloud Assistant' $TMP/personal.html && ! grep -q 'id=\"triangulair-tshare-url\"' $TMP/personal.html && grep -q 'id=\"triangulair-tself-test\"' $TMP/personal.html"
 owner -X DELETE "$API/translate/token" -o /dev/null
 occ app:disable tlfaketranslate >/dev/null 2>&1 || true
 docker restart "$NAME" >/dev/null
@@ -1002,7 +1002,7 @@ PHP
   start=$(date +%s)
   code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"again","source":"en","target":"fr"}' "$MINE")
   [ "$code" = 200 ] && [ $(( $(date +%s) - start )) -lt 10 ] && ok "Task Processing nobody runs: left aside a while (the next one goes to Ollama at once)" || ko "Task Processing second request answered $code in $(( $(date +%s) - start )) s"
-  check "settings page: Nextcloud's translation failed, the Ollama fields shown (not « nothing to set »)" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' > $TMP/personal.html; ! grep -q 'nothing to set' $TMP/personal.html && grep -q 'id=\"triangulair-tshare-url\"' $TMP/personal.html && grep -q 'failed a moment ago' $TMP/personal.html && grep -q '<details id=\"triangulair-tself\" open' $TMP/personal.html"
+  check "settings page: Nextcloud's translation failed, one source: my Ollama server, its fields there" sh -c "curl -fsS -u '$ADMIN:$PASS' '$BASE/index.php/settings/user/triangulair' > $TMP/personal.html; ! grep -q 'nothing to set' $TMP/personal.html && grep -q 'id=\"triangulair-tshare-url\"' $TMP/personal.html && grep -q 'Translation: your Ollama server' $TMP/personal.html && grep -q 'Assistant failed a moment ago' $TMP/personal.html"
   # A failed task and no Ollama: the route says why (the settings' test tries Nextcloud again).
   worker_on
   owner -X PUT -d '{"url":""}' "$API/translate/settings" -o /dev/null

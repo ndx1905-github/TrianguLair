@@ -67,6 +67,29 @@ describe('community feed format', () => {
     expect(parseFeed(new TextEncoder().encode(newer)).ops).toHaveLength(4);
   });
 
+  it('minor 4: a review carries its versions in other languages (automatic ones marked); older readers ignore them', () => {
+    const r = { id: id(), at: at(3), t: 'review', p: P1, comment: 'Superbe bouchon, accueil chaleureux.', lang: 'fr', tr: { en: 'Superb bouchon, warm welcome.' }, tra: ['en'] } as CommunityOp;
+    const f = feed(C, 'Al', [add(P1, 'Daniel et Denise', 2), r]);
+    const body = feedBody(f);
+    const text = new TextDecoder().decode(body);
+    expect(COMMUNITY_MINOR).toBe(4);
+    expect(text).toContain('"tr":{"en":"Superb bouchon, warm welcome."},"tra":["en"]');
+    expect(parseFeed(body)).toEqual(f);
+    // A minor-3 feed (no versions) still reads, strictly.
+    const minor3 = text.replace('"minor":4', '"minor":3').replace(',"tr":{"en":"Superb bouchon, warm welcome."},"tra":["en"]', '');
+    expect((parseFeed(new TextEncoder().encode(minor3)).ops[1] as Extract<CommunityOp, { t: 'review' }>).tr).toBeUndefined();
+    // An app of minor 3 reads a minor-4 feed leniently: the unknown keys are ignored, the comment is the original.
+    expect(() => parseFeed(new TextEncoder().encode(text.replace('"tra":["en"]', '"tra":["de"]')))).toThrow(/bad tra/);
+    expect(() => parseFeed(new TextEncoder().encode(text.replace('"tr":{"en"', '"tr":{"EN"')))).toThrow(/bad tr/);
+    // Merged: the review shows its versions; a later review without them (an edit) drops them.
+    const merged = mergeCommunity({ creator: C, feeds: new Map([[C, f]]), now: NOW });
+    expect(merged.places.get(P1)!.reviews[0]).toMatchObject({ comment: 'Superbe bouchon, accueil chaleureux.', tr: { en: 'Superb bouchon, warm welcome.' }, tra: ['en'] });
+    const edited = feed(C, 'Al', [add(P1, 'Daniel et Denise', 2), r, review(P1, 4, 'Superbe bouchon.')]);
+    expect(mergeCommunity({ creator: C, feeds: new Map([[C, edited]]), now: NOW }).places.get(P1)!.reviews[0]!.tr).toBeUndefined();
+    // Versions without a comment are not written.
+    expect(new TextDecoder().decode(feedBody(feed(A, 'Al', [{ id: id(), at: at(3), t: 'review', p: P1, fav: 'love', tr: { en: 'x' } } as CommunityOp])))).not.toContain('"tr"');
+  });
+
   it('refuses duplicate operation ids and over-long pseudonyms', () => {
     const op = add(P1, 'X', 2);
     const text = new TextDecoder().decode(feedBody(feed(A, 'Al', [op, { ...op, name: 'Y' } as CommunityOp])));

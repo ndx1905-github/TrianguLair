@@ -27,6 +27,7 @@
 import { haversineM, nameSimilarity, representativePoint, type PlaceGeometry } from '@triangulair/data';
 import type { DropTarget } from '../personal-links.ts';
 import { verifyGuestClaim } from './guest.ts';
+import { reviewSrc } from './feed.ts';
 import { FUTURE_OP_MS, type CommunityFav, type CommunityStatus, type AdminDoc, type CommunityFeed, type CommunityOp, type CommunityTag, type MemberRef, type RevertRule } from './feed.ts';
 
 export type MemberRole = 'creator' | 'moderator' | 'member' | 'pending' | 'excluded';
@@ -66,6 +67,9 @@ export interface CommunityReview {
   lang?: string;
   /** Their own opinion (minor 2): coup de cœur (`love`) or to test (`try`). */
   fav?: CommunityFav;
+  /** Their versions of the comment in other languages (minor 4), and those made automatically. */
+  tr?: Record<string, string>;
+  tra?: string[];
   at: string;
 }
 
@@ -260,9 +264,12 @@ export function mergeCommunity(input: MergeInput): CommunityState {
   const fieldAt = new Map<string, Ordered>(); // `${p}\n${field}` → last counted assignment
   const tagAt = new Map<string, Ordered & { on: boolean; tag: CommunityTag }>();
   const reviewAt = new Map<string, Ordered>();
+  const trAt = new Map<string, Ordered>();
   const nameOf = (k: string) => member(k).name;
   for (const x of all) {
     const { op, by } = x;
+    // A translation of someone's review is not an edit of the place: no history entry.
+    if (op.t === 'tr') continue;
     let h = history.get(op.p);
     if (!h) history.set(op.p, (h = []));
     const g = op.t === 'add' || op.t === 'review' ? op.g : undefined;
@@ -330,6 +337,11 @@ export function mergeCommunity(input: MergeInput): CommunityState {
         pl.lon = pt.lon;
       } else if (op.f === 'cat') pl.cat = op.v;
       else pl.osm = op.v;
+    } else if (op.t === 'tr') {
+      // Latest per (place, review author, pseudonym, language), whoever wrote it.
+      const k = `${op.p}\n${op.of}\n${op.g ?? ''}\n${op.lang}`;
+      const prev = trAt.get(k);
+      if (!prev || order(prev, x) <= 0) trAt.set(k, x);
     } else if (op.t === 'tag') {
       const k = `${op.p}\n${op.tag.name.trim().toLowerCase()}`;
       const prev = tagAt.get(k);
@@ -363,8 +375,23 @@ export function mergeCommunity(input: MergeInput): CommunityState {
       ...(op.comment !== undefined && { comment: op.comment }),
       ...(op.lang !== undefined && { lang: op.lang }),
       ...(op.fav !== undefined && { fav: op.fav }),
+      ...(op.comment !== undefined && op.tr && { tr: { ...op.tr } }),
+      ...(op.comment !== undefined && op.tr && op.tra?.length && { tra: [...op.tra] }),
       at: op.at,
     });
+  }
+  // Translations by contributors (`tr`, minor 4): on the review they name, while its comment is
+  // still the one translated, never over a version of its author.
+  for (const x of trAt.values()) {
+    const op = x.op as Extract<CommunityOp, { t: 'tr' }>;
+    const pl = places.get(op.p);
+    const r = pl?.reviews.find((v) => v.member === op.of && (op.g ? v.guest && v.name === op.g : !v.guest) && v.comment !== undefined);
+    if (!r || reviewSrc(r.comment!) !== op.src) continue;
+    const primary = op.lang.split('-')[0]!;
+    if (Object.keys(r.tr ?? {}).some((l) => l.split('-')[0] === primary)) continue;
+    if (Object.keys(r.tr ?? {}).length >= 6) continue;
+    r.tr = { ...(r.tr ?? {}), [op.lang]: op.text };
+    r.tra = [...new Set([...(r.tra ?? []), op.lang])].sort();
   }
   for (const pl of places.values()) pl.reviews.sort((a, b) => (a.at > b.at ? -1 : a.at < b.at ? 1 : a.member < b.member ? -1 : a.member > b.member ? 1 : a.name < b.name ? -1 : 1));
 

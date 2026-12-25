@@ -1,17 +1,17 @@
 /**
- * Settings › Translation: what translates my comments, and where.
+ * Settings › Translation (spec "Translation: one source"):
  *
- * - On this device: the browser's built-in translator (Chrome, Edge on desktop), when it has one.
- * - "Translate comments automatically" (on by default): friends' and public comments in another
- *   language, translated for me by this browser or my own Ollama server (CommentText).
- * - My Nextcloud's Ollama ("my server", myServer.ts): ready (with its model) or not set (it is set in
- *   Nextcloud › Settings › TrianguLair), with a test; shown when my storage is my Nextcloud or the
- *   app is served by it.
- * - An Ollama server my browser calls directly (optional, under "Advanced" while my server is
- *   ready): its address and model, kept on this device only. "Test" says whether it answers, has
- *   the model, and is a slower "thinking" model.
- * - "Translate my comments automatically" (this device only, needs my Ollama server): target
- *   languages and the number of comments left (background.ts, agent.tsx).
+ * - « Translate comments automatically (French ↔ English) » (on by default; it acts only when a
+ *   source works): the reader's on-screen translation and the background queue of the whole stock
+ *   (agent.tsx, stock.ts), with « 312 / 1,140 comments translated » and Pause / Resume.
+ * - One source, shown as such: « Translation: <source> — works » and « Test ». My Nextcloud (its
+ *   Assistant, else the Ollama server set in it), else an Ollama server my browser calls (saved
+ *   here, only without a Nextcloud of mine), else this browser's built-in translator
+ *   (providers.ts `pickActiveSource`). The other methods appear only under « Use another method »,
+ *   offered when the source does not work (or none is set); « Reset » goes back to the automatic
+ *   choice. Settings of unused methods stay stored but are shown nowhere.
+ * - « My friends can use my translation to read my comments »: the one place for it
+ *   (OwnerServerShare.tsx).
  * - Never a translation service: nothing else receives the comments.
  */
 import { useEffect, useState } from 'react';
@@ -21,16 +21,16 @@ import { Button, SectionTitle } from '../components/ui';
 import { ToggleRow } from '../firstLaunch/ToggleRow';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
-import { myServer, translationSettingsChanged, useBackgroundState, useMyServerTarget, useTranslationSettingsVersion } from './agent';
-import { fetchMyServerState, MY_SERVER_TEST_TIMEOUT_MS, myServerErrorText, myServerTranslate, translationSettingsLayout, type MyServerView } from './myServer';
+import { myServer, translationSettingsChanged, useBackgroundState, useMyServerTarget, useStockProgress, useTranslationSettingsVersion } from './agent';
+import { fetchMyServerState, MY_SERVER_TEST_TIMEOUT_MS, myServerErrorText, myServerTranslate, type MyServerView } from './myServer';
 import { useNextcloud } from '../nextcloud/state';
 import { saveBrowserOllama } from '../nextcloud/translateShare';
 import { OwnerServerError, type OwnerServerProblem } from './ownerServer';
-import { PICKER_LANGS, languageLabel } from './languages';
 import { translatorApi } from './onDevice';
 import { OwnerServerShare } from './OwnerServerShare';
 import { isModelName, normalizeOllamaUrl, ollamaConfig, ollamaTest, safariBlocksLocalHttp, setOllamaConfig } from './ollama';
-import { autoTranslateComments, backgroundSettings, backgroundTargets, setAutoTranslateComments, setBackgroundSettings } from './settings';
+import { autoTranslateComments, backgroundSettings, setAutoTranslateComments, setBackgroundSettings, setStockPaused, stockPaused } from './settings';
+import { chosenSource, pickActiveSource, setChosenSource, type SourceId } from './providers';
 
 export function TranslationSettings() {
   const c = useUiColors();
@@ -54,7 +54,6 @@ export function TranslationSettings() {
   const [my, setMy] = useState<MyServerView>(null);
   const [myStatus, setMyStatus] = useState<string | null>(null);
   const [myTesting, setMyTesting] = useState(false);
-  const [advanced, setAdvanced] = useState(false);
   const problemOfError = (e: unknown): OwnerServerProblem => (e instanceof OwnerServerError ? e.problem : 'unreachable');
   useEffect(() => {
     setMyStatus(null);
@@ -69,8 +68,32 @@ export function TranslationSettings() {
       live = false;
     };
   }, [target]);
-  const layout = translationSettingsLayout(my);
-  const myReady = layout.status === 'ready';
+  const [other, setOther] = useState(false);
+  const [ollamaOk, setOllamaOk] = useState<boolean | null>(null);
+  const chosen = chosenSource();
+  const myState: 'none' | 'unknown' | 'ready' | 'not-ready' = !target ? 'none' : my?.kind === 'state' ? (my.s.allowed && my.s.ready ? 'ready' : 'not-ready') : my?.kind === 'error' ? 'not-ready' : 'unknown';
+  const active = pickActiveSource({ chosen, myServer: myState, onDevice: !!translatorApi(), ollama: !!saved });
+  const myReady = myState === 'ready';
+  // Whether the active source works: my server by its state, my Ollama by its last test, the browser's own always.
+  const works: boolean | null = active === 'my-server' ? (myState === 'ready' ? true : myState === 'unknown' ? null : false) : active === 'ollama' ? ollamaOk : active === 'on-device' ? true : false;
+  const showOthers = other || active === null || works === false;
+  const choose = (v: SourceId | null) => {
+    setChosenSource(v);
+    myServer.reset();
+    bump((n) => n + 1);
+    translationSettingsChanged();
+  };
+  const sourceName =
+    active === 'my-server'
+      ? my?.kind === 'state' && my.s.source === 'ollama'
+        ? t('translation.source.ncOllama', { model: my.s.model })
+        : my?.kind === 'state' && my.s.provider
+          ? t('translation.source.assistant', { name: my.s.provider })
+          : t('translation.source.assistantUnnamed')
+      : active === 'ollama'
+        ? t('translation.source.ollama', { model: saved?.model ?? '' })
+        : t('translation.source.onDevice');
+  const stateText = works === true ? t('translation.source.works') : works === false ? t('translation.source.notWorking') : active === 'ollama' ? t('translation.source.set') : t('translation.source.checking');
   // The web app served by my Nextcloud: its Content Security Policy must let this page call the
   // Ollama server set here (Nextcloud's `ollama_url`), set for me rather than by hand.
   const tellNextcloud = (u: string) => {
@@ -97,6 +120,8 @@ export function TranslationSettings() {
   const save = () => {
     if (!valid) return;
     setOllamaConfig({ url: normalized!, model: model.trim() });
+    // Saved under « Use another method » while my Nextcloud is there: it becomes the one source.
+    if (target) setChosenSource('ollama');
     tellNextcloud(normalized!);
     setUrl(normalized!);
     setStatus(t('translation.settings.saved'));
@@ -105,6 +130,7 @@ export function TranslationSettings() {
   };
   const remove = () => {
     setOllamaConfig(null);
+    if (chosenSource() === 'ollama') setChosenSource(null);
     tellNextcloud('');
     setUrl('');
     setModel('');
@@ -120,6 +146,7 @@ export function TranslationSettings() {
     const r = await ollamaTest({ url: normalized!, model: model.trim() });
     setTesting(false);
     setThinking(r.ok && r.thinking);
+    if (!changed) setOllamaOk(r.ok);
     setStatus(r.ok ? t('translation.settings.testOk', { model: model.trim() }) : t(`translation.ollama.${r.problem}`));
   };
 
@@ -129,71 +156,69 @@ export function TranslationSettings() {
       <Text style={muted} maxFontSizeMultiplier={2}>
         {t('translation.settings.intro')}
       </Text>
-      <Text style={muted} maxFontSizeMultiplier={2} testID="settings-translation-ondevice">
-        {translatorApi() ? t('translation.settings.onDeviceYes') : t('translation.settings.onDeviceNo')}
-      </Text>
-      <ToggleRow
-        label={t('translation.settings.autoRead')}
-        help={t('translation.settings.autoReadHelp')}
-        value={autoTranslateComments()}
-        onChange={(v) => {
-          setAutoTranslateComments(v);
-          translationSettingsChanged();
-        }}
-        testID="settings-translation-auto"
-      />
-      {my ? (
-        <View style={{ gap: 8 }} testID="settings-my-server">
-          <Text style={[muted, { color: c.text, fontWeight: '600' }]} maxFontSizeMultiplier={2} testID="settings-my-server-state" accessibilityLiveRegion="polite">
-            {my.kind === 'checking'
-              ? t('translation.myServer.checking')
-              : my.kind === 'error'
-                ? t(`translation.myServer.${my.problem}`)
-                : !my.s.allowed
-                  ? t('translation.myServer.disabled')
-                  : my.s.ready
-                    ? t('translation.myServer.ready', {
-                        source:
-                          my.s.source === 'ollama'
-                            ? t('translation.myServer.sourceOllama', { model: my.s.model })
-                            : my.s.provider
-                              ? t('translation.myServer.sourceAssistant', { name: my.s.provider })
-                              : t('translation.myServer.sourceAssistantUnnamed'),
-                      })
-                    : t('translation.myServer.notSet')}
-          </Text>
-          {my.kind === 'state' && myReady ? (
-            <Text style={muted} maxFontSizeMultiplier={2}>
-              {t('translation.myServer.help', { daily: my.s.daily })}
-            </Text>
-          ) : null}
-          <View style={styles.row}>
-            <Button kind="secondary" label={myTesting ? t('translation.settings.testing') : t('translation.settings.test')} onPress={() => void testMine()} disabled={myTesting || my.kind === 'checking'} testID="settings-my-server-test" />
-          </View>
-          {myStatus ? (
-            <Text style={[muted, { color: c.text }]} maxFontSizeMultiplier={2} testID="settings-my-server-status" accessibilityLiveRegion="polite">
-              {myStatus}
-            </Text>
-          ) : null}
-        </View>
-      ) : null}
-      {layout.direct === 'advanced' ? (
-        <Pressable onPress={() => setAdvanced((v) => !v)} accessibilityRole="button" aria-expanded={advanced} testID="settings-translation-advanced">
-          <Text style={[muted, { color: c.accent, fontWeight: '600' }]} maxFontSizeMultiplier={2}>
-            {advanced ? '▾ ' : '▸ '}
-            {t('translation.settings.advanced')}
-          </Text>
-        </Pressable>
-      ) : null}
-      {layout.direct === 'advanced' && advanced ? (
-        <Text style={muted} maxFontSizeMultiplier={2}>
-          {t('translation.settings.advancedHelp')}
+      <AutoSection />
+      <View style={{ gap: 8 }} testID="settings-translation-source">
+        <Text style={[muted, { color: c.text, fontWeight: '600' }]} maxFontSizeMultiplier={2} testID="settings-translation-source-line" accessibilityLiveRegion="polite">
+          {active ? t('translation.source.line', { source: sourceName, state: stateText }) : t('translation.source.none')}
         </Text>
-      ) : null}
-      {layout.direct !== 'advanced' || advanced ? (
-        <>
+        {active === 'my-server' && my?.kind === 'error' ? (
+          <Text style={[muted, { color: c.danger }]} maxFontSizeMultiplier={2} testID="settings-my-server-state">
+            {t(`translation.myServer.${my.problem}`)}
+          </Text>
+        ) : active === 'my-server' && my?.kind === 'state' && !my.s.allowed ? (
+          <Text style={[muted, { color: c.danger }]} maxFontSizeMultiplier={2} testID="settings-my-server-state">
+            {t('translation.myServer.disabled')}
+          </Text>
+        ) : active === 'my-server' && my?.kind === 'state' && !my.s.ready ? (
+          <Text style={[muted, { color: c.danger }]} maxFontSizeMultiplier={2} testID="settings-my-server-state">
+            {t('translation.myServer.notSet')}
+          </Text>
+        ) : active === 'my-server' && my?.kind === 'state' && myReady ? (
+          <Text style={muted} maxFontSizeMultiplier={2}>
+            {t('translation.myServer.help', { daily: my.s.daily })}
+          </Text>
+        ) : null}
+        {active === 'my-server' ? (
+          <>
+            <View style={styles.row}>
+              <Button kind="secondary" label={myTesting ? t('translation.settings.testing') : t('translation.settings.test')} onPress={() => void testMine()} disabled={myTesting || my?.kind === 'checking'} testID="settings-my-server-test" />
+            </View>
+            {myStatus ? (
+              <Text style={[muted, { color: c.text }]} maxFontSizeMultiplier={2} testID="settings-my-server-status" accessibilityLiveRegion="polite">
+                {myStatus}
+              </Text>
+            ) : null}
+          </>
+        ) : active === 'ollama' && !showOthers ? (
+          <>
+            <View style={styles.row}>
+              <Button kind="secondary" label={testing ? t('translation.settings.testing') : t('translation.settings.test')} onPress={() => void test()} disabled={!valid || testing} testID="settings-ollama-test" />
+            </View>
+            {status ? (
+              <Text style={[muted, { color: c.text }]} maxFontSizeMultiplier={2} testID="settings-ollama-status" accessibilityLiveRegion="polite">
+                {status}
+              </Text>
+            ) : null}
+          </>
+        ) : null}
+        {active && works !== false && !other ? null : active ? (
+          <Pressable onPress={() => setOther((v) => !v)} accessibilityRole="button" aria-expanded={showOthers} testID="settings-translation-other">
+            <Text style={[muted, { color: c.accent, fontWeight: '600' }]} maxFontSizeMultiplier={2}>
+              {showOthers ? '▾ ' : '▸ '}
+              {t('translation.source.other')}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {showOthers ? (
+        <View style={{ gap: 8 }} testID="settings-translation-others">
+          <View style={styles.row}>
+            {target && active !== 'my-server' ? <Button kind="secondary" label={t('translation.source.useMyServer')} onPress={() => choose('my-server')} testID="settings-use-my-server" /> : null}
+            {translatorApi() && active !== 'on-device' ? <Button kind="secondary" label={t('translation.source.useOnDevice')} onPress={() => choose('on-device')} testID="settings-use-on-device" /> : null}
+            {chosen ? <Button kind="secondary" label={t('translation.source.reset')} onPress={() => choose(null)} testID="settings-source-reset" /> : null}
+          </View>
           <Text style={[muted, { color: c.text, fontWeight: '600' }]} maxFontSizeMultiplier={2} testID="settings-ollama-title">
-            {layout.direct === 'alternative' ? t('translation.settings.alternative') : t('translation.settings.ollama')}
+            {t('translation.settings.ollama')}
           </Text>
           <Text style={muted} maxFontSizeMultiplier={2}>
             {t('translation.settings.ollamaHelp')}
@@ -230,7 +255,7 @@ export function TranslationSettings() {
             testID="settings-ollama-model"
           />
           <View style={styles.row}>
-            {changed && valid ? <Button label={t('common.save')} onPress={save} testID="settings-ollama-save" /> : null}
+            {(changed || (target && chosen !== 'ollama')) && valid ? <Button label={changed ? t('common.save') : t('translation.source.useOllama')} onPress={save} testID="settings-ollama-save" /> : null}
             <Button kind="secondary" label={testing ? t('translation.settings.testing') : t('translation.settings.test')} onPress={() => void test()} disabled={!valid || testing} testID="settings-ollama-test" />
             {saved ? <Button kind="secondary" label={t('translation.settings.remove')} onPress={remove} testID="settings-ollama-remove" /> : null}
           </View>
@@ -259,9 +284,8 @@ export function TranslationSettings() {
               {t('translation.settings.origins', { origin })}
             </Text>
           ) : null}
-        </>
+        </View>
       ) : null}
-      {saved ? <BackgroundSection locale={locale} /> : null}
       <Text style={muted} maxFontSizeMultiplier={2}>
         {t('translation.settings.privacy')}
       </Text>
@@ -270,53 +294,73 @@ export function TranslationSettings() {
   );
 }
 
-/** "Translate my comments automatically" on this device: target languages, comments left. */
-function BackgroundSection({ locale }: { locale: string }) {
+/** « Translate comments automatically (French ↔ English) », its progress and Pause / Resume. */
+function AutoSection() {
   const c = useUiColors();
-  const { t } = useI18n();
-  const s = backgroundSettings();
-  const targets = backgroundTargets(locale, s);
+  const { t, locale } = useI18n();
   const state = useBackgroundState();
+  const progress = useStockProgress();
+  const on = backgroundSettings().on && autoTranslateComments();
+  const paused = stockPaused();
   const muted = { color: c.textMuted, fontSize: 14 } as const;
-  const write = (next: { on?: boolean; targets?: string[] }) => {
-    setBackgroundSettings({ on: next.on ?? s.on, targets: next.targets ?? s.targets });
+  const fmt = (n: number) => {
+    try {
+      return n.toLocaleString(locale);
+    } catch {
+      return String(n);
+    }
+  };
+  const write = (v: boolean) => {
+    setBackgroundSettings({ ...backgroundSettings(), on: v });
+    setAutoTranslateComments(v);
     translationSettingsChanged();
   };
-  const remaining = state.kind === 'off' ? null : state.remaining;
+  const status =
+    state.kind === 'paused'
+      ? t(
+          state.reason === 'user'
+            ? 'translation.settings.stockUser'
+            : state.reason === 'quota'
+              ? 'translation.settings.stockQuota'
+              : state.reason === 'offline'
+                ? 'translation.settings.stockOffline'
+                : state.reason === 'none'
+                  ? 'translation.settings.stockNone'
+                  : state.reason === 'hidden'
+                    ? 'translation.settings.stockHidden'
+                    : 'translation.settings.stockError',
+        )
+      : state.kind === 'working'
+        ? t('translation.settings.stockWorking')
+        : progress && progress.total > 0 && progress.done >= progress.total
+          ? t('translation.settings.stockDone')
+          : '';
   return (
     <View style={{ gap: 8 }} testID="settings-translation-background">
-      <ToggleRow label={t('translation.settings.bg')} help={t('translation.settings.bgHelp')} value={s.on} onChange={(on) => write({ on })} testID="settings-translation-bg" />
-      {s.on ? (
+      <ToggleRow label={t('translation.settings.auto')} help={t('translation.settings.autoHelp')} value={on} onChange={write} testID="settings-translation-auto" />
+      {on && progress ? (
         <>
-          <Text style={muted} maxFontSizeMultiplier={2}>
-            {t('translation.settings.bgTargets')}
+          <Text style={[muted, { color: c.text }]} maxFontSizeMultiplier={2} accessibilityLiveRegion="polite" testID="settings-bg-progress">
+            {t('translation.settings.progress', { done: fmt(progress.done), total: fmt(progress.total) })}
           </Text>
-          <View style={styles.row}>
-            {PICKER_LANGS.map((l) => {
-              const on = targets.includes(l);
-              return (
-                <Pressable
-                  key={l}
-                  onPress={() => write({ targets: on ? targets.filter((x) => x !== l) : [...targets, l].slice(0, 6) })}
-                  accessibilityRole="checkbox"
-                  aria-checked={on}
-                  style={[styles.chip, { borderColor: on ? c.accent : c.border, backgroundColor: on ? c.accent : c.surface }]}
-                  testID={`settings-bg-target-${l}`}
-                >
-                  <Text style={{ color: on ? '#FFFFFF' : c.text, fontSize: 14 }} maxFontSizeMultiplier={2}>
-                    {languageLabel(l, locale)}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <Text style={[muted, { color: c.text }]} maxFontSizeMultiplier={2} accessibilityLiveRegion="polite" testID="settings-bg-status">
-            {state.kind === 'paused'
-              ? t(state.reason === 'offline' ? 'translation.settings.bgOffline' : 'translation.settings.bgError', { count: state.remaining })
-              : remaining === null
-                ? ''
-                : t('translation.settings.bgRemaining', { count: remaining })}
-          </Text>
+          {status ? (
+            <Text style={muted} maxFontSizeMultiplier={2} testID="settings-bg-status">
+              {status}
+            </Text>
+          ) : null}
+          {progress.done < progress.total ? (
+            <View style={styles.row}>
+              <Button
+                kind="secondary"
+                label={paused ? t('translation.settings.resume') : t('translation.settings.pause')}
+                onPress={() => {
+                  setStockPaused(!paused);
+                  translationSettingsChanged();
+                }}
+                testID="settings-bg-pause"
+              />
+            </View>
+          ) : null}
         </>
       ) : null}
     </View>

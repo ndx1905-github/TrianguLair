@@ -50,13 +50,14 @@ import type { SyncStateStore } from '../state.ts';
 import { ByteBudget, LimitError, Semaphore, mapLimit, randomLogicalId } from '../util.ts';
 import type { DropTarget, Suggestion } from '../personal-links.ts';
 import { admissionHash, guestClaimKey, newAdmissionTicket, signGuestClaim } from './guest.ts';
-import { feedBody, parseFeed, checkGeometry, cleanLine, cleanText, MAX_COMMUNITY_COMMENT_CHARS, MAX_FEED_OPS, MAX_GUEST_CLAIMS, MAX_GUEST_DONE, MAX_MAP_NAME_CHARS, MAX_PSEUDONYM_CHARS, communityUrl, type CommunityFav, type CommunityFeed, type CommunityOp, type CommunityStatus, type CommunityTag } from './feed.ts';
+import { feedBody, parseFeed, checkGeometry, cleanLine, cleanText, MAX_COMMUNITY_COMMENT_CHARS, MAX_FEED_OPS, MAX_GUEST_CLAIMS, MAX_GUEST_DONE, MAX_MAP_NAME_CHARS, MAX_PSEUDONYM_CHARS, communityUrl, reviewSrc, type CommunityFav, type CommunityFeed, type CommunityOp, type CommunityStatus, type CommunityTag } from './feed.ts';
 import { guestTags, type GuestDetails } from './guest.ts';
 import {
   checkJoinProof,
   communityIdOf,
   communityLinkFragment,
   communityMemberOwner,
+  communityOfOwner,
   communityReady,
   joinProof,
   mapKeyPair,
@@ -135,6 +136,21 @@ export interface ReviewInput {
   comment?: string;
   lang?: string | null;
   fav?: CommunityFav | null;
+  /** My versions of the comment in other languages (minor 4), and those made automatically. */
+  tr?: Record<string, string>;
+  tra?: string[];
+}
+
+/** One of my reviews with a comment, in a map I can write to (the background translation reads them). */
+export interface MyCommunityReview {
+  map: string;
+  p: string;
+  comment: string;
+  lang: string | null;
+  fav: CommunityFav | null;
+  tr: Record<string, string>;
+  tra: string[];
+  at: string;
 }
 
 export interface PlacePatch {
@@ -581,7 +597,75 @@ export class Communities {
 
   private reviewOp(p: string, r: ReviewInput, g?: string, gk?: string): CommunityOp {
     const comment = r.comment ? cleanText(r.comment, 5000).trim() : '';
-    return { ...this.opBase(p), t: 'review', ...(comment && { comment }), ...(comment && r.lang && { lang: r.lang }), ...(g && { g }), ...(g && gk && { gk }), ...(r.fav && { fav: r.fav }) };
+    const tr = comment && r.tr && Object.keys(r.tr).length ? { tr: { ...r.tr }, ...(r.tra?.length && { tra: r.tra.filter((l) => l in r.tr!) }) } : {};
+    return { ...this.opBase(p), t: 'review', ...(comment && { comment }), ...(comment && r.lang && { lang: r.lang }), ...(g && { g }), ...(g && gk && { gk }), ...(r.fav && { fav: r.fav }), ...tr };
+  }
+
+  /** My reviews with a comment (not a visitor's I accepted), in the maps I can write to. */
+  myReviews(): MyCommunityReview[] {
+    const me = this.o.me();
+    const out: MyCommunityReview[] = [];
+    for (const l of this.locals()) {
+      if (l.deleted) continue;
+      try {
+        this.canWrite(l);
+      } catch {
+        continue;
+      }
+      const s = this.merge(l, this.st(l.id));
+      for (const pl of s.places.values()) {
+        for (const r of pl.reviews) {
+          if (r.member !== me || r.guest || !r.comment) continue;
+          out.push({ map: l.id, p: pl.p, comment: r.comment, lang: r.lang ?? null, fav: r.fav ?? null, tr: { ...(r.tr ?? {}) }, tra: [...(r.tra ?? [])], at: r.at });
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Adds a version of my review's comment in another language (`auto`: made automatically), only
+   * while the comment is still `comment` (an edit in between: nothing). The comment, its language
+   * and my opinion are written again unchanged; a version I wrote myself is never replaced by an
+   * automatic one. Returns whether it was written.
+   */
+  translateReview(id: string, p: string, comment: string, lang: string, text: string, auto: boolean): boolean {
+    const mine = this.myReviews().find((r) => r.map === id && r.p === p);
+    if (!mine || mine.comment !== comment) return false;
+    if (auto && mine.tr[lang] && !mine.tra.includes(lang)) return false;
+    const tr = { ...mine.tr, [lang]: text.slice(0, 5000) };
+    const tra = auto ? [...new Set([...mine.tra, lang])] : mine.tra.filter((l) => l !== lang);
+    this.review(id, p, { comment: mine.comment, ...(mine.lang && { lang: mine.lang }), ...(mine.fav && { fav: mine.fav }), tr, tra });
+    return true;
+  }
+
+  /**
+   * Publishes my automatic translation of someone else's review in the map's own data (a `tr`
+   * operation, minor 4): readable by exactly the map's readers, attached by them to that review
+   * only while its comment is `comment`. `owner`/`placeId`: the review as projected in my cache
+   * (a contributor's owner id and the place id it shows on). False when I cannot write in that map
+   * (not a contributor), the review is gone or changed, or it already has a version in `lang`:
+   * then my translation stays in my own data only.
+   */
+  translateReviewOf(owner: string, placeId: string, comment: string, lang: string, text: string): boolean {
+    const id = communityOfOwner(owner);
+    if (!id) return false;
+    const l = this.local(id);
+    if (!l || l.deleted) return false;
+    try {
+      this.canWrite(l);
+    } catch {
+      return false;
+    }
+    const p = this.st(id).proj[placeId];
+    if (!p) return false;
+    const pl = this.merge(l, this.st(id)).places.get(p);
+    const r = pl?.reviews.find((x) => communityMemberOwner(id, x.claimedBy ?? (x.guest ? `${x.member}\nguest\n${x.name}` : x.member)) === owner);
+    if (!r || r.comment !== comment || r.member === this.o.me()) return false;
+    const primary = lang.split('-')[0];
+    if (Object.keys(r.tr ?? {}).some((k) => k.split('-')[0] === primary)) return false;
+    this.writeOps(id, [{ ...this.opBase(p), t: 'tr', of: r.member, ...(r.guest && { g: r.name }), src: reviewSrc(comment), lang, text: cleanText(text, 5000).trim() }]);
+    return true;
   }
 
   /** "This place is already in the map": the duplicate of a place I am about to add, or null. */
@@ -1324,6 +1408,9 @@ export class Communities {
               ...(pl.kind === 'zone' && { kind: 'zone' as const }),
               ...(r.comment && { comment: r.comment, comment_visibility: 'friends' as const }),
               ...(r.comment && r.lang && { comment_lang: r.lang }),
+              // Their versions in other languages (minor 4), shown like a friend's.
+              ...(r.comment && r.tr && Object.keys(r.tr).length && { comment_tr: { ...r.tr } }),
+              ...(r.comment && r.tr && r.tra?.length && { comment_tr_auto: r.tra.filter((l) => l in r.tr!) }),
               // Their coup de cœur / to test: shown like a friend's ♥ / "not tested yet".
               ...(r.fav && { status: r.fav === 'love' ? ('favorite' as const) : ('to_try' as const) }),
               created: r.at,
