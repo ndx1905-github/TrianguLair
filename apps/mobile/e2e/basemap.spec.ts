@@ -252,6 +252,8 @@ test('a tap on a shop of the base map opens its add form at once; elsewhere a ta
   await expect(form).toBeVisible();
   await expect(form).toContainText(CAFE.name);
   await expect(page).toHaveURL(new RegExp(`osm=node%2F${CAFE.id}`));
+  // A place of the base map: the discreet "Check on Google Maps" too.
+  await expect(form.getByTestId('card-google-discreet')).toHaveText('Check on Google Maps');
   // No list of the places around to wait for.
   await expect(page.getByTestId('drop-point')).toHaveCount(0);
   await expect(page.getByTestId('save-place')).toBeEnabled();

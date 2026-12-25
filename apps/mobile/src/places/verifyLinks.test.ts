@@ -20,16 +20,16 @@ describe('"Check on Google Maps" / "Check on OpenStreetMap" links', () => {
   });
 });
 
-describe('the discreet "Check on Google Maps" on my places not linked to OpenStreetMap', () => {
-  const place = { kind: 'place' as const, osmType: null };
-  it('only for my unlinked places, never personal ones or zones, nor twice', () => {
-    expect(discreetGoogleCheck({ place, mine: true, notFound: false, kept: false })).toBe(true);
-    expect(discreetGoogleCheck({ place, mine: true, notFound: true, kept: true })).toBe(true);
-    expect(discreetGoogleCheck({ place, mine: false, notFound: false, kept: false })).toBe(false);
-    expect(discreetGoogleCheck({ place: { ...place, osmAbsentAt: 1 }, mine: true, notFound: false, kept: false })).toBe(false);
-    expect(discreetGoogleCheck({ place: { ...place, kind: 'zone' as const }, mine: true, notFound: false, kept: false })).toBe(false);
-    expect(discreetGoogleCheck({ place: { ...place, osmType: 'node' as const }, mine: true, notFound: false, kept: false })).toBe(false);
-    // The review found nothing: the existence section shows it already.
-    expect(discreetGoogleCheck({ place, mine: true, notFound: true, kept: false })).toBe(false);
+describe('the discreet "Check on Google Maps" on every place card', () => {
+  const place = { kind: 'place' as const };
+  it('on every place, linked or not, mine or not; never personal ones or zones, nor twice', () => {
+    expect(discreetGoogleCheck({ place, existenceLinks: false })).toBe(true);
+    // Not marked personal (linked to OpenStreetMap or not, mine or not: the decision ignores both).
+    expect(discreetGoogleCheck({ place: { ...place, osmAbsentAt: undefined }, existenceLinks: false })).toBe(true);
+    // "Personal place" (a friend's home) and zones: never.
+    expect(discreetGoogleCheck({ place: { ...place, osmAbsentAt: 1 }, existenceLinks: false })).toBe(false);
+    expect(discreetGoogleCheck({ place: { kind: 'zone' as const }, existenceLinks: false })).toBe(false);
+    // In doubt: the existence section shows its own Google link, one is enough.
+    expect(discreetGoogleCheck({ place, existenceLinks: true })).toBe(false);
   });
 });

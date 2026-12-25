@@ -33,18 +33,12 @@ export function osmObjectUrl(p: Linkable): string | null {
 }
 
 /**
- * The discreet "Check on Google Maps" (a small muted link next to "Directions") for a place of mine
- * not linked to OpenStreetMap: never for a zone or a place marked personal ("Personal place", the
- * `osmAbsentAt` flag), nor when the existence section already offers it (the review found nothing
- * for it and I did not keep it as my point: it is in doubt there).
+ * The discreet "Check on Google Maps" (a small muted link next to "Directions") on every place card
+ * (mine, linked to OpenStreetMap or not, a friend's, a community map's, a place of the base map):
+ * never for a zone or a place marked personal ("Personal place", the `osmAbsentAt` flag: a friend's
+ * home), nor when the existence section on screen already offers its own Google link (a place whose
+ * existence is in doubt): one link, never two. The public pages never show it.
  */
-export function discreetGoogleCheck(i: {
-  place: Pick<PlaceRecord, 'kind' | 'osmType' | 'osmAbsentAt'>;
-  mine: boolean;
-  notFound: boolean;
-  kept: boolean;
-}): boolean {
-  const p = i.place;
-  if (!i.mine || p.kind === 'zone' || p.osmType || p.osmAbsentAt) return false;
-  return !(i.notFound && !i.kept);
+export function discreetGoogleCheck(i: { place: Pick<PlaceRecord, 'kind' | 'osmAbsentAt'>; existenceLinks: boolean }): boolean {
+  return i.place.kind !== 'zone' && !i.place.osmAbsentAt && !i.existenceLinks;
 }

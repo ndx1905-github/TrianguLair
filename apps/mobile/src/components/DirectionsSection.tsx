@@ -29,8 +29,8 @@ async function open({ url, fallback, sameTab }: DirectionsLink) {
 /**
  * "Go there" on the card (T-116): one "Directions" button, opening the system's default navigation
  * app. `compact`: the button alone, without its section title (the card's read mode). `googleCheck`:
- * a small muted "Check on Google Maps" text link beside it, anchored at the place's position (my
- * places not linked to OpenStreetMap: places/verifyLinks.ts `discreetGoogleCheck`).
+ * a small muted "Check on Google Maps" text link beside it, anchored at the place's position (every
+ * place but personal ones and zones, once: places/verifyLinks.ts `discreetGoogleCheck`).
  */
 export function DirectionsSection({ place, compact = false, googleCheck = false }: { place: PlaceRecord; compact?: boolean; googleCheck?: boolean }) {
   const { t } = useI18n();

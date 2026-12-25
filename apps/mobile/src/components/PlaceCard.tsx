@@ -22,7 +22,7 @@ import { useNameDisplay } from '../places/useNames';
 import { placeInfoOf } from '../places/model';
 import { useAppState } from '../state/AppState';
 import { ClosureSection } from './ClosureSection';
-import { ExistenceSection } from './ExistenceSection';
+import { ExistenceSection, existenceShowsChecks } from './ExistenceSection';
 import { PlaceMore } from './PlaceMore';
 import { DirectionsSection } from './DirectionsSection';
 import { discreetGoogleCheck } from '../places/verifyLinks';
@@ -106,9 +106,10 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
   const nameDisplay = useNameDisplay();
   const now = new Date();
   const card = place ? cardInfo(place, info, now, tr, tr.region) : null;
-  // My places not linked to OpenStreetMap: a discreet "Check on Google Maps" beside Directions.
-  const review = reviewState();
-  const googleCheck = !!place && discreetGoogleCheck({ place, mine: !!save, notFound: review.matches[placeId]?.kind === 'none', kept: review.kept.includes(placeId) });
+  // A discreet "Check on Google Maps" beside Directions on every place (not personal, not a zone).
+  // In read mode, not twice: a place in doubt has it in the existence section (manage mode has none).
+  const googleCheckManage = !!place && discreetGoogleCheck({ place, existenceLinks: false });
+  const googleCheckRead = googleCheckManage && !!place && !existenceShowsChecks(place, friendSaves);
 
   const [comment, setComment] = useState(save?.comment ?? '');
   useEffect(() => setComment(save?.comment ?? ''), [save?.id, save?.comment]);
@@ -490,7 +491,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
             </View>
           )}
 
-          <DirectionsSection place={place} googleCheck={googleCheck} />
+          <DirectionsSection place={place} googleCheck={googleCheckManage} />
 
           <PhotoGallery placeId={placeId} mine={!!save} />
           {photoCopy?.busy && (
@@ -645,7 +646,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
               )}
             </>
           )}
-          <DirectionsSection place={place} compact googleCheck={googleCheck} />
+          <DirectionsSection place={place} compact googleCheck={googleCheckRead} />
           <PhotoGallery placeId={placeId} mine={!!save} readOnly />
           <OsmPhotos photos={photos} />
           <FriendsSection placeId={placeId} />

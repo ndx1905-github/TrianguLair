@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { CategoryId, SearchSession } from '@triangulair/osm';
@@ -47,6 +47,7 @@ import { shownCandidateName } from '../places/names';
 import { useNameDisplay } from '../places/useNames';
 import { basePoiCandidate, basePoiFromParams, matchPlace, sameplace, withDetails } from '../places/basePoi';
 import { categoryLabel, formatDistance } from '../places/card';
+import { googleMapsSearchUrl } from '../places/verifyLinks';
 import { categoryCounts } from '../places/nearbyCategories';
 import { useAppState } from '../state/AppState';
 import { haversineM } from '@triangulair/data';
@@ -422,6 +423,18 @@ function AddScreen() {
               <Text style={[styles.rowMeta, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
                 {[picked.category ? categoryLabel(picked.category, tr) : null, picked.address].filter(Boolean).join(' · ')}
               </Text>
+              {/* A place of the base map or of the search: the discreet "Check on Google Maps", at its position. */}
+              <Pressable
+                onPress={() => void Linking.openURL(googleMapsSearchUrl({ name: picked.name, address: picked.address ?? null, lat: picked.lat, lon: picked.lon }))}
+                accessibilityRole="link"
+                hitSlop={8}
+                style={styles.check}
+                testID="card-google-discreet"
+              >
+                <Text style={{ color: c.textMuted, fontSize: 13, textDecorationLine: 'underline' }} maxFontSizeMultiplier={2}>
+                  {t('existence.checkGoogle')}
+                </Text>
+              </Pressable>
               {picked.friendsCount > 0 && (
                 <Text style={[styles.hint, { color: c.accent }]} maxFontSizeMultiplier={2}>
                   {t('add.friends', { count: picked.friendsCount })}
@@ -636,6 +649,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
   rowName: { fontSize: 16, fontWeight: '700' },
   rowMeta: { fontSize: 13, marginTop: 2 },
+  check: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 32, marginTop: 2 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
   badge: { fontSize: 12, fontWeight: '700', borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   dist: { fontSize: 14, fontWeight: '600' },
