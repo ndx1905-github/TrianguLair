@@ -19,7 +19,7 @@ import { useData } from '../data/DataProvider';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { reviewState } from '../osmLink/useReview';
-import { existenceOf, isDoubtful, type Existence } from '../places/existence';
+import { existenceOf, isDoubtful, type Existence, type ExistenceInput } from '../places/existence';
 import { googleMapsSearchUrl, osmObjectUrl } from '../places/verifyLinks';
 import { Button } from './ui';
 
@@ -34,16 +34,26 @@ interface Props {
   friendSaves: readonly Pick<SaveRecord, 'seenOpenAt'>[];
 }
 
+/** What the existence of a place is worked out from (also used by the card, places/verifyLinks.ts). */
+export function existenceInputOf(place: PlaceRecord, friendSaves: readonly Pick<SaveRecord, 'seenOpenAt'>[]): ExistenceInput {
+  const friendsSeenAt = Math.max(0, ...friendSaves.map((s) => s.seenOpenAt ?? 0));
+  const hours = place.openingHours ?? place.osmTags?.opening_hours;
+  const openNow = hours ? isOpenAt(hours, new Date(), { lat: place.lat, lon: place.lon }) : null;
+  return { place, signals: readSignals(place), notFound: reviewState().matches[place.id]?.kind === 'none', kept: reviewState().kept.includes(place.id), friendsSeenAt, openNow };
+}
+
+/** Whether the existence section shows its own "Check on Google Maps" (the place is in doubt). */
+export function existenceShowsChecks(place: PlaceRecord, friendSaves: readonly Pick<SaveRecord, 'seenOpenAt'>[]): boolean {
+  return isDoubtful(existenceInputOf(place, friendSaves));
+}
+
 export function ExistenceSection({ place, save, friendSaves }: Props) {
   const c = useUiColors();
   const tr = useI18n();
   const { t } = tr;
   const { mutate } = useData();
   const [sawNow, setSawNow] = useState(false);
-  const friendsSeenAt = Math.max(0, ...friendSaves.map((s) => s.seenOpenAt ?? 0));
-  const hours = place.openingHours ?? place.osmTags?.opening_hours;
-  const openNow = hours ? isOpenAt(hours, new Date(), { lat: place.lat, lon: place.lon }) : null;
-  const input = { place, signals: readSignals(place), notFound: reviewState().matches[place.id]?.kind === 'none', kept: reviewState().kept.includes(place.id), friendsSeenAt, openNow };
+  const input = existenceInputOf(place, friendSaves);
   // "Seen on site" and "I saw it open" only when its existence is in doubt (closed, temporarily
   // closed, to check, not on OpenStreetMap); otherwise it simply "Exists".
   const doubtful = isDoubtful(input);

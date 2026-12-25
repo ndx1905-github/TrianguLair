@@ -24,6 +24,8 @@ test('a What\'s new entry about my place opens my place\'s card, never "Add to m
   // Its existence is in doubt: plain links to check it before answering.
   await expect(card.getByTestId('card-check-google')).toBeVisible();
   await expect(card.getByTestId('card-check-osm')).toBeVisible();
+  // One Google link, not two: no discreet one beside Directions then.
+  await expect(card.getByTestId('card-google-discreet')).toHaveCount(0);
 });
 
 test('a place of the base map that is already one of my places opens my card ("In my places")', async ({ page }) => {
@@ -35,6 +37,8 @@ test('a place of the base map that is already one of my places opens my card ("I
   await expect(card).toContainText('In my places');
   await expect(card.getByTestId('add-to-mine')).toHaveCount(0);
   await expect(page.getByTestId('add-form')).toHaveCount(0);
+  // Linked to OpenStreetMap: the discreet "Check on Google Maps" all the same (before: unlinked places only).
+  await expect(card.getByTestId('card-google-discreet')).toHaveText('Check on Google Maps');
 });
 
 for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 667 }]) {
