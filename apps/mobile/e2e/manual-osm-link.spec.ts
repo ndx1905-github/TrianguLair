@@ -293,8 +293,8 @@ test('review: "Not on OpenStreetMap" keeps it unlinked, never proposed again; th
   await pc.getByTestId('card-more-toggle').click();
   await expect(pc.getByTestId('card-personal-on')).toBeVisible();
   await pc.getByTestId('card-personal-undo').click();
-  // A public place of mine not linked to OpenStreetMap: a discreet "Check on Google Maps" text link
-  // beside Directions, anchored at the place's position (never a button).
+  // No longer personal: the discreet "Check on Google Maps" text link beside Directions, anchored
+  // at the place's position (never a button), as on every place card but personal ones and zones.
   const discreet = pc.getByTestId('card-google-discreet');
   await expect(discreet).toBeVisible();
   await expect(discreet).toHaveText('Check on Google Maps');

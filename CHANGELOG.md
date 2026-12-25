@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The discreet « Check on Google Maps » link on every place card** (user request: « ça m'intéresse presque toujours, en petit discret »). The small muted text link beside « Directions », anchored at the place's position with its name, was shown only on my places not linked to OpenStreetMap; it is now on every place card, in read and manage modes: my places (linked or not), friends' places, community places, and places of the base map or of the search (their add form). Never for a place marked « Personal place » nor for a zone; when the existence section already shows its own Google link (a place in doubt), only that one. The public pages (public list, public community page) stay free of third-party links.
+
 ## [0.9.0-beta.60] - 2026-12-24
 
 Translations: Nextcloud Assistant used only when it really works (scheduled tasks polled), silent fallback to Ollama, clear error reasons; drop probe no longer writes files.
