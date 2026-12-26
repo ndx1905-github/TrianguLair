@@ -115,7 +115,11 @@ test('community map: create, add a place, follow by link, join, review', async (
   await a.getByTestId('open-add').click();
   await a.getByTestId('add-place').click();
   await a.getByTestId(`candidate-${PLACE}`).click();
+  // My places are checked by default: only the map this time.
+  await expect(a.getByTestId('add-where-mine')).toHaveAttribute('aria-checked', 'true');
+  await expect(a.getByTestId(`add-where-${MAP}`)).toHaveAttribute('aria-checked', 'false');
   await a.getByTestId(`add-where-${MAP}`).click();
+  await a.getByTestId('add-where-mine').click();
   // Only what goes into the map: no status, price or sharing.
   await expect(a.getByTestId('add-form').getByTestId('sharing')).toHaveCount(0);
   await a.getByTestId('add-form').getByTestId('comment').fill('The cider on the terrace.');
@@ -522,4 +526,66 @@ test('community map deleted by its creator: gone for a follower, with a What\'s 
   expect(ben.errors).toEqual([]);
   await anna.ctx.close();
   await ben.ctx.close();
+});
+
+test('adding a place to my places and a community map at once, offered only inside the zone I contribute', async ({ browser }) => {
+  test.setTimeout(300_000);
+  const anna = await person(browser, 'Anna');
+  const a = anna.page;
+
+  await a.goto(autostart('/community'));
+  await a.getByTestId('community-new-name').fill(MAP);
+  await a.getByTestId('community-new-pseudo').fill('Anna');
+  await a.getByTestId('community-create').click();
+  await expect(a.getByTestId('community-map-screen')).toBeVisible({ timeout: 60_000 });
+  const mapPath = new URL(a.url()).pathname;
+  // "What I contribute": my places in the Archives quarter.
+  await a.getByTestId('community-contrib-mode').getByText('My places matching a filter', { exact: true }).click();
+  await expect(a.getByTestId('contrib-filter-hint')).toBeVisible({ timeout: 30_000 });
+  await a.getByTestId('list-zone-search').fill('Archives');
+  await a.getByTestId('list-zone-go').click();
+  await a.getByTestId('list-zone-result-Archives').click();
+  await expect(a.getByTestId('list-zone-Archives')).toBeVisible();
+  await a.getByTestId('list-save').click();
+  await expect(a.getByTestId('community-map-screen')).toBeVisible({ timeout: 30_000 });
+  await settle(a);
+
+  // A place inside the quarter: my places and the map, both checked; saved in one go.
+  await a.goto(autostart('/'));
+  await expect(a.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
+  await jump(a, 48.8594, 2.3624, 16);
+  await a.getByTestId('open-add').click();
+  await a.getByTestId('add-place').click();
+  await a.getByTestId(`candidate-${PLACE}`).click();
+  await expect(a.getByTestId('add-where-mine')).toHaveAttribute('aria-checked', 'true');
+  await expect(a.getByTestId(`add-where-${MAP}`)).toHaveAttribute('aria-checked', 'true');
+  // Both: my own fields stay (sharing).
+  await expect(a.getByTestId('add-form').getByTestId('sharing')).toHaveCount(1);
+  await a.getByTestId('add-form').getByTestId('comment').fill('Cider on the terrace.');
+  if (await a.getByTestId('add-form').getByTestId('tag-selected-Bar').count() === 0) await a.getByTestId('add-form').getByTestId('tag-option-Bar').click();
+  await a.getByTestId('save-place').click();
+  await expect(a).not.toHaveURL(/\/add/);
+  await settle(a);
+  // My place, with "Also in the map": the contribution is linked, shown once.
+  const card = await openCard(a, PLACE);
+  await expect(card.getByTestId('card-my-comment')).toContainText('Cider on the terrace.');
+  await expect(card.getByTestId('card-mine-community-also')).toContainText(MAP);
+  await expect(card.getByTestId('card-friends')).toHaveCount(0);
+  await a.goto(autostart(mapPath));
+  await expect(a.getByTestId('community-map-meta')).toContainText('1 place', { timeout: 30_000 });
+
+  // A point outside the quarter: the map is not offered.
+  await a.goto(autostart('/'));
+  await expect(a.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
+  await jump(a, 48.8606, 2.3376, 16);
+  await a.getByTestId('open-add').click();
+  await a.getByTestId('add-place').click();
+  await a.getByTestId('drop-point').click();
+  await a.getByTestId('manual-name').fill('Bench by the river');
+  await expect(a.getByTestId('add-where-mine')).toHaveAttribute('aria-checked', 'true');
+  await expect(a.getByTestId(`add-where-${MAP}`)).toHaveCount(0);
+  await expect(a.getByTestId('add-where-not-proposed')).toContainText(MAP);
+
+  expect(anna.errors).toEqual([]);
+  await anna.ctx.close();
 });
