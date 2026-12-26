@@ -30,6 +30,8 @@ export const onboardingEn: Messages = {
 
   'onboarding.import.from': 'Import from Mapstr, Google…',
   'emptyOffer.loading': 'Loading your places…',
+  'emptyOffer.later': 'Later',
+  'emptyOffer.laterNote': 'You can import later in Settings › Import.',
 
   'device.default.browserOn': '{browser} on {os}',
 };

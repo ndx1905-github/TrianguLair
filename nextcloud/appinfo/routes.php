@@ -31,6 +31,12 @@ return [
 		['name' => 'hosting#admin', 'url' => '/api/v1/hosting/admin', 'verb' => 'PUT'],
 		['name' => 'hosting#joinInfo', 'url' => '/api/v1/join/info', 'verb' => 'POST'],
 		['name' => 'hosting#joinAccept', 'url' => '/api/v1/join/accept', 'verb' => 'POST'],
+		['name' => 'hosting#joinRelease', 'url' => '/api/v1/join/release', 'verb' => 'POST'],
+		['name' => 'hosting#preflightJoin', 'url' => '/api/v1/join/{action}', 'verb' => 'OPTIONS'],
+		// My friend invitations carry a space on this server (my app, app password or session).
+		['name' => 'hosting#friendState', 'url' => '/api/v1/hosting/friend', 'verb' => 'GET'],
+		['name' => 'hosting#friendInvite', 'url' => '/api/v1/hosting/friend', 'verb' => 'POST'],
+		['name' => 'hosting#preflightFriend', 'url' => '/api/v1/hosting/friend', 'verb' => 'OPTIONS'],
 		// Account requests of visitors without an account (public), and the administrators' side.
 		['name' => 'hosting#requestOpen', 'url' => '/api/v1/request/open', 'verb' => 'GET'],
 		['name' => 'hosting#requestCreate', 'url' => '/api/v1/request', 'verb' => 'POST'],
@@ -45,6 +51,8 @@ return [
 		['name' => 'hosted#putFile', 'url' => '/hosted/{guestId}/files/{path}', 'verb' => 'PUT', 'requirements' => ['path' => '.+']],
 		['name' => 'hosted#deleteFile', 'url' => '/hosted/{guestId}/files/{path}', 'verb' => 'DELETE', 'requirements' => ['path' => '.+']],
 		['name' => 'hosted#listFiles', 'url' => '/hosted/{guestId}/list', 'verb' => 'GET'],
+		['name' => 'hosted#inviteState', 'url' => '/hosted/{guestId}/invite', 'verb' => 'GET'],
+		['name' => 'hosted#mintInvite', 'url' => '/hosted/{guestId}/invite', 'verb' => 'POST'],
 		['name' => 'hosted#publicFile', 'url' => '/hosted/{guestId}/pub/{path}', 'verb' => 'GET', 'requirements' => ['path' => '.+']],
 		['name' => 'hosted#preflight', 'url' => '/hosted/{guestId}/{path}', 'verb' => 'OPTIONS', 'requirements' => ['path' => '.*'], 'defaults' => ['path' => '']],
 		// "Share my Ollama with my friends": the public translate route (token) and the owner's side.

@@ -36,6 +36,12 @@ use OCP\Security\ISecureRandom;
  * - Each guest has a quota; recognisable photos and media (content type, file signature, file name)
  *   and files above a size cap are refused. Encrypted photos cannot be told apart from other
  *   encrypted files: the guest's app keeps its photos on the device (src/hosted in the web app).
+ * - Hosted friend invitations: a friend invitation made by an app whose storage is here (a user of
+ *   this server, or a hosted guest) carries one of these invitations, sealed in the inviter's
+ *   storage. A guest may mint them only while they have "invitations with storage" credits
+ *   (`credits`, -1 = unlimited, default `hosting_default_credits`); each redeemed one consumes a
+ *   credit of the guest who minted it, atomically, when it is redeemed (`accept`), so a guest never
+ *   hosts more people than the host allowed. `parent_guest` keeps who invited whom (the host's tree).
  */
 class HostingService {
 	public const GUESTS_FOLDER = '.triangulair-guests';
@@ -45,6 +51,10 @@ class HostingService {
 	public const DEFAULT_MAX_QUOTA_MB = 1024;
 	public const DEFAULT_MAX_FILE_MB = 32;
 	public const DEFAULT_INVITE_DAYS = 7;
+	public const DEFAULT_CREDITS = 3;
+	public const MAX_CREDITS = 1000;
+	/** Credits value of a guest who may invite without limit. */
+	public const UNLIMITED = -1;
 	public const MAX_INVITE_DAYS = 30;
 	private const TOUCH_EVERY = 300;
 
@@ -84,10 +94,21 @@ class HostingService {
 		return $this->mb('hosting_max_file_mb', self::DEFAULT_MAX_FILE_MB) * 1024 * 1024;
 	}
 
-	/** @return array{enabled: bool, defaultQuota: int, maxQuota: int, maxFile: int, deleteOnUninstall: bool} */
+	/** Credits a new guest gets (-1: unlimited, 0: none). */
+	public function defaultCredits(): int {
+		$v = $this->config->getAppValue(Application::APP_ID, 'hosting_default_credits', (string)self::DEFAULT_CREDITS);
+		return self::clampCredits(is_numeric($v) ? (int)$v : self::DEFAULT_CREDITS);
+	}
+
+	public static function clampCredits(int $c): int {
+		return $c < 0 ? self::UNLIMITED : min($c, self::MAX_CREDITS);
+	}
+
+	/** @return array{enabled: bool, defaultQuota: int, maxQuota: int, maxFile: int, defaultCredits: int, deleteOnUninstall: bool} */
 	public function settings(): array {
 		return [
 			'enabled' => $this->enabled(),
+			'defaultCredits' => $this->defaultCredits(),
 			'defaultQuota' => $this->defaultQuota(),
 			'maxQuota' => $this->maxQuota(),
 			'maxFile' => $this->maxFileBytes(),
@@ -95,7 +116,10 @@ class HostingService {
 		];
 	}
 
-	public function saveSettings(?bool $enabled, ?int $defaultQuotaMb, ?int $maxQuotaMb, ?bool $deleteOnUninstall): void {
+	public function saveSettings(?bool $enabled, ?int $defaultQuotaMb, ?int $maxQuotaMb, ?bool $deleteOnUninstall, ?int $defaultCredits = null): void {
+		if ($defaultCredits !== null) {
+			$this->config->setAppValue(Application::APP_ID, 'hosting_default_credits', (string)self::clampCredits($defaultCredits));
+		}
 		if ($enabled !== null) {
 			$this->config->setAppValue(Application::APP_ID, 'hosting_enabled', $enabled ? 'yes' : 'no');
 		}
@@ -136,9 +160,12 @@ class HostingService {
 	// ---------------------------------------------------------------- invitations (owner)
 
 	/** @return array{id: int, token: string, label: ?string, expiresAt: int, quota: int} */
-	public function createInvite(string $owner, ?string $label, ?int $days): array {
+	public function createInvite(string $owner, ?string $label, ?int $days, ?string $parentGuest = null): array {
 		if (!$this->enabled()) {
 			throw new HostingException('hostingDisabled', 403);
+		}
+		if ($this->userManager->get($owner) === null) {
+			throw new HostingException('notFound', 404);
 		}
 		$days = max(1, min($days ?? self::DEFAULT_INVITE_DAYS, self::MAX_INVITE_DAYS));
 		$token = $this->token();
@@ -151,6 +178,7 @@ class HostingService {
 			'quota' => $qb->createNamedParameter($this->defaultQuota(), IQueryBuilder::PARAM_INT),
 			'created_at' => $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT),
 			'expires_at' => $qb->createNamedParameter($now + $days * 86400, IQueryBuilder::PARAM_INT),
+			'parent_guest' => $qb->createNamedParameter($parentGuest),
 		])->executeStatement();
 		return ['id' => $qb->getLastInsertId(), 'token' => $token, 'label' => self::label($label), 'expiresAt' => $now + $days * 86400, 'quota' => $this->defaultQuota()];
 	}
@@ -166,12 +194,12 @@ class HostingService {
 	/** The owner's open invitations and hosted guests (no token, only what the owner may see). */
 	public function overview(string $owner): array {
 		$qb = $this->db->getQueryBuilder();
-		$rows = $qb->select('id', 'label', 'expires_at', 'created_at')->from(self::INVITES)
+		$rows = $qb->select('id', 'label', 'expires_at', 'created_at', 'parent_guest')->from(self::INVITES)
 			->where($qb->expr()->eq('owner_uid', $qb->createNamedParameter($owner)))
 			->andWhere($qb->expr()->gt('expires_at', $qb->createNamedParameter(time(), IQueryBuilder::PARAM_INT)))
 			->orderBy('created_at', 'DESC')
 			->executeQuery()->fetchAll();
-		$invites = array_map(static fn (array $r): array => ['id' => (int)$r['id'], 'label' => $r['label'], 'expiresAt' => (int)$r['expires_at'], 'createdAt' => (int)$r['created_at']], $rows);
+		$invites = array_map(static fn (array $r): array => ['id' => (int)$r['id'], 'label' => $r['label'], 'expiresAt' => (int)$r['expires_at'], 'createdAt' => (int)$r['created_at'], 'parent' => $r['parent_guest'] ?: null], $rows);
 		$guests = [];
 		foreach ($this->guestRows($owner) as $g) {
 			$guests[] = [
@@ -181,6 +209,10 @@ class HostingService {
 				'used' => $this->used($g),
 				'createdAt' => (int)$g['created_at'],
 				'lastActive' => (int)$g['last_active'] ?: null,
+				// Who invited them (a guest id; null: the host) and their invitations with storage.
+				'parent' => $g['parent_guest'] ?: null,
+				'credits' => (int)$g['credits'],
+				'suspended' => (int)$g['suspended'] === 1,
 			];
 		}
 		return ['invites' => $invites, 'guests' => $guests];
@@ -211,6 +243,33 @@ class HostingService {
 		return $bytes;
 	}
 
+	/** The guest's "invitations with storage" credits (-1: unlimited, 0: none). */
+	public function setCredits(string $owner, string $guestId, int $credits): int {
+		if ($this->ownerGuest($owner, $guestId) === null) {
+			throw new HostingException('notFound', 404);
+		}
+		$credits = self::clampCredits($credits);
+		$qb = $this->db->getQueryBuilder();
+		$qb->update(self::GUESTS)->set('credits', $qb->createNamedParameter($credits, IQueryBuilder::PARAM_INT))
+			->where($qb->expr()->eq('guest_id', $qb->createNamedParameter($guestId)))->executeStatement();
+		return $credits;
+	}
+
+	/** "Suspend": the guest's token and their read address stop working; their files stay. */
+	public function setSuspended(string $owner, string $guestId, bool $suspended): bool {
+		if ($this->ownerGuest($owner, $guestId) === null) {
+			throw new HostingException('notFound', 404);
+		}
+		$qb = $this->db->getQueryBuilder();
+		$qb->update(self::GUESTS)->set('suspended', $qb->createNamedParameter($suspended ? 1 : 0, IQueryBuilder::PARAM_INT))
+			->where($qb->expr()->eq('guest_id', $qb->createNamedParameter($guestId)))->executeStatement();
+		return $suspended;
+	}
+
+	public static function isSuspended(array $g): bool {
+		return (int)($g['suspended'] ?? 0) === 1;
+	}
+
 	/** "Delete their space": the guest's token stops working and their files are deleted. */
 	public function revoke(string $owner, string $guestId): void {
 		$g = $this->ownerGuest($owner, $guestId);
@@ -223,6 +282,9 @@ class HostingService {
 	private function deleteGuest(array $g): void {
 		$qb = $this->db->getQueryBuilder();
 		$qb->delete(self::GUESTS)->where($qb->expr()->eq('guest_id', $qb->createNamedParameter($g['guest_id'])))->executeStatement();
+		// Their open invitations with storage go too (the people they invited keep their spaces).
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete(self::INVITES)->where($qb->expr()->eq('parent_guest', $qb->createNamedParameter($g['guest_id'])))->executeStatement();
 		try {
 			$this->folder($g, false)?->delete();
 		} catch (\Throwable) {
@@ -267,9 +329,14 @@ class HostingService {
 	 * Accepts an invitation: single use (the row is deleted; only one request can delete it), then
 	 * the guest, their token and their folder are made.
 	 *
+	 * A hosted friend invitation minted by a guest consumes one of that guest's credits here, in one
+	 * conditional UPDATE (credits > 0): with none left (or the guest deleted or suspended), the
+	 * invitation is used up and refused (`noCredits`), and the invitee chooses their own storage.
+	 * `$name`: the invitee's first name, the guest's label when the invitation has none.
+	 *
 	 * @return array{guestId: string, token: string, owner: string, quota: int}
 	 */
-	public function accept(string $token): array {
+	public function accept(string $token, ?string $name = null): array {
 		$row = $this->enabled() ? $this->inviteRow($token) : null;
 		if ($row === null) {
 			throw new HostingException('invalidInvite', 404);
@@ -281,6 +348,10 @@ class HostingService {
 		if ($deleted !== 1) {
 			throw new HostingException('invalidInvite', 404);
 		}
+		$parent = $row['parent_guest'] ?? null;
+		if ($parent !== null && $parent !== '' && !$this->consumeCredit($parent, $row['owner_uid'])) {
+			throw new HostingException('noCredits', 403);
+		}
 		$guestId = $this->random->generate(20, ISecureRandom::CHAR_LOWER . ISecureRandom::CHAR_DIGITS);
 		$secret = $this->token();
 		$now = time();
@@ -289,16 +360,88 @@ class HostingService {
 			'guest_id' => $qb->createNamedParameter($guestId),
 			'owner_uid' => $qb->createNamedParameter($row['owner_uid']),
 			'token_hash' => $qb->createNamedParameter(self::hash($secret)),
-			'label' => $qb->createNamedParameter($row['label']),
+			'label' => $qb->createNamedParameter($row['label'] ?? self::label($name)),
 			'quota' => $qb->createNamedParameter((int)$row['quota'], IQueryBuilder::PARAM_INT),
 			'created_at' => $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT),
 			'last_active' => $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT),
+			'parent_guest' => $qb->createNamedParameter($parent ?: null),
+			'credits' => $qb->createNamedParameter($this->defaultCredits(), IQueryBuilder::PARAM_INT),
+			'suspended' => $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT),
 		])->executeStatement();
 		$guest = $this->guest($guestId);
 		if ($guest === null || $this->folder($guest, true) === null) {
 			throw new HostingException('failed', 500);
 		}
 		return ['guestId' => $guestId, 'token' => $secret, 'owner' => $this->userManager->get($row['owner_uid'])?->getDisplayName() ?? '', 'quota' => (int)$row['quota']];
+	}
+
+	/** One credit of `$guestId` (same host), atomically; true for a guest without limit. */
+	private function consumeCredit(string $guestId, string $owner): bool {
+		$qb = $this->db->getQueryBuilder();
+		$n = $qb->update(self::GUESTS)
+			->set('credits', $qb->createFunction($qb->getColumnName('credits') . ' - 1'))
+			->where($qb->expr()->eq('guest_id', $qb->createNamedParameter($guestId)))
+			->andWhere($qb->expr()->eq('owner_uid', $qb->createNamedParameter($owner)))
+			->andWhere($qb->expr()->eq('suspended', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->gt('credits', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->executeStatement();
+		if ($n === 1) {
+			return true;
+		}
+		$g = $this->guest($guestId);
+		return $g !== null && $g['owner_uid'] === $owner && !self::isSuspended($g) && (int)$g['credits'] === self::UNLIMITED;
+	}
+
+	/** The guest's open (not yet redeemed, not expired) invitations with storage. */
+	private function openMinted(string $guestId): int {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select($qb->func()->count('id', 'n'))->from(self::INVITES)
+			->where($qb->expr()->eq('parent_guest', $qb->createNamedParameter($guestId)))
+			->andWhere($qb->expr()->gt('expires_at', $qb->createNamedParameter(time(), IQueryBuilder::PARAM_INT)));
+		$row = $qb->executeQuery()->fetch();
+		return is_array($row) ? (int)$row['n'] : 0;
+	}
+
+	/**
+	 * Whether a friend invitation made by this guest may carry a space here, and how many more it
+	 * may carry (null: no limit). Open invitations count: a guest never holds more than their credits.
+	 *
+	 * @return array{canHost: bool, credits: ?int}
+	 */
+	public function guestHostState(array $g): array {
+		if (!$this->enabled() || self::isSuspended($g)) {
+			return ['canHost' => false, 'credits' => 0];
+		}
+		$c = (int)$g['credits'];
+		if ($c === self::UNLIMITED) {
+			return ['canHost' => true, 'credits' => null];
+		}
+		$left = max(0, $c - $this->openMinted($g['guest_id']));
+		return ['canHost' => $left > 0, 'credits' => $left];
+	}
+
+	/** A hosted friend invitation minted by a guest, on their host's server, within their credits. */
+	public function mintForGuest(array $g, ?int $days = null): array {
+		return $this->locked($g, function () use ($g, $days): array {
+			if (!$this->guestHostState($g)['canHost']) {
+				throw new HostingException($this->enabled() ? 'noCredits' : 'hostingDisabled', 403);
+			}
+			return $this->createInvite($g['owner_uid'], null, $days ?? self::DEFAULT_INVITE_DAYS, $g['guest_id']);
+		});
+	}
+
+	/**
+	 * Gives an unused invitation back (the invitee already has a storage, or the inviter turned the
+	 * switch off): it is deleted, so it no longer counts against the credits of who minted it.
+	 */
+	public function release(string $token): bool {
+		if (!self::validToken($token)) {
+			return false;
+		}
+		$qb = $this->db->getQueryBuilder();
+		return $qb->delete(self::INVITES)
+			->where($qb->expr()->eq('token_hash', $qb->createNamedParameter(self::hash($token))))
+			->executeStatement() > 0;
 	}
 
 	// ---------------------------------------------------------------- guests' storage

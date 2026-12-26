@@ -14,6 +14,7 @@ import type { OpenNotice } from '../../links/notice';
 import { OpenNoticeView } from '../../links/OpenNoticeView';
 import { useOpenLink } from '../../links/useOpenLink';
 import { Frame } from '../../firstLaunch/Frame';
+import { markInvited } from '../../firstLaunch/emptyOffer';
 import { useI18n } from '../../i18n';
 import { useIdentity } from '../../identity/IdentityProvider';
 
@@ -81,7 +82,10 @@ export default function InvitationEntry() {
   const acceptAndCreate = async () => {
     setCreating(true);
     try {
-      // Straight to the map, where the invitation is accepted (the storage can wait: Settings).
+      // Straight to the map, where the invitation is accepted (the storage can wait: Settings, or
+      // comes with the invitation: app/invite/received.tsx). They see their friend's places: no
+      // import offer, ever (firstLaunch/emptyOffer.ts).
+      markInvited();
       await create({ name: myName.trim(), avatar: null }, 'done');
       setAcceptOnOpen(true);
       router.replace('/');

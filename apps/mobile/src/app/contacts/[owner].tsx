@@ -21,6 +21,7 @@ import { useI18n } from '../../i18n';
 import { Muted, Section, StorageScreen } from '../../storage/components';
 import { BlockSection } from '../../privacy/BlockSection';
 import { FriendOnMap } from '../../sync/FriendOnMap';
+import { OfferSpaceButton } from '../../hosted/HostOffers';
 
 function ContactScreen() {
   const { t, locale } = useI18n();
@@ -93,6 +94,9 @@ function ContactScreen() {
         }}
       >
         <TrustBadge verified={c.verified} checkable={c.checkable} testID="contact-badge" />
+      </View>
+      <OfferSpaceButton owner={c.owner} checkable={c.checkable} />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         {c.lastSuccess !== null && (
           <Muted>
             {t('contacts.updated', {

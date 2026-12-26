@@ -5,7 +5,8 @@
 # config with and without an account, the folder's public link read anonymously over public
 # WebDAV and its CORS for friends (reads of that link only), the personal setting and its French
 # translation, the installable app's manifest, hosted guests (invitation, the guest's storage with
-# its token, quota, media refused, public read with CORS, revocation), account requests of visitors
+# its token, quota, media refused, public read with CORS, revocation), hosted friend invitations
+# (the owner's app, a guest's credits consumed on redemption, 0 refuses, tree, suspension), account requests of visitors
 # (closed without a key, sealed request, polling secret hashed, answer, refusal, forget), the translation proxy for
 # friends (token, CORS, limits, rotation, a stub Ollama, nothing stored) and for the user's own app
 # ("my server": app password or session, own limit, Tailscale addresses accepted, link-local refused), WebDAV with an app password
@@ -542,6 +543,90 @@ code=$(curl -sS -o /dev/null -w '%{http_code}' -H "$T" "$H/files/index.json")
 [ "$code" = 401 ] && ok "revoked: the token is refused (401)" || ko "revoked: token answered $code"
 code=$(curl -sS -o /dev/null -w '%{http_code}' "$H/pub/index.json")
 [ "$code" = 404 ] && ok "revoked: nothing public left (404)" || ko "revoked: public read answered $code"
+
+# Hosted friend invitations (HostingService: credits, tree, suspension): a friend invitation made by
+# the owner's app carries a space here; a hosted guest's own friend invitations carry one only
+# within their credits, consumed atomically when redeemed; at 0 the redemption is refused.
+owner -X PUT -d '{"defaultCredits":3}' "$API/hosting/admin" -o "$TMP/adm.json"
+check "admin: default credits per guest (3)" jq -e '.settings.defaultCredits == 3' "$TMP/adm.json"
+appf() { curl -sS -u "$ADMIN:$apppw" -H 'X-Requested-With: XMLHttpRequest' -H 'Content-Type: application/json' "$@"; }
+appf "$API/hosting/friend" -o "$TMP/fs.json"
+check "friend invite: the owner's app (app password, no cookie) may host, no credit limit" jq -e '.canHost == true and .credits == null' "$TMP/fs.json"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -b "$TMP/sess" -H 'X-Requested-With: XMLHttpRequest' -X POST "$API/hosting/friend")
+[ "$code" = 412 ] && ok "friend invite: the browser's session without its CSRF token refused (412)" || ko "friend invite: session without token answered $code"
+appf -X POST -d "{}" "$API/hosting/friend" -o "$TMP/fi.json"
+ftok=$(jq -r '.invite.token // empty' "$TMP/fi.json")
+[ ${#ftok} -ge 32 ] && ok "friend invite: a single-use token for the owner's friend" || ko "friend invite: $(cat "$TMP/fi.json")"
+cors OPTIONS "$API/join/accept" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type, x-requested-with'
+check "join: CORS preflight from the invitee's app (any origin)" sh -c "grep -Eq '^HTTP/[0-9.]+ 204' $TMP/c && grep -i '^access-control-allow-methods:' $TMP/c | grep -q POST"
+curl -sS -D "$TMP/c" -o "$TMP/ga.json" -H "Origin: $FRIEND" -H 'Content-Type: application/json' -X POST -d "{\"token\":\"$ftok\",\"name\":\"Alex\"}" "$API/join/accept"
+check "join: accepted from another origin, ACAO *, no credentials" acao_is_star
+gA=$(jq -r '.guest.guestId // empty' "$TMP/ga.json"); tA=$(jq -r '.guest.token // empty' "$TMP/ga.json")
+HA="$BASE/index.php/apps/triangulair/hosted/$gA"
+ga() { curl -sS -H "X-TrianguLair-Token: $tA" -H 'Content-Type: application/json' "$@"; }
+ga "$HA/invite" -o "$TMP/as.json"
+check "guest A: may host, 3 credits" jq -e '.canHost == true and .credits == 3' "$TMP/as.json"
+t1=$(ga -X POST -d "{}" "$HA/invite" | jq -r '.invite.token // empty')
+t2=$(ga -X POST -d "{}" "$HA/invite" | jq -r '.invite.token // empty')
+t3=$(ga -X POST -d "{}" "$HA/invite" | jq -r '.invite.token // empty')
+[ -n "$t1" ] && [ -n "$t2" ] && [ -n "$t3" ] && ok "guest A: three invitations with storage" || ko "guest A: minting failed"
+ga "$HA/invite" -o "$TMP/as.json"
+check "guest A: open invitations count, none left" jq -e '.canHost == false and .credits == 0' "$TMP/as.json"
+code=$(ga -o "$TMP/r" -w '%{http_code}' -X POST "$HA/invite")
+[ "$code" = 403 ] && jq -e '.error == "noCredits"' "$TMP/r" >/dev/null && ok "guest A: no invitation beyond the credits (403 noCredits)" || ko "guest A: fourth mint answered $code"
+code=$(anon -o /dev/null -w '%{http_code}' -X POST -d "{\"token\":\"$t3\"}" "$API/join/release")
+[ "$code" = 200 ] && ok "join: an unused invitation given back (the invitee has a storage)" || ko "join: release answered $code"
+ga "$HA/invite" -o "$TMP/as.json"
+check "guest A: the released invitation no longer counts" jq -e '.canHost == true and .credits == 1' "$TMP/as.json"
+code=$(anon -o /dev/null -w '%{http_code}' -X POST -d "{\"token\":\"$t3\"}" "$API/join/accept")
+[ "$code" = 404 ] && ok "join: a released invitation cannot be redeemed (404)" || ko "join: released redeem answered $code"
+anon -X POST -d "{\"token\":\"$t1\",\"name\":\"Bea\"}" "$API/join/accept" -o "$TMP/gb.json"
+gB=$(jq -r '.guest.guestId // empty' "$TMP/gb.json"); tB=$(jq -r '.guest.token // empty' "$TMP/gb.json")
+[ -n "$gB" ] && [ "$(sql "select credits from oc_triangulair_guests where guest_id = '$gA'")" = 2 ] && ok "chain: A's guest B redeemed, one credit consumed (2 left)" || ko "chain: B ($(cat "$TMP/gb.json"))"
+anon -X POST -d "{\"token\":\"$t2\",\"name\":\"Cy\"}" "$API/join/accept" -o "$TMP/gc.json"
+gC=$(jq -r '.guest.guestId // empty' "$TMP/gc.json")
+[ -n "$gC" ] && [ "$(sql "select credits from oc_triangulair_guests where guest_id = '$gA'")" = 1 ] && ok "chain: A's guest C redeemed (1 left)" || ko "chain: C ($(cat "$TMP/gc.json"))"
+HB="$BASE/index.php/apps/triangulair/hosted/$gB"
+curl -sS -H "X-TrianguLair-Token: $tB" "$HB/invite" -o "$TMP/bs.json"
+check "chain: B gets the default credits (3) for their own friends" jq -e '.canHost == true and .credits == 3' "$TMP/bs.json"
+ga -X POST -d '{"days":30}' "$HA/invite" -o "$TMP/m30.json"
+check "guest A: a space offered to a friend they have lasts 30 days" jq -e '.invite.expiresAt > (now + 29 * 86400)' "$TMP/m30.json"
+t30=$(jq -r '.invite.token // empty' "$TMP/m30.json")
+anon -o /dev/null -X POST -d "{\"token\":\"$t30\"}" "$API/join/release"
+t4=$(ga -X POST -d "{}" "$HA/invite" | jq -r '.invite.token // empty')
+owner -X PUT -d '{"credits":0}' "$API/hosting/guests/$gA" -o "$TMP/uc.json"
+check "owner: A's credits set to 0" jq -e '.credits == 0' "$TMP/uc.json"
+code=$(anon -o "$TMP/r" -w '%{http_code}' -X POST -d "{\"token\":\"$t4\"}" "$API/join/accept")
+[ "$code" = 403 ] && jq -e '.error == "noCredits"' "$TMP/r" >/dev/null && ok "chain: at 0 credits the redemption is refused (403 noCredits)" || ko "chain: redeem at 0 answered $code"
+owner "$API/hosting" -o "$TMP/ov.json"
+check "owner: the tree (B and C invited by A), labels from the invitees, A at 0" jq -e --arg a "$gA" --arg b "$gB" --arg c "$gC" '(.guests | map({(.id): .}) | add) as $g | $g[$b].parent == $a and $g[$c].parent == $a and $g[$a].parent == null and $g[$a].credits == 0 and $g[$a].label == "Alex" and $g[$b].label == "Bea"' "$TMP/ov.json"
+check "owner: quota applied to a guest's guest (the default space)" jq -e --arg b "$gB" '.guests | map(select(.id == $b)) | .[0].quota == 104857600' "$TMP/ov.json"
+owner -X PUT -d '{"quota":1}' "$API/hosting/guests/$gB" -o /dev/null
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "X-TrianguLair-Token: $tB" -T "$TMP/big" "$HB/files/packs/big.bin")
+[ "$code" = 507 ] && ok "chain: B's quota enforced (507)" || ko "chain: B's quota answered $code"
+owner -X PUT -d '{"credits":-1}' "$API/hosting/guests/$gA" -o /dev/null
+ga "$HA/invite" -o "$TMP/as.json"
+check "owner: A without limit" jq -e '.canHost == true and .credits == null' "$TMP/as.json"
+t5=$(ga -X POST -d "{}" "$HA/invite" | jq -r '.invite.token // empty')
+code=$(anon -o /dev/null -w '%{http_code}' -X POST -d "{\"token\":\"$t5\"}" "$API/join/accept")
+[ "$code" = 201 ] && [ "$(sql "select credits from oc_triangulair_guests where guest_id = '$gA'")" = -1 ] && ok "chain: unlimited credits stay unlimited" || ko "chain: unlimited redeem answered $code"
+owner -X PUT -d '{"suspended":true}' "$API/hosting/guests/$gB" -o "$TMP/us.json"
+check "owner: B suspended" jq -e '.suspended == true' "$TMP/us.json"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "X-TrianguLair-Token: $tB" "$HB/list")
+[ "$code" = 403 ] && ok "suspended: the token is refused (403)" || ko "suspended: token answered $code"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "X-TrianguLair-Token: $tB" -X POST "$HB/invite")
+[ "$code" = 403 ] && ok "suspended: no invitation with storage (403)" || ko "suspended: mint answered $code"
+code=$(curl -sS -o /dev/null -w '%{http_code}' "$HB/pub/index.json")
+[ "$code" = 403 ] && ok "suspended: the read address too (403)" || ko "suspended: public read answered $code"
+owner -X PUT -d '{"suspended":false}' "$API/hosting/guests/$gB" -o /dev/null
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "X-TrianguLair-Token: $tB" "$HB/list")
+[ "$code" = 200 ] && ok "suspension lifted: the token works again" || ko "unsuspended: token answered $code"
+t6=$(ga -X POST -d "{}" "$HA/invite" | jq -r '.invite.token // empty')
+owner -X DELETE "$API/hosting/guests/$gA" -o /dev/null
+code=$(anon -o /dev/null -w '%{http_code}' -X POST -d "{\"token\":\"$t6\"}" "$API/join/info")
+[ "$code" = 404 ] && ok "deleted guest: their open invitations with storage go too" || ko "deleted guest: invitation answered $code"
+owner "$API/hosting" -o "$TMP/ov.json"
+check "deleted guest: the people they invited keep their spaces" jq -e --arg b "$gB" '.guests | map(.id) | index($b) != null' "$TMP/ov.json"
 
 # Account requests of visitors without an account (lib/Service/AccountRequestService.php).
 anon "$API/request/open" -o "$TMP/ro.json"

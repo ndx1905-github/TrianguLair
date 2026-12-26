@@ -38,7 +38,7 @@ export interface InviteInfo {
   quota: number;
 }
 
-export type JoinProblem = 'invalidInvite' | 'hostingDisabled' | 'tooMany' | 'failed';
+export type JoinProblem = 'invalidInvite' | 'hostingDisabled' | 'noCredits' | 'tooMany' | 'failed';
 
 export class JoinError extends Error {
   constructor(readonly problem: JoinProblem) {
@@ -69,7 +69,7 @@ async function post(api: string, path: string, body: unknown, f?: FetchLike): Pr
     // keep {}
   }
   if (res.status === 429) throw new JoinError('tooMany');
-  if (!res.ok) throw new JoinError(json['error'] === 'hostingDisabled' ? 'hostingDisabled' : res.status === 404 ? 'invalidInvite' : 'failed');
+  if (!res.ok) throw new JoinError(json['error'] === 'hostingDisabled' ? 'hostingDisabled' : json['error'] === 'noCredits' ? 'noCredits' : res.status === 404 ? 'invalidInvite' : 'failed');
   return json;
 }
 
@@ -97,8 +97,9 @@ export function hostedConfigFrom(v: unknown, server: string): HostedConfig {
 }
 
 /** Accepts the invitation (single use): the guest's storage settings. */
-export async function acceptInvite(api: string, server: string, token: string, f?: FetchLike): Promise<HostedConfig> {
-  const j = await post(api, '/join/accept', { token }, f);
+export async function acceptInvite(api: string, server: string, token: string, f?: FetchLike, name?: string): Promise<HostedConfig> {
+  // My first name labels my space in the host's list when the invitation has no label.
+  const j = await post(api, '/join/accept', { token, ...(name?.trim() && { name: name.trim().slice(0, 100) }) }, f);
   return hostedConfigFrom(j['guest'], server);
 }
 
@@ -111,18 +112,26 @@ export interface HostedGuest {
   used: number;
   createdAt: number;
   lastActive: number | null;
+  /** The guest who invited them (a guest id), or null: I did. */
+  parent: string | null;
+  /** Invitations with storage left (-1: no limit). */
+  credits: number;
+  suspended: boolean;
 }
 
 export interface OpenInvite {
   id: number;
   label: string | null;
   expiresAt: number;
+  /** Made by one of my guests (their friend invitation), or null. */
+  parent: string | null;
 }
 
 export interface HostingOverview {
   enabled: boolean;
   defaultQuota: number;
   maxQuota: number;
+  defaultCredits: number;
   invites: OpenInvite[];
   guests: HostedGuest[];
 }
@@ -153,6 +162,34 @@ async function ownerCall(api: string, requestToken: string, method: string, path
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+const guestIdOr = (v: unknown): string | null => (typeof v === 'string' && GUEST_ID.test(v) ? v : null);
+
+/**
+ * Who invited whom, for the host's list: each guest with their depth, my own guests first, then
+ * the guests each of them invited, right under them (a guest whose inviter is gone is shown at the top).
+ */
+export function guestTree(guests: readonly HostedGuest[]): { guest: HostedGuest; depth: number }[] {
+  const ids = new Set(guests.map((g) => g.id));
+  const children = new Map<string | null, HostedGuest[]>();
+  for (const g of guests) {
+    const p = g.parent && ids.has(g.parent) && g.parent !== g.id ? g.parent : null;
+    children.set(p, [...(children.get(p) ?? []), g]);
+  }
+  const out: { guest: HostedGuest; depth: number }[] = [];
+  const seen = new Set<string>();
+  const walk = (p: string | null, depth: number) => {
+    for (const g of (children.get(p) ?? []).sort((a, b) => a.createdAt - b.createdAt)) {
+      if (seen.has(g.id)) continue;
+      seen.add(g.id);
+      out.push({ guest: g, depth });
+      walk(g.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  // A cycle (cannot happen on the server): still listed.
+  for (const g of guests) if (!seen.has(g.id)) out.push({ guest: g, depth: 0 });
+  return out;
+}
 
 export function parseOverview(j: Record<string, unknown>): HostingOverview {
   const s = (j['settings'] ?? {}) as Record<string, unknown>;
@@ -162,10 +199,21 @@ export function parseOverview(j: Record<string, unknown>): HostingOverview {
     enabled: s['enabled'] === true,
     defaultQuota: num(s['defaultQuota']),
     maxQuota: num(s['maxQuota']),
-    invites: invites.map((i) => ({ id: num(i['id']), label: str(i['label']), expiresAt: num(i['expiresAt']) })),
+    defaultCredits: typeof s['defaultCredits'] === 'number' ? s['defaultCredits'] : 3,
+    invites: invites.map((i) => ({ id: num(i['id']), label: str(i['label']), expiresAt: num(i['expiresAt']), parent: guestIdOr(i['parent']) })),
     guests: guests
       .filter((g) => typeof g['id'] === 'string' && GUEST_ID.test(g['id']))
-      .map((g) => ({ id: g['id'] as string, label: str(g['label']), quota: num(g['quota']), used: num(g['used']), createdAt: num(g['createdAt']), lastActive: num(g['lastActive']) || null })),
+      .map((g) => ({
+        id: g['id'] as string,
+        label: str(g['label']),
+        quota: num(g['quota']),
+        used: num(g['used']),
+        createdAt: num(g['createdAt']),
+        lastActive: num(g['lastActive']) || null,
+        parent: guestIdOr(g['parent']),
+        credits: typeof g['credits'] === 'number' && Number.isFinite(g['credits']) ? Math.max(-1, Math.floor(g['credits'])) : 0,
+        suspended: g['suspended'] === true,
+      })),
   };
 }
 
@@ -191,6 +239,15 @@ export async function revokeGuest(api: string, requestToken: string, guestId: st
 
 export async function setGuestQuota(api: string, requestToken: string, guestId: string, bytes: number, f?: FetchLike): Promise<number> {
   return num((await ownerCall(api, requestToken, 'PUT', `/hosting/guests/${guestId}`, { quota: bytes }, f))['quota']);
+}
+
+/** A guest's invitations with storage (-1: no limit, 0: none). */
+export async function setGuestCredits(api: string, requestToken: string, guestId: string, credits: number, f?: FetchLike): Promise<void> {
+  await ownerCall(api, requestToken, 'PUT', `/hosting/guests/${guestId}`, { credits }, f);
+}
+
+export async function setGuestSuspended(api: string, requestToken: string, guestId: string, suspended: boolean, f?: FetchLike): Promise<void> {
+  await ownerCall(api, requestToken, 'PUT', `/hosting/guests/${guestId}`, { suspended }, f);
 }
 
 export const MB = 1024 * 1024;

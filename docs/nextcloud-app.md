@@ -393,7 +393,8 @@ A Nextcloud user (the **owner**) can invite someone who has no storage: the gues
 owner's files, without a Nextcloud account and without ever seeing Nextcloud.
 
 **Administrator** (Administration › Sharing › TrianguLair: hosted guests): **Allow users to host guests** (off by
-default), the default space per guest (100 MB) and the largest a user may give (1 GB), and whether disabling or
+default), the default space per guest (100 MB) and the largest a user may give (1 GB), the invitations with storage
+per guest (3, "Hosted friend invitations" below), and whether disabling or
 removing the app deletes the guests' spaces. Same settings with `occ config:app:set triangulair hosting_enabled
 --value=yes`, `hosting_default_quota_mb`, `hosting_max_quota_mb`, `hosting_max_file_mb` (largest file, 32 MB),
 `hosting_delete_on_uninstall`. Turning hosting off stops new invitations and the guests' writes; their files stay
@@ -433,6 +434,50 @@ How the space works:
 - Rate limits for anonymous callers on every route, and Nextcloud's brute-force protection on a wrong token or
   invitation.
 - End-to-end encryption is unchanged: the owner and the server see file names (opaque) and sizes, never content.
+
+### Hosted friend invitations
+
+A friend invitation can bring a space with it, so that a friend without storage is set up by accepting it: no
+"No storage", no "Unverifiable", nothing to choose.
+
+- **Who can**: an app whose storage is this Nextcloud (an account here, with an app password or the browser's session)
+  while hosting is allowed; or a **hosted guest** while they have **invitations with storage** left (credits).
+- **Add a friend** then shows one switch, **Host my guest on my Nextcloud** (« Héberger mon invité sur mon
+  Nextcloud »), on by default and remembered on that device. With it, the app asks this server for a single-use
+  invitation (`POST index.php/apps/triangulair/api/v1/hosting/friend` for an account, `POST
+  …/hosted/<guestId>/invite` for a guest; `GET` on the same routes says whether it can and how many credits are left)
+  and publishes it next to its index, at `invites/<invitation id>.host.bin`, sealed (`crypto_box_seal`) to the
+  friend invitation's key: only a holder of the link opens it. The link itself is unchanged (still under 200
+  characters). Turning the switch off, or cancelling the invitation, removes the file and gives the token back.
+- **The friend**: "Accept" also redeems it (`POST …/api/v1/join/accept`, with their first name as the space's label)
+  when they have no storage: their space is made and connected without a question, their app publishes at once (their
+  places are shared back), the recovery kit is asked for (a guest's keys are never on the server), and the import
+  offer never shows. A friend who already has a storage gives it back (`POST …/api/v1/join/release`), so it does not
+  count against anyone's credits. Every refusal (no credits left, expired, hosting off) leaves the ordinary invitation.
+  The join routes answer CORS `*` without credentials: the friend's app may run on another address.
+- **Credits** (anti-squat): each guest starts with **Invitations with storage per guest** (Administration › Sharing ›
+  TrianguLair, `hosting_default_credits`, default 3; 0 none, -1 no limit). A guest cannot hold more open invitations
+  than credits; each redeemed one consumes a credit of the guest who made it, in one conditional database update when
+  it is redeemed (at 0 the redemption is refused: `403 noCredits`, and the friend chooses their own storage or asks for
+  an account). At 0 credits the switch is replaced by « Votre invité devra choisir son propre stockage »; inviting
+  still works.
+- **The owner** (Invite someone on my server) sees who invited whom (a guest's guests under them, "Invited by …"),
+  each guest's credits (**+1 invitation**, **None**, **No limit**), the space (quota: the default space per guest),
+  **Suspend** (their token and their read address answer 403, their files stay; their open invitations cannot be
+  redeemed) and **Delete their space** (their open invitations go too; the people they invited keep their spaces).
+  All guests' spaces are in the owner's files and count in the owner's quota.
+- **Friends I already have** (« Offrir un espace sur mon Nextcloud » on a friend's page, « À tous mes amis sans
+  stockage » in Friends and in Invite someone on my server): the same single-use invitation, valid 30 days
+  (`{"days":30}`; a guest uses their credits, same rules), published next to my index at `offers/<name>.bin`, sealed
+  to that friend's sharing key; the name comes from our X25519 key agreement, so only the two of us know which file
+  is whose. My friend's app reads it at my certified address after its sync passes. Without a storage it is applied by
+  itself (the space becomes their storage, what is on the device is published there, the recovery kit reminder
+  follows) and What's new says « {name} vous héberge sur son Nextcloud »; with a storage it is « À traiter » « {name}
+  vous propose un espace sur son Nextcloud », **Accepter** (the usual change of storage: copied, verified, then
+  switched) or **Ignorer** (the token is given back). Never moved without consent. An unused offer expires after 30
+  days, which gives its credit back; my app takes the file down once it expired or the friend publishes.
+- Upgrading adds three columns (migration `Version000903`): `parent_guest` on invitations and guests, `credits` and
+  `suspended` on guests. Guests hosted before get 3 credits.
 
 ### Account requests
 

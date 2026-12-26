@@ -21,7 +21,7 @@ import type { FriendReport, SyncStateStore } from '@triangulair/sync';
 
 import { ClosureEventLog } from '../closure/events';
 
-export type WhatsNewKind = 'added' | 'comment' | 'status' | 'photo' | 'followed' | 'key' | 'moved' | 'identity' | 'closure' | 'closureImport' | 'osmFound' | 'mapDeleted';
+export type WhatsNewKind = 'added' | 'comment' | 'status' | 'photo' | 'followed' | 'key' | 'moved' | 'identity' | 'closure' | 'closureImport' | 'osmFound' | 'mapDeleted' | 'hostedBy';
 
 export interface WhatsNewEntry {
   id: string;
@@ -236,6 +236,12 @@ export class WhatsNewLog {
   mapDeleted(id: string, name: string, now: number): void {
     const e: WhatsNewEntry = { id: `${now.toString(36)}-${id}-mapDeleted`, owner: id, kind: 'mapDeleted', at: now, name };
     this.kv.set(LOG_KEY, [e, ...this.friendEntries().filter((x) => x.owner !== id && !x.owner.startsWith(`${id}~`))].slice(0, MAX_ENTRIES));
+  }
+
+  /** A friend's space on their Nextcloud became my storage by itself (hosted/hostOffers.ts): one informational entry. */
+  hostedBy(owner: string, now: number): void {
+    const e: WhatsNewEntry = { id: `${now.toString(36)}-${owner}-hostedBy`, owner, kind: 'hostedBy', at: now };
+    this.kv.set(LOG_KEY, [e, ...this.friendEntries()].slice(0, MAX_ENTRIES));
   }
 
   /** Someone I no longer follow: their news go too. */

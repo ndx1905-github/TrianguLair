@@ -28,6 +28,7 @@ import {
   dropInviteFile,
   inviteDropPath,
   inviteDropsOf,
+  inviteHostPath,
   inviteInboxPrefix,
   listsReady,
   readInviteInbox,
@@ -68,6 +69,8 @@ interface User {
 }
 
 let actor = 0;
+/** Hosted invitations given back (hosted/friendHost.ts releaseHostedInvite). */
+const released: string[] = [];
 /** Drops of the test (a Nextcloud file drop): drop URL → the inviter's storage. */
 const drops = new Map<string, StorageAdapter>();
 const upload = async (d: DropTarget, file: string, bytes: Uint8Array) => {
@@ -118,9 +121,15 @@ async function user(w: World, name: string, opts: { storage?: boolean; clock?: {
       readInviteInbox: (id, kp) => readInviteInbox(storage!, id, kp),
       dropInviteFile: (id, f) => dropInviteFile(storage!, id, f),
       readFile: async (loc, path, max) => (await w.readAdapter(loc).get(path, { maxBytes: max }))?.data ?? null,
+      putInviteHost: async (id, sealed) => {
+        await storage!.put(inviteHostPath(id), sealed);
+      },
+      removeInviteHost: async (id) => {
+        await storage?.delete(inviteHostPath(id)).catch(() => undefined);
+      },
     };
   }
-  svc = await createContactsService({ port, local: memoryKV(), secrets: memorySecrets(), now: () => clock.now, upload });
+  svc = await createContactsService({ port, local: memoryKV(), secrets: memorySecrets(), now: () => clock.now, upload, releaseHost: async (h) => void released.push(h.token) });
   return { name, identity, owner: identity.owner, signer, sharing, store, engine, svc: svc!, clock };
 }
 
@@ -184,6 +193,57 @@ describe('answers dropped in my storage (friend requests)', () => {
     const inv3 = await bob.svc.createInvitation({});
     const o3 = await sam.svc.openInvitation(inv3.link);
     expect((await sam.svc.answerInvitation(o3.token, { name: 'Bob', shareBack: false })).delivered).toBe(false);
+  });
+});
+
+describe('an invitation that carries a space on my server (hosted friend invitations)', () => {
+  const host = (token: string) => async () => ({ server: 'https://cloud.example/nc', token });
+
+  it('the space travels sealed next to my index; the friend opens it with the link; off gives it back', async () => {
+    await listsReady();
+    const w = new World();
+    const alice = await user(w, 'alice', { drops: true });
+    const sam = await user(w, 'sam', { drops: true, storage: false });
+    await alice.engine.sync();
+    const t1 = 'A'.repeat(43);
+    const inv = await alice.svc.addFriendInvitation('Alice', host(t1));
+    expect(alice.svc.invitations().find((i) => i.id === inv.id)?.hosted).toBe(true);
+    expect(MAX_INVITE_LINK_CHARS).toBeGreaterThanOrEqual(inv.link.length); // the link itself is unchanged
+    const opened = await sam.svc.openInvitation(inv.link);
+    expect(opened.hosted).toEqual({ server: 'https://cloud.example/nc', token: t1 });
+    // Bob, who has another invitation's key, cannot open it (sealed to this invitation's key).
+    const other = await alice.svc.createInvitation({});
+    const bob = await user(w, 'bob', { drops: true });
+    expect((await bob.svc.openInvitation(other.link)).hosted).toBeUndefined();
+
+    // Switch turned off: the file goes and the token is given back.
+    expect(await alice.svc.setInvitationHost(inv.id, null)).toBe(false);
+    expect(released).toContain(t1);
+    expect((await sam.svc.openInvitation(inv.link)).hosted).toBeUndefined();
+    // On again (the same invitation): a new token.
+    const t2 = 'B'.repeat(43);
+    expect(await alice.svc.setInvitationHost(inv.id, host(t2))).toBe(true);
+    expect((await sam.svc.openInvitation(inv.link)).hosted?.token).toBe(t2);
+    // The screen opened again with the switch off: the same invitation, without the space.
+    const again = await alice.svc.addFriendInvitation('Alice', null);
+    expect(again.id).toBe(inv.id);
+    expect(released).toContain(t2);
+    // Cancelled while carrying one: given back too.
+    const t3 = 'C'.repeat(43);
+    const inv3 = await alice.svc.createInvitation({ host: host(t3) });
+    await alice.svc.cancelInvitation(inv3.id);
+    expect(released).toContain(t3);
+  });
+
+  it('no space when my server refuses (no credits left): today\'s invitation', async () => {
+    await listsReady();
+    const w = new World();
+    const alice = await user(w, 'alice', { drops: true });
+    await alice.engine.sync();
+    const inv = await alice.svc.createInvitation({ host: async () => null });
+    expect(alice.svc.invitations().find((i) => i.id === inv.id)?.hosted).toBe(false);
+    const sam = await user(w, 'sam', { drops: true, storage: false });
+    expect((await sam.svc.openInvitation(inv.link)).hosted).toBeUndefined();
   });
 });
 

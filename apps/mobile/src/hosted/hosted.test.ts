@@ -98,8 +98,9 @@ describe('the owner\'s overview', () => {
       guests: [{ id: GUEST, label: null, quota: 10, used: 4, createdAt: 1, lastActive: null }, { id: '../x' }],
     });
     expect(o.enabled).toBe(true);
-    expect(o.invites).toEqual([{ id: 3, label: 'Sam', expiresAt: 9 }]);
-    expect(o.guests).toEqual([{ id: GUEST, label: null, quota: 10, used: 4, createdAt: 1, lastActive: null }]);
+    expect(o.invites).toEqual([{ id: 3, label: 'Sam', expiresAt: 9, parent: null }]);
+    expect(o.guests).toEqual([{ id: GUEST, label: null, quota: 10, used: 4, createdAt: 1, lastActive: null, parent: null, credits: 0, suspended: false }]);
+    expect(o.defaultCredits).toBe(3);
   });
 });
 

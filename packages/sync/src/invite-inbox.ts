@@ -21,6 +21,13 @@
  *   refuse; my decision is kept in my vault (`freq` in contacts.ts), so every device of mine shows
  *   the same requests and answering on one clears the others.
  *
+ * - **A space on the inviter's server** (hosted friend invitations, docs/nextcloud-app.md): when my
+ *   storage is a Nextcloud with the TrianguLair app that lets me host (or I am a hosted guest with
+ *   credits left), `invites/<invitation id>.host.bin` holds, sealed the same way, the address of
+ *   that server and a single-use hosted-guest invitation token. A friend without storage redeems it
+ *   while accepting (their space, connected without a question); a friend with a storage gives it
+ *   back. Apps that do not know the file never read it.
+ *
  * Bytes of the sealed plaintext (version 1):
  *   0  1  version = 1
  *   1  1  length n of the name hint (UTF-8, at most MAX_HINT_BYTES)
@@ -91,6 +98,50 @@ export function openInviteDrop(bytes: Uint8Array, invitation: KeyPair): DropTarg
   } catch {
     throw new InviteDropError('invalid');
   }
+}
+
+export const INVITE_HOST_VERSION = 1;
+
+/** A hosted-guest invitation carried by a friend invitation: the server (origin + webroot) and its token. */
+export interface InviteHost {
+  server: string;
+  token: string;
+}
+
+const HOST_TOKEN_RE = /^[A-Za-z0-9]{32,64}$/;
+
+/** `invites/<id>.host.bin`: the space offered with this invitation (sealed to the invitation key). */
+export const inviteHostPath = (invitationId: string): string => `${INVITES_DIR}/${checkId(invitationId)}.host.bin`;
+
+function checkHost(h: unknown): InviteHost {
+  const o = h as Record<string, unknown> | null;
+  if (!o || typeof o !== 'object' || typeof o['token'] !== 'string' || !HOST_TOKEN_RE.test(o['token']) || typeof o['server'] !== 'string' || o['server'].length > 300) throw new InviteDropError('invalid');
+  let url: URL;
+  try {
+    url = new URL(o['server']);
+  } catch {
+    throw new InviteDropError('invalid');
+  }
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || url.search || url.hash) throw new InviteDropError('invalid');
+  return { server: url.href.replace(/\/+$/, ''), token: o['token'] };
+}
+
+export function sealInviteHost(host: InviteHost, invitationPublicKey: Uint8Array): Uint8Array {
+  return sodium().crypto_box_seal(enc.encode(JSON.stringify({ v: INVITE_HOST_VERSION, host: checkHost(host) })), invitationPublicKey);
+}
+
+/** The space offered in `invites/<id>.host.bin`, opened with the invitation key pair. Throws InviteDropError. */
+export function openInviteHost(bytes: Uint8Array, invitation: KeyPair): InviteHost {
+  if (!(bytes instanceof Uint8Array) || bytes.length > 4096) throw new InviteDropError('tooLarge');
+  let raw: unknown;
+  try {
+    raw = JSON.parse(dec.decode(sodium().crypto_box_seal_open(bytes, invitation.publicKey, invitation.secretKey)));
+  } catch {
+    throw new InviteDropError('notForMe');
+  }
+  const o = raw as { v?: unknown; host?: unknown } | null;
+  if (!o || o.v !== INVITE_HOST_VERSION) throw new InviteDropError('invalid');
+  return checkHost(o.host);
 }
 
 function hintBytes(name: string): Uint8Array {
@@ -204,7 +255,51 @@ export async function dropInviteFile(storage: StorageAdapter, invitationId: stri
 /** Removes an invitation's published drop and its inbox (accepted, cancelled, expired). */
 export async function clearInviteDrop(storage: StorageAdapter, invitationId: string): Promise<void> {
   await storage.delete(inviteDropPath(invitationId)).catch(() => undefined);
+  await storage.delete(inviteHostPath(invitationId)).catch(() => undefined);
   if (!storage.capabilities.list) return;
   const entries = await storage.list(inviteInboxPrefix(invitationId)).catch(() => []);
   for (const e of entries) await storage.delete(e.path).catch(() => undefined);
+}
+
+// ---------------------------------------------------------------------------------------------
+// A space offered to a friend I already have (hosted friend invitations, "Offer a space on my
+// Nextcloud"): `offers/<name>.bin` next to my index, sealed to their sharing key. The name is
+// derived from our X25519 key agreement (my sharing secret × their sharing key, and the other way
+// round), so only the two of us can tell which file is for them; my friend reads it at my
+// certified read address (so it is mine) on their sync passes.
+
+export const HOST_OFFER_VERSION = 1;
+export const HOST_OFFERS_DIR = 'offers';
+
+export interface HostOffer {
+  host: InviteHost;
+  /** ms: unused after this (the server's invitation expires then too). */
+  expires: number;
+}
+
+/** `offers/<name>.bin` for the pair (my key pair, their sharing public key); the same from both sides. */
+export function hostOfferPath(mine: KeyPair, theirPublicKey: Uint8Array): string {
+  const s = sodium();
+  const shared = s.crypto_scalarmult(mine.secretKey, theirPublicKey);
+  const h = s.crypto_generichash(16, new Uint8Array([...enc.encode('TrianguLair-host-offer-v1\n'), ...shared]), null);
+  return `${HOST_OFFERS_DIR}/${s.to_hex(h)}.bin`;
+}
+
+export function sealHostOffer(o: HostOffer, theirPublicKey: Uint8Array): Uint8Array {
+  if (!Number.isSafeInteger(o.expires) || o.expires <= 0) throw new InviteDropError('invalid');
+  return sodium().crypto_box_seal(enc.encode(JSON.stringify({ v: HOST_OFFER_VERSION, host: checkHost(o.host), expires: o.expires })), theirPublicKey);
+}
+
+/** The offer, opened with my sharing key pair. Throws InviteDropError. */
+export function openHostOffer(bytes: Uint8Array, mine: KeyPair): HostOffer {
+  if (!(bytes instanceof Uint8Array) || bytes.length > 4096) throw new InviteDropError('tooLarge');
+  let raw: unknown;
+  try {
+    raw = JSON.parse(dec.decode(sodium().crypto_box_seal_open(bytes, mine.publicKey, mine.secretKey)));
+  } catch {
+    throw new InviteDropError('notForMe');
+  }
+  const o = raw as { v?: unknown; host?: unknown; expires?: unknown } | null;
+  if (!o || o.v !== HOST_OFFER_VERSION || typeof o.expires !== 'number' || !Number.isSafeInteger(o.expires)) throw new InviteDropError('invalid');
+  return { host: checkHost(o.host), expires: o.expires };
 }

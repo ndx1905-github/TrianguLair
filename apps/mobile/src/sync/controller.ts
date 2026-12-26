@@ -22,6 +22,7 @@ import {
   fromB64Url,
   openVault,
   packHash,
+  parseKey,
   ready,
   verifyIndex,
   type DeviceCert,
@@ -60,6 +61,11 @@ import {
   clearInviteDrop,
   dropInviteFile,
   inviteDropPath,
+  inviteHostPath,
+  hostOfferPath,
+  openHostOffer,
+  sealHostOffer,
+  type HostOffer,
   inviteDropsOf,
   readInviteInbox,
   sealInviteDrop,
@@ -1631,6 +1637,57 @@ export class SyncController implements StorageMoveHooks {
   }
 
   /** Join requests of visitors who made an account (sent to my guest inbox), not admitted by a ticket. */
+  // ------------------------------------------------------------------ spaces offered to friends (hosted/hostOffers.ts)
+
+  /** Publishes a space on my server for a friend I have, sealed to their sharing key (`offers/<name>.bin`). */
+  async putHostOffer(owner: string, offer: HostOffer): Promise<boolean> {
+    await listsReady();
+    const engine = await this.engineReady();
+    const c = engine.book.contacts().find((x) => x.owner === owner);
+    const w = this.d.access.writeAdapter();
+    if (!c || !w) return false;
+    const mine = (await this.d.loadKeys()).sharing.keyPair;
+    const theirs = parseKey('x25519', c.sharingCert.key);
+    await w.put(hostOfferPath(mine, theirs), sealHostOffer(offer, theirs), { contentType: 'application/octet-stream' });
+    return true;
+  }
+
+  async removeHostOffer(owner: string): Promise<void> {
+    await listsReady();
+    const engine = await this.engineReady();
+    const c = engine.book.contacts().find((x) => x.owner === owner);
+    const w = this.d.access.writeAdapter();
+    if (!c || !w) return;
+    const mine = (await this.d.loadKeys()).sharing.keyPair;
+    await w.delete(hostOfferPath(mine, parseKey('x25519', c.sharingCert.key))).catch(() => undefined);
+  }
+
+  /** The spaces my friends offer me: read at each followed friend's certified address. */
+  async readHostOffers(): Promise<{ owner: string; offer: HostOffer }[]> {
+    await listsReady();
+    const engine = await this.engineReady();
+    const mine = (await this.d.loadKeys()).sharing.keyPair;
+    const out: { owner: string; offer: HostOffer }[] = [];
+    for (const c of engine.book.contacts()) {
+      const location = c.sharingCert.location;
+      if (!c.policy.follow || !location) continue;
+      try {
+        const path = hostOfferPath(mine, parseKey('x25519', c.sharingCert.key));
+        const file = (await this.readAdapter(location).get(path, { maxBytes: 4096 }))?.data;
+        if (file) out.push({ owner: c.owner, offer: openHostOffer(file, mine) });
+      } catch {
+        // None for me, unreachable now, or not readable: none.
+      }
+    }
+    return out;
+  }
+
+  /** What's new: « {name} hosts you on their Nextcloud » (an offered space applied by itself). */
+  noteHostedBy(owner: string): void {
+    this.whatsNew.hostedBy(owner, this.now());
+    this.d.onChange();
+  }
+
   pendingGuestJoins(mapId: string): GuestJoin[] {
     return this.guestJoins.get(mapId) ?? [];
   }
@@ -2009,6 +2066,15 @@ export class SyncController implements StorageMoveHooks {
       dropInviteFile: async (id, file) => {
         const w = this.d.access.writeAdapter();
         if (w) await dropInviteFile(w, id, file);
+      },
+      putInviteHost: async (id, sealed) => {
+        const w = this.d.access.writeAdapter();
+        if (!w) throw new Error('no storage');
+        await w.put(inviteHostPath(id), sealed, { contentType: 'application/octet-stream' });
+      },
+      removeInviteHost: async (id) => {
+        const w = this.d.access.writeAdapter();
+        if (w) await w.delete(inviteHostPath(id)).catch(() => undefined);
       },
       readFile: async (location, path, maxBytes) => {
         await listsReady();

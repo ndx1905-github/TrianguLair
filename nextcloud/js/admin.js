@@ -26,6 +26,7 @@
 				defaultQuotaMb: parseInt(document.getElementById('triangulair-default-quota').value, 10) || null,
 				maxQuotaMb: parseInt(document.getElementById('triangulair-max-quota').value, 10) || null,
 				deleteOnUninstall: document.getElementById('triangulair-delete-on-uninstall').checked,
+				defaultCredits: Number.isFinite(parseInt(document.getElementById('triangulair-default-credits').value, 10)) ? parseInt(document.getElementById('triangulair-default-credits').value, 10) : null,
 			}
 			try {
 				const res = await fetch(d.api + '/hosting/admin', {

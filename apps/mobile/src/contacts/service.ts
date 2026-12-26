@@ -42,9 +42,25 @@ import {
   type VaultRecords,
 } from '@triangulair/crypto';
 
-import { cancelledInvitationsOf, friendRequestKey, friendRequestsOf, inviteDropPath, newInboxFile, openInviteDrop, sealInviteAnswer, withCancelledInvitation, withFriendRequest } from '@triangulair/sync';
+import {
+  cancelledInvitationsOf,
+  friendRequestKey,
+  friendRequestsOf,
+  inviteDropPath,
+  inviteHostPath,
+  listsReady,
+  newInboxFile,
+  openInviteDrop,
+  openInviteHost,
+  sealInviteAnswer,
+  sealInviteHost,
+  withCancelledInvitation,
+  withFriendRequest,
+  type InviteHost,
+} from '@triangulair/sync';
 
 import { uploadToDrop } from './dropUpload';
+import { releaseHostedInvite } from '../hosted/friendHost';
 import { buildInvitationLink, buildReturnLink, findLink, LinkKindError, returnLinkBytes, withName } from './links';
 import { cleanName, LocalContacts, parseReceived, type LocalKV, type ReceivedInvitation, type SecretKV } from './local';
 import {
@@ -96,6 +112,8 @@ export interface InvitationView {
   faceToFace: boolean;
   /** Made by "Add a friend" when it opened, and never shared: not shown as "sent". */
   unsent: boolean;
+  /** It carries a space on my server for my friend (hosted/friendHost.ts). */
+  hosted: boolean;
 }
 
 export interface ReceivedAnswer {
@@ -125,6 +143,8 @@ export interface OpenedInvitation extends OpenedSummary {
   /** Name I already gave them, if known. */
   name: string;
   faceToFace: boolean;
+  /** A space on the inviter's server comes with it (hosted/friendHost.ts): redeemed or given back when answering. */
+  hosted?: InviteHost;
 }
 
 /** "Sam wants to be your friend": an answer from afar to one of my invitations, not accepted nor refused yet. */
@@ -163,12 +183,14 @@ export interface ContactsService {
   version(): number;
 
   // Inviter.
-  createInvitation(opts?: { name?: string; faceToFace?: boolean; from?: string; auto?: boolean }): Promise<{ id: string; link: string; expires: number }>;
+  createInvitation(opts?: { name?: string; faceToFace?: boolean; from?: string; auto?: boolean; host?: HostMint | null }): Promise<{ id: string; link: string; expires: number }>;
   /**
    * The invitation of "Add a friend": the one this screen made earlier in this session while it was
    * never shared nor answered and has more than a day left, else a new one (`from`: my name hint).
    */
-  addFriendInvitation(from: string): Promise<{ id: string; link: string; expires: number }>;
+  addFriendInvitation(from: string, host?: HostMint | null): Promise<{ id: string; link: string; expires: number }>;
+  /** Adds (a mint) or takes back (null) the space an open invitation of mine carries; true when it carries one. */
+  setInvitationHost(id: string, host: HostMint | null): Promise<boolean>;
   /** Its link was shared or copied: the next "Add a friend" makes a new one. */
   markSent(id: string): void;
   invitations(): InvitationView[];
@@ -216,6 +238,9 @@ export interface ContactsService {
   changed(): void;
 }
 
+/** Gets one hosted-guest invitation from my server for the friend I invite (null: none). */
+export type HostMint = () => Promise<InviteHost | null>;
+
 export interface ContactsServiceOptions {
   port: SyncPort;
   local: LocalKV;
@@ -225,6 +250,8 @@ export interface ContactsServiceOptions {
   onName?: (owner: string, name: string) => void;
   /** Uploads an answer to the inviter's drop (default: contacts/dropUpload.ts). */
   upload?: (drop: Parameters<typeof uploadToDrop>[0], file: string, bytes: Uint8Array) => Promise<boolean>;
+  /** Gives an unused hosted invitation back (default: hosted/friendHost.ts). */
+  releaseHost?: (h: InviteHost) => Promise<void>;
 }
 
 /** Loads the received invitations from the secret store, then builds the service. */
@@ -322,7 +349,7 @@ class Service implements ContactsService {
 
   // ------------------------------------------------------------------ inviter
 
-  async createInvitation(opts: { name?: string; faceToFace?: boolean; from?: string; auto?: boolean } = {}): Promise<{ id: string; link: string; expires: number }> {
+  async createInvitation(opts: { name?: string; faceToFace?: boolean; from?: string; auto?: boolean; host?: HostMint | null } = {}): Promise<{ id: string; link: string; expires: number }> {
     if (!this.port.canPublish()) throw new LinkProblemError('needs-storage');
     const { invitation, fragment } = cryptoCreateInvitation(this.port.device(), this.port.sharingCert(), { now: this.date() });
     this.port.addInvitation(invitation);
@@ -342,19 +369,76 @@ class Service implements ContactsService {
     } catch {
       // no drop
     }
+    if (opts.host) await this.attachHost(invitation.id, invitation.keyPair.publicKey, opts.host);
     this.emit();
     return { id: invitation.id, link: withName(buildInvitationLink(fragment), opts.from ?? ''), expires: Date.parse(invitation.expires) };
   }
 
-  async addFriendInvitation(from: string): Promise<{ id: string; link: string; expires: number }> {
+  async addFriendInvitation(from: string, host: HostMint | null = null): Promise<{ id: string; link: string; expires: number }> {
     const last = this.lastAuto;
     if (last && last.expires - this.now() > DAY_MS && !this.local.state.labels[last.id]?.sent) {
       const v = this.invitations().find((i) => i.id === last.id);
-      if (v && v.phase === 'waiting' && v.responders === 0) return last;
+      if (v && v.phase === 'waiting' && v.responders === 0) {
+        if (!!host !== v.hosted) await this.setInvitationHost(last.id, host);
+        return last;
+      }
     }
-    const r = await this.createInvitation({ from, auto: true });
+    const r = await this.createInvitation({ from, auto: true, host });
     this.lastAuto = r;
     return r;
+  }
+
+  /** Mints the space and publishes it sealed to the invitation key; best effort (without it: today's invitation). */
+  private async attachHost(id: string, publicKey: Uint8Array, mint: HostMint): Promise<boolean> {
+    if (!this.port.putInviteHost) return false;
+    let h: InviteHost | null = null;
+    try {
+      h = await mint();
+      if (!h) return false;
+      await listsReady();
+      await this.port.putInviteHost(id, sealInviteHost(h, publicKey));
+    } catch {
+      if (h) await this.releaseHost(h);
+      return false;
+    }
+    const host = h;
+    this.local.update((s) => {
+      s.labels[id] = { ...(s.labels[id] ?? { name: '' }), host };
+    });
+    return true;
+  }
+
+  private async releaseHost(h: InviteHost): Promise<void> {
+    await (this.o.releaseHost ?? releaseHostedInvite)(h).catch(() => undefined);
+  }
+
+  /** The file taken down and the token given back (switch off, cancelled). */
+  private async detachHost(id: string): Promise<void> {
+    const h = this.local.state.labels[id]?.host;
+    if (!h) return;
+    await this.port.removeInviteHost?.(id).catch(() => undefined);
+    await this.releaseHost(h);
+    this.local.update((s) => {
+      if (s.labels[id]) {
+        const { host: _h, ...rest } = s.labels[id]!;
+        s.labels[id] = rest;
+      }
+    });
+  }
+
+  async setInvitationHost(id: string, host: HostMint | null): Promise<boolean> {
+    const had = !!this.local.state.labels[id]?.host;
+    if (!host) {
+      await this.detachHost(id);
+      this.emit();
+      return false;
+    }
+    if (had) return true;
+    const x = this.opened().find((o) => o.invitation.id === id);
+    if (!x) return false;
+    const ok = await this.attachHost(id, x.invitation.keyPair.publicKey, host);
+    this.emit();
+    return ok;
   }
 
   markSent(id: string): void {
@@ -415,6 +499,7 @@ class Service implements ContactsService {
       ...(x.accepted !== undefined && { accepted: x.accepted }),
       faceToFace: !!label?.faceToFace,
       unsent: !!label?.auto && !label.sent,
+      hosted: !!label?.host,
     };
   }
 
@@ -429,6 +514,8 @@ class Service implements ContactsService {
   }
 
   async cancelInvitation(id: string): Promise<void> {
+    // The space it carried: given back (it no longer counts against my credits).
+    await this.detachHost(id);
     // The drop: removed now, or at a later pass if this fails (`poll`).
     await this.port.removeInviteDrop?.(id).catch(() => undefined);
     // Withdrawn: no longer listed, so the link stops working, and no longer a recipient (the
@@ -599,6 +686,7 @@ class Service implements ContactsService {
     const index = await this.port.fetchIndex(received.location, received.owner, existing?.anchor);
     checkInvitationIndex(received, index, { now: this.date(), ...(existing?.anchor && { lastSeen: existing.anchor }) });
     this.pending.set(received.token, { received, index, link: f.link, faceToFace: !!opts.faceToFace });
+    const hosted = await this.hostOffer(received);
     return {
       token: received.token,
       owner: received.owner,
@@ -607,7 +695,21 @@ class Service implements ContactsService {
       safety: safetyCode(this.owner, received.owner),
       name: this.name(received.owner) || f.name || '',
       faceToFace: !!opts.faceToFace,
+      ...(hosted && { hosted }),
     };
+  }
+
+  /** The space this invitation carries on the inviter's server (`invites/<id>.host.bin`), or undefined. */
+  private async hostOffer(received: CryptoReceived): Promise<InviteHost | undefined> {
+    if (!this.port.readFile) return undefined;
+    try {
+      const file = await this.port.readFile(received.location, inviteHostPath(received.id), 4096);
+      if (!file) return undefined;
+      await listsReady();
+      return openInviteHost(file, received.keyPair);
+    } catch {
+      return undefined;
+    }
   }
 
   async answerInvitation(token: string, choice: AnswerChoice): Promise<{ link: string; delivered: boolean }> {

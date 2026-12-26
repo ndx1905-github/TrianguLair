@@ -12,7 +12,8 @@ import { join } from 'node:path';
 
 import { expect, preparePage, test } from './helpers';
 import { startMiniDav, type MiniDav } from './minidav';
-import { NC, NC_BUILD, mockNextcloud } from './ncmock';
+import { mockHosting } from './hostedmock';
+import { NC, NC_BUILD, NC_WEB, mockNextcloud } from './ncmock';
 
 test.skip(!existsSync(join(NC_BUILD, 'index.html')) && process.env['E2E_NC'] !== '1', 'web app for Nextcloud not built');
 
@@ -45,6 +46,10 @@ test('administrator, first launch in Nextcloud: welcome with the first name, the
   for (const id of ['welcome-storage', 'welcome-lock', 'welcome-location', 'welcome-import']) await expect(app.getByTestId(id)).toHaveCount(0);
   // A brand-new, empty account: the map offers to import a file or to try the example places.
   await expect(app.getByTestId('empty-import')).toHaveText('Importer depuis Mapstr, Google…', { timeout: 30_000 });
+  // Always dismissable: « Plus tard » puts it away for good (Settings keeps Import and export).
+  await expect(app.getByTestId('empty-later-note')).toHaveText('Vous pourrez importer plus tard dans Réglages › Importer.');
+  await app.getByTestId('empty-later').click();
+  await expect(app.getByTestId('empty-import-offer')).toHaveCount(0);
 
   // The keys note was the explanation: seen, the copy kept, and no dialog over the map's buttons.
   await expect.poll(() => nc.keys.noticeSeen).toBe(true);
@@ -53,6 +58,9 @@ test('administrator, first launch in Nextcloud: welcome with the first name, the
   await app.getByTestId('tab-settings').click();
   await app.getByTestId('settings-section-storage').click();
   await expect(app.getByTestId('settings-storage-current')).toContainText('Nextcloud', { timeout: 30_000 });
+  await page.goto(`${NC_WEB}/settings/advanced`);
+  await expect(page.getByTestId('settings-data-tools')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('empty-import-offer')).toHaveCount(0);
 
   // The folder was connected by itself (the certificate is written there).
   await expect.poll(() => [...dav.files.keys()].some((k) => k.startsWith('/TrianguLair/')), { timeout: 30_000 }).toBe(true);
@@ -131,5 +139,133 @@ test('a new browser of an existing account (keys kept in Nextcloud): its places,
   await expect(b.getByTestId('empty-import-offer')).toHaveCount(0);
   expect(offers).toEqual([]);
   expect(errors).toEqual([]);
+  await other.close();
+});
+
+test('a friend invitation with a space on my Nextcloud: the friend joins with storage, no import offer, the answer can be checked', async ({ page, context, browser }) => {
+  test.setTimeout(240_000);
+  // Dominique: an account of this Nextcloud, hosting allowed (e2e/hostedmock.ts answers the hosting routes).
+  await mockNextcloud(context, dav, { lang: 'en', displayName: 'Dominique', keys: { admin: true, enabled: true } });
+  const other = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const pageB = await other.newPage();
+  const errorsB = await preparePage(pageB);
+  // Sam: a visitor without an account, on the address of Dominique's links.
+  await mockNextcloud(other, dav, { lang: 'en', anonymous: true });
+  const hosting = await mockHosting([context, other]);
+
+  await page.goto(`${NC}/index.php/apps/triangulair/`);
+  const a = page.frameLocator('#tl');
+  await a.getByTestId('welcome-nc-continue').click({ timeout: 60_000 });
+  await expect(a.getByTestId('open-add')).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => [...dav.files.keys()].some((k) => k.endsWith('/TrianguLair/index.json')), { timeout: 60_000 }).toBe(true);
+
+  // "Add a friend": one switch, on by default; the space travels sealed next to the index.
+  await page.goto(`${NC_WEB}/invite`);
+  await expect(page.getByTestId('invite-ready')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('invite-host')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('invite-host')).toContainText('Host my guest on my Nextcloud');
+  await expect.poll(() => [...dav.files.keys()].some((k) => /\/TrianguLair\/invites\/[^/]+\.host\.bin$/.test(k)), { timeout: 30_000 }).toBe(true);
+  expect(hosting.open.size).toBe(1);
+  // The link itself is the usual one: the space is not in it.
+  const link = (await page.getByTestId('invite-link').textContent())!;
+  expect(link).toMatch(/\/i#[A-Za-z0-9_-]+(~[^/]*)?$/);
+
+  // Whatever Sam's map shows, never the import or example offer.
+  const offers: string[] = [];
+  await pageB.exposeFunction('tlOfferSeen', (id: string) => offers.push(id));
+  await pageB.addInitScript(() => {
+    const seen = new Set<string>();
+    new MutationObserver(() => {
+      for (const id of ['empty-import-offer', 'empty-examples']) {
+        if (!seen.has(id) && document.querySelector(`[data-testid="${id}"]`)) {
+          seen.add(id);
+          (window as unknown as { tlOfferSeen?: (s: string) => void }).tlOfferSeen?.(id);
+        }
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await pageB.goto(`${NC_WEB}/i#${link.split('#')[1]!}`);
+  await expect(pageB.getByTestId('welcome-invite-ok')).toBeVisible({ timeout: 60_000 });
+  await pageB.getByTestId('welcome-invite-name').fill('Sam');
+  await pageB.getByTestId('invite-continue').click();
+  // Accepted by itself: the space made and connected, then the answer with Sam's places shared back.
+  await expect(pageB.getByTestId('received-answered')).toBeVisible({ timeout: 120_000 });
+  expect(hosting.redeemed.length).toBe(1);
+  const guest = [...hosting.guests.values()][0]!;
+  await expect.poll(() => [...guest.files.keys()].some((k) => k.endsWith('index.json')), { timeout: 60_000 }).toBe(true);
+  const returnLink = (await pageB.getByTestId('received-return-link').textContent())!;
+  await pageB.goto(`${NC_WEB}/storage`);
+  await expect(pageB.getByTestId('hosted-storage-host')).toContainText('Dominique', { timeout: 60_000 });
+  await pageB.goto(`${NC_WEB}/`);
+  await expect(pageB.getByTestId('open-add')).toBeVisible({ timeout: 60_000 });
+  await expect(pageB.getByTestId('empty-import-offer')).toHaveCount(0);
+
+  // Dominique opens the answer (a friend request): it names Sam's storage, so Sam can be checked
+  // (« Not verified » until they compare their codes, never « Cannot be checked »).
+  await page.goto(`${NC_WEB}/r#${returnLink.split('#')[1]!}`);
+  await expect(page.getByTestId('answers-screen')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('answers-request-text')).toHaveText('Sam wants to be your friend', { timeout: 30_000 });
+  await page.getByTestId('answers-request-accept').click();
+  await page.getByTestId('answers-see-places').click({ timeout: 60_000 });
+  await expect(page.getByTestId('contact-badge')).toHaveText('Not verified', { timeout: 30_000 });
+
+  // A space offered to a friend who already has a storage: asked in What's new, never moved without consent.
+  await page.getByTestId('offer-space-button').click();
+  await expect(page.getByTestId('offer-space-sent')).toContainText('they choose', { timeout: 30_000 });
+  await expect.poll(() => [...dav.files.keys()].some((k) => /\/TrianguLair\/offers\/[0-9a-f]{32}\.bin$/.test(k)), { timeout: 30_000 }).toBe(true);
+  await pageB.goto(`${NC_WEB}/whatsnew`);
+  await expect(pageB.getByTestId('whatsnew-host-offer')).toContainText('offers you a space on their Nextcloud', { timeout: 90_000 });
+  const before = hosting.released.length;
+  await pageB.getByTestId('whatsnew-host-offer-ignore').click();
+  await expect(pageB.getByTestId('whatsnew-host-offer')).toHaveCount(0);
+  await expect.poll(() => hosting.released.length).toBe(before + 1);
+  expect(hosting.redeemed.length).toBe(1);
+  expect(offers).toEqual([]);
+  expect(errorsB).toEqual([]);
+  await other.close();
+});
+
+test('a space offered to a friend I already have, who has no storage: applied by itself, said in What\'s new', async ({ page, context, browser }) => {
+  test.setTimeout(240_000);
+  await mockNextcloud(context, dav, { lang: 'en', displayName: 'Dominique', keys: { admin: true, enabled: true } });
+  const other = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const pageB = await other.newPage();
+  const errorsB = await preparePage(pageB);
+  await mockNextcloud(other, dav, { lang: 'en', anonymous: true });
+  const hosting = await mockHosting([context, other]);
+  await page.goto(`${NC}/index.php/apps/triangulair/`);
+  await page.frameLocator('#tl').getByTestId('welcome-nc-continue').click({ timeout: 60_000 });
+  await expect.poll(() => [...dav.files.keys()].some((k) => k.endsWith('/TrianguLair/index.json')), { timeout: 60_000 }).toBe(true);
+
+  // An invitation without a space (switch off, remembered): Bob joins without storage.
+  await page.goto(`${NC_WEB}/invite`);
+  await expect(page.getByTestId('invite-host')).toHaveAttribute('aria-checked', 'true', { timeout: 60_000 });
+  await page.getByTestId('invite-host').click();
+  await expect(page.getByTestId('invite-host')).toHaveAttribute('aria-checked', 'false');
+  await expect.poll(() => hosting.released.length).toBe(1);
+  const link = (await page.getByTestId('invite-link').textContent())!;
+  await pageB.goto(`${NC_WEB}/i#${link.split('#')[1]!}`);
+  await pageB.getByTestId('welcome-invite-name').fill('Bob', { timeout: 60_000 });
+  await pageB.getByTestId('invite-continue').click();
+  await expect(pageB.getByTestId('received-answered')).toBeVisible({ timeout: 120_000 });
+  expect(hosting.redeemed).toEqual([]);
+  const returnLink = (await pageB.getByTestId('received-return-link').textContent())!;
+  await page.goto(`${NC_WEB}/r#${returnLink.split('#')[1]!}`);
+  await page.getByTestId('answers-request-accept').click({ timeout: 60_000 });
+  await page.getByTestId('answers-see-places').click({ timeout: 60_000 });
+  await expect(page.getByTestId('contact-badge')).toHaveText('Cannot be checked', { timeout: 30_000 });
+
+  // « Offer a space on my Nextcloud »: Bob's app takes it at its next pass, without a question.
+  await page.getByTestId('offer-space-button').click();
+  await expect(page.getByTestId('offer-space-sent')).toContainText('takes it', { timeout: 30_000 });
+  await pageB.goto(`${NC_WEB}/`);
+  await expect.poll(() => hosting.redeemed.length, { timeout: 120_000 }).toBe(1);
+  const guest = [...hosting.guests.values()][0]!;
+  await expect.poll(() => [...guest.files.keys()].some((k) => k.endsWith('index.json')), { timeout: 60_000 }).toBe(true);
+  await pageB.goto(`${NC_WEB}/whatsnew`);
+  await expect(pageB.getByTestId('whatsnew')).toContainText('hosts you on their Nextcloud', { timeout: 30_000 });
+  await pageB.goto(`${NC_WEB}/storage`);
+  await expect(pageB.getByTestId('hosted-storage-host')).toContainText('Dominique', { timeout: 60_000 });
+  expect(errorsB).toEqual([]);
   await other.close();
 });
