@@ -44,7 +44,8 @@ use OCP\Security\ISecureRandom;
  *   hosts more people than the host allowed. `parent_guest` keeps who invited whom (the host's tree).
  */
 class HostingService {
-	public const GUESTS_FOLDER = '.triangulair-guests';
+	/** Where guests' files were before the folder layout (lib/Service/LayoutService.php moves them). */
+	public const GUESTS_FOLDER = LayoutService::LEGACY_GUESTS;
 	public const INVITES = 'triangulair_invites';
 	public const GUESTS = 'triangulair_guests';
 	public const DEFAULT_QUOTA_MB = 100;
@@ -68,6 +69,7 @@ class HostingService {
 		private IUserManager $userManager,
 		private ISecureRandom $random,
 		private ILockingProvider $locks,
+		private LayoutService $layout,
 	) {
 	}
 
@@ -213,6 +215,8 @@ class HostingService {
 				'parent' => $g['parent_guest'] ?: null,
 				'credits' => (int)$g['credits'],
 				'suspended' => (int)$g['suspended'] === 1,
+				// Its folder deleted by hand (looked at now: folder() marks it).
+				'spaceDeleted' => $this->isSpaceDeleted($g),
 			];
 		}
 		return ['invites' => $invites, 'guests' => $guests];
@@ -471,26 +475,77 @@ class HostingService {
 		return $g;
 	}
 
-	/** The guest's folder in the owner's files (made when `$create`), or null. */
+	/**
+	 * The guest's folder in the owner's files, `TrianguLair/Guests/<pseudo> (<short id>)/`
+	 * (lib/Service/LayoutService.php), found by its file id (renamed or moved by the owner: still
+	 * found); made when `$create` and the guest has none yet, or null. A folder the owner deleted
+	 * by hand is never made again: the guest's space is marked deleted (spaceDeleted()).
+	 */
 	public function folder(array $g, bool $create): ?Folder {
 		try {
-			$node = $this->rootFolder->getUserFolder($g['owner_uid']);
-			foreach ([self::GUESTS_FOLDER, $g['guest_id']] as $segment) {
-				if ($node->nodeExists($segment)) {
-					$next = $node->get($segment);
-					if (!$next instanceof Folder) {
-						return null;
+			$this->layout->ensure($g['owner_uid']);
+			$g = $this->guest($g['guest_id']) ?? $g;
+			$home = $this->rootFolder->getUserFolder($g['owner_uid']);
+			$id = (int)($g['folder_id'] ?? 0);
+			if ($id > 0) {
+				foreach ($home->getById($id) as $node) {
+					if ($node instanceof Folder) {
+						return $node;
 					}
-					$node = $next;
-				} elseif ($create) {
-					$node = $node->newFolder($segment);
-				} else {
-					return null;
 				}
+				$this->markSpaceDeleted($g);
+				return null;
 			}
-			return $node;
+			if ((int)($g['space_deleted'] ?? 0) === 1 || !$create) {
+				return null;
+			}
+			$guests = $this->layout->guestsFolder($g['owner_uid'], true);
+			if ($guests === null) {
+				return null;
+			}
+			$name = $this->layout->guestFolderName($g['owner_uid'], $g['label'], $g['guest_id']);
+			for ($i = 2, $n = $name; $guests->nodeExists($n); $i++) {
+				$n = $name . ' ' . $i;
+			}
+			$folder = $guests->newFolder($n);
+			$qb = $this->db->getQueryBuilder();
+			$qb->update(self::GUESTS)->set('folder_id', $qb->createNamedParameter($folder->getId(), IQueryBuilder::PARAM_INT))
+				->where($qb->expr()->eq('guest_id', $qb->createNamedParameter($g['guest_id'])))->executeStatement();
+			return $folder;
 		} catch (\Throwable) {
 			return null;
+		}
+	}
+
+	/** Whether the guest's folder was deleted by hand (marked now if it just was). */
+	public function isSpaceDeleted(array $g): bool {
+		if (self::spaceDeleted($g)) {
+			return true;
+		}
+		return (int)($g['folder_id'] ?? 0) > 0 && $this->folder($g, false) === null;
+	}
+
+	public static function spaceDeleted(array $g): bool {
+		return (int)($g['space_deleted'] ?? 0) === 1;
+	}
+
+	/**
+	 * The owner deleted the guest's folder by hand: the guest is marked « space deleted » (their
+	 * app says so and offers to move elsewhere), once; the credit it used goes back to who invited them.
+	 */
+	private function markSpaceDeleted(array $g): void {
+		$qb = $this->db->getQueryBuilder();
+		$n = $qb->update(self::GUESTS)->set('space_deleted', $qb->createNamedParameter(1, IQueryBuilder::PARAM_INT))
+			->where($qb->expr()->eq('guest_id', $qb->createNamedParameter($g['guest_id'])))
+			->andWhere($qb->expr()->eq('space_deleted', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->executeStatement();
+		$parent = $g['parent_guest'] ?? null;
+		if ($n === 1 && $parent) {
+			$u = $this->db->getQueryBuilder();
+			$u->update(self::GUESTS)->set('credits', $u->createFunction($u->getColumnName('credits') . ' + 1'))
+				->where($u->expr()->eq('guest_id', $u->createNamedParameter($parent)))
+				->andWhere($u->expr()->gte('credits', $u->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+				->executeStatement();
 		}
 	}
 

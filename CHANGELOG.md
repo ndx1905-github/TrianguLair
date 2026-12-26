@@ -14,6 +14,8 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ### Changed
 
+- **Nextcloud: everything TrianguLair in one visible folder** (user request): `TrianguLair/Mes lieux/` (my places, the only folder under my public link) and `TrianguLair/Invités/<pseudo> (<id>)/` (one folder per hosted guest), names in my language, found by file id if I rename or move them. Upgrading moves the former layout once per user (never copied: the public link, drops, devices and guests' tokens keep working; interrupted moves finish at the next request), with one log line. Sharing `TrianguLair/` or `Invités/` is flagged (« Ce dossier contient les espaces de vos invités : ne le partagez pas ») and never accepted for friends' CORS or drops. A guest folder deleted by hand shows « Espace supprimé » to the host and « Votre espace a été supprimé par l'hébergeur » (choose another storage) to the guest. A phone connecting with Login Flow uses the app's folder, never the parent. **Upgrade the TrianguLair app in Nextcloud.**
+
 - **No « Importer depuis Mapstr, Google… » for invited people** (same report: pointless, they already see their friend's places). Whoever came in through a friend's link or any join flow never gets the import / example offer; wherever it can still appear it has « Plus tard », which puts it away for good, with « Vous pourrez importer plus tard dans Réglages › Importer ».
 
 ## [0.9.0-beta.61] - 2026-12-26

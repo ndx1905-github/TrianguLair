@@ -117,6 +117,8 @@ export interface HostedGuest {
   /** Invitations with storage left (-1: no limit). */
   credits: number;
   suspended: boolean;
+  /** I deleted their folder by hand (TrianguLair › Guests): « Espace supprimé ». */
+  spaceDeleted: boolean;
 }
 
 export interface OpenInvite {
@@ -132,6 +134,8 @@ export interface HostingOverview {
   defaultQuota: number;
   maxQuota: number;
   defaultCredits: number;
+  /** `TrianguLair/` or its guests' folder is shared: « ne le partagez pas ». */
+  parentShared: boolean;
   invites: OpenInvite[];
   guests: HostedGuest[];
 }
@@ -200,6 +204,7 @@ export function parseOverview(j: Record<string, unknown>): HostingOverview {
     defaultQuota: num(s['defaultQuota']),
     maxQuota: num(s['maxQuota']),
     defaultCredits: typeof s['defaultCredits'] === 'number' ? s['defaultCredits'] : 3,
+    parentShared: j['parentShared'] === true,
     invites: invites.map((i) => ({ id: num(i['id']), label: str(i['label']), expiresAt: num(i['expiresAt']), parent: guestIdOr(i['parent']) })),
     guests: guests
       .filter((g) => typeof g['id'] === 'string' && GUEST_ID.test(g['id']))
@@ -213,6 +218,7 @@ export function parseOverview(j: Record<string, unknown>): HostingOverview {
         parent: guestIdOr(g['parent']),
         credits: typeof g['credits'] === 'number' && Number.isFinite(g['credits']) ? Math.max(-1, Math.floor(g['credits'])) : 0,
         suspended: g['suspended'] === true,
+        spaceDeleted: g['spaceDeleted'] === true,
       })),
   };
 }

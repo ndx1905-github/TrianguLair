@@ -99,7 +99,7 @@ describe('the owner\'s overview', () => {
     });
     expect(o.enabled).toBe(true);
     expect(o.invites).toEqual([{ id: 3, label: 'Sam', expiresAt: 9, parent: null }]);
-    expect(o.guests).toEqual([{ id: GUEST, label: null, quota: 10, used: 4, createdAt: 1, lastActive: null, parent: null, credits: 0, suspended: false }]);
+    expect(o.guests).toEqual([{ id: GUEST, label: null, quota: 10, used: 4, createdAt: 1, lastActive: null, parent: null, credits: 0, suspended: false, spaceDeleted: false }]);
     expect(o.defaultCredits).toBe(3);
   });
 });
@@ -134,5 +134,24 @@ describe('this computer', () => {
     expect(installWay({ userAgent: safariMac, standalone: false, promptReady: false, touchPoints: 5 })).toBe('ios-home');
     expect(installWay({ userAgent: iphone, standalone: false, promptReady: false })).toBe('ios-home');
     expect(installWay({ userAgent: firefox, standalone: false, promptReady: false })).toBe('firefox');
+  });
+});
+
+describe('the folder layout (TrianguLair › My places, TrianguLair › Guests)', () => {
+  it('the host sees a guest whose folder was deleted by hand, and the parent folder shared', () => {
+    const o = parseOverview({ settings: { enabled: true }, parentShared: true, guests: [{ id: GUEST, quota: 1, used: 0, createdAt: 1, spaceDeleted: true }] });
+    expect(o.parentShared).toBe(true);
+    expect(o.guests[0]!.spaceDeleted).toBe(true);
+    expect(parseOverview({ settings: {} }).parentShared).toBe(false);
+  });
+
+  it('the guest learns their space was deleted only from 410 spaceDeleted', async () => {
+    const { spaceDeleted } = await import('./spaceCheck');
+    const c = hostedConfigFrom({ guestId: GUEST, token: 'T'.repeat(43), owner: 'Dom' }, SERVER);
+    const answer = (status: number, body: unknown) => async () => new Response(JSON.stringify(body), { status });
+    expect(await spaceDeleted(c, answer(410, { error: 'spaceDeleted' }))).toBe(true);
+    expect(await spaceDeleted(c, answer(200, { canHost: true, credits: 3 }))).toBe(false);
+    expect(await spaceDeleted(c, answer(401, { error: 'unauthorized' }))).toBe(false);
+    expect(await spaceDeleted(c, async () => Promise.reject(new Error('offline')))).toBe(false);
   });
 });

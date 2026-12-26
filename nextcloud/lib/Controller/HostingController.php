@@ -10,6 +10,7 @@ namespace OCA\TrianguLair\Controller;
 
 use OCA\TrianguLair\AppInfo\Application;
 use OCA\TrianguLair\Service\AccountRequestService;
+use OCA\TrianguLair\Service\FolderService;
 use OCA\TrianguLair\Service\HostingException;
 use OCA\TrianguLair\Service\HostingService;
 use OCA\TrianguLair\Service\WebAssets;
@@ -57,6 +58,7 @@ class HostingController extends Controller {
 		private IURLGenerator $urlGenerator,
 		private WebAssets $assets,
 		private AccountRequestService $requests,
+		private FolderService $folders,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -110,7 +112,8 @@ class HostingController extends Controller {
 		if ($uid === null) {
 			return new DataResponse(['error' => 'notLoggedIn'], Http::STATUS_UNAUTHORIZED);
 		}
-		$r = new DataResponse(['settings' => $this->hosting->settings()] + $this->hosting->overview($uid));
+		// `parentShared`: « This folder holds your guests' spaces: do not share it » (lib/Service/LayoutService.php).
+		$r = new DataResponse(['settings' => $this->hosting->settings(), 'parentShared' => $this->folders->parentShared($uid)] + $this->hosting->overview($uid));
 		$r->addHeader('Cache-Control', 'no-store');
 		return $r;
 	}

@@ -32,6 +32,7 @@ import { useReadyIdentity } from '../identity/IdentityProvider';
 import { ProtectCard } from '../identity/ProtectCard';
 import { FriendRequestBanner } from '../contacts/FriendRequestBanner';
 import { GuestKitBanner } from '../hosted/GuestKitBanner';
+import { SpaceDeletedBanner } from '../hosted/SpaceDeleted';
 import { protectState } from '../identity/protect';
 import { isMemoryOnly } from '../session/memoryOnly';
 import { useTags, useViewportFacts } from '../data/usePlaces';
@@ -381,6 +382,7 @@ function MapScreen() {
           </View>
         )}
         <GuestKitBanner style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }} />
+        <SpaceDeletedBanner style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }} />
         {/* A public computer's memory-only session has its own bar (session/PublicSession.tsx). */}
         {((persistence === 'memory' && !isMemoryOnly()) || OSM_FIXTURES) && (
           <View style={{ marginHorizontal: gutter, marginTop: 8, alignSelf: 'flex-start' }} pointerEvents="none">

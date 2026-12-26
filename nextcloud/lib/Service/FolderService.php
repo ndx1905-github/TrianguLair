@@ -37,6 +37,7 @@ class FolderService {
 		private IConfig $config,
 		private IURLGenerator $urlGenerator,
 		private LoggerInterface $logger,
+		private LayoutService $layout,
 	) {
 	}
 
@@ -65,8 +66,10 @@ class FolderService {
 	 * follows it, so the web app and the automatic public link keep pointing to it.
 	 */
 	public function folder(string $uid): string {
+		// The folder layout (lib/Service/LayoutService.php): migrated once, before anything else.
+		$this->layout->ensure($uid);
 		$v = $this->config->getUserValue($uid, Application::APP_ID, 'folder', '');
-		$path = self::validFolder($v) ?? Application::DEFAULT_FOLDER;
+		$path = self::validFolder($v) ?? $this->layout->defaultFolder($uid);
 		$id = (int)$this->config->getUserValue($uid, Application::APP_ID, self::FOLDER_ID_KEY, '0');
 		try {
 			$home = $this->rootFolder->getUserFolder($uid);
@@ -247,11 +250,18 @@ class FolderService {
 			return false;
 		}
 		$owner = $share->getSharedBy();
+		try {
+			$node = $share->getNode();
+			if (in_array($node->getId(), $this->layout->protectedIds($owner), true)) {
+				return false;
+			}
+		} catch (\Throwable) {
+			return false;
+		}
 		if (in_array($token, $this->knownTokens($owner), true)) {
 			return true;
 		}
 		try {
-			$node = $share->getNode();
 			return $node instanceof Folder && $this->isTrianguLairFolder($owner, $node);
 		} catch (\Throwable) {
 			return false;
@@ -268,6 +278,10 @@ class FolderService {
 	 * folder made again elsewhere): its read link and its drops must work, and notify, all the same.
 	 */
 	public function isTrianguLairFolder(string $uid, Folder $folder): bool {
+		// Never `TrianguLair/` nor `TrianguLair/Guests/` (they hold the guests' spaces).
+		if (in_array($folder->getId(), $this->layout->protectedIds($uid), true)) {
+			return false;
+		}
 		try {
 			if ($this->existingFolder($uid)?->getId() === $folder->getId()) {
 				return true;
@@ -353,6 +367,27 @@ class FolderService {
 		return $this->dropFolder($token) !== null;
 	}
 
+	/**
+	 * Whether `TrianguLair/` or `TrianguLair/Guests/` is shared (a public link, or with people):
+	 * that would hand out the guests' spaces. Flagged in the settings and the hosting screen.
+	 */
+	public function parentShared(string $uid): bool {
+		try {
+			$home = $this->rootFolder->getUserFolder($uid);
+			foreach ($this->layout->protectedIds($uid) as $id) {
+				foreach ($home->getById($id) as $node) {
+					foreach ([IShare::TYPE_LINK, IShare::TYPE_USER, IShare::TYPE_GROUP, IShare::TYPE_EMAIL] as $type) {
+						if ($this->shareManager->getSharesBy($uid, $type, $node, false, 1, 0) !== []) {
+							return true;
+						}
+					}
+				}
+			}
+		} catch (\Throwable) {
+		}
+		return false;
+	}
+
 	/** @return array{readUrl: ?string, shareUrl: ?string, expiration: ?string, problem: ?string} */
 	private function describe(?IShare $share, ?string $problem): array {
 		$token = $share?->getToken();
@@ -373,7 +408,7 @@ class FolderService {
 		$folder = $this->existingFolder($uid);
 		$share = $folder !== null ? $this->usableShare($uid, $folder) : null;
 		$this->rememberToken($uid, $share);
-		return $this->describe($share, $share === null ? $this->policyProblem() : null);
+		return $this->describe($share, $share === null ? $this->policyProblem() : null) + ['parentShared' => $this->parentShared($uid)];
 	}
 
 	/** The folder and its link, created (or made again) when missing. */

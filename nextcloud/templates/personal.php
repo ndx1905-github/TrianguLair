@@ -72,6 +72,10 @@ $problems = [
 			<?php p($l->t('There is no public link yet: TrianguLair makes it when you first open it.')); ?>
 		<?php endif; ?>
 		</p>
+		<?php if ($share !== null && !empty($share['parentShared'])): ?>
+			<p class="settings-hint triangulair-warning" id="triangulair-parent-shared"><?php p($l->t('The folder “TrianguLair” or its guests\' folder is shared. It holds your guests\' spaces: do not share it. Only “My places” is shared, by TrianguLair itself, with a read-only link.')); ?></p>
+		<?php endif; ?>
+		<p class="settings-hint"><?php p($l->t('Layout: TrianguLair › My places (your places, the only folder under your public link) and TrianguLair › Guests (one folder per hosted guest). You may rename or move them: TrianguLair finds them again.')); ?></p>
 		<button type="button" class="button" id="triangulair-share"><?php p($l->t('Create or repair the public link')); ?></button>
 		<span class="triangulair-msg" id="triangulair-share-msg" role="status"></span>
 	</div>
