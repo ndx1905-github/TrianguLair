@@ -52,7 +52,10 @@ import { categoryCounts } from '../places/nearbyCategories';
 import { useAppState } from '../state/AppState';
 import { haversineM } from '@triangulair/data';
 import { communityTagForCategory, communityTagsByUse, communityUrl, type CommunityPlace, type CommunityStatus, type CommunityTag } from '@triangulair/sync';
-import { candidateOsmId, communityPlaceInput, favOfStatus } from '../community/add';
+import { candidateOsmId, communityPlaceInput, favOfStatus, mergeTags } from '../community/add';
+import { autoMapTags, offerFor, tagParentsOf } from '../community/addTargets';
+import { myContribution } from '../community/fromFilter';
+import { addMineToMap, commentOnlyMe } from '../community/fromMine';
 import { MapTagPicker, MoreDetails, StatusPicker, type TagRef } from '../community/ContribFields';
 import { Field } from '../storage/components';
 import { useMaybeSync } from '../sync/SyncProvider';
@@ -87,7 +90,7 @@ function AddScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { gutter, wide } = useLayout();
-  const { repo, mutate } = useData();
+  const { repo, store, version, mutate } = useData();
   const { tags } = useTags();
   const nameDisplay = useNameDisplay();
   const { region, focusPlace } = useAppState();
@@ -125,39 +128,66 @@ function AddScreen() {
   const [picked, setPicked] = useState<Candidate | null>(null);
   const [form, setForm] = useState<SaveForm | null>(null);
   const [category, setCategory] = useState<CategoryId | null>(null);
-  // Where the place goes: my places (null) or a community map I contribute to (its id).
+  // Where the place goes: my places (checked by default) and / or the community maps I contribute
+  // to, any combination (at least one). A map is listed only when the place matches what I
+  // contribute to it (community/addTargets.ts); pre-checked when my filter for it matches.
   const sync = useMaybeSync();
   const ctl = sync?.controller() ?? null;
   const writable = (ctl?.communities() ?? []).filter((m) => !m.hidden && !m.gone && ['creator', 'moderator', 'member', 'pending'].includes(m.role));
-  const [target, setTarget] = useState<string | null>(null);
+  const [mineOn, setMineOn] = useState(true);
+  // My own ticks and unticks (else the map's default: pre-checked or not).
+  const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [dup, setDup] = useState<CommunityPlace | null>(null);
-  // In a community map: the map's categories I pick (prefilled from the OSM category when the map
-  // already maps it to a tag), a link and the place's status.
-  const [mapTagsPicked, setMapTagsPicked] = useState<TagRef[]>([]);
+  // In a community map: the map's categories I pick (when none follows from the OSM category or my
+  // tags), a link and the place's status.
+  const [mapTagsPicked, setMapTagsPicked] = useState<Readonly<Record<string, TagRef[]>>>({});
   const [mapUrl, setMapUrl] = useState('');
   const [mapStatus, setMapStatus] = useState<CommunityStatus | null>(null);
-  const mapTags = useMemo<CommunityTag[]>(() => {
-    try {
-      const svc = ctl?.communityService();
-      return target && svc ? communityTagsByUse(svc.view(target).places.values()).map(({ count: _c, ...tg }) => tg) : [];
-    } catch {
-      return [];
-    }
-  }, [ctl, target]);
-  const chooseTarget = (id: string | null) => {
-    setTarget(id);
+  const tagParents = useMemo(() => tagParentsOf(tags), [tags]);
+  const offers = useMemo(() => {
+    if (!picked || !form) return [];
+    const subject = { lat: picked.lat, lon: picked.lon, category: picked.osmCategory, tagIds: form.tagIds, status: form.status, priceLevel: form.priceLevel };
+    return writable.map((m) => ({ map: m, offer: offerFor(myContribution(store, m.id), subject, tagParents) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [picked, form?.tagIds, form?.status, form?.priceLevel, writable.map((m) => m.id).join(), store, version, tagParents]);
+  const proposed = offers.filter((o) => o.offer !== 'hidden');
+  const notProposed = offers.filter((o) => o.offer === 'hidden').map((o) => o.map.name || t('community.unnamed'));
+  // A private place of mine never goes into a community map (as from a list).
+  const privateMine = mineOn && form?.sharing === 'private';
+  const checkedMaps = privateMine ? [] : proposed.filter((o) => ticks.get(o.map.id) ?? o.offer === 'prechecked').map((o) => o.map);
+  const toggleMap = (id: string, on: boolean) => {
     setDup(null);
-    const svc = ctl?.communityService();
-    const pre = id && svc && picked ? communityTagForCategory(svc.view(id).places.values(), picked.osmCategory) : null;
-    setMapTagsPicked(pre ? [{ name: pre.name, ...(pre.parent && { parent: pre.parent }) }] : []);
+    setTicks((prev) => new Map(prev).set(id, on));
   };
-  const extra = () => {
-    const by = new Map(mapTags.map((tg) => [tg.name.toLowerCase(), tg]));
-    return { tags: mapTagsPicked.map((r) => by.get(r.name.toLowerCase()) ?? r), url: communityUrl(mapUrl), status: mapStatus };
+  const viewOf = (id: string) => {
+    try {
+      return ctl?.communityService()?.view(id) ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const mapTagsOf = (id: string): CommunityTag[] => {
+    const v = viewOf(id);
+    return v ? communityTagsByUse(v.places.values()).map(({ count: _c, ...tg }) => tg) : [];
+  };
+  const myTagNames = form ? tags.filter((tg) => form.tagIds.includes(tg.id)).map((tg) => tg.name) : [];
+  const autoOf = (id: string): CommunityTag[] => {
+    const v = viewOf(id);
+    return autoMapTags(mapTagsOf(id), v && picked ? communityTagForCategory(v.places.values(), picked.osmCategory) : null, myTagNames);
+  };
+  const extraFor = (id: string) => {
+    const all = mapTagsOf(id);
+    const by = new Map(all.map((tg) => [tg.name.toLowerCase(), tg]));
+    const chosen = (mapTagsPicked[id] ?? []).map((r) => by.get(r.name.toLowerCase()) ?? r);
+    return { tags: mergeTags(autoOf(id), chosen), url: communityUrl(mapUrl), status: mapStatus };
   };
   const mapBadUrl = !!mapUrl.trim() && !communityUrl(mapUrl);
   // A new place in a community map needs a category: one of my tags or one of the map's.
-  const mapNeedsCategory = !!target && !!form && form.tagIds.length === 0 && mapTagsPicked.length === 0;
+  const needsCategory = (id: string) => !!form && form.tagIds.length === 0 && autoOf(id).length === 0 && (mapTagsPicked[id] ?? []).length === 0;
+  const mapNeedsCategory = checkedMaps.some((m) => needsCategory(m.id));
+  // Only maps, one of them: a place already there is offered as my review instead (the dialog).
+  const onlyMap = !mineOn && checkedMaps.length === 1 ? checkedMaps[0]!.id : null;
+  const nothingChosen = !mineOn && checkedMaps.length === 0;
   // The base map's places already loaded on this device (instant, offline): around the spot and by name.
   const [tileFeatures, setTileFeatures] = useState<readonly TileFeatureLike[]>([]);
 
@@ -285,21 +315,29 @@ function AddScreen() {
     if (router.canGoBack()) router.back();
     else router.replace('/');
   };
-  // In a community map: a place already there (same OSM object, or close with a similar name, the
-  // import's rule) gets my review instead of a duplicate, unless I add it anyway.
-  const saveToMap = (map: string, anyway = false) => {
+  // In community maps only: a place already there (same OSM object, or close with a similar name,
+  // the import's rule) gets my review instead of a duplicate; with one map, unless I add it anyway.
+  const saveToMaps = (anyway = false) => {
     const svc = ctl?.communityService();
-    if (!picked || !form || !svc || !canSave(picked, form)) return;
-    const input = communityPlaceInput(picked, form, tags, extra());
-    if (!anyway) {
-      const d = svc.duplicate(map, { name: input.name, lat: picked.lat, lon: picked.lon, osm: candidateOsmId(picked) });
+    if (!picked || !form || !svc || !canSave(picked, form) || checkedMaps.length === 0) return;
+    if (onlyMap && !anyway) {
+      const input = communityPlaceInput(picked, form, tags, extraFor(onlyMap));
+      const d = svc.duplicate(onlyMap, { name: input.name, lat: picked.lat, lon: picked.lon, osm: candidateOsmId(picked) });
       if (d) {
         setDup(d);
         return;
       }
     }
-    const p = ctl!.communityEdit((c) => c.addPlace(map, input));
-    leaveTo(svc.placeIdOf(map, p));
+    const done = ctl!.communityEdit((c) =>
+      checkedMaps.map((m) => {
+        const input = communityPlaceInput(picked, form, tags, extraFor(m.id));
+        const d = anyway && onlyMap ? null : svc.duplicate(m.id, { name: input.name, lat: picked.lat, lon: picked.lon, osm: candidateOsmId(picked) });
+        if (!d) return { map: m.id, p: c.addPlace(m.id, input) };
+        if (input.review) c.review(m.id, d.p, input.review);
+        return { map: m.id, p: d.p };
+      }),
+    );
+    leaveTo(done[0] ? svc.placeIdOf(done[0].map, done[0].p) : null);
   };
   const addReviewToDuplicate = (map: string, d: CommunityPlace) => {
     const svc = ctl?.communityService();
@@ -310,7 +348,7 @@ function AddScreen() {
     leaveTo(svc.placeIdOf(map, d.p));
   };
   const save = () => {
-    if (target) return saveToMap(target);
+    if (!mineOn) return saveToMaps();
     if (!picked || !form || !canSave(picked, form)) return;
     const input = toSaveInput(picked, form, newId);
     const placeId = mutate((store) => {
@@ -328,6 +366,19 @@ function AddScreen() {
       if (typeof params.toList === 'string' && store.repo.getList(params.toList)) store.addToList(params.toList, id);
       return id;
     });
+    // My place and, in one go, my contribution to each map checked, linked to my place (as a copy
+    // from a list: "Also in the map …" on its card, once). An "Only me" comment stays mine.
+    const place = repo.getPlace(placeId);
+    const saved = repo.getMySaveForPlace(placeId);
+    if (checkedMaps.length && ctl && place && saved) {
+      const m = { place, save: saved };
+      const review = { comment: commentOnlyMe(saved) ? '' : saved.comment, fav: favOfStatus(saved.status) };
+      try {
+        ctl.communityEdit((c) => checkedMaps.forEach((map) => addMineToMap(c, map.id, m, tags, review, new Date(), extraFor(map.id))));
+      } catch {
+        // My place is saved; the card offers nothing more (no storage yet, or the map is gone).
+      }
+    }
     const sug = typeof params.suggestion === 'string' ? /^([A-Za-z0-9_-]{8,32})\/([A-Za-z0-9_.-]{8,80})$/.exec(params.suggestion) : null;
     if (sug) void ctl?.dropSuggestion(sug[1]!, sug[2]!).catch(() => undefined);
     focusPlace(placeId);
@@ -446,22 +497,58 @@ function AddScreen() {
             <View testID="add-where">
               <SectionTitle>{t('community.add.where')}</SectionTitle>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                <Pill label={t('community.add.mine')} selected={target === null} onPress={() => chooseTarget(null)} testID="add-where-mine" />
-                {writable.map((m) => (
-                  <Pill key={m.id} label={t('community.add.inMap', { name: m.name || t('community.unnamed') })} selected={target === m.id} onPress={() => chooseTarget(m.id)} testID={`add-where-${m.name}`} />
+                <Pill label={t('community.add.mine')} selected={mineOn} onPress={() => (setDup(null), setMineOn(!mineOn))} testID="add-where-mine" />
+                {proposed.map(({ map: m }) => (
+                  <Pill
+                    key={m.id}
+                    label={t('community.add.inMap', { name: m.name || t('community.unnamed') })}
+                    selected={checkedMaps.some((x) => x.id === m.id)}
+                    {...(!privateMine && { onPress: () => toggleMap(m.id, !checkedMaps.some((x) => x.id === m.id)) })}
+                    muted={privateMine}
+                    testID={`add-where-${m.name}`}
+                  />
                 ))}
               </View>
-              {target && (
+              {privateMine && proposed.length > 0 && (
+                <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="add-where-private">
+                  {t('community.add.privateHint')}
+                </Text>
+              )}
+              {checkedMaps.length > 0 && (
                 <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
-                  {t('community.add.mapHint', { pseudo: writable.find((m) => m.id === target)?.pseudo ?? '' })}
+                  {t(mineOn ? 'community.add.bothHint' : 'community.add.mapHint', { pseudo: checkedMaps.map((m) => m.pseudo).filter(Boolean).join(', ') })}
+                </Text>
+              )}
+              {notProposed.length > 0 && (
+                <Text style={[styles.hint, { color: c.textMuted }]} maxFontSizeMultiplier={2} testID="add-where-not-proposed">
+                  {t('community.add.notProposed', { maps: notProposed.map((n) => `“${n}”`).join(', ') })}
                 </Text>
               )}
             </View>
           )}
-          <SaveEditor value={form} tags={tags} community={!!target} onChange={(patch) => setForm({ ...form, ...patch })} />
-          {target && (
+          <SaveEditor value={form} tags={tags} community={!mineOn && checkedMaps.length > 0} onChange={(patch) => setForm({ ...form, ...patch })} />
+          {checkedMaps.length > 0 && (
             <View style={{ marginTop: 14, gap: 10 }} testID="add-map-extra">
-              {mapTags.length > 0 && <MapTagPicker tags={mapTags} selected={mapTagsPicked} onChange={setMapTagsPicked} required={form.tagIds.length === 0} testID="add-map-tags" />}
+              {checkedMaps.map((m) => {
+                const mt = mapTagsOf(m.id);
+                // Ask for the map's category only when none follows from the place or my tags.
+                return mt.length > 0 && autoOf(m.id).length === 0 ? (
+                  <View key={m.id} style={{ gap: 4 }}>
+                    {checkedMaps.length > 1 && (
+                      <Text style={{ color: c.text, fontWeight: '600' }} maxFontSizeMultiplier={2}>
+                        {m.name || t('community.unnamed')}
+                      </Text>
+                    )}
+                    <MapTagPicker
+                      tags={mt}
+                      selected={mapTagsPicked[m.id] ?? []}
+                      onChange={(next) => setMapTagsPicked((prev) => ({ ...prev, [m.id]: next }))}
+                      required={form.tagIds.length === 0}
+                      testID={checkedMaps.length > 1 ? `add-map-tags-${m.name}` : 'add-map-tags'}
+                    />
+                  </View>
+                ) : null;
+              })}
               <MoreDetails testID="add-map-more">
                 <Field label={t('contrib.link')} value={mapUrl} onChange={setMapUrl} {...(mapBadUrl && { help: t('contrib.badLink') })} testID="add-map-url" />
                 <StatusPicker value={mapStatus} onChange={setMapStatus} testID="add-map-status" />
@@ -473,15 +560,15 @@ function AddScreen() {
               )}
             </View>
           )}
-          {target && dup ? (
+          {onlyMap && dup ? (
             <View style={{ marginTop: 24, gap: 8 }} testID="add-duplicate">
-              <Banner tone="warning">{t('community.add.duplicate', { name: dup.name, map: writable.find((m) => m.id === target)?.name ?? '' })}</Banner>
-              <Button label={t('community.add.addReview')} onPress={() => addReviewToDuplicate(target, dup)} testID="add-duplicate-review" />
-              <Button kind="secondary" label={t('community.add.addAnyway')} onPress={() => saveToMap(target, true)} testID="add-duplicate-anyway" />
+              <Banner tone="warning">{t('community.add.duplicate', { name: dup.name, map: writable.find((m) => m.id === onlyMap)?.name ?? '' })}</Banner>
+              <Button label={t('community.add.addReview')} onPress={() => addReviewToDuplicate(onlyMap, dup)} testID="add-duplicate-review" />
+              <Button kind="secondary" label={t('community.add.addAnyway')} onPress={() => saveToMaps(true)} testID="add-duplicate-anyway" />
             </View>
           ) : (
             <View style={{ marginTop: 24 }}>
-              <Button label={t('add.save')} onPress={save} disabled={!canSave(picked, form) || (!!target && (mapNeedsCategory || mapBadUrl))} testID="save-place" />
+              <Button label={t('add.save')} onPress={save} disabled={!canSave(picked, form) || nothingChosen || (checkedMaps.length > 0 && (mapNeedsCategory || mapBadUrl))} testID="save-place" />
             </View>
           )}
         </ScrollView>
