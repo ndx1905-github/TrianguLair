@@ -39,7 +39,9 @@ use OCP\IUserSession;
  * - "my server" (the logged-in user's own app, for every comment they read): `GET
  *   api/v1/translate/mine` (`{allowed, ready, source, provider, model, daily, maxChars,
  *   usedToday}`; `source` `nextcloud` or `ollama`) and `POST api/v1/translate/mine` (`{text,
- *   target, source?, test?}` → `{text, via}`, `via` `nextcloud` or `ollama`; `test`: the settings'
+ *   target, source?, test?, detect?}` → `{text, via, lang?}`, `via` `nextcloud` or `ollama`;
+ *   `detect` without `source`: another language the app could not name, detected by Task
+ *   Processing (`detect_language`) or by Ollama, which then gives its code in `lang`; `test`: the settings'
  *   « Test », which tries this Nextcloud's translation again and waits longer for Ollama), with an app password (Basic, no cookie) or the browser's session
  *   and its CSRF token (`requesttoken`). This Nextcloud's own translation, else the user's Ollama
  *   (TranslateService); not the friends' switch; its own daily limit (429 `dailyLimit`), the same
@@ -173,7 +175,7 @@ class TranslateController extends Controller {
 	#[NoCSRFRequired]
 	#[UserRateLimit(limit: 120, period: 60)]
 	#[FrontpageRoute(verb: 'POST', url: '/api/v1/translate/mine')]
-	public function mine(string $text = '', string $target = '', string $source = '', bool $test = false): Response {
+	public function mine(string $text = '', string $target = '', string $source = '', bool $test = false, bool $detect = false): Response {
 		$uid = $this->uid();
 		if ($uid === null) {
 			return self::fail('notLoggedIn', Http::STATUS_UNAUTHORIZED);
@@ -199,7 +201,7 @@ class TranslateController extends Controller {
 			return self::fail('dailyLimit', Http::STATUS_TOO_MANY_REQUESTS);
 		}
 		try {
-			$r = $this->translate->translateVia($uid, $text, $source, $target, $test);
+			$r = $this->translate->translateVia($uid, $text, $source, $target, $test, $detect && $source === '');
 			return self::cors(new DataResponse($r));
 		} catch (TranslateException $e) {
 			return self::failed($e);

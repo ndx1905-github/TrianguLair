@@ -72,3 +72,16 @@ export function readerLanguage(uiLocale: string, chosen: string | null, device: 
   }
   return uiLocale;
 }
+
+/**
+ * "from <language>" for « Translated automatically from Spanish »: in French with the article
+ * (« de l’espagnol », « du néerlandais », « de l’hindi », « du hongrois »), in English the name.
+ */
+export function fromLanguage(tag: string, uiLocale: string): string {
+  const name = languageName(tag, uiLocale);
+  if (primaryLang(uiLocale) !== 'fr') return name;
+  const n = name.toLocaleLowerCase('fr');
+  // Elided before a vowel or a mute h (hébreu, hindi); a few names start with an aspirated h.
+  const elide = /^[aeiouyàâäéèêëîïôöûü]/u.test(n) || /^h(?:ébreu|indi|awaïen)/u.test(n);
+  return elide ? `de l’${n}` : `du ${n}`;
+}

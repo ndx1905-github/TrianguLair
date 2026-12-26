@@ -137,6 +137,14 @@ describe('my server: translating and its refusals', () => {
     expect(JSON.parse(init!.body as string)).toEqual({ text: 'Très bon', target: 'en', source: 'fr' });
   });
 
+  it('no source (another language the device could not name): asks my server to detect it, and gets its code', async () => {
+    const f = vi.fn(async (_u: string, _i?: RequestInit) => json({ text: 'Very good place', via: 'ollama', lang: 'bg' }));
+    const found: string[] = [];
+    expect(await myServerTranslate(target(f), 'Много добро място', 'en', '', { onDetected: (l) => found.push(l) })).toBe('Very good place');
+    expect(JSON.parse(f.mock.calls[0]![1]!.body as string)).toEqual({ text: 'Много добро място', target: 'en', detect: true });
+    expect(found).toEqual(['bg']);
+  });
+
   it('says why it failed', async () => {
     const fails = async (status: number) => myServerTranslate(target(async () => json({ error: 'x' }, status)), 'a', 'en').catch((e: OwnerServerError) => e.problem);
     expect(await fails(401)).toBe('unauthorized');

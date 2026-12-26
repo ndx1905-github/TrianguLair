@@ -38,7 +38,7 @@ import {
   type KeyPair,
   type SignedIndex,
 } from '@triangulair/crypto';
-import { saveIdFor, type DataStore, type PlaceGeometry } from '@triangulair/data';
+import { normalizeLangTag, saveIdFor, type DataStore, type PlaceGeometry } from '@triangulair/data';
 import { NotFound, TooLarge, fetchHighestIndex, indexPath, type StorageAdapter } from '@triangulair/storage';
 import { audienceOf, type Audience } from '../audience.ts';
 import { classifyError, type SyncProblem } from '../errors.ts';
@@ -627,15 +627,18 @@ export class Communities {
    * Adds a version of my review's comment in another language (`auto`: made automatically), only
    * while the comment is still `comment` (an edit in between: nothing). The comment, its language
    * and my opinion are written again unchanged; a version I wrote myself is never replaced by an
-   * automatic one. Returns whether it was written.
+   * automatic one. `detectedLang`: the comment's language found by the device or the translation
+   * source, written with it when the review has none. Returns whether it was written.
    */
-  translateReview(id: string, p: string, comment: string, lang: string, text: string, auto: boolean): boolean {
+  translateReview(id: string, p: string, comment: string, lang: string, text: string, auto: boolean, detectedLang: string | null = null): boolean {
     const mine = this.myReviews().find((r) => r.map === id && r.p === p);
     if (!mine || mine.comment !== comment) return false;
     if (auto && mine.tr[lang] && !mine.tra.includes(lang)) return false;
     const tr = { ...mine.tr, [lang]: text.slice(0, 5000) };
     const tra = auto ? [...new Set([...mine.tra, lang])] : mine.tra.filter((l) => l !== lang);
-    this.review(id, p, { comment: mine.comment, ...(mine.lang && { lang: mine.lang }), ...(mine.fav && { fav: mine.fav }), tr, tra });
+    // The original's language, when it was detected (another language than French and English): kept with it.
+    const ol = mine.lang || normalizeLangTag(detectedLang);
+    this.review(id, p, { comment: mine.comment, ...(ol && { lang: ol }), ...(mine.fav && { fav: mine.fav }), tr, tra });
     return true;
   }
 
