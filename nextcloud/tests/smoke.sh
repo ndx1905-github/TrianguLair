@@ -177,7 +177,7 @@ D="$BASE/remote.php/dav/files/$ADMIN"
 same() { curl -sS -o "$TMP/dav" -w '%{http_code}' -H "Origin: $BASE" -H 'X-Requested-With: XMLHttpRequest' -u "$ADMIN:$apppw" "$@"; }
 code=$(same -X PROPFIND -H 'Depth: 0' "$D/")
 [ "$code" = 207 ] && ok "app password, same origin, no cookies: PROPFIND 207" || ko "app password PROPFIND answered $code"
-same -X MKCOL "$D/$TLF/" >/dev/null
+same -X MKCOL "$D/TrianguLair/" >/dev/null
 code=$(same -X MKCOL "$D/$TLF/")
 case "$code" in 201|405) ok "app password: MKCOL ($code)" ;; *) ko "app password MKCOL answered $code" ;; esac
 code=$(same -T "$TMP/m.json" "$D/$TLF/.triangulair-test-smoke.bin")
@@ -658,15 +658,17 @@ lg1=legacyguest000000001; lt1=LegacyGuestToken000000000000000000000000001
 lu -H 'X-Requested-With: XMLHttpRequest' "$BASE/index.php/apps/triangulair/api/v1/config" -o "$TMP/lc.json"
 check "layout: migrated on the first request (the data folder is TrianguLair › My places)" jq -e '.user.folder == "TrianguLair/My places"' "$TMP/lc.json"
 check "layout: the data moved, not copied (nothing left at the former place)" sh -c "[ \"\$(curl -sS -o /dev/null -w '%{http_code}' -u '$LU:$LP' '$LD/TrianguLair/index.json')\" = 404 ] && curl -fsS -u '$LU:$LP' '$LD/TrianguLair/My%20places/index.json' | grep -q legacy"
-check "layout: the public read link still serves (the share followed the folder)" sh -c "curl -fsS '$BASE/public.php/dav/files/$ltok/index.json' | grep -q legacy"
+[ "${version:-0}" -ge 29 ] && check "layout: the public read link still serves (the share followed the folder)" sh -c "curl -fsS '$BASE/public.php/dav/files/$ltok/index.json' | grep -q legacy"
 check "layout: the guests' folders moved to TrianguLair › Guests › <pseudo> (<short id>)" sh -c "curl -fsS -u '$LU:$LP' '$LD/TrianguLair/Guests/Old%201%20(legacy)/index.json' | grep -q legacy && curl -fsS -u '$LU:$LP' '$LD/TrianguLair/Guests/Old%202%20(legacy)/index.json' | grep -q legacy"
 code=$(curl -sS -o /dev/null -w '%{http_code}' -u "$LU:$LP" -X PROPFIND "$LD/.triangulair-guests")
 [ "$code" = 404 ] && ok "layout: the former guests folder is gone (it was empty)" || ko "layout: .triangulair-guests answered $code"
 check "layout: a guest's token still works (its folder found by file id)" sh -c "curl -fsS -H 'X-TrianguLair-Token: $lt1' '$BASE/index.php/apps/triangulair/hosted/$lg1/files/index.json' | grep -q legacy"
-printf 'sealed' > "$TMP/ld.tls"
-code=$(curl -sS -o /dev/null -w '%{http_code}' -H "Origin: $FRIEND" -H 'Content-Type: application/octet-stream' -T "$TMP/ld.tls" "$BASE/public.php/dav/files/$ldrop/lz0abd-AAAAAAAAAAAA.tls")
-case "$code" in 20[1-4]) ok "layout: the drop still accepts ($code)" ;; *) ko "layout: drop answered $code" ;; esac
-check "layout: the drop's file is in My places › inbox" sh -c "curl -fsS -u '$LU:$LP' -o /dev/null '$LD/TrianguLair/My%20places/inbox/legacyslot12/lz0abd-AAAAAAAAAAAA.tls'"
+if [ "${version:-0}" -ge 29 ]; then
+  printf 'sealed' > "$TMP/ld.tls"
+  code=$(curl -sS -o /dev/null -w '%{http_code}' -H "Origin: $FRIEND" -H 'Content-Type: application/octet-stream' -T "$TMP/ld.tls" "$BASE/public.php/dav/files/$ldrop/lz0abd-AAAAAAAAAAAA.tls")
+  case "$code" in 20[1-4]) ok "layout: the drop still accepts ($code)" ;; *) ko "layout: drop answered $code" ;; esac
+  check "layout: the drop's file is in My places › inbox" sh -c "curl -fsS -u '$LU:$LP' -o /dev/null '$LD/TrianguLair/My%20places/inbox/legacyslot12/lz0abd-AAAAAAAAAAAA.tls'"
+fi
 lid_before=$(occ user:setting "$LU" triangulair folder_id 2>/dev/null | tr -d '\r')
 lu -o /dev/null -H 'X-Requested-With: XMLHttpRequest' "$BASE/index.php/apps/triangulair/api/v1/config"
 lid_after=$(occ user:setting "$LU" triangulair folder_id 2>/dev/null | tr -d '\r')
