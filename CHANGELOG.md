@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.61] - 2026-12-26
+
+Automatic French ↔ English translation of comments and tag names, whole stock included, translations keeping their comment's access; one translation source in the settings; discreet "Check on Google Maps" link on most place cards.
+
 ### Added
 
 - **Comments and tags translated automatically, French ↔ English, the whole stock included** (user request: « Il peut détecter la langue du commentaire ? … et traiter tout le stock de commentaires, pas que les nouveaux ? », « en créant les tags de langue »). Réglages › Traduction › « Traduire automatiquement les commentaires (français ↔ anglais) », on by default (it acts only when a translation source works), with « 312 / 1 140 commentaires traduits » and Pause / Reprendre. A persistent background queue, while the app is open, in small batches: my tags and sub-tags named in one language get the missing French or English name (marked « traduit automatiquement » in the tag editor until I correct it; never over a name I set); my comments (places, zones, my community reviews) get a version in the other language, published with them, so friends and community readers need no translator; comments by others in the other language are translated into my app language and kept in my encrypted data, shared by my devices (each comment translated once for all of them). Order: tags, then places on screen, then the most viewed, then the newest. With my Nextcloud as the source it stops at 80 % of my daily limit and goes on the next day; it backs off when the source fails; it resumes after a restart or on another device, and two devices never translate the same comment (a claim with an expiry in my data). Editing a comment translates it again. Originals are never changed. Language detection is local (common words and character statistics); very short, mixed or other-language comments are left alone.
