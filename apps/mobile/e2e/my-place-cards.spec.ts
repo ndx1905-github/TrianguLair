@@ -37,8 +37,9 @@ test('a place of the base map that is already one of my places opens my card ("I
   await expect(card).toContainText('In my places');
   await expect(card.getByTestId('add-to-mine')).toHaveCount(0);
   await expect(page.getByTestId('add-form')).toHaveCount(0);
-  // Linked to OpenStreetMap: the discreet "Check on Google Maps" all the same (before: unlinked places only).
-  await expect(card.getByTestId('card-google-discreet')).toHaveText('Check on Google Maps');
+  // Linked to OpenStreetMap: one small Google Maps link all the same, beside "Exists (on
+  // OpenStreetMap)" when that line shows, else beside Directions.
+  await expect(card.locator('[data-testid="card-google-discreet"], [data-testid="card-existence-google"]')).toHaveCount(1);
 });
 
 for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 667 }]) {
