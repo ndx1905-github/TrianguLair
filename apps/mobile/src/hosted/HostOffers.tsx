@@ -166,6 +166,15 @@ export function OfferAllButton() {
 const EVERY_MS = 5 * 60_000;
 /** The friend whose offered space was applied, until What's new says so. */
 const APPLIED_KEY = 'host-offer-applied';
+const APPLIED_KEEP_MS = 30 * 60_000;
+
+function readApplied(): { owner?: unknown; at?: unknown } | null {
+  try {
+    return JSON.parse(getSetting(APPLIED_KEY) || 'null') as { owner?: unknown; at?: unknown } | null;
+  } catch {
+    return null;
+  }
+}
 
 export function HostOffersRunner() {
   const sync = useMaybeSync();
@@ -181,10 +190,13 @@ export function HostOffersRunner() {
   const cur = storage.state.current;
   useEffect(() => {
     const ctl = sync?.controller();
-    const owner = getSetting(APPLIED_KEY);
-    if (!ctl || !owner || cur?.kind !== 'hosted' || !snapshot?.lastPassAt) return;
-    setSetting(APPLIED_KEY, '');
-    ctl.noteHostedBy(owner);
+    const applied = readApplied();
+    const owner = typeof applied?.owner === 'string' ? applied.owner : null;
+    if (!ctl || !owner || cur?.kind !== 'hosted') return;
+    // Written again (once) while it may not be saved yet: the switch replaces the sync engine, and
+    // the app may close before its state is written. Forgotten after a while.
+    if (Date.now() - Number(applied?.at ?? 0) > APPLIED_KEEP_MS) setSetting(APPLIED_KEY, '');
+    else if (!ctl.whatsNew.friendEntries().some((e) => e.kind === 'hostedBy' && e.owner === owner)) ctl.noteHostedBy(owner);
   }, [sync, cur, snapshot]);
   useEffect(() => {
     const ctl = sync?.controller();
@@ -219,7 +231,7 @@ export function HostOffersRunner() {
           try {
             const config = await redeemHostedInvite(offer.host, identity.state.kind === 'ready' ? identity.state.profile.name : '');
             await identity.secrets?.set(PENDING_KEY, JSON.stringify(config));
-            setSetting(APPLIED_KEY, owner);
+            setSetting(APPLIED_KEY, JSON.stringify({ owner, at: Date.now() }));
             pendingChanged();
           } catch (e) {
             console.warn('Offered space not applied', e);
