@@ -262,8 +262,11 @@ test('a space offered to a friend I already have, who has no storage: applied by
   await expect.poll(() => hosting.redeemed.length, { timeout: 120_000 }).toBe(1);
   const guest = [...hosting.guests.values()][0]!;
   await expect.poll(() => [...guest.files.keys()].some((k) => k.endsWith('index.json')), { timeout: 60_000 }).toBe(true);
-  await pageB.goto(`${NC_WEB}/whatsnew`);
-  await expect(pageB.getByTestId('whatsnew')).toContainText('hosts you on their Nextcloud', { timeout: 30_000 });
+  // Said in What's new once the space is the storage (after the switch's first pass).
+  await expect(async () => {
+    await pageB.goto(`${NC_WEB}/whatsnew`);
+    await expect(pageB.getByTestId('whatsnew')).toContainText('hosts you on their Nextcloud', { timeout: 5_000 });
+  }).toPass({ timeout: 90_000 });
   await pageB.goto(`${NC_WEB}/storage`);
   await expect(pageB.getByTestId('hosted-storage-host')).toContainText('Dominique', { timeout: 60_000 });
   expect(errorsB).toEqual([]);

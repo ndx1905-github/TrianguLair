@@ -164,6 +164,8 @@ export function OfferAllButton() {
 }
 
 const EVERY_MS = 5 * 60_000;
+/** The friend whose offered space was applied, until What's new says so. */
+const APPLIED_KEY = 'host-offer-applied';
 
 export function HostOffersRunner() {
   const sync = useMaybeSync();
@@ -174,6 +176,16 @@ export function HostOffersRunner() {
   const last = useRef(0);
   const snapshot = sync?.snapshot ?? null;
   const ready = identity.state.kind === 'ready' && !!identity.state.record.primary && storage.loaded && !!svc;
+  // What's new says it once the space is my storage (written after the switch: the switch makes a
+  // new sync engine, and a pass running meanwhile must not write over it).
+  const cur = storage.state.current;
+  useEffect(() => {
+    const ctl = sync?.controller();
+    const owner = getSetting(APPLIED_KEY);
+    if (!ctl || !owner || cur?.kind !== 'hosted' || !snapshot?.lastPassAt) return;
+    setSetting(APPLIED_KEY, '');
+    ctl.noteHostedBy(owner);
+  }, [sync, cur, snapshot]);
   useEffect(() => {
     const ctl = sync?.controller();
     if (!ready || !ctl || busy.current || !snapshot?.lastPassAt || Date.now() - last.current < EVERY_MS) return;
@@ -207,8 +219,8 @@ export function HostOffersRunner() {
           try {
             const config = await redeemHostedInvite(offer.host, identity.state.kind === 'ready' ? identity.state.profile.name : '');
             await identity.secrets?.set(PENDING_KEY, JSON.stringify(config));
+            setSetting(APPLIED_KEY, owner);
             pendingChanged();
-            ctl.noteHostedBy(owner);
           } catch (e) {
             console.warn('Offered space not applied', e);
           }
