@@ -14,18 +14,27 @@
  *    version in it: into my app language, kept in my document (`autoTr`, synced to my devices,
  *    never published), so each comment is translated once for all my devices.
  *
- * Within 2 and 3: comments of places on screen first, then the most viewed, then the newest. A
- * comment of unknown language (another language, too short, mixed: `detectFrEn`) is skipped. A
- * comment edited since its translation has a new hash: its translation is made again (mine), or a
- * new one is made for the new text (others').
+ * Within 2 and 3: comments of places on screen first, then the most viewed, then the newest.
+ *
+ * Every comment and tag name ends up in French and in English (`langOf`, detect.ts
+ * `classifyLanguage`): a French original gets an English version, an English one a French
+ * version, and an original in any other language (Spanish, Dutch, Japanese…) stays as it is and
+ * gets both, so two translations (two items, two units of the quota). The other language's code
+ * comes from the device when it can tell (common words, script), else from the translation source
+ * (`source: null`: it detects the language and the code is kept with the original). A comment of
+ * unknown language (fewer than 2 words, mixed, ambiguous) is skipped; a tag name of uncertain
+ * language is translated into both (labels are short). The stock is planned again from the
+ * comments themselves each time, so comments skipped by an older detector (another language) are
+ * found again. A comment edited since its translation has a new hash: its translation is made
+ * again (mine), or a new one is made for the new text (others').
  *
  * Two devices: before translating, a device writes a claim (`c\n<hash>\n<lang>`, an expiry) in my
  * document; the other devices skip claimed items until the expiry (best effort: it depends on how
  * soon the documents sync).
  */
-import { primaryLang, type CommentTranslations } from '@triangulair/data';
+import { normalizeLangTag, primaryLang, type CommentTranslations } from '@triangulair/data';
 
-import { detectFrEn } from './detect';
+import { classifyLanguage, detectFrEn } from './detect';
 import { commentHash } from './hash';
 
 export type FrEn = 'fr' | 'en';
@@ -38,8 +47,13 @@ export interface StockItem {
   /** Hash of the source text (`commentHash`). */
   hash: string;
   text: string;
-  source: FrEn;
+  /** The original's language: 'fr', 'en', another code, or null (another language: the translation source detects it). */
+  source: string | null;
   target: FrEn;
+  /** The original is in another language than French and English (it gets both versions). */
+  other?: boolean;
+  /** The original's language was detected here, not set by its author (mine: the detected code is stored with it). */
+  detected?: boolean;
   /** Whose text: null (mine), a friend's or contributor's owner id, or 'public'. */
   author: string | null;
   placeId?: string;
@@ -61,7 +75,29 @@ const asFrEn = (l: string | null | undefined): FrEn | null => {
   return p === 'fr' || p === 'en' ? p : null;
 };
 
-/** The language of a comment: its author's tag when French or English, else the detector's guess. */
+/**
+ * The language of an original for the automatic translation: its author's tag, else the
+ * detector's (`classifyLanguage`); null when unknown (skipped). `other`: neither French nor English
+ * (`source` null when only the translation source can tell which).
+ */
+export function langOf(text: string, lang: string | null | undefined): { source: string | null; other: boolean; detected: boolean } | null {
+  if (lang) {
+    const p = primaryLang(lang);
+    if (!p) return null;
+    return { source: p === 'fr' || p === 'en' ? p : lang, other: p !== 'fr' && p !== 'en', detected: false };
+  }
+  const c = classifyLanguage(text);
+  if (c.kind === 'unknown') return null;
+  return { source: c.lang, other: c.kind === 'other', detected: true };
+}
+
+/** The versions an original needs: the other one of French and English, or both for another language. */
+export function targetsOf(l: { source: string | null; other: boolean }): FrEn[] {
+  if (l.other) return ['fr', 'en'];
+  return [otherLang(l.source as FrEn)];
+}
+
+/** French or English only (the comment's language: its author's tag, else `detectFrEn`). */
 export function frEnOf(text: string, lang: string | null | undefined): FrEn | null {
   // An author's tag in another language: not translated (the feature is French ↔ English).
   if (lang) return asFrEn(lang);
@@ -161,7 +197,7 @@ export function syncedTranslation(get: (key: string) => string | null | undefine
 }
 
 /** The JSON of a synced translation. */
-export const readValue = (text: string, source: FrEn, now: number): string => JSON.stringify({ t: text.slice(0, 5000), s: source, at: now });
+export const readValue = (text: string, source: string | null, now: number): string => JSON.stringify({ t: text.slice(0, 5000), ...(source && { s: source }), at: now });
 
 /** A claim by another device, still valid. */
 export function claimedElsewhere(raw: string | null | undefined, device: string, now: number): boolean {
@@ -215,6 +251,14 @@ export function buildStock(i: StockInput): Stock {
           break;
         }
       }
+      // Both made automatically from a name in another language: again when the name changed.
+      if (!src && auto.fr && auto.en && t.name.trim()) {
+        const hash = commentHash(t.name);
+        if (auto.fr !== hash || auto.en !== hash) {
+          for (const target of ['fr', 'en'] as const) push({ key: `tag-${t.id}|${target}`, kind: 'tag', hash, text: t.name, source: classifyLanguage(t.name).lang, target, other: true, author: null, tagId: t.id, visible: false, views: 0, at: 0 });
+          continue;
+        }
+      }
       if (!src) {
         done++;
         continue;
@@ -222,7 +266,17 @@ export function buildStock(i: StockInput): Stock {
     } else if (fr || en) src = fr ? 'fr' : 'en';
     else {
       const guess = (i.tagLang ?? detectFrEn)(t.name);
-      if (!guess) continue;
+      if (!guess) {
+        // Not surely French or English (another language, or too short to tell): a label in both.
+        if (!t.name.trim()) continue;
+        const c = classifyLanguage(t.name);
+        const hash = commentHash(t.name);
+        for (const target of ['fr', 'en'] as const) {
+          if (i.builtinLabel?.(t, target)) continue;
+          push({ key: `tag-${t.id}|${target}`, kind: 'tag', hash, text: t.name, source: c.kind === 'other' ? c.lang : null, target, other: true, author: null, tagId: t.id, visible: false, views: 0, at: 0 });
+        }
+        continue;
+      }
       src = guess;
       sourceLabel = { lang: guess, text: t.name };
     }
@@ -241,19 +295,20 @@ export function buildStock(i: StockInput): Stock {
     if (!t) return;
     const hash = commentHash(text);
     myHashes.add(hash);
-    const source = frEnOf(text, lang);
-    if (!source) return;
-    const target = otherLang(source);
-    const have = versionIn(tr, target);
-    if (have) {
-      const a = auto(have);
-      // My own version (written by hand): never replaced. Automatic and up to date: done.
-      if (a === undefined || a === hash) {
-        done++;
-        return;
+    const l = langOf(text, lang);
+    if (!l) return;
+    for (const target of targetsOf(l)) {
+      const have = versionIn(tr, target);
+      if (have) {
+        const a = auto(have);
+        // My own version (written by hand): never replaced. Automatic and up to date: done.
+        if (a === undefined || a === hash) {
+          done++;
+          continue;
+        }
       }
+      push({ key: `${kind === 'mine' ? base.placeId : `${base.map}:${base.p}`}:${hash}|${target}`, kind, hash, text, source: l.source, target, ...(l.other && { other: true }), ...(l.detected && { detected: true }), author: null, visible: visible(base.placeId), views: views(base.placeId), at, ...base } as StockItem);
     }
-    push({ key: `${kind === 'mine' ? base.placeId : `${base.map}:${base.p}`}:${hash}|${target}`, kind, hash, text, source, target, author: null, visible: visible(base.placeId), views: views(base.placeId), at, ...base } as StockItem);
   };
   for (const s of i.mine ?? []) mineItem('mine', s.comment, s.commentLang, s.commentTr ?? {}, (l) => s.commentTrAuto?.[l], { placeId: s.placeId }, s.updatedAt);
   for (const r of i.community ?? []) {
@@ -264,32 +319,35 @@ export function buildStock(i: StockInput): Stock {
     mineItem('community', r.comment, r.lang, r.tr, (l) => (r.tra.includes(l) ? src : undefined), { map: r.map, p: r.p }, r.at);
   }
 
-  // 3. Others' comments, into my app language.
+  // 3. Others' comments: a French or English one into my app language; one in another language
+  // into both French and English (my language first), so that it too exists in both.
   const reader = asFrEn(i.reader);
-  if (reader) {
-    for (const o of i.others ?? []) {
-      const t = o.comment.trim();
-      if (!t) continue;
-      const hash = commentHash(o.comment);
-      if (myHashes.has(hash)) continue;
-      const source = frEnOf(o.comment, o.commentLang);
-      if (!source || source === reader) continue;
-      // Their author published a version in my language: shown as is.
-      if (versionIn(o.commentTr, reader)) continue;
-      const key = `${hash}|${reader}`;
-      if (i.synced[readKey(hash, reader)]) {
+  for (const o of i.others ?? []) {
+    const t = o.comment.trim();
+    if (!t) continue;
+    const hash = commentHash(o.comment);
+    if (myHashes.has(hash)) continue;
+    const l = langOf(o.comment, o.commentLang);
+    if (!l) continue;
+    const targets = l.other ? targetsOf(l) : reader && l.source !== reader ? [reader] : [];
+    for (const target of targets) {
+      // Their author published a version in it: shown as is.
+      if (versionIn(o.commentTr, target)) continue;
+      const key = `${hash}|${target}`;
+      if (i.synced[readKey(hash, target)]) {
         if (!seen.has(key)) {
           seen.add(key);
           done++;
         }
         continue;
       }
-      push({ key, kind: 'other', hash, text: o.comment, source, target: reader, author: o.author, placeId: o.placeId, visible: visible(o.placeId), views: views(o.placeId), at: o.updatedAt });
+      push({ key, kind: 'other', hash, text: o.comment, source: l.source, target, ...(l.other && { other: true }), author: o.author, placeId: o.placeId, visible: visible(o.placeId), views: views(o.placeId), at: o.updatedAt });
     }
   }
 
   const rank = (x: StockItem) => (x.kind === 'tag' ? 0 : x.visible ? 1 : 2);
-  items.sort((a, b) => rank(a) - rank(b) || b.views - a.views || b.at - a.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const mineFirst = (x: StockItem) => (x.target === reader ? 0 : 1);
+  items.sort((a, b) => rank(a) - rank(b) || b.views - a.views || b.at - a.at || mineFirst(a) - mineFirst(b) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   return { items, done, total: done + items.length + claimed };
 }
 
@@ -371,10 +429,10 @@ export function asLabel(translation: string, source: string): string {
 
 export type ShownAs =
   | { kind: 'original'; text: string }
-  /** The author's version (written by them, or made automatically by their device). */
-  | { kind: 'author'; text: string; auto: boolean }
+  /** The author's version (written by them, or made automatically by their device); `from`: the original's language when known. */
+  | { kind: 'author'; text: string; auto: boolean; from: string | null }
   /** Translated for me (synced in my document). */
-  | { kind: 'mine-auto'; text: string };
+  | { kind: 'mine-auto'; text: string; from: string | null };
 
 /**
  * What a reader sees of a comment: the original when it is in the reader's language (or of
@@ -387,11 +445,12 @@ export function readerDisplay(
   synced: (key: string) => string | null | undefined,
 ): ShownAs {
   const r = primaryLang(reader);
-  const source = c.lang ? primaryLang(c.lang) : detectFrEn(c.text);
+  const from = c.lang ? normalizeLangTag(c.lang) : classifyLanguage(c.text).lang;
+  const source = from ? primaryLang(from) : null;
   if (!c.text.trim() || source === r) return { kind: 'original', text: c.text };
   const tag = versionIn(c.versions, r as FrEn);
-  if (tag) return { kind: 'author', text: c.versions![tag]!, auto: !!c.autoVersions?.includes(tag) };
+  if (tag) return { kind: 'author', text: c.versions![tag]!, auto: !!c.autoVersions?.includes(tag), from };
   const mine = syncedTranslation(synced, c.text, r);
-  if (mine) return { kind: 'mine-auto', text: mine.text };
+  if (mine) return { kind: 'mine-auto', text: mine.text, from: from ?? (mine.source ? normalizeLangTag(mine.source) : null) };
   return { kind: 'original', text: c.text };
 }

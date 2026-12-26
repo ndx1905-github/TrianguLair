@@ -29,14 +29,14 @@ import { ownerName } from '../sync/ownerName';
 import { shareWithComment, useTranslationSettingsVersion } from './agent';
 import { useMaybeSync } from '../sync/SyncProvider';
 import { translationCache } from './cache';
-import { detectLanguageLocally } from './detect';
+import { classifyLanguage, detectLanguageLocally } from './detect';
 import { commentHash } from './hash';
-import { languageName, readerLanguage, sameLanguage } from './languages';
+import { fromLanguage, languageName, readerLanguage, sameLanguage } from './languages';
 import { onDeviceAvailability, translateOnDevice, type OnDeviceAvailability } from './onDevice';
 import { chooseProvider } from './providers';
 import { CancelledError, readerQueue } from './queue';
 import { autoTranslateComments } from './settings';
-import { frEnOf, readKey, readValue, syncedTranslation } from './stock';
+import { langOf, readKey, readValue, syncedTranslation } from './stock';
 import { markVisible } from './visible';
 import { myProposal, proposalEntry } from './suggestions';
 import { LinkifiedText } from '../components/LinkifiedText';
@@ -89,15 +89,23 @@ export function CommentText({
   const settings = useTranslationSettingsVersion();
   const reader = readerLanguage(locale, chosen);
   const shown = commentFor(text, lang ?? null, versions, reader);
-  const source = shown.translated ? shown.lang : (lang ?? detectLanguageLocally(text));
+  // The original's language: its author's tag, else found here (common words, script).
+  const original0 = lang ?? detectLanguageLocally(text) ?? classifyLanguage(text).lang;
+  const source = shown.translated ? shown.lang : original0;
   const [avail, setAvail] = useState<OnDeviceAvailability | null>(null);
   const [state, setState] = useState<State>({ kind: 'idle' });
   const [original, setOriginal] = useState(false);
   // Translated already by one of my devices (synced in my document).
-  const synced = useMemo(
-    () => (data && !shown.translated && source && !sameLanguage(source, reader) ? (syncedTranslation((k) => data.store.autoTrEntry(k), text, reader)?.text ?? null) : null),
+  const syncedHit = useMemo(
+    () =>
+      data && !shown.translated && (source ? !sameLanguage(source, reader) : classifyLanguage(text).kind === 'other')
+        ? syncedTranslation((k) => data.store.autoTrEntry(k), text, reader)
+        : null,
     [data, data?.version, text, reader, source, shown.translated], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  const synced = syncedHit?.text ?? null;
+  // Named in « Translated automatically from Spanish » (the source's detection when the device could not tell).
+  const fromLang = original0 ?? syncedHit?.source ?? null;
   useEffect(() => (placeId ? markVisible(placeId) : undefined), [placeId]);
 
   useEffect(() => {
@@ -131,12 +139,12 @@ export function CommentText({
           // A friend's server's translation is not cached under my own (its label names the server).
           if (provider.scope === 'mine') {
             await translationCache().set(text, reader, out);
-            // French ↔ English: kept for all my devices (the background queue then skips it).
-            const from = frEnOf(text, lang);
+            // Into French or English: kept for all my devices (the background queue then skips it).
+            const from = langOf(text, lang);
             const to = primaryLang(reader);
-            if (data && from && from !== to && (to === 'fr' || to === 'en')) {
+            if (data && from && from.source !== to && (to === 'fr' || to === 'en')) {
               try {
-                data.mutate((st) => st.editAutoTr({ [readKey(commentHash(text), to)]: readValue(out, from, Date.now()) }));
+                data.mutate((st) => st.editAutoTr({ [readKey(commentHash(text), to)]: readValue(out, from.source, Date.now()) }));
                 // And with the comment itself, under its own access (a friend's, a community map's).
                 if (placeId) shareWithComment(data, sync?.controller()?.communityService() ?? null, author, placeId, text, to, out);
               } catch {
@@ -178,6 +186,8 @@ export function CommentText({
   const canTranslate = !shown.translated && !!source && avail !== null && avail !== 'unavailable';
   const versionIsAuto = shown.translated && !!shown.lang && autoVersions?.[shown.lang] !== undefined;
   const friend = author !== 'public' && data && placeId ? author : null;
+  // « Translated automatically from Spanish · Show original » (without the language when unknown).
+  const autoLabel = fromLang && !sameLanguage(fromLang, reader) ? t('translation.autoFrom', { from: fromLanguage(fromLang, locale) }) : t('translation.auto');
 
   return (
     <View style={styles.root} testID={testID}>
@@ -197,10 +207,12 @@ export function CommentText({
                   : state.kind === 'done' && state.via === 'my-server'
                   ? t('translation.myServer.via')
                   : state.kind === 'done' && state.auto
-                  ? t('translation.auto')
+                  ? autoLabel
                   : t('translation.onDevice')
                 : versionIsAuto
-                  ? t('translation.authorAuto', { language: languageName(bodyLang ?? reader, locale) })
+                  ? fromLang && !sameLanguage(fromLang, bodyLang ?? reader)
+                    ? t('translation.autoFrom', { from: fromLanguage(fromLang, locale) })
+                    : t('translation.authorAuto', { language: languageName(bodyLang ?? reader, locale) })
                   : t('translation.authorVersion', { language: languageName(bodyLang ?? reader, locale) })}
           </Text>
           {partial ? null : <Link label={t('translation.showOriginal')} onPress={() => setOriginal(true)} testID="comment-show-original" />}

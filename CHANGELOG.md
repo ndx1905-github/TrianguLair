@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Comments and tag names in any language end up in French and in English** (user request: « La traduction doit exister en français et anglais, mais si quelqu'un saisit dans une autre langue, elle peut rester et on génère alors automatiquement la version en anglais et en français. »). A French original gets an English version, an English one a French version, and an original in another language (Spanish, Dutch, German, Italian, Japanese…) stays as it is and gets both. The local detector now recognises other languages when it is clear (common words of the main European languages, non-Latin scripts) apart from texts too short or ambiguous to tell (still skipped, except tag names, translated into both as labels). When the device cannot name the language, the translation source detects it (my Nextcloud: Task Processing `detect_language`, or Ollama answering the language code with the translation; my browser's Ollama: the same), and the code is kept with the original (`comment_lang`, a review's `lang`: no format change). Readers see the version in their app language with « Traduit automatiquement de l'espagnol · Voir l'original » (« Translated automatically from Spanish · Show original »), the original one tap away; authors see their original. Both versions count against the quota (the 80 % stop and the priorities are unchanged); comments skipped before as another language are found again. **Upgrade the TrianguLair app in Nextcloud** for the detection by Ollama (`detect` on `translate/mine`).
+
 ## [0.9.0-beta.61] - 2026-12-26
 
 Automatic French ↔ English translation of comments and tag names, whole stock included, translations keeping their comment's access; one translation source in the settings; discreet "Check on Google Maps" link on most place cards.

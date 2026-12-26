@@ -11,7 +11,11 @@
  *   version from my server, marked "Translated automatically", and the settings count what is done;
  * - the whole stock (a French reader): without opening anything, a friend's English comment and my
  *   own English comment are translated in the background; the friend's then shows « Traduit
- *   automatiquement · Voir l'original » from my synced data, with no new request.
+ *   automatiquement de l’anglais · Voir l'original » from my synced data, with no new request;
+ * - any other language: a friend's Spanish comment gets both a French and an English version in
+ *   the background; a French reader sees French for it (« de l’espagnol ») and for the English one
+ *   (« de l’anglais »); an English reader sees English for the Spanish one and the English
+ *   original as it is.
  *
  * The background queue is on by default: the tests that count requests exactly turn it off.
  */
@@ -34,7 +38,7 @@ async function mockOllama(page: Page, settings: Record<string, string> = {}): Pr
     const body = JSON.parse(r.request().postData() ?? '{}') as { prompt: string; system: string; stream: boolean; think: unknown };
     asked.prompts.push(body.prompt);
     asked.systems.push(body.system);
-    const target = /to ([A-Z][a-z]+)/.exec(body.system)?.[1]?.toUpperCase().slice(0, 2) ?? '??';
+    const target = /to (?:American |British )?([A-Z][a-z]+)/.exec(body.system)?.[1]?.toUpperCase().slice(0, 2) ?? '??';
     const out = `${target}: ${body.prompt}`;
     const lines = [{ response: '<think></think>' + out.slice(0, 5) }, { response: out.slice(5) }, { response: '', done: true }];
     return r.fulfill({ status: 200, contentType: 'application/x-ndjson', headers: cors, body: lines.map((l) => JSON.stringify(l)).join('\n') + '\n' });
@@ -59,7 +63,7 @@ test.describe('a German reader', () => {
     const body = card.getByTestId('card-friend-comment-body-text');
     await expect(body).toHaveText(`GE: ${LEA_FR}`);
     await expect(body).toHaveAttribute('lang', 'de-DE');
-    await expect(card.getByTestId('comment-translated-note')).toHaveText('Translated automatically');
+    await expect(card.getByTestId('comment-translated-note')).toHaveText('Translated automatically from French');
     expect(asked.prompts).toEqual([LEA_FR]);
     expect(asked.systems[0]).toContain('from French to German');
     await card.getByTestId('comment-show-original').click();
@@ -125,8 +129,6 @@ test.describe('a French reader', () => {
 
   test('the whole stock is translated in the background; a friend\'s comment then shows « Traduit automatiquement · Voir l\'original »', async ({ page }) => {
     test.setTimeout(180_000);
-    const FLORE = { id: demo(14), lat: 48.8541, lon: 2.3326 };
-    const EN_FRIEND = 'Pricey, but the terrace is perfect for people-watching in the morning.';
     const EN_MINE = 'Oysters on Sunday morning.';
     const asked = await mockOllama(page, { 'translation.background': JSON.stringify({ on: true, targets: [] }) });
     await openMap(page);
@@ -140,7 +142,7 @@ test.describe('a French reader', () => {
     const card = page.getByTestId('place-card').filter({ visible: true });
     const body = card.getByTestId('card-friend-comment-body-text');
     await expect(body).toHaveText(`FR: ${EN_FRIEND}`);
-    await expect(card.getByTestId('comment-translated-note')).toHaveText('Traduit automatiquement');
+    await expect(card.getByTestId('comment-translated-note')).toHaveText('Traduit automatiquement de l’anglais');
     await card.getByTestId('comment-show-original').click();
     await expect(body).toHaveText(EN_FRIEND);
     // From my synced data: no new request for it.
@@ -148,5 +150,64 @@ test.describe('a French reader', () => {
 
     await page.goto('/settings/translation');
     await expect(page.getByTestId('settings-bg-progress')).toHaveText(/^\d+ \/ \d+ commentaires traduits$/, { timeout: 30_000 });
+  });
+});
+
+const RODIN = { id: demo(11), lat: 48.8553, lon: 2.3158 };
+const FLORE = { id: demo(14), lat: 48.8541, lon: 2.3326 };
+const ES_FRIEND = 'Los jardines son preciosos y muy tranquilos, pero el museo está lleno los domingos.';
+const EN_FRIEND = 'Pricey, but the terrace is perfect for people-watching in the morning.';
+
+test.describe('a comment in another language', () => {
+  test.describe('a French reader', () => {
+    test.use({ locale: 'fr-FR' });
+
+    test('a Spanish comment gets both versions; French shown for it and for an English one, with the language it comes from', async ({ page }) => {
+      test.setTimeout(180_000);
+      const asked = await mockOllama(page, { 'translation.background': JSON.stringify({ on: true, targets: [] }) });
+      await openMap(page);
+      // The background queue: the Spanish original into French and into English (two translations).
+      const systemsFor = (text: string) => asked.prompts.flatMap((p, i) => (p === text ? [asked.systems[i]!] : []));
+      await expect.poll(() => systemsFor(ES_FRIEND).length, { timeout: 90_000 }).toBeGreaterThanOrEqual(2);
+      expect(systemsFor(ES_FRIEND).some((s) => s.includes('from Spanish to French'))).toBe(true);
+      expect(systemsFor(ES_FRIEND).some((s) => s.includes('from Spanish to English'))).toBe(true);
+
+      await openPin(page, RODIN.id, RODIN.lat, RODIN.lon);
+      let card = page.getByTestId('place-card').filter({ visible: true });
+      const body = card.getByTestId('card-friend-comment-body-text');
+      await expect(body).toHaveText(`FR: ${ES_FRIEND}`);
+      await expect(card.getByTestId('comment-translated-note')).toHaveText('Traduit automatiquement de l’espagnol');
+      // The original, one tap away.
+      await card.getByTestId('comment-show-original').click();
+      await expect(body).toHaveText(ES_FRIEND);
+
+      await page.getByTestId('card-close').filter({ visible: true }).click();
+      await openPin(page, FLORE.id, FLORE.lat, FLORE.lon);
+      card = page.getByTestId('place-card').filter({ visible: true });
+      await expect(card.getByTestId('card-friend-comment-body-text')).toHaveText(`FR: ${EN_FRIEND}`);
+      await expect(card.getByTestId('comment-translated-note')).toHaveText('Traduit automatiquement de l’anglais');
+    });
+  });
+
+  test.describe('an English reader', () => {
+    test.use({ locale: 'en-US' });
+
+    test('English for the Spanish comment, the English one as it is', async ({ page }) => {
+      const asked = await mockOllama(page);
+      await openMap(page);
+      await openPin(page, RODIN.id, RODIN.lat, RODIN.lon);
+      let card = page.getByTestId('place-card').filter({ visible: true });
+      await expect(card.getByTestId('card-friend-comment-body-text')).toHaveText(`EN: ${ES_FRIEND}`);
+      await expect(card.getByTestId('comment-translated-note')).toHaveText('Translated automatically from Spanish');
+      // My reader language here is the device's (en-US).
+      expect(asked.systems.at(-1)).toMatch(/from Spanish to (American )?English/);
+
+      await page.getByTestId('card-close').filter({ visible: true }).click();
+      await openPin(page, FLORE.id, FLORE.lat, FLORE.lon);
+      card = page.getByTestId('place-card').filter({ visible: true });
+      await expect(card.getByTestId('card-friend-comment-body-text')).toHaveText(EN_FRIEND);
+      await expect(card.getByTestId('comment-translated-note')).toHaveCount(0);
+      expect(asked.prompts).not.toContain(EN_FRIEND);
+    });
   });
 });

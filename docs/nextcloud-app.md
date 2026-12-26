@@ -241,7 +241,9 @@ translates a comment in a few seconds; the queue sends one at a time, 10 in a ro
 
 The user's route: `GET <webroot>/index.php/apps/triangulair/api/v1/translate/mine` → `{allowed, ready, source,
 provider, model, daily, maxChars, usedToday}` (`source`: `nextcloud` or `ollama`; never the Ollama address), `POST`
-the same with `{text, target, source?}` → `{text}`, with an app password (Basic, no cookies) or the browser's session
+the same with `{text, target, source?, detect?}` → `{text, via, lang?}` (`detect` without `source`: a comment in
+another language than French and English that the app could not name; Task Processing gets `detect_language`, and
+Ollama is asked for a strict JSON answer `{"lang", "text"}`, its code coming back as `lang`), with an app password (Basic, no cookies) or the browser's session
 and its CSRF token. 401 when not logged in, 412 with a session cookie but no CSRF token, 403 when the administrator
 turned translations off, 503 `notConfigured` with no source, 413 over the length limit (2,000 characters by
 default), 429 over the user's own daily limit (1,000 by default, counted apart from the friends' quota; also 120
