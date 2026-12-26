@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.61] - 2026-12-26
+
+Automatic French ↔ English translation of comments and tag names, whole stock included, translations keeping their comment's access; one translation source in the settings; discreet "Check on Google Maps" link on most place cards.
+
 ### Added
 
 - **Friend invitations bring a space on my Nextcloud** (user report: a friend who accepted my link saw « Invérifiable » and « Pas de stockage »). When my storage is a Nextcloud with the TrianguLair app that lets me host, « Ajouter un ami » shows one switch, « Héberger mon invité sur mon Nextcloud », on by default and remembered: the invitation then carries a single-use hosted-guest invitation, sealed to the invitation key next to my index (the link is unchanged). My friend without storage just taps « Accepter »: their space is made and connected, their app publishes at once (my places and theirs, the friendship can be verified), and the recovery kit is asked for. A friend who already has a storage gives the space back. Hosted guests can do the same while they have « invitations avec stockage » (3 by default, Nextcloud › Administration › Partage › TrianguLair; per guest in « Inviter quelqu’un sur mon serveur »: +1, aucune, sans limite); each accepted one consumes a credit on the server, atomically, and at 0 the switch gives way to « Votre invité devra choisir son propre stockage ». The host sees who invited whom, and can suspend or delete a guest's space. **Upgrade the TrianguLair app in Nextcloud** (new columns).
