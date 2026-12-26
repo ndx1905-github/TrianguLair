@@ -173,3 +173,75 @@ export function detectFrEn(text: string): 'fr' | 'en' | null {
   if (best < min) return null;
   return fr > en ? 'fr' : 'en';
 }
+
+// ------------------------------------------------------------------ French, English or another language
+
+/**
+ * The language class of a comment, for the automatic translation into French and English (spec
+ * "Automatic translation of the stock of comments"):
+ *
+ * - `fr` / `en`: `detectFrEn` is sure;
+ * - `other`: another language with enough confidence, with its code when the device can tell
+ *   (`lang`, else null: the translation source detects it): the common words of German, Spanish,
+ *   Italian, Portuguese and Dutch (one clearly ahead of French and English, at least 2 words), or
+ *   a non-Latin script (Cyrillic, Greek, Arabic, Hebrew, Devanagari, Thai, Hangul, kana, Han);
+ * - `unknown`: too short (fewer than 2 words, or fewer than 2 letters of a script without spaces)
+ *   or ambiguous (mixed, or no language ahead).
+ */
+export type LangClass = { kind: 'fr' | 'en'; lang: 'fr' | 'en' } | { kind: 'other'; lang: string | null } | { kind: 'unknown'; lang: null };
+
+/** Scripts that tell the language (or its family) on their own. */
+const SCRIPTS: [RegExp, string | null][] = [
+  [/[\u3040-\u30ff]/gu, 'ja'],
+  [/[\uac00-\ud7af\u1100-\u11ff]/gu, 'ko'],
+  [/\p{Script=Han}/gu, 'zh'],
+  [/\p{Script=Thai}/gu, 'th'],
+  [/\p{Script=Hebrew}/gu, 'he'],
+  [/\p{Script=Arabic}/gu, 'ar'],
+  [/\p{Script=Greek}/gu, 'el'],
+  [/\p{Script=Devanagari}/gu, 'hi'],
+  // Cyrillic: Russian, Ukrainian, Bulgarian, Serbian… only a few letters tell (else the source detects it).
+  [/\p{Script=Cyrillic}/gu, null],
+];
+
+function cyrillicLang(t: string): string | null {
+  if (/[іїєґ]/iu.test(t)) return 'uk';
+  if (/[ыэъё]/iu.test(t)) return 'ru';
+  return null;
+}
+
+export function classifyLanguage(text: string): LangClass {
+  const unknown: LangClass = { kind: 'unknown', lang: null };
+  const t = text.normalize('NFC').trim().slice(0, 5000);
+  const letters = (t.match(/\p{L}/gu) ?? []).length;
+  if (letters === 0) return unknown;
+  const latin = (t.match(/\p{Script=Latin}/gu) ?? []).length;
+  if (latin < letters * 0.8) {
+    // A non-Latin script: the one with most letters.
+    let best: { n: number; lang: string | null; re: RegExp } | null = null;
+    for (const [re, lang] of SCRIPTS) {
+      const n = (t.match(re) ?? []).length;
+      if (n > (best?.n ?? 0)) best = { n, lang, re };
+    }
+    if (!best) return unknown;
+    // Kana with Han is Japanese; Han alone, Chinese.
+    const lang = best.lang === 'zh' && /[\u3040-\u30ff]/u.test(t) ? 'ja' : best.re.source.includes('Cyrillic') ? cyrillicLang(t) : best.lang;
+    const spaced = !['ja', 'zh', 'th'].includes(best.lang ?? '');
+    const words = t.split(/[^\p{L}]+/u).filter(Boolean).length;
+    if (spaced ? words < 2 : best.n < 2) return unknown;
+    return { kind: 'other', lang };
+  }
+  const fe = detectFrEn(t);
+  if (fe) return { kind: fe, lang: fe };
+  const words = wordsOf(t);
+  if (words.length < 2) return unknown;
+  const { fr, en, s } = frEnScores(t, words);
+  const ranked = HEURISTIC_LANGS.filter((l) => l !== 'fr' && l !== 'en')
+    .map((l) => [l, s[l] ?? 0] as const)
+    .sort((a, b) => b[1] - a[1]);
+  const [best, second] = ranked;
+  if (!best || best[1] < 2) return unknown;
+  // Clearly ahead of the next language, French and English included.
+  if (Math.max(second?.[1] ?? 0, fr, en) * 1.5 > best[1] && Math.max(second?.[1] ?? 0, fr, en) > 0.75) return unknown;
+  return { kind: 'other', lang: best[0] };
+}

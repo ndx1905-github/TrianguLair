@@ -134,7 +134,7 @@ test('the card says whose maps a place is on; a name shows only theirs', async (
   const card = page.getByTestId('place-card');
   await expect(card).toBeVisible();
   await expect(card.getByTestId('card-on-maps')).toContainText('On the maps of:');
-  await expect(card.getByTestId('card-google-discreet')).toBeVisible();
+  await expect(card.locator('[data-testid="card-google-discreet"], [data-testid="card-existence-google"]')).toHaveCount(1);
   // No star ratings on cards any more (0.9.0-beta.49).
   await expect(card.getByTestId('card-friend-rating')).toHaveCount(0);
   await expect(card.getByTestId(`card-on-map-${NAME}`)).toHaveAccessibleName(`Show only ${NAME}’s places`);

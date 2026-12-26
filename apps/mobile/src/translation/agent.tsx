@@ -20,7 +20,7 @@ import { useStorage } from '../storage/StorageProvider';
 import { useSync } from '../sync/SyncProvider';
 import { useI18n } from '../i18n';
 import { BackgroundTranslator, type BackgroundState } from './background';
-import { detectFrEn } from './detect';
+import { detectFrEn, detectLanguage } from './detect';
 import { backgroundSettings, stockDeviceId, stockPaused } from './settings';
 import { OwnerServerError, ownerServerProvider } from './ownerServer';
 import { activeSource, chooseProvider, commentAuthorProvider, registerTranslationProvider, setMyServerStatus } from './providers';
@@ -116,7 +116,6 @@ function planStock(d: Data, communities: Communities | null, locale: string, dev
       }
       return { placeId: r.place_id, author: r.owner_id, comment: r.comment, commentLang: r.comment_lang, commentTr: tr, updatedAt: r.updated_at };
     });
-  const fallback: FrEn = locale.startsWith('fr') ? 'fr' : 'en';
   return buildStock({
     tags,
     mine,
@@ -133,7 +132,8 @@ function planStock(d: Data, communities: Communities | null, locale: string, dev
     },
     tagLang: (name) => {
       const l = labelLang(name);
-      return l === 'fr' || l === 'en' ? l : (detectFrEn(name) ?? fallback);
+      // Not surely French or English: translated into both (buildStock).
+      return l === 'fr' || l === 'en' ? l : detectFrEn(name);
     },
     device,
     now: Date.now(),
@@ -169,13 +169,16 @@ export function shareWithComment(d: Data, communities: Communities | null, autho
   }
 }
 
+/** Languages the translation source found for originals of unknown language (item key → code), until saved. */
+const detectedLangs = new Map<string, string>();
+
 /** Keeps one translation beside its original (never in place of it), and drops the claim. */
-function saveStockItem(d: Data, communities: Communities | null, item: StockItem, text: string, device: string): void {
+function saveStockItem(d: Data, communities: Communities | null, item: StockItem, text: string, device: string, found: string | null = null): void {
   const release = { [claimKey(item)]: null };
   try {
     if (item.kind === 'other') {
       // My copy, for my devices only, until the comment carries the translation itself.
-      d.mutate((st) => st.editAutoTr({ ...release, [readKey(item.hash, item.target)]: readValue(text, item.source, Date.now()) }));
+      d.mutate((st) => st.editAutoTr({ ...release, [readKey(item.hash, item.target)]: readValue(text, item.source ?? found, Date.now()) }));
       // Then it goes where the comment is, under the comment's own access (spec: same access rule):
       // to a friend, as an automatic proposal their app attaches to their comment; in a community
       // map, as a `tr` operation of that map. Never anywhere the comment is not readable.
@@ -192,11 +195,13 @@ function saveStockItem(d: Data, communities: Communities | null, item: StockItem
         // A version I wrote myself is never replaced.
         if (!have || cur.commentTrAuto?.[have] !== undefined) {
           const lang = have ?? item.target;
-          d.mutate((st) => st.updateSave(item.placeId!, { commentTr: { [lang]: text.slice(0, 5000) }, commentTrAuto: { [lang]: item.hash } }));
+          // Another language detected (here or by the source): its code is kept with the original.
+          const origLang = item.other && item.detected && !cur.commentLang ? (item.source ?? found) : null;
+          d.mutate((st) => st.updateSave(item.placeId!, { commentTr: { [lang]: text.slice(0, 5000) }, commentTrAuto: { [lang]: item.hash }, ...(origLang && { commentLang: origLang }) }));
         }
       }
     } else if (item.kind === 'community') {
-      communities?.translateReview(item.map!, item.p!, item.text, item.target, text, true);
+      communities?.translateReview(item.map!, item.p!, item.text, item.target, text, true, item.other && item.detected ? (item.source ?? found) : null);
     } else if (item.kind === 'tag') {
       const t = d.repo.tags().find((x) => x.id === item.tagId);
       const auto = d.store.tagLabelsAuto()[item.tagId!] ?? {};
@@ -331,7 +336,12 @@ export function TranslationAgent() {
       },
       translate: async (item, signal) => {
         await myServer.refresh().catch(() => undefined);
-        const req = { text: item.text, source: item.source, target: item.target, author: item.author, signal };
+        // Another language the device could not name: the browser's detector, else the source detects it ('').
+        const source = item.source ?? (await detectLanguage(item.text)) ?? '';
+        if (source && !item.source) detectedLangs.set(item.key, source);
+        // A tag name of uncertain language already in the target language: kept as it is.
+        if (source && primaryLang(source) === item.target) return item.text;
+        const req = { text: item.text, source, target: item.target, author: item.author, signal, onDetected: (l: string) => void detectedLangs.set(item.key, l) };
         const provider = await chooseProvider(req);
         if (!provider) throw new Error('no translator');
         try {
@@ -344,7 +354,9 @@ export function TranslationAgent() {
       save: (item, text) => {
         const d = dataRef.current;
         if (!d || !text) return;
-        saveStockItem(d, syncRef.current.controller()?.communityService() ?? null, item, text, device);
+        const found = detectedLangs.get(item.key) ?? null;
+        detectedLangs.delete(item.key);
+        saveStockItem(d, syncRef.current.controller()?.communityService() ?? null, item, text, device, found);
       },
       online,
       onState: (st) => setBgState(st),

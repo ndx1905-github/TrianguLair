@@ -42,9 +42,19 @@ export function existenceInputOf(place: PlaceRecord, friendSaves: readonly Pick<
   return { place, signals: readSignals(place), notFound: reviewState().matches[place.id]?.kind === 'none', kept: reviewState().kept.includes(place.id), friendsSeenAt, openNow };
 }
 
-/** Whether the existence section shows its own "Check on Google Maps" (the place is in doubt). */
+/** What the section shows: the existence line, with "Seen on site" only when in doubt. */
+function shownExistence(input: ExistenceInput): Existence | null {
+  const raw = existenceOf(input);
+  return raw?.kind === 'seen' && !isDoubtful(input) ? { kind: 'exists' } : raw;
+}
+
+/**
+ * Whether the existence section shows its own Google Maps link: the check links when the place is
+ * in doubt, or the small "Google Maps" beside "Exists (on OpenStreetMap)".
+ */
 export function existenceShowsChecks(place: PlaceRecord, friendSaves: readonly Pick<SaveRecord, 'seenOpenAt'>[]): boolean {
-  return isDoubtful(existenceInputOf(place, friendSaves));
+  const input = existenceInputOf(place, friendSaves);
+  return isDoubtful(input) || shownExistence(input)?.kind === 'exists';
 }
 
 export function ExistenceSection({ place, save, friendSaves }: Props) {
@@ -57,8 +67,7 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
   // "Seen on site" and "I saw it open" only when its existence is in doubt (closed, temporarily
   // closed, to check, not on OpenStreetMap); otherwise it simply "Exists".
   const doubtful = isDoubtful(input);
-  const raw = existenceOf(input);
-  const e: Existence | null = raw?.kind === 'seen' && !doubtful ? { kind: 'exists' } : raw;
+  const e = shownExistence(input);
   const mine = !!save;
   if (!e && !sawNow) return null;
   const text = (x: Existence): string => {
@@ -87,7 +96,20 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
 
   return (
     <View style={styles.box} testID="card-existence-section">
-      {e && (
+      {e?.kind === 'exists' && (
+        // A plain "it exists", small, with a small Google Maps link beside it to check anyway.
+        <View style={styles.wrap}>
+          <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2} testID="card-existence" {...dataSet({ kind: e.kind })}>
+            {text(e)}
+          </Text>
+          <Pressable onPress={() => void Linking.openURL(googleMapsSearchUrl(place))} accessibilityRole="link" hitSlop={8} testID="card-existence-google">
+            <Text style={{ color: c.textMuted, fontSize: 12, textDecorationLine: 'underline' }} maxFontSizeMultiplier={2}>
+              {t('existence.googleMaps')}
+            </Text>
+          </Pressable>
+        </View>
+      )}
+      {e && e.kind !== 'exists' && (
         <Text style={{ color: e.kind === 'closed' || e.kind === 'temporarilyClosed' || e.kind === 'unverified' ? c.text : c.textMuted, fontSize: 14 }} maxFontSizeMultiplier={2} testID="card-existence" {...dataSet({ kind: e.kind })}>
           {text(e)}
         </Text>
