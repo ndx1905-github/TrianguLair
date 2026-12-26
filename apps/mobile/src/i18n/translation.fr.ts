@@ -55,6 +55,7 @@ export const translationFr: Messages = {
   'translation.settings.mixedContent': 'Cette app est servie en https : les navigateurs refusent d’appeler une adresse http:// depuis elle (sauf localhost). Mettez Ollama derrière https (un proxy inverse), ou utilisez localhost.',
   'translation.settings.privacy': 'Les commentaires sont envoyés à cette adresse seulement, jamais à un service de traduction. Les traductions faites pour moi restent sur cet appareil.',
   'translation.auto': 'Traduit automatiquement',
+  'translation.autoFrom': 'Traduit automatiquement {from}',
   'translation.autoWorking': 'Traduction automatique…',
   'translation.authorAuto': 'Traduit en {language} automatiquement par l’appareil de l’auteur',
   'translation.autoBadge': 'Traduit automatiquement : modifiez-la pour la faire vôtre.',

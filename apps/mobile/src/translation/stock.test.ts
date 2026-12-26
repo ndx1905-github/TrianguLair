@@ -84,7 +84,8 @@ describe('buildStock: what is translated, and in which order', () => {
         ],
       }),
     );
-    expect(s.items.map((i) => `${i.placeId}:${i.target}`).sort()).toEqual(['mine-edited:en', 'mine-en:fr']);
+    // Tagged German by me: kept as it is, and both French and English made.
+    expect(s.items.map((i) => `${i.placeId}:${i.target}`).sort()).toEqual(['mine-de:en', 'mine-de:fr', 'mine-edited:en', 'mine-en:fr']);
     expect(s.items.find((i) => i.placeId === 'mine-edited')!.hash).toBe(commentHash(edited));
     expect(s.done).toBe(2);
   });
@@ -325,9 +326,9 @@ describe('what a reader sees', () => {
   const get = (k: string) => synced[k as keyof typeof synced] ?? null;
   it("the original in my language; the author's version; else my synced translation; else the original", () => {
     expect(readerDisplay({ text: FR, lang: 'fr' }, 'fr', get)).toEqual({ kind: 'original', text: FR });
-    expect(readerDisplay({ text: EN, lang: 'en', versions: { fr: 'Version de l’auteur' }, autoVersions: ['fr'] }, 'fr', get)).toEqual({ kind: 'author', text: 'Version de l’auteur', auto: true });
-    expect(readerDisplay({ text: EN, lang: 'en', versions: { fr: 'À la main' } }, 'fr-FR', get)).toEqual({ kind: 'author', text: 'À la main', auto: false });
-    expect(readerDisplay({ text: EN, lang: null }, 'fr', get)).toEqual({ kind: 'mine-auto', text: 'Super cuisine et personnel très sympa.' });
+    expect(readerDisplay({ text: EN, lang: 'en', versions: { fr: 'Version de l’auteur' }, autoVersions: ['fr'] }, 'fr', get)).toEqual({ kind: 'author', text: 'Version de l’auteur', auto: true, from: 'en' });
+    expect(readerDisplay({ text: EN, lang: 'en', versions: { fr: 'À la main' } }, 'fr-FR', get)).toEqual({ kind: 'author', text: 'À la main', auto: false, from: 'en' });
+    expect(readerDisplay({ text: EN, lang: null }, 'fr', get)).toEqual({ kind: 'mine-auto', text: 'Super cuisine et personnel très sympa.', from: 'en' });
     expect(readerDisplay({ text: EN, lang: 'en' }, 'en', get)).toEqual({ kind: 'original', text: EN });
     expect(readerDisplay({ text: 'Cozy place with a nice view, cash only.', lang: null }, 'fr', get)).toEqual({ kind: 'original', text: 'Cozy place with a nice view, cash only.' });
     expect(syncedTranslation(() => 'not json', EN, 'fr')).toBeNull();

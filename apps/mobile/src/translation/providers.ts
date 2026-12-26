@@ -28,7 +28,10 @@ import { getSetting, removeSetting, setSetting } from '../data/deviceSettings';
 
 export interface TranslationRequest {
   text: string;
+  /** The original's language; '' when unknown (another language: a source that can detects it and tells `onDetected`). */
   source: string;
+  /** The language the source found, for a request with `source` ''. */
+  onDetected?: (lang: string) => void;
   target: string;
   /** Whose comment: null for mine, a friend's owner id, or 'public' (a public page). */
   author: string | null;
@@ -66,6 +69,8 @@ export const onDeviceProvider: TranslationProvider = {
   id: 'on-device',
   scope: 'mine',
   async canTranslate(req) {
+    // The browser's translator needs the source language (no detection of its own).
+    if (!req.source) return false;
     return (await onDeviceAvailability(req.source, req.target)) === 'available';
   },
   translate: (req) => translateOnDevice(req.text, req.source, req.target, { ...(req.signal && { signal: req.signal }) }),
@@ -80,7 +85,7 @@ export const ollamaProvider: TranslationProvider = {
   translate(req) {
     const c = ollamaConfig();
     if (!c) return Promise.reject(new Error('no Ollama server'));
-    return ollamaTranslate(c, req.text, req.source, req.target, { ...(req.signal && { signal: req.signal }), ...(req.onPartial && { onPartial: req.onPartial }) });
+    return ollamaTranslate(c, req.text, req.source, req.target, { ...(req.signal && { signal: req.signal }), ...(req.onPartial && { onPartial: req.onPartial }), ...(req.onDetected && { onDetected: req.onDetected }) });
   },
 };
 

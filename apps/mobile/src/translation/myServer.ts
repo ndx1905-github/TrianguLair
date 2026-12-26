@@ -121,7 +121,7 @@ export async function myServerTranslate(
   text: string,
   target: string,
   source?: string | null,
-  opts: { signal?: AbortSignal; timeoutMs?: number; test?: boolean } = {},
+  opts: { signal?: AbortSignal; timeoutMs?: number; test?: boolean; onDetected?: (lang: string) => void } = {},
 ): Promise<string> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? OWNER_SERVER_TIMEOUT_MS);
@@ -132,7 +132,8 @@ export async function myServerTranslate(
     res = await t.fetch(t.url, {
       method: 'POST',
       headers: { ...t.headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, target, ...(source && { source }), ...(opts.test && { test: true }) }),
+      // No source: my server detects it (Task Processing `detect_language`; Ollama answers the code too, `lang`).
+      body: JSON.stringify({ text, target, ...(source ? { source } : { detect: true }), ...(opts.test && { test: true }) }),
       cache: 'no-store',
       signal: ctrl.signal,
     });
@@ -152,6 +153,8 @@ export async function myServerTranslate(
   }
   const out = body && typeof body === 'object' && typeof (body as { text?: unknown }).text === 'string' ? (body as { text: string }).text.trim() : '';
   if (!out) throw new OwnerServerError('empty');
+  const lang = (body as { lang?: unknown }).lang;
+  if (!source && typeof lang === 'string' && /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$/.test(lang)) opts.onDetected?.(lang);
   return out.slice(0, 20_000);
 }
 
@@ -283,7 +286,7 @@ export function myServerProvider(d: MyServerDeps): MyServerProvider {
       const t = d.target();
       if (!t) throw new OwnerServerError('unauthorized');
       try {
-        const out = await myServerTranslate(t, req.text, req.target, req.source, { ...(req.signal && { signal: req.signal }) });
+        const out = await myServerTranslate(t, req.text, req.target, req.source, { ...(req.signal && { signal: req.signal }), ...(req.onDetected && { onDetected: req.onDetected }) });
         if (cache?.state) cache.state = { ...cache.state, usedToday: cache.state.usedToday + 1 };
         return out;
       } catch (e) {

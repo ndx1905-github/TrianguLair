@@ -55,6 +55,7 @@ export const translationEn: Messages = {
   'translation.settings.mixedContent': 'This app is served over https: browsers refuse to call an http:// address from it (except localhost). Put Ollama behind https (a reverse proxy), or use localhost.',
   'translation.settings.privacy': 'Comments are sent to this address only, never to a translation service. Translations made for me stay on this device.',
   'translation.auto': 'Translated automatically',
+  'translation.autoFrom': 'Translated automatically from {from}',
   'translation.autoWorking': 'Translating automatically…',
   'translation.authorAuto': 'Translated into {language} automatically by the author’s device',
   'translation.autoBadge': 'Translated automatically: edit it to make it yours.',
