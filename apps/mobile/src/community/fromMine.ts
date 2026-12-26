@@ -61,7 +61,22 @@ function reviewOf(r: ReviewChoice): NewPlaceInput['review'] | undefined {
   return { ...(comment && { comment }), ...(lang && { lang }), ...(r.fav && { fav: r.fav }) };
 }
 
-export function mineInput(m: MinePlace, tags: readonly AppTag[], review: ReviewChoice): NewPlaceInput {
+/** Besides my place: the map's categories picked for it, a link, the place's status (from the add screen). */
+export interface MineExtra {
+  tags?: readonly CommunityTag[];
+  url?: string | null;
+  status?: NewPlaceInput['status'];
+}
+
+/** My tags and the map's ones, once per name (case-insensitive; the map's looks win). */
+function withMapTags(mine: CommunityTag[], map: readonly CommunityTag[] | undefined): CommunityTag[] {
+  if (!map?.length) return mine;
+  const out = new Map<string, CommunityTag>();
+  for (const t of [...map, ...mine]) if (!out.has(t.name.trim().toLowerCase())) out.set(t.name.trim().toLowerCase(), t);
+  return [...out.values()];
+}
+
+export function mineInput(m: MinePlace, tags: readonly AppTag[], review: ReviewChoice, extra: MineExtra = {}): NewPlaceInput {
   const osm = osmOf(m.place);
   const r = reviewOf(review);
   return {
@@ -70,7 +85,9 @@ export function mineInput(m: MinePlace, tags: readonly AppTag[], review: ReviewC
     ...(m.place.category && { category: m.place.category }),
     ...(osm && { osm }),
     kind: m.place.kind === 'zone' ? 'zone' : 'place',
-    tags: communityTags(m.save.tagIds, tags),
+    tags: withMapTags(communityTags(m.save.tagIds, tags), extra.tags),
+    ...(extra.url && { url: extra.url }),
+    ...(extra.status && { status: extra.status }),
     ...(r && { review: r }),
   };
 }
@@ -95,13 +112,14 @@ export interface AddResult {
 }
 
 /** Puts my place in the map (or my review on the place already there) and remembers the link. */
-export function addMineToMap(svc: Svc, map: string, m: MinePlace, tags: readonly AppTag[], review: ReviewChoice, now: Date): AddResult {
-  const input = mineInput(m, tags, review);
+export function addMineToMap(svc: Svc, map: string, m: MinePlace, tags: readonly AppTag[], review: ReviewChoice, now: Date, extra: MineExtra = {}): AddResult {
+  const input = mineInput(m, tags, review, extra);
   const places = svc.view(map).places;
   const linked = svc.linksOf(m.place.id).find((l) => l.map === map && places.has(l.p));
   const plan: AddPlan = linked ? { kind: 'merge', place: places.get(linked.p)! } : planAdd(places.values(), m, input.name);
   const at = now.toISOString();
-  const names = (input.tags ?? []).map((t) => t.name);
+  // The tags I pushed are mine (an update may take them back); the map's categories picked stay.
+  const names = communityTags(m.save.tagIds, tags).map((t) => t.name);
   if (plan.kind === 'add') {
     const p = svc.addPlace(map, input);
     svc.setLink(map, m.place.id, { p, via: 'added', at, tags: names, review: pushed(review) });
