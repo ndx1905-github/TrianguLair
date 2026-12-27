@@ -7,6 +7,8 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- « Offrir un espace sur mon Nextcloud » and « À tous mes amis sans stockage » are now primary (blue) buttons, easier to see.
+
 ## [0.9.0-beta.62] - 2026-12-27
 
 Friend invitations with a hosted space on my Nextcloud (credits, offers to existing friends), one visible TrianguLair folder (My places / Guests), no import popup for invited people, other languages translated into French and English, places created in my places and community maps at once, small Google Maps link by the existence line. Needs `occ upgrade`.
