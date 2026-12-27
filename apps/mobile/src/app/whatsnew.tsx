@@ -41,6 +41,7 @@ import { useCommunities } from '../community/CommunityList';
 import { guestTodos, type GuestTodo } from '../community/guestTodo';
 import { HostOfferTodos, useWaitingOffers } from '../hosted/HostOffers';
 import { usePersonalTodo } from '../osmLink/usePersonalTodo';
+import { useMaybeIdentityState } from '../identity/IdentityProvider';
 import type { Href } from 'expo-router';
 import { LinkifiedText } from '../components/LinkifiedText';
 import { NotifyOffer, useClearOnOpen } from '../notify/Notify';
@@ -103,6 +104,30 @@ function PersonalTodoItem({ count, onIgnore }: { count: number; onIgnore: () => 
       </Pressable>
       <Button kind="secondary" label={t('wn.ignore')} accessibilityLabel={t('wn.ignoreHint', { what: title })} onPress={onIgnore} testID="whatsnew-personal-ignore" />
     </View>
+  );
+}
+
+/** « Vérifiez votre phrase de récupération »: the kit is saved, the light check not done yet (app/kit.tsx). */
+function KitVerifyItem() {
+  const c = useUiColors();
+  const { t } = useI18n();
+  const router = useRouter();
+  return (
+    <Pressable
+      onPress={() => router.push('/kit')}
+      style={({ pressed }) => [styles.item, { borderColor: c.border, backgroundColor: pressed ? c.surfaceAlt : c.surface }]}
+      accessibilityRole="button"
+      testID="whatsnew-kit-verify"
+    >
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={{ color: c.text, fontSize: 15, fontWeight: '600' }} maxFontSizeMultiplier={2}>
+          {t('kit.verify')}
+        </Text>
+        <Text style={{ color: c.textMuted, fontSize: 14 }} maxFontSizeMultiplier={2}>
+          {t('kit.verifyHelp')}
+        </Text>
+      </View>
+    </Pressable>
   );
 }
 
@@ -222,7 +247,9 @@ function WhatsNewScreen() {
   const guest = useGuestTodos();
   const hostOffers = Object.keys(useWaitingOffers()).length;
   const personal = usePersonalTodo();
-  const todoCount = todo.length + requests + proposals + guest.length + hostOffers + (personal.count > 0 ? 1 : 0);
+  const idState = useMaybeIdentityState();
+  const kitCheck = idState?.kind === 'ready' && idState.kitUnverified;
+  const todoCount = todo.length + requests + proposals + guest.length + hostOffers + (personal.count > 0 ? 1 : 0) + (kitCheck ? 1 : 0);
   const owners = useMemo(() => [...new Set(entries.filter((e) => !isOwnEntry(e) && e.kind !== 'mapDeleted').map((e) => e.owner))], [entries]);
   const shown = useMemo(() => filterEntries(entries, { type, owner }), [entries, type, owner]);
   const now = Date.now();
@@ -411,6 +438,7 @@ function WhatsNewScreen() {
             <Text style={[styles.day, { color: c.textMuted }]} accessibilityRole="header" maxFontSizeMultiplier={2}>
               {t('wn.todo', { count: todoCount })}
             </Text>
+            {kitCheck && <KitVerifyItem />}
             <FriendRequests />
             <HostOfferTodos />
             <ProposedTranslations showPlace />

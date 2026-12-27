@@ -26,7 +26,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { autostart, expect, findMine, jump, manageCard, openCardBySearch, preparePage, test } from './helpers';
+import { autostart, checkKit, expect, findMine, jump, kitWords, manageCard, openCardBySearch, preparePage, test } from './helpers';
 // The QR decoder of expo-camera's web barcode scanner (barcode-detector), here in Node.
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
 
@@ -97,7 +97,7 @@ interface Phone {
   errors: string[];
   /** Paths of the media files read from the storage. */
   media: string[];
-  /** Texts the app handed to the share sheet (the Web Share API, stubbed). */
+  /** Texts « Save » copied (the clipboard, stubbed; the clearing a minute later is left out). */
   shared: string[];
 }
 
@@ -116,11 +116,11 @@ async function phone(browser: Browser): Promise<Phone> {
   page.on('request', (r) => {
     if (r.method() === 'GET' && /\/media\/b2b256-/.test(r.url())) media.push(new URL(r.url()).pathname);
   });
-  // The share sheet: keep what is sent to the "password manager".
-  await page.exposeFunction('__tlShared', (text: string) => void shared.push(text));
+  // The clipboard: keep the kit « Save » copies, to paste it on the fresh launch.
+  await page.exposeFunction('__tlShared', (text: string) => void (text && shared.push(text)));
   await page.addInitScript(() => {
-    const nav = navigator as Navigator & { share?: (d: { text?: string; title?: string }) => Promise<void> };
-    nav.share = async (d) => (window as unknown as { __tlShared(t: string): Promise<void> }).__tlShared(d?.text ?? '');
+    const w = window as unknown as { __tlShared(t: string): Promise<void> };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t: string) => w.__tlShared(t) } });
   });
   const dir = folder();
   return { ctx, page, dir, location: `${FRIENDS}/pub/${dir}/`, errors, media, shared };
@@ -248,18 +248,17 @@ interface Kit {
 }
 
 /**
- * The kit screen: shows the 12 words, sends the entry to the share sheet and opens the print view,
- * then types the 3 words asked. The phrase is erased from the device once they match.
+ * The kit screen: the 12 words shown at once; « Save » (the share sheet here, as on a phone, mocked
+ * by the test) and « Print / PDF »; « Continue », then the optional check of 2 words. The phrase is
+ * erased from the device once they match.
  */
 async function saveKit(p: Phone): Promise<Kit> {
   const page = p.page;
   await page.goto(autostart('/kit'));
-  await page.getByTestId('kit-reveal').click();
-  const cells = page.getByTestId('kit-words').locator('[aria-label^="Word "]');
-  await expect(cells).toHaveCount(12);
-  const words = (await cells.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''))).map((l) => l.replace(/^Word \d+: /, ''));
-  await page.getByTestId('kit-share').click();
-  await expect.poll(() => p.shared.length).toBe(1);
+  const words = await kitWords(page);
+  await expect(page.getByTestId('kit-next')).toBeDisabled();
+  await page.getByTestId('kit-save').click();
+  await expect(page.getByTestId('kit-message')).toBeVisible();
   // The web print view is a hidden frame holding the printable page (removed a second later): keep
   // a copy of what it holds.
   await page.evaluate(() => {
@@ -275,14 +274,8 @@ async function saveKit(p: Phone): Promise<Kit> {
   await expect.poll(readPrinted, { timeout: 15_000 }).not.toBe('');
   const printed = await readPrinted();
   await page.getByTestId('kit-next').click();
-  await expect(page.getByTestId('kit-check')).toBeVisible();
-  const inputs = page.locator('[data-testid^="kit-word-"]');
-  for (let n = 0; n < 3; n++) {
-    const label = (await inputs.nth(n).getAttribute('aria-label'))!;
-    await inputs.nth(n).fill(words[Number(label.replace('Word ', '')) - 1]!);
-  }
-  await page.getByTestId('kit-confirm').click();
-  await expect(page.getByTestId('kit-done')).toBeVisible();
+  await page.goto(autostart('/kit'));
+  await checkKit(page, words);
   await settle(page);
   return { words, printed };
 }

@@ -31,22 +31,22 @@ function SettingsHome() {
         testID="settings"
       >
         <View style={styles.column}>
-          {identity.kitPending && (
+          {(identity.kitPending || identity.kitUnverified) && (
             <Pressable
               onPress={() => router.push('/kit')}
               style={[styles.row, { backgroundColor: c.warningBg, borderColor: c.warning }]}
               accessibilityRole="button"
-              testID="settings-kit-reminder"
+              testID={identity.kitPending ? 'settings-kit-reminder' : 'settings-kit-verify'}
             >
               <Text style={[styles.icon, { color: c.warning }]} maxFontSizeMultiplier={1.5}>
                 ⚠
               </Text>
               <View style={styles.body}>
                 <Text style={[styles.title, { color: c.text }]} maxFontSizeMultiplier={2}>
-                  {t('settings.kitReminder')}
+                  {identity.kitPending ? t('settings.kitReminder') : t('kit.verify')}
                 </Text>
                 <Text style={[styles.help, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
-                  {t('settings.kitReminderHelp')}
+                  {identity.kitPending ? t('settings.kitReminderHelp') : t('kit.verifyHelp')}
                 </Text>
               </View>
               <Text style={[styles.chevron, { color: c.textMuted }]}>›</Text>

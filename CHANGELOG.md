@@ -7,6 +7,11 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Recovery kit step, without friction** (user report, a hosted guest on Safari for Mac: « Je ne peux pas passer à l'étape d'après »). The 12 words are shown at once, large and numbered (« Assurez-vous que personne ne voit votre écran » above them), no « Afficher ma phrase » button. One « Enregistrer » does the best the device offers: the browser's password manager (Credential Management API, Chromium), the share sheet on a phone, else the clipboard (« Copiée — collez-la dans vos notes ou votre gestionnaire de mots de passe »), always one block with the words (without numbers), the address and the notes; plus « Imprimer / PDF ». Gone: « Copier l'adresse », « Copier les notes » and « Le partage n'est pas disponible ici… ». « Continuer » is enabled once saved, copied or printed, or « Je l'ai notée » ticked (a line says so until then); it opens the app. The word check is optional and light (2 words tapped among 4, or « Vérifier plus tard », no typing); « Vérifiez votre phrase de récupération » stays in Réglages and What's new until it is done, and the phrase stays on the device until then. Same step for the first launch reminder, a hosted guest (on the guest screen itself), a community contribution and a guest becoming an account.
+- **Opening the app lands on the map** (« Quand j'ouvre la webapp je veux que ça soit sur la carte »): an installed web app relaunched from the Home Screen or the Dock, a reload or a restored tab on another tab, Settings, What's new, sync, contacts, devices, the trash or the kit opens on the map. Links that target something (an invitation, pairing, a public list or community, a place, a What's new notification tap) still open there, and so does an address followed in a browser tab.
+
 ## [0.9.0-beta.64] - 2026-12-27
 
 Fixed: hosted guests could not publish (parallel writes refused by the guest lock), so adding or removing a device failed; precise error messages. "Not on OpenStreetMap" no longer makes a place personal (review list for existing ones), "Add to OpenStreetMap" link, clearer OSM notes; hosted guests no longer see offer buttons.

@@ -1,7 +1,7 @@
 /**
  * My identity on this device: loads it from the secret store on start,
  * creates it on first launch, and keeps the phrase only until the recovery
- * kit is confirmed. Secrets never go into React state; screens read the
+ * kit is saved and the phrase checked. Secrets never go into React state; screens read the
  * phrase through `readPendingPhrase()` when they show it.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -46,6 +46,12 @@ export type IdentityState =
       secretStore: SecretStore['kind'];
       /** The phrase is still on this device, waiting for the recovery kit. */
       kitPending: boolean;
+      /**
+       * The kit was saved (`record.kitSavedAt`) but the phrase not checked yet: it stays on this
+       * device until the light check (or « Vérifier plus tard »), with a reminder in Settings and
+       * What's new.
+       */
+      kitUnverified: boolean;
       onboarding: OnboardingStep;
     };
 
@@ -59,6 +65,8 @@ export interface IdentityApi extends SharingCertRotation {
   setOnboarding(step: OnboardingStep): void;
   /** The phrase while the kit is pending, else null. */
   readPendingPhrase(): Promise<string | null>;
+  /** The kit was saved, copied, printed or written down: the phrase waits for the check. */
+  saveKit(): Promise<void>;
   /** The words were checked: forget the phrase on this device. */
   confirmKit(): Promise<void>;
   /** Primary device on/off. Turning it on needs the phrase (pending one, or typed). Throws "phrase-mismatch". */
@@ -237,7 +245,8 @@ export function IdentityProvider({ children }: { children: ReactNode }) {
         record: { ...record, primary: !!primaryIdentity },
         profile: readProfile(),
         secretStore: store.kind,
-        kitPending: pending !== null,
+        kitPending: pending !== null && !record.kitSavedAt,
+        kitUnverified: pending !== null && !!record.kitSavedAt,
         onboarding: readOnboarding(),
       });
     })().catch((error: unknown) => {
@@ -279,7 +288,7 @@ export function IdentityProvider({ children }: { children: ReactNode }) {
       prepared.current = null;
       setSetting(PROFILE_KEY, JSON.stringify(profile));
       setSetting(ONBOARDING_KEY, onboarding);
-      setState({ kind: 'ready', record: created.record, profile, secretStore: secrets.kind, kitPending: true, onboarding });
+      setState({ kind: 'ready', record: created.record, profile, secretStore: secrets.kind, kitPending: true, kitUnverified: false, onboarding });
     },
     [secrets, prepare],
   );
@@ -315,7 +324,11 @@ export function IdentityProvider({ children }: { children: ReactNode }) {
       async confirmKit() {
         if (!secrets) return;
         await secrets.remove('pending-phrase');
-        await updateRecord({ kitSavedAt: Date.now() }, { kitPending: false });
+        const s = stateRef.current;
+        await updateRecord({ kitSavedAt: (s.kind === 'ready' && s.record.kitSavedAt) || Date.now() }, { kitPending: false, kitUnverified: false });
+      },
+      async saveKit() {
+        await updateRecord({ kitSavedAt: Date.now() }, { kitPending: false, kitUnverified: true });
       },
       async setPrimary(on, typedPhrase) {
         if (!secrets || state.kind !== 'ready') return;
@@ -400,7 +413,7 @@ export function IdentityProvider({ children }: { children: ReactNode }) {
         if (!secrets) throw new Error('identity: secret store not open');
         const record = await storeJoined(secrets, joined, opts);
         const profile: Profile = { name: opts.profileName, avatar: null };
-        setState({ kind: 'ready', record, profile, secretStore: secrets.kind, kitPending: false, onboarding: 'done' });
+        setState({ kind: 'ready', record, profile, secretStore: secrets.kind, kitPending: false, kitUnverified: false, onboarding: 'done' });
       },
       async prepareMove(phrase) {
         if (!secrets || state.kind !== 'ready') throw new Error('identity not ready');
@@ -419,7 +432,7 @@ export function IdentityProvider({ children }: { children: ReactNode }) {
         if (!secrets || state.kind !== 'ready') throw new Error('identity not ready');
         const p = decodePendingMove(encodePendingMove(moved, state.record.owner))!;
         await writeMovedIdentity(secrets, p);
-        setState((cur) => (cur.kind === 'ready' ? { ...cur, record: moved.record, kitPending: true } : cur));
+        setState((cur) => (cur.kind === 'ready' ? { ...cur, record: moved.record, kitPending: true, kitUnverified: false } : cur));
         // The Nextcloud key copy, when it is on, now holds the new identity (src/ncKeys).
         setTimeout(keysChanged, 0);
       },
@@ -438,6 +451,11 @@ export function IdentityProvider({ children }: { children: ReactNode }) {
   );
 
   return <IdentityContext.Provider value={api}>{children}</IdentityContext.Provider>;
+}
+
+/** The identity state, or null outside the provider (hooks shared with tests and previews). */
+export function useMaybeIdentityState(): IdentityState | null {
+  return useContext(IdentityContext)?.state ?? null;
 }
 
 export function useIdentity(): IdentityApi {

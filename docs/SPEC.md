@@ -669,7 +669,7 @@ Principle: reach the map in under a minute. The key is created without asking an
 
 ### Later, at the right moment
 
-- **Backup**: after about ten places or a few days, a "Protect your places" card offers to connect a storage (automatic encrypted backup), and to save one's recovery kit (12-word phrase, verified by asking for 3 words again, and the storage address) in a password manager or on paper (details below). Discreet reminder as long as nothing has been done.
+- **Backup**: after about ten places or a few days, a "Protect your places" card offers to connect a storage (automatic encrypted backup), and to save one's recovery kit (12-word phrase and the storage address, saved in one tap; an optional check of 2 words comes later) in a password manager or on paper (details below). Discreet reminder as long as nothing has been done.
 - **Storage**: offered the first time the user wants to share (invite a friend, create a link-only or public list). Wizard per protocol:
   - Nextcloud: connection through the browser (Nextcloud Login Flow), which creates a dedicated app password; the app creates its folder and the read-only sharing link automatically.
   - WebDAV, S3, SFTP: form adapted to each protocol (address, username, password or key), plus the HTTPS read address if it differs.
@@ -698,11 +698,12 @@ Two devices that write the vault at the same time merge their versions (newest a
 
 Every device holds the vault data key, so a stolen device can write anything into the vault until the declaration, and what it wrote is carried over when the vault is saved with the new key. A vault field that a future version gives a security meaning must therefore not be trusted on the vault data key alone: it must be signed by the device that wrote it, with its device certificate (as invitation records are), or it needs a new major version of the vault.
 
-Kit export formats, to choose from:
+The kit step is quick (it is mandatory for a hosted guest and before contributing to a community map): the 12 words are shown at once, large and numbered (« Make sure nobody can see your screen » above them), with two actions:
 
-- **Password manager entry**: share to the app of your choice (KeePassDX, Strongbox, Bitwarden…) with ready-to-use fields: title, phrase in the password field, address in the URL field, key fingerprint and protocol in the notes.
-- **Copy to the clipboard**: the two items, field by field, to paste into any manager; clipboard cleared automatically after one minute.
-- **Printable page** (PDF) with the phrase and a QR code of the address.
+- **Save** (one primary button), the best this device offers: the browser's password manager where it has the Credential Management API (the phrase as the password), the share sheet on a phone (KeePassDX, Strongbox, Bitwarden, notes…), else the clipboard. Always one text block: title, phrase (words without their numbers), address, key fingerprint and protocol; on the web the block is copied too. Clipboard cleared automatically after one minute.
+- **Print / PDF**: a page with the numbered phrase and a QR code of the address.
+
+« Continue » is enabled once the kit was saved, copied or printed, or « I wrote it down » ticked (a line says so while it is not). The check is optional: 2 positions, the right word tapped among 4 words of the phrase, or « Check later »; until it is done, the phrase stays on the device and « Check your recovery phrase » stays in Settings and What's new. Once checked, the phrase is erased from the device.
 
 In local-only mode, the phrase is not enough, since no copy of the places exists elsewhere: the app then offers an encrypted backup file, to drop wherever you like (cloud, USB stick), and notes this in the kit.
 

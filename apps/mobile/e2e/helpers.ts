@@ -268,19 +268,32 @@ export async function openWhatsNew(page: Page): Promise<void> {
   await expect(page.getByTestId('whatsnew')).toBeVisible();
 }
 
-/** Saves the recovery kit on the kit screen (shows the words, types the 3 asked). */
-export async function saveKitQuick(page: Page): Promise<void> {
-  await page.goto(autostart('/kit'));
-  await page.getByTestId('kit-reveal').click();
+/** The 12 words shown on the kit screen (from the cells' labels « Word n: … »). */
+export async function kitWords(page: Page): Promise<string[]> {
   const cells = page.getByTestId('kit-words').locator('[aria-label^="Word "]');
   await expect(cells).toHaveCount(12);
-  const words = (await cells.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''))).map((l) => l.replace(/^Word \d+: /, ''));
-  await page.getByTestId('kit-next').click();
-  const inputs = page.locator('[data-testid^="kit-word-"]');
-  for (let n = 0; n < 3; n++) {
-    const label = (await inputs.nth(n).getAttribute('aria-label'))!;
-    await inputs.nth(n).fill(words[Number(label.replace('Word ', '')) - 1]!);
+  return (await cells.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''))).map((l) => l.replace(/^Word \d+: /, ''));
+}
+
+/** The optional check (kit-check on screen): taps the right word for each asked number, then « Check ». */
+export async function checkKit(page: Page, words: string[]): Promise<void> {
+  await expect(page.getByTestId('kit-check')).toBeVisible();
+  for (let n = 0; n < 2; n++) {
+    const q = page.getByTestId(`kit-q-${n}`);
+    const at = Number((await q.getAttribute('aria-label'))!.replace('Word ', ''));
+    await page.getByTestId(`kit-q-${n}-${words[at - 1]!}`).click();
   }
   await page.getByTestId('kit-confirm').click();
   await expect(page.getByTestId('kit-done')).toBeVisible();
+}
+
+/** Saves the recovery kit (« I wrote it down » + « Continue »), then does the optional check. */
+export async function saveKitQuick(page: Page): Promise<void> {
+  await page.goto(autostart('/kit'));
+  const words = await kitWords(page);
+  await page.getByTestId('kit-noted').click();
+  await page.getByTestId('kit-next').click();
+  await expect(page.getByTestId('kit')).toHaveCount(0);
+  await page.goto(autostart('/kit'));
+  await checkKit(page, words);
 }

@@ -1,6 +1,6 @@
 /**
- * Recovery kit (spec "Recovery kit"): what the export formats contain, the
- * word check and the clipboard rule. Pure, unit-tested; the screen
+ * Recovery kit (spec "Recovery kit"): what the saved text and the printed
+ * page contain, the light word check and the clipboard rule. Pure, unit-tested; the screen
  * (`app/kit.tsx`) only wires them to the share sheet, the clipboard and the
  * printer.
  *
@@ -18,8 +18,11 @@ import type { TFunction } from '../i18n';
 /** The clipboard is cleared this long after copying a kit field. */
 export const KIT_CLIPBOARD_CLEAR_MS = 60_000;
 
-/** Number of words asked again to check that the phrase was written down. */
-export const KIT_CHECK_WORDS = 3;
+/** Number of words asked again (optional, light check: a tap among a few words). */
+export const KIT_CHECK_WORDS = 2;
+
+/** Words offered for each asked position (the right one among them). */
+export const KIT_CHECK_CHOICES = 4;
 
 export interface KitInput {
   phrase: string;
@@ -73,7 +76,10 @@ export function kitEntry(k: KitInput, t: TFunction): KitEntry {
   };
 }
 
-/** Text shared to a password manager (share sheet): one labelled field per line. */
+/**
+ * The one text block « Enregistrer » saves or copies: the phrase (words without their numbers), the
+ * address and the notes, one labelled field per line, so a single paste keeps the whole kit.
+ */
 export function passwordManagerText(e: KitEntry, t: TFunction): string {
   return [
     field(t, 'kit.field.title', e.title),
@@ -84,13 +90,14 @@ export function passwordManagerText(e: KitEntry, t: TFunction): string {
   ].join('\n');
 }
 
-/** Fields offered one by one for the clipboard (paste into any manager). */
-export function clipboardFields(e: KitEntry, t: TFunction): { key: 'phrase' | 'address' | 'notes'; label: string; value: string }[] {
-  return [
-    { key: 'phrase' as const, label: t('kit.copy.phrase'), value: e.password },
-    ...(e.url ? [{ key: 'address' as const, label: t('kit.copy.address'), value: e.url }] : []),
-    { key: 'notes' as const, label: t('kit.copy.notes'), value: e.notes },
-  ];
+/**
+ * What « Enregistrer » does on this device: the browser's password manager when it offers the
+ * Credential Management API (`PasswordCredential`, Chromium), the share sheet on a phone, else the
+ * clipboard. The text block is copied too on the web, as the password entry holds only the words.
+ */
+export function kitSaveMethod(o: { web: boolean; passwordCredential: boolean }): 'manager' | 'share' | 'clipboard' {
+  if (!o.web) return 'share';
+  return o.passwordCredential ? 'manager' : 'clipboard';
 }
 
 function esc(s: string): string {
@@ -203,6 +210,23 @@ export function pickCheckIndexes(random: () => number = Math.random, count = KIT
   const out: number[] = [];
   while (out.length < count && pool.length) out.push(pool.splice(Math.floor(random() * pool.length), 1)[0]!);
   return out.sort((a, b) => a - b);
+}
+
+/**
+ * The words offered for asked position `index`: the right one and other words of the same phrase
+ * (so the check is about the order too), shuffled, all different.
+ */
+export function checkChoices(phrase: string, index: number, random: () => number = Math.random, count = KIT_CHECK_CHOICES): string[] {
+  const words = phraseWords(phrase);
+  const right = words[index]!;
+  const others = [...new Set(words.filter((w) => w !== right))];
+  const picked = [right];
+  while (picked.length < count && others.length) picked.push(others.splice(Math.floor(random() * others.length), 1)[0]!);
+  for (let i = picked.length - 1; i > 0; i--) {
+    const k = Math.floor(random() * (i + 1));
+    [picked[i], picked[k]] = [picked[k]!, picked[i]!];
+  }
+  return picked;
 }
 
 /** Per asked position: does the typed word match (case, accents and spaces ignored)? */
