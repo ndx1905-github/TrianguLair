@@ -50,6 +50,8 @@ test('"Show me with examples": the example friend’s places, local only, delete
   await expect(banner).toHaveCount(1);
   await page.getByTestId('tab-friends').click();
   await expect(page.getByTestId('friends-section').getByTestId('contact-example')).toContainText('Léa (example)');
+  // Under her name, her latest addition or change (the newest example place: 2 days before the fixed clock).
+  await expect(page.getByTestId('contact-example-update')).toHaveText('Last edit: Oct 21');
   await page.getByTestId('tab-map').click();
 
   await banner.getByTestId('examples-delete').click();

@@ -9,6 +9,7 @@ import { ScreenHeader } from '../../components/ScreenHeader';
 import { SectionTitle } from '../../components/ui';
 import { CommunityRow, useCommunities } from '../../community/CommunityList';
 import { ContactRow } from '../../contacts/ContactRow';
+import { FriendLastUpdate } from '../../contacts/FriendLastUpdate';
 import { useContacts } from '../../contacts/ContactsProvider';
 import { FriendRequestRow } from '../../contacts/FriendRequestBanner';
 import { isPending } from '../../contacts/model';
@@ -188,6 +189,7 @@ function FriendsAndListsScreen() {
                 <Text style={[styles.name, { color: c.text }]} maxFontSizeMultiplier={2}>
                   {example.displayName}
                 </Text>
+                <FriendLastUpdate owner={example.id} testID="contact-example-update" />
                 <Text style={[styles.meta, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
                   {t('contacts.example', { name: example.displayName })}
                 </Text>

@@ -7,6 +7,7 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Friends list: « Dernière édition : 24 déc. »** (« Last edit: Dec 24 ») in small muted text under each friend's name, in Amis et listes and in the friends screen: the newest addition or change (comment, tags) among the places that friend shares with me, from their pack already received; the year only when it is not this year; nothing when they share no place. The order of the list is unchanged.
 - « Offrir un espace sur mon Nextcloud » and « À tous mes amis sans stockage » are now primary (blue) buttons, easier to see.
 
 ## [0.9.0-beta.62] - 2026-12-27
