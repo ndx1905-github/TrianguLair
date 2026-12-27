@@ -77,9 +77,41 @@ every key copy of "Keys kept in Nextcloud";
 Nextcloud runs the app's uninstall step when it is disabled, too, so disabling it also resets them). Your
 users' TrianguLair folders are their own files (encrypted) and are kept, with their public links: each user decides
 what to delete. Phones' app passwords stay in Settings › Security › Devices & sessions until revoked. Hosted guests
-(their tokens in the app's tables, their files in the owners' `.triangulair-guests` folders) are kept too, so enabling
+(their tokens in the app's tables, their files in the owners' `TrianguLair/Guests/` folders) are kept too, so enabling
 the app again gives them their storage back, unless you checked **Delete the guests' spaces when the app is disabled
 or removed** (Administration › Sharing): then disabling or removing the app deletes them.
+
+## Folder layout
+
+Everything TrianguLair is in one visible folder of each user's files, so that a manual cleanup is clear:
+
+```
+TrianguLair/
+├── My places/                  your places (encrypted): the ONLY folder under your public read link
+└── Guests/
+    └── <pseudo> (<short id>)/  one folder per hosted guest (their files, end-to-end encrypted)
+```
+
+- Names are in the user's language when the folders are made (« Mes lieux », « Invités ») and never renamed
+  afterwards. You may rename or move them: the app finds every folder again by its file id (the data folder, its
+  public link and drops follow it; each guest's folder is stored with the guest by file id).
+- **Never share `TrianguLair/` itself nor `Guests/`**: they hold your guests' spaces. Only `My places` is shared, by
+  TrianguLair, with a read-only link. A share on the parent or on `Guests/` is flagged in Nextcloud › Settings ›
+  TrianguLair and in Invite someone on my server (« Ce dossier contient les espaces de vos invités : ne le partagez
+  pas »), and the app's CORS and drop rules never accept them.
+- **Upgrade**: on each user's first request after the upgrade (theirs, or one of their guests'), the former layout is
+  migrated once, with one line in the Nextcloud log (« TrianguLair: folder layout for <user>: moved … »): the data
+  folder is moved (WebDAV-style move, never copied: same file id, same public link, same drops; the devices find it by
+  its file id) into `TrianguLair/My places/` — when the data folder was `TrianguLair` itself, it is first renamed
+  `TrianguLair (moving)`, then a new `TrianguLair` is made and it goes inside; and each guest's
+  `.triangulair-guests/<id>/` moves to `TrianguLair/Guests/<pseudo> (<short id>)/` (their token keeps working). Each
+  step is one rename and the next run looks where the folders are now, so an interrupted migration finishes at the
+  next request; a second run moves nothing. Nothing else in your files is moved.
+- A phone connecting with Login Flow asks the app for the data folder first (never makes or shares the parent).
+- **A guest folder deleted by hand**: the guest is marked « Espace supprimé » in Invite someone on my server (the
+  credit it used goes back to who invited them), their app answers 410 `spaceDeleted` and shows « Votre espace a été
+  supprimé par l'hébergeur » with « Choisir un autre stockage » (their places are still on their device). The folder
+  is never made again.
 
 ## What goes where (privacy)
 
@@ -418,7 +450,7 @@ becomes the storage without a question; the usual first-launch steps (app lock, 
 
 How the space works:
 
-- Files: `<owner's files>/.triangulair-guests/<guestId>/`, outside the owner's TrianguLair folder (the owner's app
+- Files: `<owner's files>/TrianguLair/Guests/<pseudo> (<short id>)/` ("Folder layout"), outside the owner's `My places` (the owner's app
   never counts, moves or publishes them, and they are not under the owner's public link); they count in the owner's
   Nextcloud quota.
 - The guest's app writes through `index.php/apps/triangulair/hosted/<guestId>/files/<path>` (GET, HEAD, PUT, DELETE,

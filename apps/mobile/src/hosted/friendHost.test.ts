@@ -123,7 +123,7 @@ describe('the invitee', () => {
 });
 
 describe('the host\'s tree', () => {
-  const g = (id: string, parent: string | null, createdAt: number): HostedGuest => ({ id: id.padEnd(20, '0'), label: id, quota: 1, used: 0, createdAt, lastActive: null, parent: parent?.padEnd(20, '0') ?? null, credits: 3, suspended: false });
+  const g = (id: string, parent: string | null, createdAt: number): HostedGuest => ({ id: id.padEnd(20, '0'), label: id, quota: 1, used: 0, createdAt, lastActive: null, parent: parent?.padEnd(20, '0') ?? null, credits: 3, suspended: false, spaceDeleted: false });
   it('each guest\'s friends right under them; an inviter gone: at the top', () => {
     const list = [g('c', 'a', 3), g('a', null, 1), g('b', null, 2), g('d', 'c', 4), g('e', 'gone', 5)];
     expect(guestTree(list).map((x) => `${x.guest.label}:${x.depth}`)).toEqual(['a:0', 'c:1', 'd:2', 'b:0', 'e:0']);

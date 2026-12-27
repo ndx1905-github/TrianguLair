@@ -93,6 +93,11 @@ OC.L10N.register(
         "A key for your friends is active (used %s times today).": "Une clé pour vos amis est active (utilisée %s fois aujourd’hui).",
         "Invitations with storage per guest": "Invitations avec stockage par invité",
         "How many friends each new guest may invite with a space on this server (0: none, -1: no limit). Each accepted invitation uses one; you can change it per guest in TrianguLair › Invite someone on my server.": "Combien d’amis chaque nouvel invité peut inviter avec un espace sur ce serveur (0 : aucun, -1 : sans limite). Chaque invitation acceptée en utilise une ; vous pouvez le changer par invité dans TrianguLair › Inviter quelqu’un sur mon serveur.",
+        "My places": "Mes lieux",
+        "Guests": "Invités",
+        "Guest": "Invité",
+        "The folder “TrianguLair” or its guests' folder is shared. It holds your guests' spaces: do not share it. Only “My places” is shared, by TrianguLair itself, with a read-only link.": "Le dossier « TrianguLair » ou son dossier des invités est partagé. Ce dossier contient les espaces de vos invités : ne le partagez pas. Seul « Mes lieux » est partagé, par TrianguLair lui-même, avec un lien en lecture seule.",
+        "Layout: TrianguLair › My places (your places, the only folder under your public link) and TrianguLair › Guests (one folder per hosted guest). You may rename or move them: TrianguLair finds them again.": "Organisation : TrianguLair › Mes lieux (vos lieux, le seul dossier sous votre lien public) et TrianguLair › Invités (un dossier par invité hébergé). Vous pouvez les renommer ou les déplacer : TrianguLair les retrouve.",
         "(This Nextcloud's Assistant failed a moment ago.)": "(L’Assistant de ce Nextcloud a échoué il y a un instant.)"
     },
 "nplurals=3; plural=(n == 0 || n == 1) ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;");

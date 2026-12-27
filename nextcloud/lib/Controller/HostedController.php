@@ -39,6 +39,8 @@ use OCP\IRequest;
  *   (`{canHost, credits}`: credits left, null without limit); `POST hosted/{guestId}/invite`: one
  *   such invitation, within the guest's credits (403 `noCredits`), sealed in their storage by
  *   their app. A suspended guest is refused everywhere (403 `suspended`), their read address too.
+ * - A guest whose folder the host deleted by hand: 410 `spaceDeleted` everywhere (their app says
+ *   « Votre espace a été supprimé par l'hébergeur » and offers to move elsewhere).
  * - CORS: `Access-Control-Allow-Origin: *` without credentials (the guest's app or a friend's may run
  *   on another origin); the files are end-to-end encrypted. `OPTIONS` answers the preflights: reads
  *   only for `pub`, the token header and conditional writes for `files` and `list`.
@@ -78,6 +80,10 @@ class HostedController extends Controller {
 		}
 		if (HostingService::isSuspended($g)) {
 			return self::fail('suspended', Http::STATUS_FORBIDDEN);
+		}
+		// The host deleted their folder by hand: their app says so and offers to move elsewhere.
+		if ($this->hosting->isSpaceDeleted($g)) {
+			return self::fail('spaceDeleted', Http::STATUS_GONE);
 		}
 		return $g;
 	}
@@ -238,6 +244,9 @@ class HostedController extends Controller {
 		$g = $this->hosting->guest($guestId);
 		if ($g !== null && HostingService::isSuspended($g)) {
 			return self::fail('suspended', Http::STATUS_FORBIDDEN);
+		}
+		if ($g !== null && $this->hosting->isSpaceDeleted($g)) {
+			return self::fail('spaceDeleted', Http::STATUS_GONE);
 		}
 		return $g === null ? self::fail('notFound', Http::STATUS_NOT_FOUND) : $this->fileResponse($g, $path, true);
 	}

@@ -19,7 +19,7 @@
  */
 import { insecureCredentialsError, type FetchLike } from '@triangulair/storage';
 
-import { NEXTCLOUD_FOLDER, nextcloudBase } from './config';
+import { nextcloudBase, nextcloudFolder, setNextcloudFolder } from './config';
 
 /** Name Nextcloud shows for the app password (from the User-Agent; browsers may not send ours). */
 export const NEXTCLOUD_CLIENT_NAME = 'TrianguLair';
@@ -214,12 +214,32 @@ export async function nextcloudUserId(server: string, c: Creds, o: Opts = {}): P
   return id;
 }
 
-/** Creates the TrianguLair folder if it is missing (MKCOL: 201 created, 405 already there). */
+/**
+ * The data folder the TrianguLair app of this Nextcloud names for this account (`TrianguLair/My
+ * places` with its folder layout), remembered for this server (storage/config.ts nextcloudFolder);
+ * nothing on a Nextcloud without the app.
+ */
+export async function learnNextcloudFolder(server: string, c: Creds, o: Opts = {}): Promise<void> {
+  try {
+    const res = await fetchOf(o)(`${server}/index.php/apps/triangulair/api/v1/config`, { method: 'GET', headers: { Authorization: basic(c), Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'omit' });
+    if (!res.ok) return;
+    const folder = ((await res.json()) as { user?: { folder?: unknown } } | null)?.user?.folder;
+    if (typeof folder === 'string' && /^[^./][^\u0000-\u001f]{0,199}$/.test(folder) && !folder.split('/').some((x) => x === '' || x === '..' || x.startsWith('.'))) setNextcloudFolder(server, folder);
+  } catch {
+    // No TrianguLair app there: the default folder.
+  }
+}
+
+/** Creates the TrianguLair folder if it is missing, segment by segment (MKCOL: 201 created, 405 already there). */
 export async function ensureNextcloudFolder(server: string, userId: string, c: Creds, o: Opts = {}): Promise<void> {
-  const url = `${server}/remote.php/dav/files/${encodeURIComponent(userId)}/${NEXTCLOUD_FOLDER}/`;
-  const res = await call(fetchOf(o), url, { method: 'MKCOL', headers: { Authorization: basic(c) }, credentials: 'omit' });
-  if (res.status === 401 || res.status === 403) throw new NextcloudError('auth', `MKCOL: HTTP ${res.status}`, res.status);
-  if (!(res.ok || res.status === 405)) throw new NextcloudError('failed', `MKCOL: HTTP ${res.status}`, res.status);
+  let path = '';
+  for (const segment of nextcloudFolder(server).split('/')) {
+    path += `${encodeURIComponent(segment)}/`;
+    const url = `${server}/remote.php/dav/files/${encodeURIComponent(userId)}/${path}`;
+    const res = await call(fetchOf(o), url, { method: 'MKCOL', headers: { Authorization: basic(c) }, credentials: 'omit' });
+    if (res.status === 401 || res.status === 403) throw new NextcloudError('auth', `MKCOL: HTTP ${res.status}`, res.status);
+    if (!(res.ok || res.status === 405)) throw new NextcloudError('failed', `MKCOL: HTTP ${res.status}`, res.status);
+  }
 }
 
 export interface PublicShare {
@@ -251,8 +271,9 @@ function asShare(v: unknown, created: boolean): PublicShare | null {
  */
 export async function ensurePublicShare(server: string, userId: string, c: Creds, o: Opts = {}): Promise<PublicShare> {
   const f = fetchOf(o);
+  await learnNextcloudFolder(server, c, o);
   await ensureNextcloudFolder(server, userId, c, o);
-  const path = `/${NEXTCLOUD_FOLDER}`;
+  const path = `/${nextcloudFolder(server)}`;
   const list = await call(f, `${server}${SHARES}?format=json&path=${encodeURIComponent(path)}&reshares=false&subfiles=false`, {
     method: 'GET',
     headers: ocsHeaders(c),

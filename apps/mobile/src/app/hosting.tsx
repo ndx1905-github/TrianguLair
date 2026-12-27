@@ -45,6 +45,7 @@ function GuestRow({ g, depth, by, api, token, maxQuota, onChange }: { g: HostedG
       <Strong>{g.label || t('hosting.guest.noLabel')}</Strong>
       {by !== null && <Muted testID={`hosting-by-${g.id}`}>{t('hosting.guest.invitedBy', { name: by || t('hosting.guest.noLabel') })}</Muted>}
       {g.suspended && <Banner tone="warning" testID={`hosting-suspended-${g.id}`}>{t('hosting.guest.suspendedNote')}</Banner>}
+      {g.spaceDeleted && <Banner tone="warning" testID={`hosting-space-deleted-${g.id}`}>{t('hosting.guest.spaceDeleted')}</Banner>}
       <Muted>{t('hosting.guest.used', { used: formatBytes(g.used, locale), quota: formatBytes(g.quota, locale) })}</Muted>
       <Muted>{g.lastActive ? t('hosting.guest.lastActive', { date: date(g.lastActive) }) : t('hosting.guest.since', { date: date(g.createdAt) })}</Muted>
       <Field label={t('hosting.guest.quota')} value={quota} onChange={setQuota} keyboard="number" help={t('hosting.guest.quotaHelp', { max: Math.round(maxQuota / MB) })} testID={`hosting-quota-${g.id}`} />
@@ -126,6 +127,7 @@ export default function Hosting() {
       <Muted>{t('hosting.lead')}</Muted>
       {overview && !overview.enabled && <Banner tone="warning" testID="hosting-disabled">{t('hosting.disabled')}</Banner>}
       {error && <Banner tone="warning" testID="hosting-error">{t('hosting.error')}</Banner>}
+      {overview?.parentShared && <Banner tone="warning" testID="hosting-parent-shared">{t('hosting.parentShared')}</Banner>}
       {overview?.enabled && (
         <Section title={t('hosting.invite.title')}>
           <Field label={t('hosting.invite.label')} value={label} onChange={setLabel} help={t('hosting.invite.labelHelp')} testID="hosting-label" />
