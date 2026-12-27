@@ -10,6 +10,7 @@ All notable changes to TrianguLair are listed here. The format follows
 ### Added
 
 - **Friends list: « Dernière édition : 24 déc. »** (« Last edit: Dec 24 ») in small muted text under each friend's name, in Amis et listes and in the friends screen: the newest addition or change (comment, tags) among the places that friend shares with me, from their pack already received; the year only when it is not this year; nothing when they share no place. The order of the list is unchanged.
+- **Place card**: a place that simply exists shows « OpenStreetMap – Google Maps », both links, same small size (instead of « Existe (sur OpenStreetMap) » + Google Maps).
 
 ### Changed
 

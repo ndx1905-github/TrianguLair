@@ -50,7 +50,7 @@ function shownExistence(input: ExistenceInput): Existence | null {
 
 /**
  * Whether the existence section shows its own Google Maps link: the check links when the place is
- * in doubt, or the small "Google Maps" beside "Exists (on OpenStreetMap)".
+ * in doubt, or "OpenStreetMap – Google Maps" when it simply exists.
  */
 export function existenceShowsChecks(place: PlaceRecord, friendSaves: readonly Pick<SaveRecord, 'seenOpenAt'>[]): boolean {
   const input = existenceInputOf(place, friendSaves);
@@ -97,13 +97,24 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
   return (
     <View style={styles.box} testID="card-existence-section">
       {e?.kind === 'exists' && (
-        // A plain "it exists", small, with a small Google Maps link beside it to check anyway.
-        <View style={styles.wrap}>
-          <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2} testID="card-existence" {...dataSet({ kind: e.kind })}>
-            {text(e)}
+        // It exists: just "OpenStreetMap – Google Maps", both links, same small size.
+        <View style={styles.wrap} testID="card-existence" accessibilityLabel={text(e)} {...dataSet({ kind: e.kind })}>
+          {osmObjectUrl(place) ? (
+            <Pressable onPress={() => void Linking.openURL(osmObjectUrl(place)!)} accessibilityRole="link" hitSlop={8} testID="card-existence-osm">
+              <Text style={{ color: c.textMuted, fontSize: 13, textDecorationLine: 'underline' }} maxFontSizeMultiplier={2}>
+                {t('existence.osm')}
+              </Text>
+            </Pressable>
+          ) : (
+            <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2}>
+              {t('existence.osm')}
+            </Text>
+          )}
+          <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2}>
+            {t('existence.linkSep')}
           </Text>
           <Pressable onPress={() => void Linking.openURL(googleMapsSearchUrl(place))} accessibilityRole="link" hitSlop={8} testID="card-existence-google">
-            <Text style={{ color: c.textMuted, fontSize: 12, textDecorationLine: 'underline' }} maxFontSizeMultiplier={2}>
+            <Text style={{ color: c.textMuted, fontSize: 13, textDecorationLine: 'underline' }} maxFontSizeMultiplier={2}>
               {t('existence.googleMaps')}
             </Text>
           </Pressable>
