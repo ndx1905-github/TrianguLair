@@ -7,6 +7,13 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A hosted guest's new device on another address than the hosting Nextcloud** (user reports on 0.9.0-beta.64: pasting the other device's code said « Votre stockage n'a pas donné ses clés à cet appareil (no answer) », the 12 words « Rien ne répond à cette adresse », from a self-hosted web app; it worked from the Nextcloud's own address). The hosted routes answer every origin on every answer now, also Nextcloud's own refusals before the route runs (its rate limit's 429, a brute force throttle), which had no `Access-Control-Allow-Origin` and so reached the app as a network failure; their preflights also allow `Cache-Control` and `Pragma`, which Safari sends with a `no-store` read (the read addresses of friends' Nextcloud folders too). Anonymous reads never send the browser's cookies (`HttpsReadOnlyAdapter`). Tested in a browser with the web app on another origin than a real Nextcloud: a hosted guest's new device pairs by pasting the codes, another restores with the 12 words.
+- **A device added soon after joining got no storage** (« Local uniquement »): the approval now waits for my vault to be published with my storage settings, which « Ajouter un appareil » signs itself instead of leaving them to the next regular sync.
+- **A new device listed friends without their places** when they had not accepted my answer to their invitation yet: until then only the invitation's key opens their places, and it stayed on the device that answered. It now travels in my vault (encrypted) to my other devices. A friend whose places none of my keys opens says so (« Rien de ses lieux ne s'ouvre sur cet appareil… », Settings › Sync and the friend's page).
+- **The new device says what failed**: which address (hosted space, Nextcloud link…), the file, the HTTP status or the browser's own error, whether the server answers at all from this site (« Le serveur répond, mais ne laisse pas ce site lire sa réponse (CORS) » / « Rien ne passe depuis ce site… accès au réseau local »), and for a hosted space a button to do the same step on the Nextcloud's own web app. With the 12 words, the address field shows again after a failure.
+
 ## [0.9.0-beta.64] - 2026-12-27
 
 Fixed: hosted guests could not publish (parallel writes refused by the guest lock), so adding or removing a device failed; precise error messages. "Not on OpenStreetMap" no longer makes a place personal (review list for existing ones), "Add to OpenStreetMap" link, clearer OSM notes; hosted guests no longer see offer buttons.

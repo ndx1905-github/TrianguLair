@@ -23,14 +23,15 @@ describe('the new device says why', () => {
   });
 
   it('the answer code scanned, the storage answering 500: « unreadable (HTTP 500) », and another try works', async () => {
-    const failing = { get: async () => { throw new NetworkError('GET transfer/x.qr: HTTP 500', { status: 500 }); } } as unknown as StorageAdapter;
+    const failing = { get: async () => { throw new NetworkError('GET transfer/x.qr: HTTP 500', { status: 500, path: 'transfer/AAAAAAAAAAAAAAAAAAAAAA.qr' }); } } as unknown as StorageAdapter;
     const r = new QrReceiver({ readAdapter: () => failing, writeAdapter: () => failing }, 'laptop');
-    const reply = encodeReply({ slot: 'AAAAAAAAAAAAAAAAAAAAAA', ephemeral: new Uint8Array(32).fill(9), location: 'https://host.example/index.php/apps/triangulair/hosted/abc/pub/' });
+    const reply = encodeReply({ slot: 'AAAAAAAAAAAAAAAAAAAAAA', ephemeral: new Uint8Array(32).fill(9), location: 'https://host.example/index.php/apps/triangulair/hosted/abcdefghij0123456789/pub/' });
     await r.scanned(reply);
-    expect(r.state).toMatchObject({ phase: 'showing', error: 'unreadable', detail: 'HTTP 500' });
+    expect(r.state).toMatchObject({ phase: 'showing', error: 'unreadable', detail: 'hosted host.example …/pub/transfer/AAAAAAAAAAAAAAAAAAAAAA.qr: HTTP 500' });
     await r.scanned('nonsense');
     expect(r.state).toMatchObject({ phase: 'showing', error: 'bad-code' });
     expect(r.state).not.toHaveProperty('detail');
+    expect(r.state).not.toHaveProperty('reach');
   });
 
   it('a failed publication gives the HTTP status and the hosted storage reason', () => {

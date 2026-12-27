@@ -62,7 +62,7 @@ import {
 import { uploadToDrop } from './dropUpload';
 import { releaseHostedInvite } from '../hosted/friendHost';
 import { buildInvitationLink, buildReturnLink, findLink, LinkKindError, returnLinkBytes, withName } from './links';
-import { cleanName, LocalContacts, parseReceived, type LocalKV, type ReceivedInvitation, type SecretKV } from './local';
+import { cleanName, LocalContacts, parseReceived, receivedKeysFor, type LocalKV, type ReceivedInvitation, type SecretKV } from './local';
 import {
   answerSet,
   autoAcceptDecision,
@@ -261,23 +261,7 @@ export async function createContactsService(o: ContactsServiceOptions): Promise<
   return new Service(o, received, now);
 }
 
-/**
- * The invitation keys of links I answered that still read `owner`'s places (not expired). Also used
- * by the SyncProvider straight from the secret store (`invitations-received`), so that every pass
- * reads with them, even before this service exists.
- */
-export function receivedKeysFor(received: readonly ReceivedInvitation[], owner: string, now: number): KeyPair[] {
-  const out: KeyPair[] = [];
-  for (const r of received) {
-    if (r.owner !== owner || r.expires <= now) continue;
-    try {
-      out.push(parseInvitationLink(r.link, { now: new Date(now) }).keyPair);
-    } catch {
-      // Expired or damaged: dropped at the next save.
-    }
-  }
-  return out;
-}
+export { receivedKeysFor };
 
 /** Opened invitations waiting for an answer (memory only: the confirmed object is needed). */
 interface Pending {

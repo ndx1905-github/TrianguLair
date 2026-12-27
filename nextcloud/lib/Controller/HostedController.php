@@ -51,7 +51,7 @@ use OCP\IRequest;
  */
 class HostedController extends Controller {
 	private const TOKEN_HEADER = 'X-TrianguLair-Token';
-	private const EXPOSE = 'ETag, Content-Length, Content-Type, Last-Modified, X-TrianguLair-Size';
+	public const EXPOSE = 'ETag, Content-Length, Content-Type, Last-Modified, Retry-After, X-TrianguLair-Size';
 
 	public function __construct(
 		IRequest $request,
@@ -270,10 +270,10 @@ class HostedController extends Controller {
 		$r->addHeader('Access-Control-Max-Age', '3600');
 		if (str_starts_with($path, 'pub/')) {
 			$r->addHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
-			$r->addHeader('Access-Control-Allow-Headers', 'Range, If-None-Match, If-Modified-Since, X-Requested-With');
+			$r->addHeader('Access-Control-Allow-Headers', 'Range, If-None-Match, If-Modified-Since, Cache-Control, Pragma, X-Requested-With');
 		} else {
 			$r->addHeader('Access-Control-Allow-Methods', 'GET, HEAD, PUT, POST, DELETE, OPTIONS');
-			$r->addHeader('Access-Control-Allow-Headers', 'X-TrianguLair-Token, If-Match, If-None-Match, Content-Type, X-Requested-With');
+			$r->addHeader('Access-Control-Allow-Headers', 'X-TrianguLair-Token, If-Match, If-None-Match, Content-Type, Cache-Control, Pragma, X-Requested-With');
 		}
 		return $r;
 	}

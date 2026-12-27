@@ -183,6 +183,18 @@ export class FriendReader {
     return this.stateOf(owner)?.lastSuccess ?? null;
   }
 
+  /**
+   * Of the packs a friend's index lists, how many open with my keys (as of the last read; null
+   * before one): `readable` 0 with `packs` above 0 is a friend whose places none of my keys opens
+   * (nothing shared with me yet, or the key that opens them is not on this device).
+   */
+  access(owner: string): { packs: number; readable: number } | null {
+    const st = this.stateOf(owner);
+    if (!st?.hash) return null;
+    const all = Object.values(st.packs);
+    return { packs: all.length, readable: all.filter((p) => !!p.items || !!p.lists).length };
+  }
+
   /** The lists of a friend that they shared with me (as of the last successful read). */
   friendLists(owner: string): ListDef[] {
     return this.stateOf(owner)?.lists ?? [];

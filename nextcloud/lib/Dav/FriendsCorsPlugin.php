@@ -55,7 +55,7 @@ class FriendsCorsPlugin extends ServerPlugin {
 	public const READ_METHODS = ['GET', 'HEAD', 'PROPFIND'];
 
 	/** What a friend's app may send (the reader sends none of them today, a PROPFIND would). */
-	public const ALLOW_HEADERS = 'Depth, Range, If-None-Match, If-Modified-Since, Content-Type, X-Requested-With';
+	public const ALLOW_HEADERS = 'Depth, Range, If-None-Match, If-Modified-Since, Cache-Control, Pragma, Content-Type, X-Requested-With';
 
 	public const EXPOSE_HEADERS = 'ETag, OC-ETag, Content-Length, Content-Range, Content-Type, Last-Modified, Accept-Ranges, DAV';
 

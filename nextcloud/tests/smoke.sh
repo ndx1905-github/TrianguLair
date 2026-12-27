@@ -563,6 +563,12 @@ check "friend: served as an attachment, nosniff" sh -c "grep -qi '^content-dispo
 check "friend: the file's content" sh -c "curl -fsS '$H/pub/index.json' | grep -q '\"v\":2'"
 cors OPTIONS "$H/pub/index.json" -H 'Access-Control-Request-Method: GET'
 check "friend: preflight allows reads only" sh -c "grep -i '^access-control-allow-methods:' $TMP/c | grep -q 'GET' && ! grep -i '^access-control-allow-methods:' $TMP/c | grep -Eq 'PUT|DELETE'"
+# Safari sends `Cache-Control` and `Pragma` with a `cache: 'no-store'` request: a preflighted read
+# from another origin (the guest's new device, a friend) must allow them.
+cors OPTIONS "$H/pub/index.json" -H 'Access-Control-Request-Method: GET' -H 'Access-Control-Request-Headers: cache-control, pragma'
+check "friend: preflight allows Cache-Control and Pragma (Safari's no-store reads)" sh -c "grep -i '^access-control-allow-headers:' $TMP/c | grep -qi 'cache-control' && grep -i '^access-control-allow-headers:' $TMP/c | grep -qi 'pragma'"
+cors OPTIONS "$H/files/index.json" -H 'Access-Control-Request-Method: GET' -H 'Access-Control-Request-Headers: x-triangulair-token, cache-control, pragma'
+check "guest: preflight allows Cache-Control and Pragma with the token" sh -c "grep -i '^access-control-allow-headers:' $TMP/c | grep -qi 'cache-control' && grep -i '^access-control-allow-headers:' $TMP/c | grep -qi 'pragma'"
 cors OPTIONS "$H/files/index.json" -H 'Access-Control-Request-Method: PUT' -H 'Access-Control-Request-Headers: x-triangulair-token, if-match'
 check "guest: preflight allows the token header and writes" sh -c "grep -i '^access-control-allow-headers:' $TMP/c | grep -qi 'X-TrianguLair-Token' && grep -i '^access-control-allow-methods:' $TMP/c | grep -q PUT"
 code=$(curl -sS -o /dev/null -w '%{http_code}' -X PUT --data-binary x "$H/pub/x.bin")
@@ -734,6 +740,7 @@ sql "insert into oc_triangulair_guests (guest_id, owner_uid, token_hash, label, 
 NH="$BASE/index.php/apps/triangulair/hosted/$ng"
 code=$(curl -sS -o /dev/null -w '%{http_code}' -H "X-TrianguLair-Token: $nt" "$NH/files/index.json")
 [ "$code" = 200 ] && ok "nested owner: the guest's first request migrates and still finds their files" || ko "nested owner: guest read answered $code"
+check "nested owner: the guest's certified read address (pub/, by guest id) still serves after the move" sh -c "curl -fsS '$NH/pub/index.json' | grep -q nested"
 check "nested owner: their own data stays in Documents/TrianguLair (not moved by surprise)" sh -c "curl -fsS -u '$NU:$NP' '$ND/Documents/TrianguLair/index.json' | grep -q nested && [ \"\$(curl -sS -o /dev/null -w '%{http_code}' -u '$NU:$NP' -X PROPFIND '$ND/TrianguLair/My%20places')\" = 404 ]"
 check "nested owner: the guest's folder is TrianguLair › Guests › Sam (le neveu) (nested)" sh -c "curl -fsS -u '$NU:$NP' '$ND/TrianguLair/Guests/Sam%20(le%20neveu)%20(nested)/index.json' | grep -q nested"
 code=$(curl -sS -o /dev/null -w '%{http_code}' -u "$NU:$NP" -X PROPFIND "$ND/.triangulair-guests")
@@ -1018,11 +1025,25 @@ if [ -n "${TL_E2E_APP:-}" ]; then
   # A hosted guest's own app (apps/mobile src/devices/hostedPairing.nextcloud.test.ts): publications
   # (parallel writes), a second device paired, which publishes, removed (key change), the recovery kit.
   owner -X PUT -d '{"enabled":true}' "$API/hosting/admin" -o /dev/null
-  hinv=$(owner -X POST -d '{"label":"Sam (le neveu) Lee","days":7}' "$API/hosting/invites" | jq -r '.invite.url // empty')
-  if (cd "$TL_E2E_APP" && TL_NC_URL="$BASE" TL_NC_USER="$ADMIN" TL_NC_APPPW="$apppw" TL_HOSTED_INVITE="${hinv#*#}" npx vitest run src/devices/hostedPairing.nextcloud.test.ts); then
-    ok "end to end: a hosted guest publishes, adds a device, removes it, restores with the recovery kit"
+  hinvs=""
+  for who in 'Sam (le neveu) Lee' Sam Ben Cy; do
+    u=$(owner -X POST -d "{\"label\":\"$who\",\"days\":7}" "$API/hosting/invites" | jq -r '.invite.url // empty')
+    hinvs="$hinvs${hinvs:+,}${u#*#}"
+  done
+  if (cd "$TL_E2E_APP" && TL_NC_URL="$BASE" TL_NC_USER="$ADMIN" TL_NC_APPPW="$apppw" TL_HOSTED_INVITE="$hinvs" npx vitest run src/devices/hostedPairing.nextcloud.test.ts); then
+    ok "end to end: a hosted guest publishes, adds a device, removes it, restores with the recovery kit; a new device shows the friends' places"
   else
-    ko "end to end: a hosted guest publishes, adds a device, removes it, restores with the recovery kit"
+    ko "end to end: a hosted guest publishes, adds a device, removes it, restores with the recovery kit; a new device shows the friends' places"
+  fi
+  # The web app on another origin than this Nextcloud, in a browser (TL_E2E_WEB: a web export,
+  # Playwright's Chromium installed): a hosted guest's new device pairs by pasting the codes, another
+  # restores with the 12 words (nextcloud/tests/cross-origin.sh).
+  if [ -n "${TL_E2E_WEB:-}" ]; then
+    if bash "$(dirname "$0")/cross-origin.sh" "$PORT" "$TL_E2E_WEB" "$apppw" "docker exec -u www-data $NAME php occ"; then
+      ok "cross-origin: a hosted guest's device on another origin pairs by pasting the codes, another restores with the 12 words"
+    else
+      ko "cross-origin: a hosted guest's device on another origin pairs by pasting the codes, another restores with the 12 words"
+    fi
   fi
   owner -X PUT -d '{"enabled":false}' "$API/hosting/admin" -o /dev/null
   # The creator's « New content to moderate » made by the visitor's suggestion (the app's drop, the
@@ -1242,6 +1263,14 @@ fi
 docker exec "$NAME" sh -c 'cat /var/www/html/data/nextcloud.log 2>/dev/null' > "$TMP/nclog" || true
 n=$(jq -s 'map(select(.level >= 3 and ((.message // "") | test("tlprobe")))) | length' "$TMP/nclog" 2>/dev/null || grep -c 'tlprobe' "$TMP/nclog")
 [ "${n:-0}" = 0 ] && ok "drops: no error about an upload test in nextcloud.log" || ko "drops: $n error line(s) about an upload test in nextcloud.log ($(grep -m1 tlprobe "$TMP/nclog" | head -c 300))"
+
+# A refusal Nextcloud makes itself before the hosted routes run (here its rate limit, 429) is
+# readable from any origin too (lib/Middleware/HostedCorsMiddleware.php): the guest's app on another
+# origin sees its status, not « no answer ».
+occ config:system:delete ratelimit.protection.enabled >/dev/null 2>&1
+seq 1 130 | xargs -P 8 -I{} curl -sS -o /dev/null -H "X-TrianguLair-Token: $tB" "$HB/invite"
+cors GET "$HB/invite" -H "X-TrianguLair-Token: $tB"
+check "hosted: Nextcloud's own 429 (rate limit) carries Access-Control-Allow-Origin: *" sh -c "grep -Eq '^HTTP/[0-9.]+ 429' $TMP/c && grep -qi '^access-control-allow-origin: \\*' $TMP/c"
 
 # Clean removal.
 occ app:disable triangulair >/dev/null

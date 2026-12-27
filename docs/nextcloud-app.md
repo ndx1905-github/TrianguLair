@@ -170,7 +170,8 @@ server sends CORS headers. The app sends them itself (`lib/Dav/FriendsCorsPlugin
   `Access-Control-Expose-Headers: ETag, OC-ETag, Content-Length, Content-Range, Content-Type, Last-Modified,
   Accept-Ranges, DAV`; their preflight (`OPTIONS` asking for one of them) is answered `204` with
   `Access-Control-Allow-Methods: GET, HEAD, PROPFIND, OPTIONS`, `Access-Control-Allow-Headers: Depth, Range,
-  If-None-Match, If-Modified-Since, Content-Type, X-Requested-With` and `Access-Control-Max-Age: 3600`. Writes
+  If-None-Match, If-Modified-Since, Cache-Control, Pragma, Content-Type, X-Requested-With` (Safari sends the
+  last two with a `cache: 'no-store'` read) and `Access-Control-Max-Age: 3600`. Writes
   (`PUT`, `DELETE`, `MOVE`…) and their preflight get no CORS header, so a browser refuses them from another origin;
 - never `Access-Control-Allow-Credentials`: friends' apps send no password and no cookie (the reader uses plain
   `GET` and `HEAD`, without any header that needs a preflight). The folder holds only encrypted files.
@@ -462,6 +463,12 @@ How the space works:
 - Friends read anonymously at `index.php/apps/triangulair/hosted/<guestId>/pub/` (GET and HEAD only), with
   `Access-Control-Allow-Origin: *` and no credentials, served as `application/octet-stream` attachments with
   `nosniff` (never rendered on your server's origin).
+- Every hosted route answers any origin (the guest's app on another address than this Nextcloud, a friend's):
+  preflights before the token is checked (the token header, `If-Match`, `If-None-Match`, `Content-Type`,
+  `Cache-Control`, `Pragma`), `Access-Control-Allow-Origin: *` without credentials on every answer, also on the
+  refusals Nextcloud makes itself before the route runs (rate limit, brute force throttle: lib/Middleware/
+  HostedCorsMiddleware.php), so the app sees their status instead of a network failure. The browser's cookies are
+  never used there.
 - **Photos**: refused by the server when recognisable (an image, video or audio content type, file name or file
   signature: 415) and above the largest file size (413). Encrypted photos look like any other encrypted file, so the
   real guarantee is the guest's app: with this storage it never uploads photos (they stay on the device that took

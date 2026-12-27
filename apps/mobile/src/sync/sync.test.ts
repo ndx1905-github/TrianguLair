@@ -21,7 +21,7 @@ import { createIdentity, type CreatedIdentity } from '../identity/create';
 import { rotateStoredSharingKey } from '../storage/certify';
 import type { StorageConfig } from '../storage/config';
 import type { StorageAccess } from '../storage/interfaces';
-import { memoryKV, memorySecrets } from '../contacts/local';
+import { memoryKV, memorySecrets, parseReceived } from '../contacts/local';
 import { createContactsService, type ContactsService } from '../contacts/service';
 import { ForeignIndexError, GUEST_READ_MS, SyncController, clearStaleIndex, vaultContactNames, type ControllerDeps } from './controller';
 import { guestTodoCount, guestTodos } from '../community/guestTodo';
@@ -189,6 +189,57 @@ describe('SyncController', () => {
     // Her storage holds one index, published by her one engine.
     const idx = verifyIndex((await a.storage.get('index.json'))!.data, { expectedOwner: a.created.record.owner });
     expect(idx.sharing_cert.location).toBe(a.location);
+  });
+
+  it('an invitation I answered reads the inviter on my other devices too, before the answer is accepted (beta.64: a new device listed friends without places)', async () => {
+    const services = new Map<string, ContactsService>();
+    const secrets = new Map<string, ReturnType<typeof memorySecrets>>();
+    const hooks = (who: string): Partial<ControllerDeps> => ({
+      contactName: (owner) => services.get(who)?.contact(owner)?.name,
+      friendKeys: async () => (owner) => services.get(who)?.invitationKeysFor(owner) ?? [],
+      receivedInvitations: async () => parseReceived((await secrets.get(who)?.get('invitations-received')) ?? null, Date.now()),
+    });
+    const a = makeUser('lea', hooks('lea'));
+    secrets.set('max', memorySecrets());
+    const b = makeUser('max', hooks('max'));
+    a.store.putSave({ place: place(61, 'Chez Léa'), comment: 'shared' });
+    await a.ctl.refresh();
+    await b.ctl.refresh();
+    services.set('lea', await createContactsService({ port: a.ctl.port()!, local: memoryKV(), secrets: memorySecrets(), onName: (o, n) => a.ctl.nameContact(o, n) }));
+    services.set('max', await createContactsService({ port: b.ctl.port()!, local: memoryKV(), secrets: secrets.get('max')!, onName: (o, n) => b.ctl.nameContact(o, n) }));
+    const inv = await services.get('lea')!.createInvitation({ name: 'Max' });
+    const opened = await services.get('max')!.openInvitation(inv.link);
+    await services.get('max')!.answerInvitation(opened.token, { name: 'Léa', shareBack: true });
+    await b.ctl.refresh();
+    expect(theirPlaces(b, a.created.record.owner)).toEqual([{ name: 'Chez Léa', comment: 'shared' }]);
+
+    // Max's second device: the same identity and storage, a fresh database and secret store (no invitation key of its own).
+    const { driver, store } = openStore(b.created.record.owner);
+    const access: StorageAccess = { config: () => b.config, writeAdapter: () => b.storage, readAdapter: () => b.storage, readAddress: () => b.location, redirects: () => [], republishPending: () => false, markRepublished: async () => {} };
+    const fresh = memorySecrets();
+    const b2 = new SyncController({
+      store,
+      state: new SqliteStateStore(driver),
+      loadKeys: async () => openSyncKeys(b.created.record, { deviceKeys: b.created.secrets.deviceKeys, sharingKey: b.sharingKey, syncKeys: null }),
+      saveKeys: async () => {},
+      access,
+      readAdapter,
+      wipe: { secrets: async () => {}, data: async () => {} },
+      onData: () => {},
+      onChange: () => {},
+      friendKeys: async () => () => [],
+      receivedInvitations: async () => parseReceived(await fresh.get('invitations-received'), Date.now()),
+    });
+    await b2.refresh();
+    expect(store.repo.db.all<{ n: number }>(`SELECT count(*) AS n FROM saves WHERE owner_id = ?`, [a.created.record.owner])[0]!.n).toBe(1);
+    expect(b2.snapshot().friends.find((f) => f.owner === a.created.record.owner)?.access).toEqual({ packs: expect.any(Number), readable: expect.any(Number) });
+    expect(b2.snapshot().friends.find((f) => f.owner === a.created.record.owner)!.access!.readable).toBeGreaterThan(0);
+    // Without that key, the friend's line says why there is nothing (« Rien de ses lieux ne s'ouvre sur cet appareil »).
+    expect(friendNote(null, Date.now(), Date.now(), null, { packs: 2, readable: 0 })).toMatchObject({ id: 'nothing-for-me', key: 'sync.friend.nothingForMe', tone: 'warning' });
+    expect(friendNote(null, Date.now(), Date.now(), null, { packs: 2, readable: 1 }).id).toBe('ok');
+    // A later pass of the second device keeps the vault value (it is not this device's to drop).
+    await b2.refresh();
+    expect(store.repo.db.all<{ n: number }>(`SELECT count(*) AS n FROM saves WHERE owner_id = ? AND deleted_at IS NULL`, [a.created.record.owner])[0]!.n).toBe(1);
   });
 
   it('publishes, a friend reads the shared places only, edits reach What\'s new, revocation drops them', async () => {

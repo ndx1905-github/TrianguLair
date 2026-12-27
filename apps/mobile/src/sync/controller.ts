@@ -111,7 +111,8 @@ import { MB, cacheCapMb } from '../photos/model';
 import { engineSyncPort, type SyncPort } from '../contacts/port';
 import { slotFiles } from '../devices/channel';
 import { JOURNAL_KEY, addEntry, diffSaves, markReverted, ownSaves, revertChange, type JournalEntry, type SaveMap } from '../devices/journal';
-import { MAX_CONTACT_NAME, VALUE_CONTACT_NAMES, VALUE_PROFILE, VALUE_STORAGE } from '../devices/sessions';
+import { MAX_CONTACT_NAME, VALUE_CONTACT_NAMES, VALUE_PROFILE, VALUE_RECEIVED_INVITATIONS, VALUE_STORAGE } from '../devices/sessions';
+import { parseReceived, receivedKeysFor, type ReceivedInvitation } from '../contacts/local';
 import { asNextcloud, parseConfig, sameWriteTarget, type StorageConfig } from '../storage/config';
 import { keepNextcloudFields } from '../storage/nextcloudDetect';
 import { isSessionConfig } from '../nextcloud/storage';
@@ -197,6 +198,11 @@ export interface ControllerDeps {
    * answered, `invitations-received`, until my answer is accepted).
    */
   friendKeys?(): Promise<(owner: string) => KeyPair[]>;
+  /**
+   * The invitation links this device answered (`invitations-received`, unexpired): kept in my vault
+   * (`VALUE_RECEIVED_INVITATIONS`) for my other devices, whose passes read with them too.
+   */
+  receivedInvitations?(): Promise<ReceivedInvitation[]>;
   /** A new engine was built (launch, storage change, move): the contacts screens' port changes too. */
   onEngine?(): void;
   /** This device as listed in Settings › Devices (T-206): its name, when it was added, whether it keeps the master key. */
@@ -230,6 +236,8 @@ export interface FriendLine {
   places: number;
   /** When I chose to keep their places although their storage no longer answers (null: never). */
   keptAt: number | null;
+  /** Of the packs their index lists, how many my keys open (null before a first read; reader.ts `access`). */
+  access: { packs: number; readable: number } | null;
 }
 
 export interface ControllerSnapshot {
@@ -285,6 +293,12 @@ export function vaultContactNames(engine: Pick<SyncEngine, 'value'>): Record<str
     if (typeof name === 'string' && name.trim() && owner.startsWith('ed25519:')) out[owner] = name.trim().slice(0, MAX_CONTACT_NAME);
   }
   return out;
+}
+
+/** The answered invitation links of my vault value (`VALUE_RECEIVED_INVITATIONS`), read defensively, unexpired. */
+export function vaultReceivedInvitations(engine: Pick<SyncEngine, 'value'>, now: number): ReceivedInvitation[] {
+  const v = engine.value<unknown>(VALUE_RECEIVED_INVITATIONS)?.value;
+  return Array.isArray(v) ? parseReceived(JSON.stringify(v.slice(0, 200)), now).filter((r) => r.link.length <= 4096 && r.owner.startsWith('ed25519:')) : [];
 }
 
 /**
@@ -379,7 +393,12 @@ export class SyncController implements StorageMoveHooks {
       ...(write && { storage: write }),
       readAdapter: (loc) => this.readAdapter(loc),
       online: () => this.online,
-      friendKeys: (owner) => this.keysFor(owner),
+      // This device's invitation keys, and those my other devices put in the vault (read before my friends in a pass).
+      friendKeys: (owner) => {
+        const mine = this.keysFor(owner);
+        const fromVault = receivedKeysFor(vaultReceivedInvitations(engine, this.now()), owner, this.now());
+        return fromVault.length ? [...mine, ...fromVault] : mine;
+      },
       media: this.media,
       friendsCacheBytes: cacheCapMb() * MB,
       // A storage hosted by a friend's Nextcloud takes no photos: they stay on this device (src/hosted).
@@ -597,6 +616,14 @@ export class SyncController implements StorageMoveHooks {
     if (name) put(VALUE_PROFILE, { name });
     const names = this.contactNames(engine);
     if (Object.keys(names).length) put(VALUE_CONTACT_NAMES, names);
+    // Answered invitations: this device's and those already in the vault (another device's), unexpired.
+    if (this.d.receivedInvitations) {
+      const now = this.now();
+      const all = new Map<string, ReceivedInvitation>();
+      for (const r of [...vaultReceivedInvitations(engine, now), ...(await this.d.receivedInvitations().catch(() => []))]) if (r.expires > now) all.set(r.link, r);
+      const list = [...all.values()].sort((a, b) => (a.link < b.link ? -1 : 1));
+      if (list.length || engine.value(VALUE_RECEIVED_INVITATIONS)) put(VALUE_RECEIVED_INVITATIONS, list);
+    }
     this.d.state.set(WRITTEN_KEY, written);
     // Until a publication succeeds, the vault goes out at every pass: the engine's "vault changed"
     // mark lives in memory only, so a failed pass followed by a restart would otherwise never send
@@ -747,7 +774,12 @@ export class SyncController implements StorageMoveHooks {
       const engine = await this.engineReady();
       if (!engine.own) throw new Error('sync: no storage to publish to');
       engine.putDevice(cert, { name, added: this.now() });
+      // The new device reads my storage settings (and my first name, the invitation keys) in this
+      // vault right after its approval: signed here, not only at the next regular pass (a hosted
+      // guest paired soon after joining got no storage, « Local uniquement »).
+      await this.beforePublish(engine);
       const report = await engine.sync({ readFriends: false });
+      if (report.own && !report.wiped && !report.problems.some((p) => p.about === 'own')) this.d.state.delete(UNPUBLISHED_KEY);
       this.afterPass(engine, report, new Set());
       const own = report.problems.find((p) => p.about === 'own');
       if (own) throw new Error(`sync: ${problemText(own.problem)}`);
@@ -2254,6 +2286,7 @@ export class SyncController implements StorageMoveHooks {
           problem: this.friendProblems.get(c.owner) ?? null,
           places: repo.db.get<{ n: number }>(`SELECT count(*) AS n FROM saves WHERE owner_id = ? AND deleted_at IS NULL`, [c.owner])?.n ?? 0,
           keptAt: this.d.state.get<number>(keptKey(c.owner)) ?? null,
+          access: e.reader.access(c.owner),
         }));
       } catch {
         friends = [];

@@ -12,6 +12,8 @@
  * I received hold a secret (the invitation key that reads the inviter's places until my answer is
  * accepted): they go to the secret store instead (`SecretKV`, entry `invitations-received`).
  */
+import { parseInvitationLink, type KeyPair } from '@triangulair/crypto';
+
 import type { KeyNotice, KeySnapshot } from './model';
 
 export interface LocalKV {
@@ -138,4 +140,22 @@ export function memoryKV(): LocalKV {
 export function memorySecrets(): SecretKV {
   const m = new Map<string, string>();
   return { get: async (k) => m.get(k) ?? null, set: async (k, v) => void m.set(k, v) };
+}
+
+/**
+ * The invitation keys of links I answered that still read `owner`'s places (not expired). Also used
+ * by the SyncProvider straight from the secret store (`invitations-received`), so that every pass
+ * reads with them, even before this service exists.
+ */
+export function receivedKeysFor(received: readonly ReceivedInvitation[], owner: string, now: number): KeyPair[] {
+  const out: KeyPair[] = [];
+  for (const r of received) {
+    if (r.owner !== owner || r.expires <= now) continue;
+    try {
+      out.push(parseInvitationLink(r.link, { now: new Date(now) }).keyPair);
+    } catch {
+      // Expired or damaged: dropped at the next save.
+    }
+  }
+  return out;
 }

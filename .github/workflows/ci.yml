@@ -152,6 +152,14 @@ jobs:
         run: |
           npm run export:web:pwa
           node scripts/check-pwa.mjs dist-web
+      # Served on another origin than the Nextcloud in the job below (nextcloud/tests/cross-origin.sh).
+      - name: Upload the web app (production export)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: triangulair-web
+          path: apps/mobile/dist-web
+          if-no-files-found: error
+          retention-days: 7
       - name: PWA export (fixture mode, sub-path)
         run: |
           npm run export:web:pwa:fixtures
@@ -200,7 +208,7 @@ jobs:
     name: nextcloud app (docker)
     needs: app
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -234,7 +242,24 @@ jobs:
           if tar tzf TrianguLair-nextcloud-app-*.tar.gz | grep -E '(^|/)(\.[^/]+|tests)(/|$)'; then exit 1; fi
           tar tzf TrianguLair-nextcloud-app-*.tar.gz | grep -qx 'triangulair/CHANGELOG.md'
           tar tzf TrianguLair-nextcloud-app-*.tar.gz | grep -qx 'triangulair/l10n/fr.json'
+      # The web app on another origin than the Nextcloud, in a browser (TL_E2E_WEB, nextcloud/tests/cross-origin.sh).
+      - name: Download the web app (production export)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: triangulair-web
+          path: build/web
+      - name: Install Chromium for Playwright
+        working-directory: apps/mobile
+        run: npx playwright install --with-deps chromium
       - name: Nextcloud 28 (oldest supported)
-        run: TL_E2E_APP="$PWD/apps/mobile" bash nextcloud/tests/smoke.sh nextcloud:28-apache
+        run: TL_E2E_APP="$PWD/apps/mobile" TL_E2E_WEB="$PWD/build/web" bash nextcloud/tests/smoke.sh nextcloud:28-apache
       - name: Latest Nextcloud
-        run: TL_E2E_APP="$PWD/apps/mobile" bash nextcloud/tests/smoke.sh nextcloud:apache
+        run: TL_E2E_APP="$PWD/apps/mobile" TL_E2E_WEB="$PWD/build/web" bash nextcloud/tests/smoke.sh nextcloud:apache
+      - name: Upload the cross-origin test's results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cross-origin-results
+          path: apps/mobile/test-results/e2e-nc/
+          if-no-files-found: ignore
+          retention-days: 7
