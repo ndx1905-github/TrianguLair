@@ -34,6 +34,7 @@ import { readTrSuggestions, writeTrSuggestions } from './crdt/trSuggestions.ts';
 import { readAutoTr, readAutoTrEntry, writeAutoTr } from './crdt/autoTr.ts';
 import { readTagLabelsAuto } from './crdt/doc.ts';
 import { readClosureAnswers, writeClosureAnswers, type ClosureAnswer } from './crdt/closureAnswers.ts';
+import { ACCOUNT_MARKS_ROOT, ACCOUNT_PREFS_ROOT, readAccountMarks, readAccountPrefs, writeAccountMarks, writeAccountPrefs, type AccountPref } from './crdt/accountState.ts';
 import { readCommunities, readCommunity, writeCommunity, type CommunityEntry, type CommunityValue } from './crdt/community.ts';
 import { emptyTouched, projectAll, projectChanges, saveIdFor, trackChanges, type Touched } from './crdt/project.ts';
 import { applyBulkEdit, type BulkEdit, type BulkResult } from './bulk.ts';
@@ -566,6 +567,45 @@ export class DataStore {
     const changes = Object.entries(patch).some(([k, v]) => (v === null ? k in cur : !cur[k] || Date.parse(v.decidedAt) > Date.parse(cur[k]!.decidedAt)));
     if (!changes) return;
     this.apply((doc) => doc.transact(() => void writeClosureAnswers(doc, patch), 'closureAnswers'));
+  }
+  // ---------------------------------------------------------------- account state (crdt/accountState.ts)
+
+  private acct: { doc: DataDoc; prefs: Record<string, AccountPref> | null; marks: Record<string, number> | null } | null = null;
+  /** The cached account state of the current replica (dropped when either root changes, merges included). */
+  private acctCache(): { doc: DataDoc; prefs: Record<string, AccountPref> | null; marks: Record<string, number> | null } {
+    const doc = this.doc;
+    if (this.acct?.doc === doc) return this.acct;
+    const c = { doc, prefs: null as Record<string, AccountPref> | null, marks: null as Record<string, number> | null };
+    doc.getMap(ACCOUNT_PREFS_ROOT).observe(() => (c.prefs = null));
+    doc.getMap(ACCOUNT_MARKS_ROOT).observe(() => (c.marks = null));
+    this.acct = c;
+    return c;
+  }
+  /** Preferences that follow me on all my devices (name → latest value; `v: null` removed). */
+  accountPrefs(): Readonly<Record<string, AccountPref>> {
+    const c = this.acctCache();
+    return (c.prefs ??= readAccountPrefs(c.doc));
+  }
+  /** Sets (null: removes) preferences, latest wins; nothing when no value changes. */
+  editAccountPrefs(patch: Readonly<Record<string, string | null>>, at: number = Date.now()): void {
+    const cur = this.accountPrefs();
+    const changes = Object.entries(patch).some(([k, v]) => {
+      const p = cur[k];
+      return p ? p.at <= at && p.v !== v : v !== null;
+    });
+    if (!changes) return;
+    this.apply((doc) => doc.transact(() => void writeAccountPrefs(doc, String(doc.clientID), patch, at), 'accountPrefs'));
+  }
+  /** Marks shared by all my devices (key → when first marked). */
+  accountMarks(): Readonly<Record<string, number>> {
+    const c = this.acctCache();
+    return (c.marks ??= readAccountMarks(c.doc));
+  }
+  /** Adds marks (pruned: oldest first past the cap); nothing when they are all there. */
+  addAccountMarks(keys: readonly string[], at: number = Date.now()): void {
+    const cur = this.accountMarks();
+    if (keys.every((k) => k in cur)) return;
+    this.apply((doc) => doc.transact(() => void writeAccountMarks(doc, keys, at), 'accountMarks'));
   }
   /** Purges the trash (items older than 30 days); with `only`, that one item now ("Delete forever"). */
   purgeTrash(only?: TrashItemRef): number {

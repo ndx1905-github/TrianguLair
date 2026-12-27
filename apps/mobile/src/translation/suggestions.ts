@@ -13,7 +13,7 @@ import { decodeTrSuggestion, encodeTrSuggestion, parseTrSuggestionKey, trSuggest
 
 import { MAX_COMMENT_TRANSLATIONS, primaryLang } from '@triangulair/data';
 
-import { getSetting, setSetting } from '../data/deviceSettings';
+import { addAccountMarks, hasAccountMark } from '../data/accountSettings';
 import { commentHash } from './hash';
 
 export interface IncomingProposal {
@@ -54,26 +54,24 @@ export function myProposal(entries: Readonly<Record<string, string>>, friend: st
 /** A proposal's identity for "refused" (the text included: a new text from the same friend shows again). */
 export const proposalId = (p: IncomingProposal): string => `${p.from}|${p.s.place}|${p.s.lang}|${p.s.src}|${commentHash(p.s.text)}`;
 
-const REFUSED = 'translation.refusedProposals';
-export function refusedProposals(): Set<string> {
-  try {
-    const v: unknown = JSON.parse(getSetting(REFUSED) ?? '[]');
-    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-  } catch {
-    return new Set();
-  }
+/**
+ * Proposals I refused: marks in my document (data/accountSettings.ts), so a refusal on one of my
+ * devices holds on all of them (the list this device kept before is carried over once).
+ */
+const REFUSED_MARK = 'p';
+export function refusedProposals(): Pick<ReadonlySet<string>, 'has'> {
+  return { has: (id: string) => hasAccountMark(REFUSED_MARK, id) };
 }
 export function refuseProposal(p: IncomingProposal): void {
-  const s = [...refusedProposals(), proposalId(p)].slice(-500);
-  setSetting(REFUSED, JSON.stringify([...new Set(s)]));
+  addAccountMarks(REFUSED_MARK, [proposalId(p)]);
 }
 
 /**
  * The proposals to show me (author side): for my comments that still have the hash they translate,
- * not accepted yet (no version in that language with the same text), not refused here. One per
+ * not accepted yet (no version in that language with the same text), not refused (on any of my devices). One per
  * place and language (the newest).
  */
-export function pendingProposals(incoming: readonly IncomingProposal[], mine: (place: string) => CommentState | null, refused: ReadonlySet<string> = new Set()): IncomingProposal[] {
+export function pendingProposals(incoming: readonly IncomingProposal[], mine: (place: string) => CommentState | null, refused: Pick<ReadonlySet<string>, 'has'> = new Set()): IncomingProposal[] {
   const best = new Map<string, IncomingProposal>();
   for (const p of incoming) {
     const save = mine(p.s.place);

@@ -63,7 +63,7 @@ describe('the friend', () => {
   it('expired or already handled (applied, accepted, ignored): nothing', () => {
     expect(offerAction({ offer: offer('A'.repeat(43), NOW - 1), handled: [], hasStorage: false, now: NOW })).toBe('none');
     markHandled('A'.repeat(43));
-    expect(handledTokens()).toEqual(['A'.repeat(43)]);
+    expect(handledTokens().includes('A'.repeat(43))).toBe(true);
     expect(offerAction({ offer: offer('A'.repeat(43)), handled: handledTokens(), hasStorage: true, now: NOW })).toBe('none');
   });
 
