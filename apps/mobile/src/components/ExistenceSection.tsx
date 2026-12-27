@@ -102,16 +102,16 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
           {osmObjectUrl(place) ? (
             <Pressable onPress={() => void Linking.openURL(osmObjectUrl(place)!)} accessibilityRole="link" hitSlop={8} testID="card-existence-osm">
               <Text style={{ color: c.textMuted, fontSize: 13, textDecorationLine: 'underline' }} maxFontSizeMultiplier={2}>
-                OpenStreetMap
+                {t('existence.osm')}
               </Text>
             </Pressable>
           ) : (
             <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2}>
-              OpenStreetMap
+              {t('existence.osm')}
             </Text>
           )}
           <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2}>
-            –
+            {t('existence.linkSep')}
           </Text>
           <Pressable onPress={() => void Linking.openURL(googleMapsSearchUrl(place))} accessibilityRole="link" hitSlop={8} testID="card-existence-google">
             <Text style={{ color: c.textMuted, fontSize: 13, textDecorationLine: 'underline' }} maxFontSizeMultiplier={2}>
