@@ -32,7 +32,8 @@ import { SyncProvider } from '../sync/SyncProvider';
 import { TranslationAgent } from '../translation/agent';
 import { isViewerPath } from '../viewer/link';
 import { Dock, DockProvider, useDockReserve, useShownTab } from '../nav/Dock';
-import { LandOnMap, opensOnMapAtLaunch } from '../nav/launch';
+import { opensOnMapAtLaunch } from '../nav/launch';
+import { LandOnMap } from '../nav/LandOnMap';
 
 /**
  * The public page (`/v#…`, app/v.tsx) opened in a browser: read-only, for anyone. It gets the

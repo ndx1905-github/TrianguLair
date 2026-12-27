@@ -7,8 +7,6 @@
  * `?open=…`, any `#…`) is kept, and so is an address typed or followed in a browser tab.
  * `opensOnMap` is pure, unit-tested; app/_layout.tsx applies it once, from the first address.
  */
-import { useEffect } from 'react';
-import { useRouter } from 'expo-router';
 
 /** App screens a relaunch leaves for the map (paths below the base, without the trailing slash). */
 const SCREENS = new Set(['lists', 'settings', 'whatsnew', 'sync', 'contacts', 'devices', 'trash', 'kit', 'community', 'lists/followed', 'personal-places']);
@@ -52,13 +50,4 @@ export function opensOnMapAtLaunch(base: string): boolean {
   } catch {
     return false; // never in the way of opening the app
   }
-}
-
-/** Mounted once on such a launch: replaces the reopened screen with the map. */
-export function LandOnMap(): null {
-  const router = useRouter();
-  useEffect(() => {
-    router.replace('/');
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  return null;
 }
