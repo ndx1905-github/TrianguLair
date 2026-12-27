@@ -194,15 +194,18 @@ Wired to the workspace packages `@triangulair/data` (local SQLite + document) an
   identity on first open (`reassignOwner` in the data package: the owner-keyed projection is dropped and
   rebuilt from the document). A database owned by another identity is never overwritten.
 - **Recovery kit** (`/kit`): "Protect your places" card on the map after 10 places or 3 days ("Later"
-  turns it into a dot on the Settings button for 7 days). The phrase is shown on demand, exported as a
-  password-manager entry (share sheet: title, phrase as password, address as URL, key fingerprint and
-  protocol in the notes), copied field by field (clipboard cleared after one minute, also checked on
-  return to the foreground), or printed (expo-print; on web a print view in a hidden frame): the numbered words,
-  the address and a QR code of the address (`kitQrSvg`; never the phrase). Then
-  3 random words are asked; once they match, the phrase is erased from the device for good. In
+  turns it into a dot on the Settings button for 7 days). The 12 words are shown at once
+  (`identity/KitSave.tsx`). One « Save » does the best the device offers (`identity/saveKit.ts`): the browser's
+  password manager (`PasswordCredential`, Chromium), the share sheet on a phone, else the clipboard; always one
+  text block (title, phrase as password without numbers, address as URL, key fingerprint and protocol in the notes;
+  clipboard cleared after one minute, also checked on return to the foreground). « Print / PDF » (expo-print; on web
+  a print view in a hidden frame): the numbered words, the address and a QR code of the address (`kitQrSvg`; never
+  the phrase). « Continue » is enabled once saved, copied or printed, or « I wrote it down » ticked. The check is
+  optional: 2 positions, the right word tapped among 4 of the phrase, or « Check later »; until then « Check your
+  recovery phrase » stays in Settings and What's new, and once it matches the phrase is erased from the device. In
   local-only mode the kit says the phrase alone does not bring the places back and points to the export.
   *Restoring* (`/welcome/device` › "Restore"): "Paste my recovery kit" (clipboard) or the words field takes the whole
-  password-manager entry, the fields copied one by one, the printed page's text or the bare words; `parseKitText`
+  password-manager entry (the copied block), the printed page's text or the bare words; `parseKitText`
   keeps only the 12 words (one valid BIP39 phrase, checksum included, else nothing is guessed) and fills the address
   in; the printed page's QR code is scanned for the address. Friends come back with the vault: their certificates,
   the "verified" marks (the contacts service reads the vault record, and writes it when the mark changes) and the
@@ -828,9 +831,9 @@ font scale is mimicked by enlarging every text of the page, see the script):
 | `docs/phone-welcome-invitation.png` | The invitation entry |
 | `docs/phone-map-hint.png`, `docs/phone-protect-card.png` | Map with the "+" hint; "Protect your places" card and reminder dot |
 | `docs/phone-lock-screen.png` | App lock on the next launch, wrong code |
-| `docs/phone-kit.png`, `docs/phone-kit-export.png` | Recovery kit: the 12 words; export (clipboard cleared in one minute) |
+| `docs/phone-kit.png`, `docs/phone-kit-export.png` | Recovery kit: the 12 words shown at once; « Save » and « Print / PDF » |
 | `docs/web-kit-print.png` | Printable page (web print view) |
-| `docs/phone-kit-check.png`, `docs/phone-kit-done.png` | 3 words asked again (one wrong); kit saved, phrase erased |
+| `docs/phone-kit-check.png`, `docs/phone-kit-done.png` | Optional check: 2 words tapped; phrase checked and erased |
 | `docs/phone-settings.png`, `docs/tablet-fr-settings.png` | Settings (phone; tablet in French) |
 | `docs/phone-card-lists.png`, `docs/tablet-dark-fr-card-lists.png` | Lists on the place card: manual tick, filter reasons and exceptions |
 | `docs/small-font2-welcome.png`, `docs/small-font2-map.png`, `docs/small-font2-settings.png` | 320 pt wide, text at 2.0 |
@@ -1021,7 +1024,7 @@ Recovery kit and lost phone (`SHOTS=1 npm run e2e -- recovery.spec.ts`, same Apa
 
 End-to-end: `e2e/recovery.spec.ts` (skipped without Apache): Anna (friend of Ben, who shares his places with her)
 saves places (one private, one with a comment and a photo), connects her storage and saves her kit (sent to the
-password manager, printed, 3 words checked); then the phone is lost: every IndexedDB database and localStorage of the
+copied with « Save », printed, 2 words checked); then the phone is lost: every IndexedDB database and localStorage of the
 origin is deleted, and the app opens on its welcome screen. Test 1 pastes the password-manager entry: her places, the
 comment, the photo (thumbnail and full image, read back from the storage), Ben's places, Ben's name, the storage
 access (a new place goes out and reaches Ben) and the saved kit all come back. Test 2 decodes the printed page's QR

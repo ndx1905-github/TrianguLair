@@ -102,6 +102,11 @@ function KitSection() {
           <Muted>{t('settings.kitPending')}</Muted>
           <Button label={t('protect.kit')} onPress={() => router.push('/kit')} testID="settings-kit" />
         </>
+      ) : identity.kitUnverified ? (
+        <>
+          <Muted testID="settings-kit-unverified">{t('kit.unverified', { date: date(identity.record.kitSavedAt ?? Date.now()) })}</Muted>
+          <Button label={t('kit.verify')} onPress={() => router.push('/kit')} testID="settings-kit-verify-open" />
+        </>
       ) : (
         <Muted testID="settings-kit-saved">{identity.record.kitSavedAt ? t('kit.saved', { date: date(identity.record.kitSavedAt) }) : t('kit.gone')}</Muted>
       )}

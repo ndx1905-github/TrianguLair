@@ -115,6 +115,8 @@ describe('closed-place news (What’s new)', () => {
     // The bell and the row also count friend requests, proposals and guest suggestions.
     expect(attentionCount({ log: 1, friendRequests: 2, proposals: 1, guestSuggestions: 3 })).toBe(7);
     expect(attentionCount({ log: 0, friendRequests: -1, proposals: Number.NaN })).toBe(0);
+    expect(attentionCount({ log: 0, kitCheck: true })).toBe(1);
+    expect(attentionCount({ log: 2, kitCheck: false })).toBe(2);
   });
 
   it('What’s new lists them with friends’ news: newest first, unseen, the "Closed?" type, not a friend', () => {

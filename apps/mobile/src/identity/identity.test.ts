@@ -15,10 +15,11 @@ import { fr } from '../i18n/fr';
 import { qrMatrix, qrPath } from '../contacts/qr';
 import { checkStoredIdentity, createIdentity, parseDeviceKeys, parseIdentityRecord, primaryFromPhrase } from './create';
 import {
+  checkChoices,
   checkWords,
-  clipboardFields,
   keyFingerprint,
   kitEntry,
+  kitSaveMethod,
   kitQrSvg,
   parseKitText,
   passwordManagerText,
@@ -131,7 +132,9 @@ describe('recovery kit', () => {
     ]);
     const text = passwordManagerText(e, tEn);
     expect(text.split('\n').slice(0, 4)).toEqual(['Title: TrianguLair – Alex', `Password: ${PHRASE}`, 'URL: —', 'Notes: ']);
-    expect(clipboardFields(e, tEn).map((f) => f.key)).toEqual(['phrase', 'notes']);
+    // One block: the words without their numbers, then the notes.
+    expect(text).not.toMatch(/\b1\b.*legal/);
+    expect(text).toContain(e.notes);
   });
 
   it('puts the storage address in the URL field once there is one', () => {
@@ -140,7 +143,11 @@ describe('recovery kit', () => {
     expect(e.url).toBe('https://cloud.example.org/s/abc');
     expect(e.notes).toContain('Protocole : Nextcloud');
     expect(e.notes).not.toContain(tFr('kit.localOnlyNote'));
-    expect(clipboardFields(e, tFr).map((f) => f.key)).toEqual(['phrase', 'address', 'notes']);
+    // The address and the notes are in the same saved text as the phrase.
+    const text = passwordManagerText(e, tFr);
+    expect(text).toContain('URL : https://cloud.example.org/s/abc');
+    expect(text).toContain(`Mot de passe : ${PHRASE}`);
+    expect(text).toContain('Protocole : Nextcloud');
   });
 
   it('makes a printable page with the numbered words, escaped', () => {
@@ -175,8 +182,6 @@ describe('recovery kit', () => {
       const entry = kitEntry({ ...kit, name, readAddress: address, protocol: 'Nextcloud' }, t);
       // The password-manager entry, whole.
       expect(parseKitText(passwordManagerText(entry, t))).toEqual({ phrase: PHRASE, address });
-      // The fields copied one by one, pasted in a note.
-      expect(parseKitText(clipboardFields(entry, t).map((f) => f.value).join('\n'))).toEqual({ phrase: PHRASE, address });
     }
     // The printed page's text: numbered words in cells, the address in a sentence.
     const cells = PHRASE.split(' ').map((w, i) => `${i + 1}\n${w}`).join('\n');
@@ -199,14 +204,25 @@ describe('recovery kit', () => {
     expect(parseKitText('')).toEqual({ phrase: null, address: null });
   });
 
-  it('asks 3 distinct words and checks them leniently', () => {
+  it('« Enregistrer »: the password manager where the browser has one, the share sheet on a phone, else the clipboard', () => {
+    expect(kitSaveMethod({ web: true, passwordCredential: true })).toBe('manager');
+    expect(kitSaveMethod({ web: true, passwordCredential: false })).toBe('clipboard'); // Safari, Firefox
+    expect(kitSaveMethod({ web: false, passwordCredential: false })).toBe('share');
+  });
+
+  it('asks 2 distinct words, each among 4 words of the phrase, and checks them leniently', () => {
     let n = 0;
-    const seq = [0.99, 0, 0.5];
+    const seq = [0.99, 0];
     const idx = pickCheckIndexes(() => seq[n++]!);
-    expect(idx).toHaveLength(3);
-    expect(new Set(idx).size).toBe(3);
-    expect([...idx].sort((a, b) => a - b)).toEqual(idx);
-    for (let i = 0; i < 50; i++) expect(new Set(pickCheckIndexes()).size).toBe(3);
+    expect(idx).toEqual([0, 11]);
+    for (let i = 0; i < 50; i++) expect(new Set(pickCheckIndexes()).size).toBe(2);
+    for (let i = 0; i < 12; i++) {
+      const choices = checkChoices(PHRASE, i);
+      expect(choices).toHaveLength(4);
+      expect(new Set(choices).size).toBe(4);
+      expect(choices).toContain(phraseWords(PHRASE)[i]);
+      for (const w of choices) expect(phraseWords(PHRASE)).toContain(w);
+    }
     const words = phraseWords(PHRASE);
     expect(checkWords(PHRASE, [0, 5, 11], [' LEGAL ', words[5]!, 'yellow'])).toEqual([true, true, true]);
     expect(checkWords(PHRASE, [0, 5, 11], ['legal', '', 'winner'])).toEqual([true, false, false]);
