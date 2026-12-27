@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.63] - 2026-12-27
+
+Hosting offer buttons are primary (blue).
+
 - « Offrir un espace sur mon Nextcloud » and « À tous mes amis sans stockage » are now primary (blue) buttons, easier to see.
 
 ## [0.9.0-beta.62] - 2026-12-27
