@@ -103,7 +103,8 @@ export function OfferSpaceButton({ owner, checkable }: { owner: string; checkabl
   const ctl = useMaybeSync()?.controller() ?? null;
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<'sent' | 'failed' | null>(() => (hasLiveOffer(myOffers(), owner, Date.now()) ? 'sent' : null));
-  if (!target || !state || !ctl || (!state.canHost && result !== 'sent')) return null;
+  // Only the host offers spaces to friends: a hosted guest's server is not theirs to offer.
+  if (!target || target.kind === 'guest' || !state || !ctl || (!state.canHost && result !== 'sent')) return null;
   return (
     <View style={{ gap: 6 }} testID="offer-space">
       {result !== 'sent' && (
@@ -137,7 +138,7 @@ export function OfferAllButton() {
   const [done, setDone] = useState<{ sent: number; left: number } | null>(null);
   const contacts = svc?.contacts() ?? [];
   const todo = friendsToHost(contacts, myOffers(), Date.now());
-  if (!target || !state?.canHost || !ctl || (todo.length === 0 && !done)) return null;
+  if (!target || target.kind === 'guest' || !state?.canHost || !ctl || (todo.length === 0 && !done)) return null;
   return (
     <View style={{ gap: 6 }} testID="offer-all">
       {todo.length > 0 && (

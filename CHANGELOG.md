@@ -7,6 +7,8 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Hosted guests**: no « Offrir un espace sur mon Nextcloud » buttons (the server is not theirs); their invitation switch reads « Avec un stockage sur cette instance », within the credits the host gave them.
+
 ## [0.9.0-beta.63] - 2026-12-27
 
 What's new and preferences synced across devices; friends list "Last edit" and one What's new summary per friend; optional notification when a friend publishes (pings to a drop on my Nextcloud, no polling); "OpenStreetMap – Google Maps" links on the existence line; hosting offer buttons in blue.
