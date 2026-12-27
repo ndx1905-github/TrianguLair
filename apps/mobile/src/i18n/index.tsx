@@ -2,11 +2,12 @@
  * i18n for the app: English and French, device language by default
  * (EXPO_PUBLIC_LOCALE forces one; on web `?lang=fr` too, handy for testing).
  */
-import { createContext, createElement, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, createElement, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 
 import { FORCED_LOCALE } from '../config';
 import { getSetting, setSetting } from '../data/deviceSettings';
+import { onAccountSettingsChanged } from '../data/accountSettings';
 import { hostLanguage } from '../nextcloud/embed';
 import { pickLocale, translate, type Locale, type Messages, type Params } from './core';
 import { en } from './en';
@@ -102,6 +103,16 @@ const I18nContext = createContext<I18n | null>(null);
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [chosen, setChosen] = useState<Locale | null>(savedLocale);
   const [locale, setLocale] = useState<Locale>(() => pickLocale([FORCED_LOCALE, urlLocale(), savedLocale(), ...deviceTags()]));
+  // Chosen on another of my devices (the language follows the account): applied here too.
+  useEffect(
+    () =>
+      onAccountSettingsChanged(() => {
+        const l = savedLocale();
+        setChosen(l);
+        setLocale(pickLocale([FORCED_LOCALE, urlLocale(), l, ...deviceTags()]));
+      }),
+    [],
+  );
   const value = useMemo(
     () =>
       makeI18n(locale, setLocale, chosen, (l) => {

@@ -82,7 +82,7 @@ export const translationFr: Messages = {
   'translation.settings.bgOffline': { one: 'Hors ligne : {count} commentaire restant, plus tard.', other: 'Hors ligne : {count} commentaires restants, plus tard.' },
   'translation.settings.bgError': { one: 'Mon serveur Ollama n’a pas répondu : {count} commentaire restant, nouvel essai plus tard.', other: 'Mon serveur Ollama n’a pas répondu : {count} commentaires restants, nouvel essai plus tard.' },
   'translation.settings.auto': 'Traduire automatiquement les commentaires (français ↔ anglais)',
-  'translation.settings.autoHelp': 'En arrière-plan quand l’app est ouverte : mes commentaires et mes tags reçoivent une version dans l’autre langue, publiée avec eux ; les commentaires des autres dans l’autre langue sont traduits dans la mienne et gardés pour tous mes appareils. Les originaux ne sont jamais modifiés.',
+  'translation.settings.autoHelp': 'En arrière-plan, quand l’app est ouverte : chaque commentaire et chaque tag reçoit une version en français et en anglais (un original dans une autre langue est gardé et reçoit les deux). Les traductions suivent les mêmes règles d’accès que le commentaire. Les originaux ne sont jamais modifiés.',
   'translation.settings.progress': '{done} / {total} commentaires traduits',
   'translation.settings.pause': 'Pause',
   'translation.settings.resume': 'Reprendre',

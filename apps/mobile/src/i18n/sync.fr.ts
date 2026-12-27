@@ -172,7 +172,7 @@ export const syncFr: Messages = {
   'card.onlyTheirs': 'N’afficher que les lieux de {name}',
   'contacts.mapTitle': 'Sur la carte',
   'contacts.seeOnMap': 'Voir ses lieux sur la carte',
-  'contacts.mapHelp': 'Une petite pastille de cette couleur signale les lieux de {name} sur votre carte et dans vos filtres. La couleur est gardée sur cet appareil.',
+  'contacts.mapHelp': 'Une petite pastille de cette couleur signale les lieux de {name} sur votre carte et dans vos filtres. La couleur est la même sur tous vos appareils.',
   'contacts.color': 'Sa couleur',
   'contacts.colorA11y': 'Couleur de {name} : {color}',
   'contacts.colorDefault': 'par défaut',

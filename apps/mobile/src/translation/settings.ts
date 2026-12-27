@@ -1,6 +1,8 @@
 /**
- * Translation settings of this device (never synced, never published): automatic translation of
- * comments I read, and the background translation of my own comments (with its target languages).
+ * Translation settings (never published): automatic translation of comments I read, and the
+ * background translation of my own comments (with its target languages), which follow my account
+ * (data/accountSettings.ts: the same on all my devices); the pause of the background queue and
+ * the queue's device id stay on this device.
  */
 import { getSetting, removeSetting, setSetting } from '../data/deviceSettings';
 import { normalizeLangTag } from '@triangulair/data';

@@ -4,7 +4,7 @@
  * `mutate`, which bumps `version` so that derived data is recomputed.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { DataStore, Repository } from '@triangulair/data';
+import { ACCOUNT_MARKS_ROOT, ACCOUNT_PREFS_ROOT, type DataStore, type Repository } from '@triangulair/data';
 
 import { DEMO_SEED, OSM_FIXTURES } from '../config';
 import { useI18n } from '../i18n';
@@ -14,6 +14,7 @@ import { purgeExpired } from '../trash/model';
 import { DEMO_FRIEND, seedDemoData, seedExamples, seedStarterTags } from './demo';
 import { EXAMPLES_WANTED_KEY, exampleOptions } from './examples';
 import { getSetting, setSetting } from './deviceSettings';
+import { bindAccountStore } from './accountSettings';
 import { joinedAccount } from '../firstLaunch/emptyOffer';
 import { openAppStore, type AppStore } from './openStore';
 import type { Durability } from './openStore.types';
@@ -153,6 +154,35 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, [meId, hasSecrets, openAttempt]);
 
   const app = status.kind === 'ready' ? status.app : null;
+
+  // Settings that follow my account (accountSettings.ts): read and written in my document from now
+  // on (a one-time migration of this device's values first); my edits there are published like any.
+  useEffect(() => {
+    if (!app) return;
+    const store = app.store;
+    return bindAccountStore(store, {
+      onWrite: () => {
+        for (const l of editListeners) l();
+      },
+      observe: (fn) => {
+        const doc = store.doc;
+        const prefs = doc.getMap(ACCOUNT_PREFS_ROOT);
+        const marks = doc.getMap(ACCOUNT_MARKS_ROOT);
+        // Changes from my other devices only (a merge), not this device's writes.
+        const remote = (_e: unknown, tr: { local: boolean }) => {
+          if (tr.local) return;
+          fn();
+          setVersion((v) => v + 1);
+        };
+        prefs.observe(remote);
+        marks.observe(remote);
+        return () => {
+          prefs.unobserve(remote);
+          marks.unobserve(remote);
+        };
+      },
+    });
+  }, [app]);
 
   const [durability, setDurability] = useState<Durability>('clean');
   useEffect(() => {

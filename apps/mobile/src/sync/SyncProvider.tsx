@@ -50,6 +50,8 @@ export interface SyncApi {
   resume(): Promise<void>;
   whatsNew(): WhatsNewEntry[];
   lastVisit(): number;
+  /** Ids of the entries already read (on this device, or on another of mine). */
+  whatsNewSeen(): ReadonlySet<string>;
   markVisited(): void;
   /** What's new entries dismissed with "Ignore" (no longer to handle). */
   whatsNewDismissed(): ReadonlySet<string>;
@@ -234,10 +236,13 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       resume: async () => ctl.current?.resume(),
       whatsNew: () => ctl.current?.whatsNew.entries() ?? [],
       lastVisit: () => ctl.current?.whatsNew.lastVisit() ?? 0,
+      whatsNewSeen: () => ctl.current?.whatsNew.seenIds() ?? new Set<string>(),
+      // Read and ignored go to my other devices too (marks in my document, published like an edit).
       markVisited: () => {
         const c = ctl.current;
         if (!c) return;
         c.whatsNew.markVisited(Date.now());
+        c.localChange();
         setSnapshot(c.snapshot());
       },
       whatsNewDismissed: () => ctl.current?.whatsNew.dismissed() ?? new Set<string>(),
@@ -245,6 +250,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         const c = ctl.current;
         if (!c) return;
         c.whatsNew.dismiss(id);
+        c.localChange();
         setSnapshot(c.snapshot());
       },
       log: () => ctl.current?.log() ?? [],

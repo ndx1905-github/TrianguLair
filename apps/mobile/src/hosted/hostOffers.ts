@@ -14,11 +14,13 @@
  *   is given back). Never moved without consent.
  * Unused offers expire (30 days), which gives the credit back on the server.
  *
- * Pure parts here (tested); the store is this device's settings.
+ * Pure parts here (tested); the store is this device's settings, the handled offers and my offers
+ * follow my account (data/accountSettings.ts).
  */
 import type { HostOffer, InviteHost } from '@triangulair/sync';
 
 import { getSetting, setSetting } from '../data/deviceSettings';
+import { addAccountMarks, hasAccountMark } from '../data/accountSettings';
 
 export const OFFER_DAYS = 30;
 const DAY_MS = 86_400_000;
@@ -72,20 +74,19 @@ export function staleOffers(offers: MyOffers, contacts: readonly { owner: string
 
 // ------------------------------------------------------------------ friend side
 
-/** Offers I handled (applied, accepted, ignored), by token: never asked again. */
-const HANDLED_KEY = 'host-offers-handled';
-/** Offers waiting for my answer (I have a storage), by friend. */
+/** Offers I handled (applied, accepted, ignored), by token: never asked again, on any of my devices (marks in my document). */
+const HANDLED_MARK = 'o';
+/** Offers waiting for my answer (I have a storage), by friend: this device's copy of what it read. */
 const WAITING_KEY = 'host-offers-waiting';
 
 export type WaitingOffers = Record<string, HostOffer>;
 
-export function handledTokens(): string[] {
-  const v = readJson<unknown>(HANDLED_KEY, []);
-  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+export function handledTokens(): Pick<readonly string[], 'includes'> {
+  return { includes: (token: string) => hasAccountMark(HANDLED_MARK, token) };
 }
 
 export function markHandled(token: string): void {
-  setSetting(HANDLED_KEY, JSON.stringify([...handledTokens().filter((t) => t !== token), token].slice(-100)));
+  addAccountMarks(HANDLED_MARK, [token]);
 }
 
 export function waitingOffers(): WaitingOffers {
@@ -109,7 +110,7 @@ export function onWaitingChanged(l: () => void): () => void {
  * What my app does with an offer it read: nothing (handled, expired); apply it (no storage, and not
  * already being hosted: nothing to lose); or ask (I have a storage).
  */
-export function offerAction(o: { offer: HostOffer; handled: readonly string[]; hasStorage: boolean; now: number }): 'none' | 'apply' | 'ask' {
+export function offerAction(o: { offer: HostOffer; handled: Pick<readonly string[], 'includes'>; hasStorage: boolean; now: number }): 'none' | 'apply' | 'ask' {
   if (o.handled.includes(o.offer.host.token) || o.offer.expires <= o.now) return 'none';
   return o.hasStorage ? 'ask' : 'apply';
 }
