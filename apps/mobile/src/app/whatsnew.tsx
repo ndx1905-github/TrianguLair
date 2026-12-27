@@ -40,6 +40,7 @@ import { ProposedTranslations, useProposals } from '../translation/ProposedTrans
 import { useCommunities } from '../community/CommunityList';
 import { guestTodos, type GuestTodo } from '../community/guestTodo';
 import { HostOfferTodos, useWaitingOffers } from '../hosted/HostOffers';
+import { usePersonalTodo } from '../osmLink/usePersonalTodo';
 import type { Href } from 'expo-router';
 import { LinkifiedText } from '../components/LinkifiedText';
 import { NotifyOffer, useClearOnOpen } from '../notify/Notify';
@@ -77,6 +78,34 @@ function FriendRequests() {
 }
 
 /** Suggestions without an account and join requests waiting on maps I created or moderate: one item each. */
+/** « N lieux marqués personnels à vérifier »: opens Settings' list of personal places; « Ignorer ». */
+function PersonalTodoItem({ count, onIgnore }: { count: number; onIgnore: () => void }) {
+  const c = useUiColors();
+  const { t } = useI18n();
+  const router = useRouter();
+  const title = t('personal.whatsNew', { count });
+  return (
+    <View style={styles.todoRow} testID="whatsnew-todo-personal">
+      <Pressable
+        onPress={() => router.push('/personal-places')}
+        style={({ pressed }) => [styles.item, { flex: 1, borderColor: c.border, backgroundColor: pressed ? c.surfaceAlt : c.surface }]}
+        accessibilityRole="button"
+        testID="whatsnew-personal"
+      >
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ color: c.text, fontSize: 15, fontWeight: '600' }} maxFontSizeMultiplier={2}>
+            {title}
+          </Text>
+          <Text style={{ color: c.textMuted, fontSize: 14 }} maxFontSizeMultiplier={2}>
+            {t('personal.legacyHint')}
+          </Text>
+        </View>
+      </Pressable>
+      <Button kind="secondary" label={t('wn.ignore')} accessibilityLabel={t('wn.ignoreHint', { what: title })} onPress={onIgnore} testID="whatsnew-personal-ignore" />
+    </View>
+  );
+}
+
 function useGuestTodos(): GuestTodo[] {
   const ctl = useSync().controller();
   const maps = useCommunities();
@@ -192,7 +221,8 @@ function WhatsNewScreen() {
   const proposals = useProposals().length;
   const guest = useGuestTodos();
   const hostOffers = Object.keys(useWaitingOffers()).length;
-  const todoCount = todo.length + requests + proposals + guest.length + hostOffers;
+  const personal = usePersonalTodo();
+  const todoCount = todo.length + requests + proposals + guest.length + hostOffers + (personal.count > 0 ? 1 : 0);
   const owners = useMemo(() => [...new Set(entries.filter((e) => !isOwnEntry(e) && e.kind !== 'mapDeleted').map((e) => e.owner))], [entries]);
   const shown = useMemo(() => filterEntries(entries, { type, owner }), [entries, type, owner]);
   const now = Date.now();
@@ -388,6 +418,7 @@ function WhatsNewScreen() {
               <GuestTodoItem key={g.key} g={g} />
             ))}
             {todo.map((e) => item(e, true))}
+            {personal.count > 0 && <PersonalTodoItem count={personal.count} onIgnore={personal.dismiss} />}
             <NotifyOffer todo={todoCount} />
           </View>
         )}

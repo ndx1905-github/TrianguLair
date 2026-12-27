@@ -148,6 +148,11 @@ export interface SeedOptions {
   subTagName?: (id: (typeof DEMO_SUB_TAGS)[number]['id']) => string;
   fixtures: boolean;
   now?: number;
+  /**
+   * End-to-end tests only: my sample places saved as marked "Not on OpenStreetMap" by a version
+   * before 0.9.0-beta.64 (`osmAbsentAt`, no `personal`: personal until I decide).
+   */
+  legacyAbsent?: readonly string[];
 }
 
 /** Seeds the demo data. Returns false (and does nothing) when the store already has data. */
@@ -175,6 +180,7 @@ export function seedDemoData(store: DataStore, opts: SeedOptions): boolean {
         status: d.status ?? null,
         priceLevel: d.price ?? null,
         ...(d.comment ? { comment: d.comment, commentVisibility: 'friends' as const } : {}),
+        ...(opts.legacyAbsent?.includes(d.id) && { osmAbsentAt: now - day }),
       });
     }
     if (opts.fixtures) {

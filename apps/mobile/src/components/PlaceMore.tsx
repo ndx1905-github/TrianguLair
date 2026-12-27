@@ -1,18 +1,18 @@
 /**
  * The card's "⋯ More" (manage mode) for a place of mine not linked to OpenStreetMap: "Add to
- * OpenStreetMap" (AddToOsm.tsx) and "Personal place (not a public place)": my save's `osmAbsentAt`
- * (the "Not on OpenStreetMap" flag, synced to all my devices), which keeps it out of the
- * OpenStreetMap linking, the re-checks and any existence line ("I saw it open", checks, "To check
- * on site"). Undone by "It is a public place".
+ * OpenStreetMap" (AddToOsm.tsx) and "Personal place (not a public place)": my save's `personal` (with
+ * `osmAbsentAt`, synced to all my devices; personal.ts), which keeps it out of the OpenStreetMap
+ * linking, the re-checks, the Google Maps link and any existence line ("I saw it open", checks,
+ * "To check on site"). Undone by "It is a public place".
  */
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import type { PlaceRecord } from '@triangulair/data';
+import { isPersonalPlace, type PlaceRecord } from '@triangulair/data';
 
 import { useData } from '../data/DataProvider';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
-import { markNotOnOsm } from '../osmLink/match';
+import { markPersonal } from '../osmLink/match';
 import { keep, reconsider } from '../osmLink/review';
 import { updateReview } from '../osmLink/useReview';
 import { AddToOsm } from './AddToOsm';
@@ -24,7 +24,7 @@ export function PlaceMore({ place }: { place: PlaceRecord }) {
   const { mutate } = useData();
   const [open, setOpen] = useState(false);
   if (place.osmType || place.kind === 'zone') return null;
-  const personal = !!place.osmAbsentAt;
+  const personal = isPersonalPlace(place);
   return (
     <View style={{ gap: 8, marginTop: 16 }} testID="card-more">
       <Pressable onPress={() => setOpen((o) => !o)} accessibilityRole="button" aria-expanded={open} hitSlop={8} testID="card-more-toggle">
@@ -44,7 +44,7 @@ export function PlaceMore({ place }: { place: PlaceRecord }) {
                   kind="secondary"
                   label={t('card.personalUndo')}
                   onPress={() => {
-                    mutate((s) => markNotOnOsm(s, [place.id], false));
+                    mutate((s) => markPersonal(s, [place.id], false));
                     updateReview((s) => reconsider(s, [place.id]));
                   }}
                   testID="card-personal-undo"
@@ -59,7 +59,7 @@ export function PlaceMore({ place }: { place: PlaceRecord }) {
                   kind="secondary"
                   label={t('card.personal')}
                   onPress={() => {
-                    mutate((s) => markNotOnOsm(s, [place.id], true));
+                    mutate((s) => markPersonal(s, [place.id], true));
                     updateReview((s) => keep(s, [place.id]));
                   }}
                   testID="card-personal"

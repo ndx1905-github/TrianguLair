@@ -38,6 +38,11 @@
  * comment is a warning: a bubble on the pin, the comment first on the card). Only in friends'
  * packs, declared only when one of its places has it: an older reader reads the pack leniently.
  *
+ * `personal` (places minor 9): `true` when the owner treats the place as a personal place (a
+ * home: not a public place, so no Google Maps link, no existence check on their friends' cards).
+ * Only in friends' packs, declared only when one of its places has it: an older reader reads the
+ * pack leniently (as before: nothing about it).
+ *
  * `labels` on a tag (places minor 5): the tag's labels per language, so a
  * friend sees it in their language. Only in friends' packs (lists packs and
  * the public file are read strictly by earlier versions), declared only when
@@ -59,6 +64,7 @@ import {
   MAX_TRANSLATION_CHARS,
   cleanCommentTr,
   cleanTagLabels,
+  isPersonalPlace,
   MAX_TAG_LABELS,
   MAX_TAG_LABEL_CHARS,
   normalizeLangTag,
@@ -93,7 +99,8 @@ export const PLACES_VERSION = 1;
  * older reader reads the pack leniently and shows those versions as the author's own).
  */
 /** Minor 8: `warning` on a place (friends' packs only; declared only when one of its places has it). */
-export const PLACES_MINOR = 8;
+/** Minor 9: `personal` on a place (friends' packs only; declared only when one of its places has it). */
+export const PLACES_MINOR = 9;
 /**
  * Reader limits (checked before projecting anything). The writer puts at
  * most `capacity` places in a pack (default 200, never more than this).
@@ -140,6 +147,8 @@ export interface PlaceFeature {
     seen_open?: string;
     /** "Read before going" (minor 8; friends' packs only). */
     warning?: true;
+    /** A personal place of the owner (minor 9; friends' packs only). */
+    personal?: true;
     tags?: TagOut[];
     /** Personal photos (minor 1), oldest first. */
     photos?: PhotoRef[];
@@ -161,6 +170,8 @@ export interface OwnItem {
   seenOpenAt: number | null;
   /** "Read before going". */
   warning?: boolean;
+  /** Treated as a personal place (personal.ts `isPersonalPlace`). */
+  personal?: boolean;
   /** Language of the comment (null: unknown). */
   commentLang: string | null;
   /** My versions of the comment in other languages. */
@@ -228,11 +239,11 @@ export function readOwnItems(repo: Repository): OwnItem[] {
   return repo.db
     .all<{
       id: string; place_id: string; comment: string; comment_visibility: CommentVisibility; status: SaveStatus | null;
-      price_level: PriceLevel | null; seen_open_at: number | null; warning: number | null; comment_lang: string | null; comment_tr: string | null; comment_tr_auto: string | null; custom_name: string | null; sharing: 'private' | 'friends'; created_at: number; updated_at: number;
+      price_level: PriceLevel | null; seen_open_at: number | null; warning: number | null; osm_absent_at: number | null; personal: number | null; comment_lang: string | null; comment_tr: string | null; comment_tr_auto: string | null; custom_name: string | null; sharing: 'private' | 'friends'; created_at: number; updated_at: number;
       snap: string | null; osm_fields: string; name: string; category: string | null; kind: 'place' | 'zone';
       edge: 'sharp' | 'blurred'; geom: string; pstatus: string; address: string | null;
     }>(
-      `SELECT s.id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.seen_open_at, s.warning, s.comment_lang, s.comment_tr, s.comment_tr_auto, s.custom_name, s.sharing, s.created_at,
+      `SELECT s.id, s.place_id, s.comment, s.comment_visibility, s.status, s.price_level, s.seen_open_at, s.warning, s.osm_absent_at, s.personal, s.comment_lang, s.comment_tr, s.comment_tr_auto, s.custom_name, s.sharing, s.created_at,
          s.updated_at, s.place_snapshot AS snap, p.osm_fields, p.name, p.category, p.kind, p.edge, p.geom, p.status AS pstatus, p.address
        FROM saves s JOIN places p ON p.id = s.place_id
        WHERE s.owner_id = ? AND s.deleted_at IS NULL ORDER BY s.place_id`,
@@ -260,6 +271,7 @@ export function readOwnItems(repo: Repository): OwnItem[] {
         priceLevel: r.price_level,
         seenOpenAt: r.seen_open_at ?? null,
         ...(r.warning ? { warning: true } : {}),
+        ...(isPersonalPlace({ osmAbsentAt: r.osm_absent_at, personal: r.personal == null ? null : r.personal === 1 }) ? { personal: true } : {}),
         commentLang: normalizeLangTag(r.comment_lang),
         commentTr: r.comment_tr ? cleanCommentTr(JSON.parse(r.comment_tr)) : {},
         commentTrAuto: autoLangs(r.comment_tr_auto),
@@ -340,6 +352,7 @@ export function featureFor(item: OwnItem, audience: 'friends' | 'public', opts: 
   if (item.priceLevel) props.price_level = item.priceLevel;
   if (audience === 'friends' && item.seenOpenAt) props.seen_open = iso(item.seenOpenAt);
   if (audience === 'friends' && item.warning) props.warning = true;
+  if (audience === 'friends' && item.personal) props.personal = true;
   if (item.tags.length && (audience === 'friends' || opts.tagNames)) {
     props.tags = item.tags.map((t) => {
       const { labels, ...rest } = t;
@@ -397,10 +410,9 @@ export function featureHash(f: PlaceFeature): string {
 }
 
 export function placesCollection(features: PlaceFeature[], translate?: TranslateShare): Uint8Array {
-  if (translate) {
-    return utf8(JSON.stringify({ type: 'FeatureCollection', triangulair: { kind: 'places', version: PLACES_VERSION, minor: 6, translate: { url: translate.url, token: translate.token } }, features }));
-  }
-  const minor = features.some((f) => f.properties.warning !== undefined)
+  const minor = features.some((f) => f.properties.personal !== undefined)
+    ? { minor: 9 }
+    : features.some((f) => f.properties.warning !== undefined)
     ? { minor: 8 }
     : features.some((f) => f.properties.comment_tr_auto !== undefined)
     ? { minor: 7 }
@@ -413,13 +425,19 @@ export function placesCollection(features: PlaceFeature[], translate?: Translate
     : features.some((f) => f.properties.photos?.length)
       ? { minor: 1 }
       : {};
+  if (translate) {
+    // The share needs minor 6; a later field (`warning`, `personal`) raises it, so an older reader
+    // reads the pack leniently instead of refusing it.
+    const m = Math.max(6, (minor as { minor?: number }).minor ?? 0);
+    return utf8(JSON.stringify({ type: 'FeatureCollection', triangulair: { kind: 'places', version: PLACES_VERSION, minor: m, translate: { url: translate.url, token: translate.token } }, features }));
+  }
   return utf8(JSON.stringify({ type: 'FeatureCollection', triangulair: { kind: 'places', version: PLACES_VERSION, ...minor }, features }));
 }
 
 // ------------------------------------------------------------------ reader side
 
 const STATUSES = new Set(['to_try', 'tried', 'favorite']);
-const PROPS = new Set(['name', 'category', 'kind', 'edge', 'comment', 'comment_visibility', 'comment_lang', 'comment_tr', 'comment_tr_auto', 'status', 'price_level', 'rating', 'seen_open', 'warning', 'tags', 'photos', 'created', 'updated']);
+const PROPS = new Set(['name', 'category', 'kind', 'edge', 'comment', 'comment_visibility', 'comment_lang', 'comment_tr', 'comment_tr_auto', 'status', 'price_level', 'rating', 'seen_open', 'warning', 'personal', 'tags', 'photos', 'created', 'updated']);
 const TAG_KEYS = new Set(['name', 'color', 'icon', 'parent', 'labels']);
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/;
 
@@ -540,6 +558,10 @@ export function parseFeatureArray(features: unknown, lenient: boolean, opts: { f
       if (!opts.friendsPack) fail('warning is not allowed here');
       if (p.warning !== true) fail('bad warning');
     }
+    if (p.personal !== undefined) {
+      if (!opts.friendsPack) fail('personal is not allowed here');
+      if (p.personal !== true) fail('bad personal');
+    }
     if (p.tags !== undefined) {
       if (!Array.isArray(p.tags) || p.tags.length > MAX_TAGS) fail('bad tags');
       for (const t of p.tags) {
@@ -609,6 +631,7 @@ export function toForeignSave(owner: string, f: PlaceFeature, now: number = Date
     priceLevel: p.price_level ?? null,
     seenOpenAt: p.seen_open !== undefined ? clamp(p.seen_open) : null,
     ...(p.warning === true && { warning: true }),
+    ...(p.personal === true && { personal: true }),
     commentLang: p.comment_lang ?? null,
     commentTr: p.comment_tr ?? null,
     ...(p.comment_tr_auto && { commentTrAuto: [...p.comment_tr_auto] }),

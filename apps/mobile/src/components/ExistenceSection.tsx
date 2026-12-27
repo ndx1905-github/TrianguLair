@@ -4,8 +4,10 @@
  * `seenOpenAt`, shared with my friends like my other place fields; it also answers "Still open" to
  * a closed-place check) and links to check it. A place not linked to OpenStreetMap shows nothing
  * here unless the review I ran found nothing for it (a personal place is not a public place to
- * check). "Add to OpenStreetMap" is in the card's "More" (manage mode) and the review screen
- * (AddToOsm.tsx).
+ * check). A public place of mine I answered "Not on OpenStreetMap" for: « Pas sur OpenStreetMap ·
+ * Ajouter à OpenStreetMap – Google Maps », small links (the first opens AddToOsm.tsx here; never on
+ * a friend's place). "Add to OpenStreetMap" is also in the card's "More" (manage mode) and the
+ * review screen.
  */
 import { useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -21,6 +23,7 @@ import { useI18n } from '../i18n';
 import { reviewState } from '../osmLink/useReview';
 import { existenceOf, isDoubtful, type Existence, type ExistenceInput } from '../places/existence';
 import { googleMapsSearchUrl, osmObjectUrl } from '../places/verifyLinks';
+import { AddToOsm } from './AddToOsm';
 import { Button } from './ui';
 
 /** Web only: data attributes for the end-to-end tests. */
@@ -54,7 +57,8 @@ function shownExistence(input: ExistenceInput): Existence | null {
  */
 export function existenceShowsChecks(place: PlaceRecord, friendSaves: readonly Pick<SaveRecord, 'seenOpenAt'>[]): boolean {
   const input = existenceInputOf(place, friendSaves);
-  return isDoubtful(input) || shownExistence(input)?.kind === 'exists';
+  const k = shownExistence(input)?.kind;
+  return isDoubtful(input) || k === 'exists' || k === 'notOnOsm';
 }
 
 export function ExistenceSection({ place, save, friendSaves }: Props) {
@@ -63,6 +67,7 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
   const { t } = tr;
   const { mutate } = useData();
   const [sawNow, setSawNow] = useState(false);
+  const [adding, setAdding] = useState(false);
   const input = existenceInputOf(place, friendSaves);
   // "Seen on site" and "I saw it open" only when its existence is in doubt (closed, temporarily
   // closed, to check, not on OpenStreetMap); otherwise it simply "Exists".
@@ -82,6 +87,8 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
       }
       case 'unverified':
         return t('existence.unverified');
+      case 'notOnOsm':
+        return t('existence.notOnOsm');
       case 'seen':
         return t('existence.seen', { date: signalDate(new Date(x.at).toISOString(), tr.locale) ?? '' });
     }
@@ -120,7 +127,38 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
           </Pressable>
         </View>
       )}
-      {e && e.kind !== 'exists' && (
+      {e?.kind === 'notOnOsm' && (
+        // A public place not on OpenStreetMap: « Pas sur OpenStreetMap · Ajouter à OpenStreetMap – Google Maps ».
+        <>
+          <View style={styles.wrap} testID="card-existence" accessibilityLabel={text(e)} {...dataSet({ kind: e.kind })}>
+            <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2}>
+              {text(e)}
+            </Text>
+            {mine && (
+              <>
+                <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2}>
+                  {t('existence.dot')}
+                </Text>
+                <Pressable onPress={() => setAdding((v) => !v)} accessibilityRole="link" aria-expanded={adding} hitSlop={8} testID="card-existence-add-osm">
+                  <Text style={{ color: c.textMuted, fontSize: 13, textDecorationLine: 'underline' }} maxFontSizeMultiplier={2}>
+                    {t('addOsm.open')}
+                  </Text>
+                </Pressable>
+              </>
+            )}
+            <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2}>
+              {mine ? t('existence.linkSep') : t('existence.dot')}
+            </Text>
+            <Pressable onPress={() => void Linking.openURL(googleMapsSearchUrl(place))} accessibilityRole="link" hitSlop={8} testID="card-existence-google">
+              <Text style={{ color: c.textMuted, fontSize: 13, textDecorationLine: 'underline' }} maxFontSizeMultiplier={2}>
+                {t('existence.googleMaps')}
+              </Text>
+            </Pressable>
+          </View>
+          {mine && <AddToOsm place={place} open={adding} />}
+        </>
+      )}
+      {e && e.kind !== 'exists' && e.kind !== 'notOnOsm' && (
         <Text style={{ color: e.kind === 'closed' || e.kind === 'temporarilyClosed' || e.kind === 'unverified' ? c.text : c.textMuted, fontSize: 14 }} maxFontSizeMultiplier={2} testID="card-existence" {...dataSet({ kind: e.kind })}>
           {text(e)}
         </Text>
