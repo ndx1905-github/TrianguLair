@@ -7,6 +7,8 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Place card**: a place that simply exists shows « OpenStreetMap – Google Maps », both links, same small size (instead of « Existe (sur OpenStreetMap) » + Google Maps).
+
 ### Changed
 
 - **What's new is the same on all my devices** (user reports: « les nouveautés ne sont pas synchronisées entre appareils », « si j'ai un stockage, tout devrait être synchro »). Reading What's new, answering or « Ignorer » on one device now clears the same items on my other devices at their next sync: read, handled and ignored are marks in my own document (sealed to my devices, never published; compact hashed keys, pruned), and each item has the same key on every device, whatever its id or time there (a friend's first places grouped on one device and listed one by one on another are the same news; a closure flag raised again after « Toujours ouvert » is new). Refused translation proposals and handled hosting offers follow the account the same way; closure answers, friend requests and suggestions without an account already did.
