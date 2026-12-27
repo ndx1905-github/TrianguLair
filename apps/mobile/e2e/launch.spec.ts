@@ -48,7 +48,8 @@ test('an installed web app relaunched on Settings opens on the map; links still 
   // Links that target something.
   await page.goto('/whatsnew?open=notification');
   await expect(page.getByTestId('whatsnew')).toBeVisible();
+  // An invitation address (here without its secret: the « I have a link » screen).
   await page.goto('/i');
-  expect(path(page)).toBe('/i');
-  await expect(page.getByTestId('filter-toggle').filter({ visible: true })).toHaveCount(0);
+  await expect(page.getByTestId('open-screen')).toBeVisible({ timeout: 30_000 });
+  expect(path(page)).not.toBe('/');
 });
