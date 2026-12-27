@@ -108,7 +108,7 @@ export function OfferSpaceButton({ owner, checkable }: { owner: string; checkabl
     <View style={{ gap: 6 }} testID="offer-space">
       {result !== 'sent' && (
         <Button
-          kind="secondary"
+          kind="primary"
           label={t('hostOffer.offer')}
           disabled={busy}
           onPress={() => {
@@ -142,7 +142,7 @@ export function OfferAllButton() {
     <View style={{ gap: 6 }} testID="offer-all">
       {todo.length > 0 && (
         <Button
-          kind="secondary"
+          kind="primary"
           label={t('hostOffer.all', { count: todo.length })}
           disabled={busy}
           onPress={() => {
