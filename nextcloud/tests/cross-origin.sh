@@ -3,7 +3,8 @@
 # a hosted guest's new device pairs by pasting the codes and another restores with the 12 words,
 # every request crossing origins. Both servers get https names (host.example, app.example) through
 # small TLS proxies (tls-proxy.mjs, a throwaway certificate), mapped to 127.0.0.1 in the browser only.
-# Called by smoke.sh when TL_E2E_WEB names a web export; by hand:
+# Called by smoke.sh when TL_E2E_WEB names a web export (TL_HOSTED_INVITE: an invitation token of
+# the host, made with the browser session; made by the test itself when absent); by hand:
 #   bash nextcloud/tests/cross-origin.sh <Nextcloud port> <web export dir> <app password> '<occ command>'
 set -uo pipefail
 NCPORT="$1"; WEB="$2"; APPPW="$3"; OCC="$4"
@@ -24,6 +25,6 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout "$T/key.pem" -out "$T/cert.pem
 python3 "$MOBILE/scripts/serve.py" "$WEB" 8091 >/dev/null 2>&1 & pids+=($!)
 node "$HERE/tls-proxy.mjs" "$T/key.pem" "$T/cert.pem" "8443=$NCPORT=host.example" 8444=8091=app.example & pids+=($!)
 sleep 2
-cd "$MOBILE" && env -u NODE_PATH TL_NC_PUBLIC=https://host.example TL_NC_INTERNAL="http://127.0.0.1:$NCPORT" TL_APP_ORIGIN=https://app.example TL_NC_APPPW="$APPPW" \
+cd "$MOBILE" && env -u NODE_PATH TL_HOSTED_INVITE="${TL_HOSTED_INVITE:-}" TL_NC_PUBLIC=https://host.example TL_NC_INTERNAL="http://127.0.0.1:$NCPORT" TL_APP_ORIGIN=https://app.example TL_NC_APPPW="$APPPW" \
   TL_HOST_RULES="MAP host.example 127.0.0.1:8443, MAP app.example 127.0.0.1:8444" \
   node node_modules/@playwright/test/cli.js test -c e2e-nc/playwright.config.ts

@@ -38,11 +38,17 @@ function watch(page: Page, problems: string[]): void {
 test('hosted guest: a device on another origin pairs by pasting the codes, another restores with the 12 words', async ({ browser }) => {
   test.skip(!NC || !APP || !APPPW, 'nextcloud/tests/cross-origin.sh sets the servers up');
   const problems: string[] = [];
-  const host = await browser.newContext();
-  const h = { Authorization: `Basic ${Buffer.from(`${USER}:${APPPW}`).toString('base64')}`, 'OCS-APIRequest': 'true', 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/json', Host: new URL(NC).host };
-  expect((await host.request.put(`${INTERNAL}/index.php/apps/triangulair/api/v1/hosting/admin`, { headers: h, data: { enabled: true } })).status()).toBe(200);
-  const inv = (await (await host.request.post(`${INTERNAL}/index.php/apps/triangulair/api/v1/hosting/invites`, { headers: h, data: { label: 'Sam (le neveu)', days: 7 } })).json()) as { invite: { url: string } };
-  expect(inv.invite.url.startsWith(`${NC_WEB}/join#`)).toBe(true);
+  // The host's invitation: TL_HOSTED_INVITE (smoke.sh makes it with the browser session: Nextcloud
+  // 28 wants its CSRF token), or made here with the app password.
+  let token = process.env['TL_HOSTED_INVITE'] ?? '';
+  if (!token) {
+    const host = await browser.newContext();
+    const h = { Authorization: `Basic ${Buffer.from(`${USER}:${APPPW}`).toString('base64')}`, 'OCS-APIRequest': 'true', 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/json', Host: new URL(NC).host };
+    expect((await host.request.put(`${INTERNAL}/index.php/apps/triangulair/api/v1/hosting/admin`, { headers: h, data: { enabled: true } })).status()).toBe(200);
+    const inv = (await (await host.request.post(`${INTERNAL}/index.php/apps/triangulair/api/v1/hosting/invites`, { headers: h, data: { label: 'Sam (le neveu)', days: 7 } })).json()) as { invite: { url: string } };
+    token = inv.invite.url.split('#')[1]!;
+  }
+  const inv = { invite: { url: `${NC_WEB}/join#${token}` } };
 
   // The guest's first device: the web app of the Nextcloud that hosts them.
   const first = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'fr-FR' });

@@ -1039,7 +1039,9 @@ if [ -n "${TL_E2E_APP:-}" ]; then
   # Playwright's Chromium installed): a hosted guest's new device pairs by pasting the codes, another
   # restores with the 12 words (nextcloud/tests/cross-origin.sh).
   if [ -n "${TL_E2E_WEB:-}" ]; then
-    if bash "$(dirname "$0")/cross-origin.sh" "$PORT" "$TL_E2E_WEB" "$apppw" "docker exec -u www-data $NAME php occ"; then
+    # The invitation made here (Nextcloud 28 wants the browser session's CSRF token for it).
+    cinv=$(owner -X POST -d '{"label":"Sam (le neveu)","days":7}' "$API/hosting/invites" | jq -r '.invite.url // empty')
+    if TL_HOSTED_INVITE="${cinv#*#}" bash "$(dirname "$0")/cross-origin.sh" "$PORT" "$TL_E2E_WEB" "$apppw" "docker exec -u www-data $NAME php occ"; then
       ok "cross-origin: a hosted guest's device on another origin pairs by pasting the codes, another restores with the 12 words"
     else
       ko "cross-origin: a hosted guest's device on another origin pairs by pasting the codes, another restores with the 12 words"
