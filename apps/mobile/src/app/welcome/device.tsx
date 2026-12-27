@@ -57,6 +57,7 @@ export default function DeviceEntry() {
   const initial: Way = params.way === 'link' || params.way === 'phrase' ? params.way : 'onescan';
   const [way, setWay] = useState<Way>(initial);
   const [joining, setJoining] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
   // My read address, known without asking on the web app of my Nextcloud (the folder's public link).
   const knownLocation = nc.config?.user ? nc.config.share?.readUrl ?? null : null;
   const name = useMemo(() => defaultDeviceName(), []);
@@ -64,11 +65,14 @@ export default function DeviceEntry() {
   const join = useCallback(
     async (j: Joined) => {
       setJoining(true);
+      setJoinError(null);
       try {
         await adoptJoined(j, { deviceName: name, profileName: j.profileName });
         router.replace('/');
       } catch (e) {
         console.error('Could not store the new device', e);
+        // Said, not only logged: the screen came back without a word (beta.63 report).
+        setJoinError(e instanceof Error && e.message ? e.message.slice(0, 200) : 'error');
         setJoining(false);
       }
     },
@@ -95,6 +99,11 @@ export default function DeviceEntry() {
       ) : (
         <>
           <IosPasteAsk />
+          {joinError && (
+            <Banner tone="warning" testID="device-join-error">
+              {t('device.error.store', { reason: joinError })}
+            </Banner>
+          )}
           {way === 'onescan' && passkeyEntryVisible() && (
             <ChoiceCard title={t('device.passkey')} help={t('device.passkeyHelp')} onPress={() => router.push('/welcome/passkey')} testID="device-passkey" />
           )}
@@ -167,7 +176,7 @@ function LinkWay({ name, onJoined }: { name: string; onJoined: (j: Joined) => vo
         <WordsField label={t('device.link.field')} value={link} onChange={setLink} testID="device-link-input" lines={3} error={enterError === 'bad-link'} />
         <WordsField label={t('device.link.code')} value={code} onChange={setCode} testID="device-code" lines={2} words error={enterError === 'wrong-code'} />
         <Frame.Note>{t('device.link.codeHelp')}</Frame.Note>
-        {enterError && <ErrorText testID="device-link-error">{t(`device.error.${enterError}`)}</ErrorText>}
+        {enterError && <ErrorText testID="device-link-error">{t(`device.error.${enterError}`, { detail: s?.phase === 'enter' ? (s.detail ?? '') : '' })}</ErrorText>}
         {notice && <OpenNoticeView notice={notice} testID="device-link-notice" />}
         <Button label={t('device.link.open')} onPress={() => void open()} disabled={!link.trim() || (!other && wordsFromText(code).length !== 6)} testID="device-link-open" />
       </View>
@@ -258,7 +267,7 @@ function OneScanWay({ name, location, onJoined }: { name: string; location: stri
       <Frame.Note>{s.finds ? t('device.onescan.scanInstead') : t('device.onescan.scanAnswer')}</Frame.Note>
       <Scanner onScanned={scanned} testID="device-qr-scan" />
       <WordsField label={t('device.onescan.paste')} value={answer} onChange={setAnswer} testID="device-qr-answer" lines={2} />
-      {(s.error || ds.error) && <ErrorText testID="device-qr-error">{t(`device.error.${s.error ?? ds.error}`)}</ErrorText>}
+      {(s.error || ds.error) && <ErrorText testID="device-qr-error">{t(`device.error.${s.error ?? ds.error}`, { detail: s.detail ?? '' })}</ErrorText>}
       <Button label={t('device.qr.open')} onPress={() => scanned(answer)} disabled={!answer.trim()} testID="device-qr-open" />
     </View>
   );

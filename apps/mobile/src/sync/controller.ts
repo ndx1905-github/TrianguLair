@@ -287,6 +287,15 @@ export function vaultContactNames(engine: Pick<SyncEngine, 'value'>): Record<str
   return out;
 }
 
+/**
+ * A failed publication in a few words, with what the server answered when it did: "unreachable,
+ * HTTP 500" or "unreachable, HTTP 503 busy" (hosted storage: its reason), not a bare "unreachable".
+ */
+export function problemText(p: { kind: string; detail?: string }): string {
+  const m = /HTTP (\d{3})(?: \(([A-Za-z]{1,40})\))?/.exec(p.detail ?? '');
+  return m ? `${p.kind}, HTTP ${m[1]}${m[2] ? ` ${m[2]}` : ''}` : p.kind;
+}
+
 export class SyncController implements StorageMoveHooks {
   readonly whatsNew: WhatsNewLog;
   readonly scheduler: SyncScheduler;
@@ -741,7 +750,7 @@ export class SyncController implements StorageMoveHooks {
       const report = await engine.sync({ readFriends: false });
       this.afterPass(engine, report, new Set());
       const own = report.problems.find((p) => p.about === 'own');
-      if (own) throw new Error(`sync: ${own.problem.kind}`);
+      if (own) throw new Error(`sync: ${problemText(own.problem)}`);
     });
   }
 
@@ -791,7 +800,7 @@ export class SyncController implements StorageMoveHooks {
       const report = await engine.sync({ readFriends: false });
       this.afterPass(engine, report, new Set());
       const own = report.problems.find((p) => p.about === 'own');
-      if (own) throw new Error(`sync: ${own.problem.kind}`);
+      if (own) throw new Error(`sync: ${problemText(own.problem)}`);
       return { cancelled: open, delivered: res.delivered, renewedLinks };
     });
   }
@@ -869,7 +878,7 @@ export class SyncController implements StorageMoveHooks {
                   const p = r.problems.find((x) => x.about === 'own');
                   if (!p) break;
                   if (attempt === 0 && p.problem.retryable) continue;
-                  throw new Error(`sync: publishing failed (${p.problem.kind})`);
+                  throw new Error(`sync: publishing failed (${problemText(p.problem)})`);
                 }
                 const index = own.index;
                 return { listed: [...(index?.packs.map((x) => x.file) ?? []), ...(index?.public ? [index.public.file] : [])] };
@@ -1142,7 +1151,7 @@ export class SyncController implements StorageMoveHooks {
       this.wiped = true;
       throw new Error('this device was declared lost');
     }
-    if (own) throw new Error(`sync: publishing at the new storage failed (${own.problem.kind})`);
+    if (own) throw new Error(`sync: publishing at the new storage failed (${problemText(own.problem)})`);
     const g = await to.get(INDEX, { maxBytes: INDEX_MAX });
     if (!g) throw new Error('sync: the new index is missing');
     for (const r of redirects) await r.put(INDEX, g.data, { contentType: 'application/json' });
@@ -1321,7 +1330,7 @@ export class SyncController implements StorageMoveHooks {
       const report = await engine.sync({ readFriends: false });
       this.afterPass(engine, report, new Set());
       const own = report.problems.find((p) => p.about === 'own');
-      if (own) throw new Error(`sync: publishing failed (${own.problem.kind})`);
+      if (own) throw new Error(`sync: publishing failed (${problemText(own.problem)})`);
     });
   }
 

@@ -59,6 +59,31 @@ export class MediaRefused extends StorageError {
 const TOKEN_HEADER = 'X-TrianguLair-Token';
 
 /**
+ * Writes to one hosted space go one at a time (per space, whatever the adapter instance): the
+ * server writes a guest's files under one lock, and before TrianguLair for Nextcloud 0.9.0-beta.64
+ * a write arriving while another held it failed at once with a bare HTTP 500 (a publication of 6
+ * parallel uploads almost always did). Reads stay parallel.
+ */
+const writeQueues = new Map<string, Promise<unknown>>();
+
+function queued<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prev = writeQueues.get(key) ?? Promise.resolve();
+  const run = prev.then(fn, fn);
+  const tail = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  writeQueues.set(key, tail);
+  void tail.then(() => {
+    if (writeQueues.get(key) === tail) writeQueues.delete(key);
+  });
+  return run;
+}
+
+/** A write the server refused as `busy` (503: the guest's lock still held after its wait) is tried again after these delays. */
+const BUSY_RETRY_MS = [1_000, 3_000];
+
+/**
  * A guest's storage hosted by the TrianguLair app of someone's Nextcloud (nextcloud/lib/Controller/
  * HostedController.php): plain HTTP GET / HEAD / PUT / DELETE on `<base><path>` and a JSON listing,
  * authenticated with the guest's token. The server enforces `If-Match` / `If-None-Match: *` under a
@@ -92,9 +117,30 @@ export class HostedAdapter implements StorageAdapter {
     return doFetch(this.fetch, url, { credentials: 'omit', ...init, method, headers: { [TOKEN_HEADER]: this.token, ...extra } }, path);
   }
 
-  private error(res: Response, what: string, path: string): StorageError {
+  /** The server's reason (`{"error": "quota"}`…) goes into the message: `PUT x: HTTP 503 (busy)`. */
+  private async error(res: Response, what: string, path: string): Promise<StorageError> {
     if (res.status === 415) return new MediaRefused(path, { status: 415 });
-    return httpError(res, what, path);
+    let code = '';
+    try {
+      const body = (await res.json()) as { error?: unknown };
+      if (typeof body?.error === 'string' && /^[A-Za-z]{1,40}$/.test(body.error)) code = body.error;
+    } catch {
+      // not the app's JSON (a proxy's page, an HTML error of Nextcloud)
+    }
+    const e = httpError(res, what, path);
+    if (code) e.message = `${e.message} (${code})`;
+    return e;
+  }
+
+  /** A write, one at a time for this space, tried again while the server says `busy`. */
+  private write(path: string, method: 'PUT' | 'DELETE', init: RequestInit, extra: Record<string, string>): Promise<Response> {
+    return queued(this.base, async () => {
+      for (let i = 0; ; i++) {
+        const res = await this.req(path, method, init, extra);
+        if (res.status !== 503 || i >= BUSY_RETRY_MS.length) return res;
+        await new Promise((r) => setTimeout(r, BUSY_RETRY_MS[i]));
+      }
+    });
   }
 
   async get(path: string, opts: GetOptions = {}): Promise<GetResult | null> {
@@ -103,7 +149,7 @@ export class HostedAdapter implements StorageAdapter {
     return readOnceMore(async () => {
       const res = await this.req(path, 'GET', { cache: 'no-store' });
       if (res.status === 404) return null;
-      if (!res.ok) throw this.error(res, `GET ${path}`, path);
+      if (!res.ok) throw await this.error(res, `GET ${path}`, path);
       const data = await readBody(res, path, max);
       const etag = res.headers.get('etag');
       if (!etag) throw new ProtocolError(`GET ${path}: no ETag`, { path });
@@ -116,7 +162,7 @@ export class HostedAdapter implements StorageAdapter {
     return readOnceMore(async () => {
       const res = await this.req(path, 'HEAD', { cache: 'no-store' });
       if (res.status === 404) return null;
-      if (!res.ok) throw this.error(res, `HEAD ${path}`, path);
+      if (!res.ok) throw await this.error(res, `HEAD ${path}`, path);
       const etag = res.headers.get('etag');
       const size = Number(res.headers.get('x-triangulair-size') ?? res.headers.get('content-length') ?? NaN);
       if (!etag || Number.isNaN(size)) throw new ProtocolError(`HEAD ${path}: no ETag or size`, { path });
@@ -130,9 +176,10 @@ export class HostedAdapter implements StorageAdapter {
     const h: Record<string, string> = { 'Content-Type': 'application/octet-stream' };
     if (opts.ifMatch !== undefined) h['If-Match'] = opts.ifMatch;
     if (opts.ifNoneMatch === '*') h['If-None-Match'] = '*';
-    const res = await this.req(path, 'PUT', { body: copyBytes(data) }, h);
+    const body = copyBytes(data);
+    const res = await this.write(path, 'PUT', { body }, h);
     if (res.status === 412) throw new PreconditionFailed(path, { status: 412 });
-    if (!res.ok) throw this.error(res, `PUT ${path}`, path);
+    if (!res.ok) throw await this.error(res, `PUT ${path}`, path);
     const etag = res.headers.get('etag');
     if (!etag) throw new ProtocolError(`PUT ${path}: no ETag`, { path });
     return { etag: normEtag(etag) };
@@ -142,13 +189,13 @@ export class HostedAdapter implements StorageAdapter {
     checkPath(path);
     const h: Record<string, string> = {};
     if (opts.ifMatch !== undefined) h['If-Match'] = opts.ifMatch;
-    const res = await this.req(path, 'DELETE', {}, h);
+    const res = await this.write(path, 'DELETE', {}, h);
     if (res.status === 412) throw new PreconditionFailed(path, { status: 412 });
     if (res.status === 404) {
       if (opts.ifMatch !== undefined) throw new PreconditionFailed(path, { status: 404, detail: 'missing' });
       return;
     }
-    if (!res.ok) throw this.error(res, `DELETE ${path}`, path);
+    if (!res.ok) throw await this.error(res, `DELETE ${path}`, path);
   }
 
   async list(prefix: string): Promise<ListEntry[]> {
@@ -156,7 +203,7 @@ export class HostedAdapter implements StorageAdapter {
     return readOnceMore(async () => {
       const url = noCacheUrl(`${this.listUrl}?prefix=${encodeURIComponent(prefix)}`);
       const res = await doFetch(this.fetch, url, { method: 'GET', credentials: 'omit', cache: 'no-store', headers: { [TOKEN_HEADER]: this.token, Accept: 'application/json' } }, prefix);
-      if (!res.ok) throw this.error(res, `LIST ${prefix || '/'}`, prefix);
+      if (!res.ok) throw await this.error(res, `LIST ${prefix || '/'}`, prefix);
       let body: unknown;
       try {
         body = JSON.parse(await readText(res, prefix));

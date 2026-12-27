@@ -41,6 +41,8 @@ use OCP\IRequest;
  *   their app. A suspended guest is refused everywhere (403 `suspended`), their read address too.
  * - A guest whose folder the host deleted by hand: 410 `spaceDeleted` everywhere (their app says
  *   « Votre espace a été supprimé par l'hébergeur » and offers to move elsewhere).
+ * - Writes of one guest are made one at a time under their lock: a write waits for it (the app
+ *   writes up to 6 files in parallel), 503 `busy` with `Retry-After` only after a long wait.
  * - CORS: `Access-Control-Allow-Origin: *` without credentials (the guest's app or a friend's may run
  *   on another origin); the files are end-to-end encrypted. `OPTIONS` answers the preflights: reads
  *   only for `pub`, the token header and conditional writes for `files` and `list`.
@@ -67,7 +69,12 @@ class HostedController extends Controller {
 	}
 
 	private static function fail(string $error, int $status): Response {
-		return self::cors(new DataResponse(['error' => $error], $status));
+		$r = new DataResponse(['error' => $error], $status);
+		if ($status === Http::STATUS_SERVICE_UNAVAILABLE) {
+			// `busy`: another write of the guest held their lock for the whole wait.
+			$r->addHeader('Retry-After', '2');
+		}
+		return self::cors($r);
 	}
 
 	/** The authenticated guest, or a (throttled) refusal. */

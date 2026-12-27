@@ -7,6 +7,15 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A hosted guest (a space on a friend's Nextcloud) could not publish, add a device or remove one** (user report on 0.9.0-beta.63: the first device approved the new one without an error, the new one « ne marche pas », and removing it failed with « La déclaration n'a pas abouti (unreachable) », while Réglages › Stockage › Tester la connexion succeeded). Cause: the Nextcloud app writes a guest's files under one lock and did not wait for it; a publication writes up to 6 files at once, so every write but the first got a bare HTTP 500, which the app reports as « storage unreachable ». The connection test writes one file at a time, so it passed. Not caused by the folder layout of 0.9.0-beta.62: a guest's folder is found by its file id wherever it is (`TrianguLair/Invités/…`), and a host whose own data is in another folder keeps it there. Fixed on both sides, each enough by itself: the Nextcloud app waits for the guest's lock (up to 20 s, then 503 `busy` with `Retry-After`), and the app sends its writes to a hosted space one at a time (and tries a `busy` write again), so a guest whose host has not updated the Nextcloud app yet is fixed too. Nothing to do after updating: the pending publication goes out at the next sync; add the new device again from « Ajouter un appareil ».
+- **The new device says why** it could not take its keys instead of « Un problème est survenu »: what the storage answered (« Votre stockage n'a pas donné ses clés à cet appareil (HTTP 500) »), an answer that is not for this device's code, or another storage address; and when it was approved but could not keep its keys. A failed publication, declaration of loss or device removal gives the server's answer too (« unreachable, HTTP 503 busy »).
+
+### Added
+
+- Tests against a real Nextcloud (CI job "nextcloud app (docker)"): a hosted guest publishes, adds a second device (the way a hosted space has: the new device shows its code), which gets the hosted storage from the vault and publishes, removes it, and restores with the recovery kit; and the layout of the report (the host's own data in a nested folder, a former guest moved to `TrianguLair/Guests/`, 8 parallel writes of the guest all written).
+
 ## [0.9.0-beta.63] - 2026-12-27
 
 What's new and preferences synced across devices; friends list "Last edit" and one What's new summary per friend; optional notification when a friend publishes (pings to a drop on my Nextcloud, no polling); "OpenStreetMap – Google Maps" links on the existence line; hosting offer buttons in blue.

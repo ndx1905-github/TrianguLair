@@ -716,6 +716,37 @@ code=$(curl -sS -o "$TMP/r" -w '%{http_code}' -H "X-TrianguLair-Token: LegacyGue
 code=$(curl -sS -o /dev/null -w '%{http_code}' -H "X-TrianguLair-Token: LegacyGuestToken000000000000000000000000002" -T "$TMP/l.json" "$BASE/index.php/apps/triangulair/hosted/legacyguest000000002/files/index.json")
 [ "$code" = 410 ] && [ "$(curl -sS -o /dev/null -w '%{http_code}' -u "$LU:$LP" -X PROPFIND "$LD/TrianguLair/Guests/Old%202%20(legacy)")" = 404 ] && ok "layout: never made again by a write" || ko "layout: write after deletion answered $code"
 
+# The state of the 0.9.0-beta.63 report: a host whose own data is in a nested folder the Nextcloud
+# app does not know (their phone app set up as WebDAV on `Documents/TrianguLair`), a hosted guest
+# in the former `.triangulair-guests/<id>/`. The migration leaves the owner's nested data where it
+# is and moves the guest to a new `TrianguLair/Guests/`; the guest's token, writes and read address
+# follow (file id). Then a publication's parallel writes: each waits for the guest's lock (HTTP 500
+# for all but the first before beta.64, « storage unreachable » in the guest's app).
+NU=nesteduser; NP='Nested-Smoke-Pass-2026'
+docker exec -u www-data -e OC_PASS="$NP" "$NAME" php occ user:add --password-from-env "$NU" >/dev/null 2>&1
+ND="$BASE/remote.php/dav/files/$NU"
+nu() { curl -sS -u "$NU:$NP" "$@"; }
+printf '{"nested":1}' > "$TMP/n.json"
+nu -o /dev/null -X MKCOL "$ND/Documents"; nu -o /dev/null -X MKCOL "$ND/Documents/TrianguLair"; nu -o /dev/null -T "$TMP/n.json" "$ND/Documents/TrianguLair/index.json"
+nu -o /dev/null -X MKCOL "$ND/.triangulair-guests"; ng=nestedguest000000001; nt=NestedGuestToken000000000000000000000000001
+nu -o /dev/null -X MKCOL "$ND/.triangulair-guests/$ng"; nu -o /dev/null -T "$TMP/n.json" "$ND/.triangulair-guests/$ng/index.json"
+sql "insert into oc_triangulair_guests (guest_id, owner_uid, token_hash, label, quota, created_at, last_active, credits, suspended, space_deleted) values ('$ng', '$NU', '$(printf %s "$nt" | sha256sum | cut -d' ' -f1)', 'Sam (le neveu)', 104857600, $now, $now, 3, 0, 0)" >/dev/null 2>&1
+NH="$BASE/index.php/apps/triangulair/hosted/$ng"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "X-TrianguLair-Token: $nt" "$NH/files/index.json")
+[ "$code" = 200 ] && ok "nested owner: the guest's first request migrates and still finds their files" || ko "nested owner: guest read answered $code"
+check "nested owner: their own data stays in Documents/TrianguLair (not moved by surprise)" sh -c "curl -fsS -u '$NU:$NP' '$ND/Documents/TrianguLair/index.json' | grep -q nested && [ \"\$(curl -sS -o /dev/null -w '%{http_code}' -u '$NU:$NP' -X PROPFIND '$ND/TrianguLair/My%20places')\" = 404 ]"
+check "nested owner: the guest's folder is TrianguLair › Guests › Sam (le neveu) (nested)" sh -c "curl -fsS -u '$NU:$NP' '$ND/TrianguLair/Guests/Sam%20(le%20neveu)%20(nested)/index.json' | grep -q nested"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -u "$NU:$NP" -X PROPFIND "$ND/.triangulair-guests")
+[ "$code" = 404 ] && ok "nested owner: the former guests folder is gone" || ko "nested owner: .triangulair-guests answered $code"
+head -c 300000 /dev/urandom > "$TMP/pk"
+for i in 1 2 3 4 5 6 7 8; do
+  curl -sS -o /dev/null -w '%{http_code}\n' -H "X-TrianguLair-Token: $nt" -H 'Content-Type: application/octet-stream' -H 'If-None-Match: *' -T "$TMP/pk" "$NH/files/packs/p$i.bin" > "$TMP/par.$i" &
+done
+wait
+codes=$(cat "$TMP"/par.* | sort | uniq -c | tr -s ' ' | tr '\n' ',')
+[ "$(cat "$TMP"/par.* | grep -cx 201)" = 8 ] && ok "guest: 8 parallel writes all written (each waits for the guest's lock)" || ko "guest: parallel writes answered $codes"
+check "guest: the 8 files listed, read anonymously at the read address" sh -c "curl -fsS -H 'X-TrianguLair-Token: $nt' '$NH/list?prefix=packs/' | jq -e '.files | length == 8' && curl -fsS -o /dev/null '$NH/pub/packs/p8.bin'"
+
 # Account requests of visitors without an account (lib/Service/AccountRequestService.php).
 anon "$API/request/open" -o "$TMP/ro.json"
 check "requests: closed until an administrator registers a key" jq -e '.open == false and .key == null' "$TMP/ro.json"
@@ -984,6 +1015,14 @@ if [ -n "${TL_E2E_APP:-}" ]; then
   else
     ko "end to end: guest inbox, drop, a visitor's maximal suggestion, read by the creator"
   fi
+  # A hosted guest's own app (apps/mobile src/devices/hostedPairing.nextcloud.test.ts): publications
+  # (parallel writes), a second device paired, which publishes, removed (key change), the recovery kit.
+  if (cd "$TL_E2E_APP" && TL_NC_URL="$BASE" TL_NC_USER="$ADMIN" TL_NC_APPPW="$apppw" npx vitest run src/devices/hostedPairing.nextcloud.test.ts); then
+    ok "end to end: a hosted guest publishes, adds a device, removes it, restores with the recovery kit"
+  else
+    ko "end to end: a hosted guest publishes, adds a device, removes it, restores with the recovery kit"
+  fi
+  owner -X PUT -d '{"enabled":false}' "$API/hosting/admin" -o /dev/null
   # The creator's « New content to moderate » made by the visitor's suggestion (the app's drop, the
   # page's upload), in Nextcloud's own table (the test checked the notifications API and the Web Push).
   if [ "${version:-0}" -ge 29 ]; then

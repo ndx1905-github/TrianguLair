@@ -18,6 +18,7 @@ use OCP\IConfig;
 use OCP\IDBConnection;
 use OCP\IUserManager;
 use OCP\Lock\ILockingProvider;
+use OCP\Lock\LockedException;
 use OCP\Security\ISecureRandom;
 
 /**
@@ -58,6 +59,8 @@ class HostingService {
 	public const UNLIMITED = -1;
 	public const MAX_INVITE_DAYS = 30;
 	private const TOUCH_EVERY = 300;
+	/** How long a write waits for the guest's lock (another write of theirs) before a 503 `busy`. */
+	private const LOCK_WAIT_S = 20;
 
 	/** File names of media the storage never takes (the guest's app uploads none). */
 	private const MEDIA_EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'heic', 'heif', 'bmp', 'tif', 'tiff', 'svg', 'mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'mp3', 'm4a', 'aac', 'ogg', 'opus', 'wav', 'flac'];
@@ -730,9 +733,26 @@ class HostingService {
 	 */
 	private function locked(array $g, callable $fn): mixed {
 		$key = 'triangulair/guest/' . $g['guest_id'];
-		$this->locks->acquireLock($key, ILockingProvider::LOCK_EXCLUSIVE);
+		// The guest's app writes several files at once (up to 6 requests in parallel): each waits
+		// for the lock instead of failing at once (acquireLock never waits: a LockedException was a
+		// bare HTTP 500, which the app could only report as « storage unreachable »).
+		$deadline = microtime(true) + self::LOCK_WAIT_S;
+		for ($delay = 20_000; ; $delay = min($delay * 2, 250_000)) {
+			try {
+				$this->locks->acquireLock($key, ILockingProvider::LOCK_EXCLUSIVE);
+				break;
+			} catch (LockedException) {
+				if (microtime(true) >= $deadline) {
+					throw new HostingException('busy', 503);
+				}
+				usleep($delay + random_int(0, 10_000));
+			}
+		}
 		try {
 			return $fn();
+		} catch (LockedException) {
+			// A file of the guest's folder locked by Nextcloud itself (a scan, the owner's client): try again.
+			throw new HostingException('busy', 503);
 		} finally {
 			$this->locks->releaseLock($key, ILockingProvider::LOCK_EXCLUSIVE);
 		}

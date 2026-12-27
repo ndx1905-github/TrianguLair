@@ -51,6 +51,10 @@ export const devicesFr: Messages = {
   'device.error.phrase': 'Ce ne sont pas 12 mots valides.',
   'device.error.address': 'Rien ne répond à cette adresse.',
   'device.error.not-found': 'Aucune copie de votre clé à cette adresse pour ces mots.',
+  'device.error.unreadable': 'Votre stockage n’a pas donné ses clés à cet appareil ({detail}). Réessayez dans un instant ; si cela continue, vérifiez votre stockage depuis votre autre appareil (Réglages › Stockage › Tester la connexion).',
+  'device.error.not-for-me': 'Cette réponse n’est pas pour le code de cet appareil (un autre essai, ou la réponse d’un autre appareil). Sur votre autre appareil, scannez le code que cet appareil affiche maintenant.',
+  'device.error.other-address': 'La réponse indique une autre adresse de stockage que celle que certifient vos clés. Laissez votre autre appareil se synchroniser une fois, puis recommencez.',
+  'device.error.store': 'Cet appareil a été accepté mais n’a pas pu garder ses clés ({reason}). Recommencez depuis votre autre appareil.',
   'device.error.stale': 'La copie de votre clé à cette adresse est plus ancienne que la clé publiée par votre stockage (elle a pu être remise en place). Ajoutez plutôt cet appareil depuis un autre de vos appareils, et vérifiez l’accès à votre stockage.',
 
   'settings.devices': 'Appareils',

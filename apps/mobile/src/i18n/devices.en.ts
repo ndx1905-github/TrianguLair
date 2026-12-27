@@ -52,6 +52,10 @@ export const devicesEn: Messages = {
   'device.error.phrase': 'These are not 12 valid words.',
   'device.error.address': 'Nothing answers at this address.',
   'device.error.not-found': 'No copy of your key at this address for these words.',
+  'device.error.unreadable': 'Your storage did not give this device its keys ({detail}). Try again in a moment; if it goes on, check your storage from your other device (Settings › Storage › Test the connection).',
+  'device.error.not-for-me': 'This answer is not for this device’s code (another try, or another device’s answer). On your other device, scan the code this device shows now.',
+  'device.error.other-address': 'The answer names another storage address than the one your keys certify. Let your other device sync once, then start again.',
+  'device.error.store': 'This device was approved but could not keep its keys ({reason}). Start again from your other device.',
   'device.error.stale': 'The copy of your key at this address is older than the key your storage publishes (it may have been put back). Add this device from another of your devices instead, and check your storage access.',
 
   // Settings › Devices

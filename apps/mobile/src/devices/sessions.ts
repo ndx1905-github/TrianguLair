@@ -48,7 +48,7 @@ import {
   type SharingKey,
   type TransferParams,
 } from '@triangulair/crypto';
-import type { StorageAdapter } from '@triangulair/storage';
+import { StorageError, type StorageAdapter } from '@triangulair/storage';
 import { ContactBook, DROP_MAX_BYTES, inboxPrefix, isInboxFile, keyPath, newInboxFile, VAULT_PATH } from '@triangulair/sync';
 
 import { adoptLinkOriginFrom } from '../links/origin';
@@ -550,7 +550,7 @@ export async function readVaultValues(adapter: StorageAdapter, sharing: SharingK
 }
 
 export type LinkReceiverState =
-  | { phase: 'enter'; error?: 'bad-link' | 'wrong-code' | 'expired' | 'gone' | 'failed' }
+  | { phase: 'enter'; error?: 'bad-link' | 'wrong-code' | 'expired' | 'gone' | 'failed' | 'unreadable'; detail?: string }
   | { phase: 'opening' }
   | { phase: 'waiting'; requestLink: string; fingerprint: string; error?: string }
   | { phase: 'approved'; joined: Joined }
@@ -600,8 +600,9 @@ export class LinkReceiver extends Machine<LinkReceiverState> {
       invite = decodeInvite(plain);
       // The invitation names my read address and this slot: they must be the link's.
       if (invite.location !== link.location || invite.slot !== link.slot) return this.set({ phase: 'enter', error: 'failed' });
-    } catch {
-      return this.set({ phase: 'enter', error: 'failed' });
+    } catch (e) {
+      const r = receiveError(e);
+      return this.set({ phase: 'enter', ...(r.error === 'unreadable' ? r : { error: 'failed' }) } as LinkReceiverState);
     }
     this.linkText = linkText;
     const pub = devicePublicKeys(this.deviceKeys);
@@ -694,8 +695,23 @@ export class LinkReceiver extends Machine<LinkReceiverState> {
   }
 }
 
+/**
+ * Why the new device could not take its package, as precise as it can say (the user report of
+ * beta.63: « it doesn't work » and nothing else): the storage's answer (`unreadable`, `detail`: its
+ * HTTP status, or "no answer"), an answer that is not for this device's code (`not-for-me`), or for
+ * another storage address than the one certified (`other-address`).
+ */
+export type ReceiveError = 'bad-code' | 'gone' | 'failed' | 'unreadable' | 'not-for-me' | 'other-address';
+
+/** What went wrong opening a package or reading my vault (`ReceiveError`), and the storage's answer. */
+export function receiveError(e: unknown): { error: ReceiveError; detail?: string } {
+  if (e instanceof StorageError) return { error: 'unreadable', detail: e.status !== undefined ? `HTTP ${e.status}` : e.code === 'NETWORK' ? 'no answer' : e.code };
+  if (e instanceof Error && e.message === 'another address') return { error: 'other-address' };
+  return { error: 'not-for-me' };
+}
+
 export type QrReceiverState =
-  | { phase: 'showing'; offer: string; fingerprint: string; error?: 'bad-code' | 'gone' | 'failed'; finds?: boolean }
+  | { phase: 'showing'; offer: string; fingerprint: string; error?: ReceiveError; detail?: string; finds?: boolean }
   | { phase: 'opening' }
   | { phase: 'approved'; joined: Joined };
 
@@ -763,21 +779,24 @@ export class QrReceiver extends Machine<QrReceiverState> {
   async scanned(text: string): Promise<void> {
     const s = this.s;
     if (s.phase !== 'showing') return;
+    const { error: _e, detail: _d, ...shown } = s;
     let reply;
     try {
       reply = parseReply(text);
     } catch {
-      return this.set({ ...s, error: 'bad-code' });
+      return this.set({ ...shown, error: 'bad-code' });
     }
     this.set({ phase: 'opening' });
     try {
       const g = await this.d.readAdapter(reply.location).get(slotFiles(reply.slot).qr, { maxBytes: MAX_FILE });
-      if (!g) return this.set({ ...s, error: 'gone' });
+      if (!g) return this.set({ ...shown, error: 'gone' });
       // A `TLDA2:` package carries the old device's key in front (the same as the answer code's).
       const bytes = this.slot ? splitQrFileV2(g.data).sealed : g.data;
       await this.openPackage(bytes, reply.ephemeral, reply.slot, reply.location);
-    } catch {
-      this.set({ ...s, error: 'failed' });
+    } catch (e) {
+      const r = receiveError(e);
+      console.warn('Device package not taken', r.error, e instanceof Error ? e.message : e);
+      this.set({ ...shown, ...r });
     }
   }
 }
