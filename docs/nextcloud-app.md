@@ -455,7 +455,8 @@ How the space works:
   Nextcloud quota.
 - The guest's app writes through `index.php/apps/triangulair/hosted/<guestId>/files/<path>` (GET, HEAD, PUT, DELETE,
   and `…/list?prefix=`) with its token in `X-TrianguLair-Token` (never `Authorization`, which Nextcloud would try as
-  a login). `If-Match` and `If-None-Match: *` are checked and the file written under a per-guest lock (atomic), the
+  a login). `If-Match` and `If-None-Match: *` are checked and the file written under a per-guest lock (atomic; a write waits up to
+  20 s for it, then 503 `busy` with `Retry-After`; the guest's app also sends its writes one at a time), the
   quota is enforced (507), paths are plain segments (`[A-Za-z0-9._-]`, no `..`, at most 8 deep). The token is a
   random 43-character string, stored as a SHA-256 hash and compared in constant time.
 - Friends read anonymously at `index.php/apps/triangulair/hosted/<guestId>/pub/` (GET and HEAD only), with

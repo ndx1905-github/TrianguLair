@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AuthError, HostedAdapter, MediaRefused, PreconditionFailed, QuotaExceeded } from '../src/index.ts';
+import { AuthError, HostedAdapter, MediaRefused, NetworkError, PreconditionFailed, QuotaExceeded } from '../src/index.ts';
 import { runAdapterConformance } from '../src/testing/conformance.ts';
 
 /**
@@ -115,6 +115,45 @@ describe('HostedAdapter', () => {
     expect(res.headers.get('access-control-allow-origin')).toBe('*');
     expect(await res.text()).toBe('x');
   });
+
+  it('writes one at a time per space, reads in parallel (the server locked a guest and answered 500 to a second write before beta.64)', async () => {
+    const s = fakeServer();
+    let inFlight = 0;
+    let most = 0;
+    const slow = async (i: string | URL | Request, init: RequestInit = {}) => {
+      const write = init.method === 'PUT' || init.method === 'DELETE';
+      if (write && inFlight > 0) return new Response(JSON.stringify({ message: 'locked' }), { status: 500 });
+      if (write) most = Math.max(most, ++inFlight);
+      try {
+        await new Promise((r) => setTimeout(r, 5));
+        return await s.fetch(i, init);
+      } finally {
+        if (write) inFlight--;
+      }
+    };
+    const base = `${s.base}files/`;
+    const a = new HostedAdapter({ baseUrl: base, token: 'T'.repeat(43), fetch: slow });
+    const b = new HostedAdapter({ baseUrl: base, token: 'T'.repeat(43), fetch: slow });
+    await Promise.all(Array.from({ length: 8 }, (_, i) => (i % 2 ? a : b).put(`packs/p${i}.bin`, enc(String(i)))));
+    expect(most).toBe(1);
+    expect(s.files.size).toBe(8);
+    await Promise.all([a.delete('packs/p0.bin'), b.delete('packs/p1.bin'), a.put('packs/p9.bin', enc('9'))]);
+    expect(s.files.size).toBe(7);
+  });
+
+  it('a write the server says is busy (503) is tried again; the reason the server gives is in the error', async () => {
+    const s = fakeServer();
+    let busy = 1;
+    const f = async (i: string | URL | Request, init: RequestInit = {}) =>
+      init.method === 'PUT' && busy-- > 0 ? new Response(JSON.stringify({ error: 'busy' }), { status: 503, headers: { 'Retry-After': '2' } }) : s.fetch(i, init);
+    const a = new HostedAdapter({ baseUrl: `${s.base}files/`, token: 'T'.repeat(43), fetch: f });
+    await a.put('index.json', enc('{}'));
+    expect(s.files.has('index.json')).toBe(true);
+    const down = new HostedAdapter({ baseUrl: `${s.base}files/`, token: 'T'.repeat(43), fetch: async () => new Response(JSON.stringify({ error: 'spaceDeleted' }), { status: 410 }) });
+    await expect(down.put('index.json', enc('{}'))).rejects.toThrow('PUT index.json: unexpected HTTP 410 (spaceDeleted)');
+    const err = new HostedAdapter({ baseUrl: `${s.base}files/`, token: 'T'.repeat(43), fetch: async () => new Response('<html>', { status: 500 }) });
+    await expect(err.put('index.json', enc('{}'))).rejects.toBeInstanceOf(NetworkError);
+  }, 10_000);
 
   it('refuses an address that is not a hosted files address', () => {
     expect(() => new HostedAdapter({ baseUrl: 'https://cloud.example.org/remote.php/dav/files/a/', token: 't' })).toThrow();
