@@ -2,7 +2,7 @@
  * One contact (T-209): the two switches ("I see their places", "they see my places"; limiting it
  * to some lists is an advanced option), "Verify (optional)": the safety code (12 × 5 digits, or a
  * QR code to show and to scan) with the "I compared it" mark kept on this device, the name I gave
- * them, removal (their wraps disappear and the pack keys they held are renewed) and blocking (gap #6).
+ * them, « Me prévenir de ses nouveautés » (notify/FriendNotifySwitch.tsx), removal (their wraps disappear and the pack keys they held are renewed) and blocking (gap #6).
  */
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
@@ -22,6 +22,7 @@ import { Muted, Section, StorageScreen } from '../../storage/components';
 import { BlockSection } from '../../privacy/BlockSection';
 import { FriendOnMap } from '../../sync/FriendOnMap';
 import { OfferSpaceButton } from '../../hosted/HostOffers';
+import { FriendNotifySwitch } from '../../notify/FriendNotifySwitch';
 
 function ContactScreen() {
   const { t, locale } = useI18n();
@@ -145,6 +146,7 @@ function ContactScreen() {
         ) : shareOn ? (
           <Button kind="secondary" label={t('friend.advanced')} onPress={() => setAdvanced(true)} testID="contact-advanced" />
         ) : null}
+        <FriendNotifySwitch owner={owner} shared={shareOn} />
         {busy && <Muted testID="contact-publishing">{t('answers.publishing')}</Muted>}
         {saved && !busy && <Muted testID="contact-saved">{t('contacts.saved')}</Muted>}
       </Section>

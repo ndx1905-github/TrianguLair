@@ -5,6 +5,11 @@
  * places added, comments, statuses, a friend's key change or move. The log lives in the sync
  * state (local database), so a remote wipe erases it with the rest.
  *
+ * A friend's places added and edited (comment, tried / favorite) are one summary per friend
+ * (kind `places`: « Anaïs : 4 ajouts · 2 modifications »), not one entry per place: while that
+ * summary is unread, later passes merge into it (counts and time updated); once read, the next news
+ * start a new one. New photos keep their own entry (thumbnails).
+ *
  * My own places that may no longer exist according to OpenStreetMap (closed-place check, import)
  * are listed with them, and those not on OpenStreetMap that the weekly re-check may now find there
  * (osmLink/recheck.ts): they come from their own log (`closure/events.ts`, same local database).
@@ -32,7 +37,7 @@ import type { FriendReport, SyncStateStore } from '@triangulair/sync';
 import { ClosureEventLog } from '../closure/events';
 import { shortHash } from '../data/accountSettings';
 
-export type WhatsNewKind = 'added' | 'comment' | 'status' | 'photo' | 'followed' | 'key' | 'moved' | 'identity' | 'closure' | 'closureImport' | 'osmFound' | 'mapDeleted' | 'hostedBy';
+export type WhatsNewKind = 'places' | 'added' | 'comment' | 'status' | 'photo' | 'followed' | 'key' | 'moved' | 'identity' | 'closure' | 'closureImport' | 'osmFound' | 'mapDeleted' | 'hostedBy';
 
 export interface WhatsNewEntry {
   id: string;
@@ -54,6 +59,10 @@ export interface WhatsNewEntry {
   placeIds?: string[];
   /** New photos (kind `photo`): their ids, for thumbnails. */
   mediaIds?: string[];
+  /** A friend's summary (kind `places`): each place added or edited, oldest first. */
+  items?: WhatsNewItem[];
+  /** A friend's summary: when it was started (its window; `at` moves with each merge). */
+  since?: number;
   /** One of my places may no longer exist (kind `closure`): the main reason, when known. */
   signal?: ClosureSignal;
   /**
@@ -61,6 +70,46 @@ export interface WhatsNewEntry {
    * document). Kept in the history, never counted as unread.
    */
   answered?: boolean;
+}
+
+/** One place of a friend's summary. */
+export interface WhatsNewItem {
+  placeId: string;
+  /** Added in this summary, or edited (an added place edited later stays added). */
+  change: 'added' | 'edited';
+  /** Place name when recorded. */
+  name?: string;
+  /** Their comment: an added place's, or the new one of an edit. */
+  comment?: string;
+  /** Their status, when tried or favorite: an added place's, or the new one of an edit. */
+  status?: string;
+}
+
+/** How many places a summary adds and edits. */
+export function summaryCounts(e: Pick<WhatsNewEntry, 'items'>): { added: number; edited: number } {
+  let added = 0;
+  for (const i of e.items ?? []) if (i.change === 'added') added++;
+  return { added, edited: (e.items?.length ?? 0) - added };
+}
+
+/**
+ * Merges what a pass brought into a friend's unread summary (pure): a place already listed keeps
+ * its place in the list, stays "added" if it was, and takes the newer name, comment and status.
+ */
+export function mergeItems(prev: readonly WhatsNewItem[], next: readonly WhatsNewItem[]): WhatsNewItem[] {
+  const out = prev.map((i) => ({ ...i }));
+  const at = new Map(out.map((i, n) => [i.placeId, n]));
+  for (const i of next) {
+    const n = at.get(i.placeId);
+    if (n === undefined) {
+      at.set(i.placeId, out.length);
+      out.push({ ...i });
+      continue;
+    }
+    const old = out[n]!;
+    out[n] = { ...old, ...i, change: old.change === 'added' ? 'added' : i.change };
+  }
+  return out.slice(-MAX_IDS);
 }
 
 export type WhatsNewType = 'all' | 'places' | 'comments' | 'statuses' | 'photos' | 'people' | 'closures';
@@ -156,12 +205,17 @@ export function entryKey(e: WhatsNewEntry, answers: Readonly<Record<string, { de
       return addedKey(e.owner, e.placeId ?? '');
     case 'followed':
       return `followed|${e.owner}|${sorted(e.placeIds)}`;
+    case 'places':
+      // One summary window of one friend: reading it never marks the next one (a new window).
+      return `places|${e.owner}|${e.since ?? e.at}`;
     default:
       return [e.kind, e.owner, e.placeId ?? '', e.comment ?? '', e.status ?? '', sorted(e.mediaIds), e.kind === 'mapDeleted' ? (e.name ?? '') : ''].join('|');
   }
 }
 
 const addedKey = (owner: string, placeId: string) => `added|${owner}|${placeId}`;
+/** One place of a friend's summary: added (as `added` / `followed` say it), or that edit (its new text and status). */
+const itemKey = (owner: string, i: WhatsNewItem) => (i.change === 'added' ? addedKey(owner, i.placeId) : `edited|${owner}|${i.placeId}|${i.comment ?? ''}|${i.status ?? ''}`);
 /** The key of one of my closure flags (an import's place, ignored with it). */
 const placeKey = (placeId: string, at: number, answers: Readonly<Record<string, { decidedAt: string }>>) => `c|${placeId}|${generation(placeId, at, answers)}`;
 
@@ -172,6 +226,8 @@ const placeKey = (placeId: string, at: number, answers: Readonly<Record<string, 
 function memberKeys(e: WhatsNewEntry, answers: Readonly<Record<string, { decidedAt: string }>>): string[] {
   if (e.kind === 'followed') return (e.placeIds ?? []).map((id) => addedKey(e.owner, id));
   if (e.kind === 'closureImport') return (e.placeIds ?? []).map((id) => placeKey(id, e.at, answers));
+  // A friend's summary: another device makes its own windows, over the same places.
+  if (e.kind === 'places') return (e.items ?? []).map((i) => itemKey(e.owner, i));
   return [];
 }
 
@@ -328,6 +384,7 @@ export class WhatsNewLog {
   record(reports: readonly FriendReport[], ctx: RecordContext): WhatsNewEntry[] {
     const fresh: WhatsNewEntry[] = [];
     const gone = new Set<string>();
+    const summaries: { owner: string; items: WhatsNewItem[] }[] = [];
     let n = 0;
     const add = (e: Omit<WhatsNewEntry, 'id' | 'at'>) => fresh.push({ ...e, at: ctx.now, id: `${ctx.now.toString(36)}-${(n++).toString(36)}-${e.kind}` });
     for (const r of reports) {
@@ -343,35 +400,52 @@ export class WhatsNewLog {
         add({ owner, kind: 'followed', count: wn.added.length, placeIds: wn.added.slice(0, MAX_IDS) });
         continue;
       }
+      const items: WhatsNewItem[] = [];
       for (const placeId of wn.added) {
         const s = ctx.theirSave(owner, placeId);
-        add({
-          owner,
-          kind: 'added',
+        items.push({
           placeId,
+          change: 'added',
           ...opt('name', ctx.placeName(placeId)),
           ...opt('comment', s?.comment || undefined),
-          ...opt('status', s?.status ?? undefined),
+          ...opt('status', s?.status && MEANINGFUL_STATUS.has(s.status) ? s.status : undefined),
         });
       }
       for (const ch of wn.changed) {
         if (!ch.meaningful) continue;
         const s = ctx.theirSave(owner, ch.placeId);
-        const base = { owner, placeId: ch.placeId, ...opt('name', ctx.placeName(ch.placeId)) };
-        if (ch.fields.includes('comment') && s?.comment) add({ ...base, kind: 'comment', comment: s.comment });
-        if (ch.fields.includes('status') && s?.status && MEANINGFUL_STATUS.has(s.status)) add({ ...base, kind: 'status', status: s.status });
+        const comment = ch.fields.includes('comment') && s?.comment ? s.comment : undefined;
+        const status = ch.fields.includes('status') && s?.status && MEANINGFUL_STATUS.has(s.status) ? s.status : undefined;
+        if (comment === undefined && status === undefined) continue;
+        items.push({ placeId: ch.placeId, change: 'edited', ...opt('name', ctx.placeName(ch.placeId)), ...opt('comment', comment), ...opt('status', status) });
       }
+      if (items.length > 0) summaries.push({ owner, items: mergeItems([], items) });
       // New photos on a place already there (spec "Editing": "new photo" is meaningful).
       for (const p of wn.photos ?? []) {
         if (p.mediaIds.length === 0) continue;
         add({ owner, kind: 'photo', placeId: p.placeId, ...opt('name', ctx.placeName(p.placeId)), count: p.mediaIds.length, mediaIds: p.mediaIds.slice(0, 24) });
       }
     }
-    if (fresh.length === 0 && gone.size === 0) return [];
+    if (fresh.length === 0 && gone.size === 0 && summaries.length === 0) return [];
     // A place that left their shared places takes its earlier news with it.
-    const kept = this.friendEntries().filter((e) => !(e.placeId && gone.has(`${e.owner} ${e.placeId}`)));
-    this.kv.set(LOG_KEY, [...fresh.reverse(), ...kept].slice(0, MAX_ENTRIES));
-    return fresh;
+    let kept = this.friendEntries()
+      .filter((e) => !(e.placeId && gone.has(`${e.owner} ${e.placeId}`)))
+      .map((e) => (e.items && e.items.some((i) => gone.has(`${e.owner} ${i.placeId}`)) ? { ...e, items: e.items.filter((i) => !gone.has(`${e.owner} ${i.placeId}`)) } : e))
+      .filter((e) => e.kind !== 'places' || (e.items?.length ?? 0) > 0);
+    // One summary per friend while unread (here and on my other devices): merge into it (it moves
+    // to the top, at this pass's time, and keeps its window); once read, a new window starts.
+    const seen = summaries.length > 0 ? this.seenIds() : new Set<string>();
+    const merged: WhatsNewEntry[] = [];
+    for (const sm of summaries) {
+      const prev = kept.find((e) => e.kind === 'places' && e.owner === sm.owner && !seen.has(e.id));
+      if (prev) kept = kept.filter((e) => e !== prev);
+      const e: WhatsNewEntry = prev
+        ? { ...prev, at: ctx.now, items: mergeItems(prev.items ?? [], sm.items) }
+        : { owner: sm.owner, kind: 'places', at: ctx.now, since: ctx.now, id: `${ctx.now.toString(36)}-${(n++).toString(36)}-places`, items: sm.items };
+      merged.push(e);
+    }
+    this.kv.set(LOG_KEY, [...fresh.reverse(), ...merged, ...kept].slice(0, MAX_ENTRIES));
+    return [...fresh, ...merged];
   }
 
   /**
@@ -429,11 +503,11 @@ export function matchesType(e: WhatsNewEntry, type: WhatsNewType): boolean {
     case 'all':
       return true;
     case 'places':
-      return e.kind === 'added' || e.kind === 'followed';
+      return e.kind === 'places' || e.kind === 'added' || e.kind === 'followed';
     case 'comments':
-      return e.kind === 'comment' || (e.kind === 'added' && !!e.comment);
+      return e.kind === 'comment' || (e.kind === 'added' && !!e.comment) || (e.kind === 'places' && !!e.items?.some((i) => i.comment));
     case 'statuses':
-      return e.kind === 'status';
+      return e.kind === 'status' || (e.kind === 'places' && !!e.items?.some((i) => i.change === 'edited' && i.status));
     case 'photos':
       return e.kind === 'photo';
     case 'people':
@@ -484,6 +558,7 @@ export function placesOf(entries: readonly WhatsNewEntry[]): string[] {
   for (const e of entries) {
     if (e.placeId) out.add(e.placeId);
     for (const id of e.placeIds ?? []) out.add(id);
+    for (const i of e.items ?? []) out.add(i.placeId);
   }
   return [...out];
 }

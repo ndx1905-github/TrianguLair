@@ -343,6 +343,8 @@ class FolderService {
 
 	/** The share label of drops whose files are not for moderation (a device transfer; src/lists/drops.ts). */
 	public const QUIET_LABEL = 'triangulair-quiet';
+	/** The label of a friend's ping drop (« Me prévenir de ses nouveautés »): « Du nouveau chez un ami », per drop. */
+	public const PING_LABEL = 'triangulair-ping';
 
 	/** The account a drop's arrivals are for: the user who made its link (their app did), or null. */
 	public function dropUser(string $token): ?string {
@@ -358,6 +360,15 @@ class FolderService {
 	public function dropNotifies(string $token): bool {
 		try {
 			return $this->shareManager->getShareByToken($token)->getLabel() !== self::QUIET_LABEL;
+		} catch (\Throwable) {
+			return false;
+		}
+	}
+
+	/** Whether a drop is a ping drop (one per friend, made by the app with PING_LABEL). */
+	public function dropPings(string $token): bool {
+		try {
+			return $this->shareManager->getShareByToken($token)->getLabel() === self::PING_LABEL;
 		} catch (\Throwable) {
 			return false;
 		}

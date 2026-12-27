@@ -68,6 +68,7 @@ return [
 		['name' => 'translate#revoke', 'url' => '/api/v1/translate/token', 'verb' => 'DELETE'],
 		// « New content to moderate »: the notification seen, Web Push subscriptions (logged-in user).
 		['name' => 'notify#clear', 'url' => '/api/v1/notify', 'verb' => 'DELETE'],
+		['name' => 'notify#clearPing', 'url' => '/api/v1/notify/ping', 'verb' => 'DELETE'],
 		['name' => 'notify#pushInfo', 'url' => '/api/v1/notify/push', 'verb' => 'GET'],
 		['name' => 'notify#subscribe', 'url' => '/api/v1/notify/push', 'verb' => 'PUT'],
 		['name' => 'notify#unsubscribe', 'url' => '/api/v1/notify/push', 'verb' => 'DELETE'],

@@ -244,8 +244,9 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   // Ben visits What's new once (her first places: one grouped item), then Anna edits.
   await b.goto(autostart('/whatsnew'));
   await expect(b.getByTestId('whatsnew-item-followed')).toContainText('Anna shares');
-  // What's new is a tab: leave it for the map (the visit counts when leaving).
-  await b.getByTestId('tab-map').click();
+  // Leave it for the map (the visit counts when leaving).
+  await b.getByTestId('back').filter({ visible: true }).click();
+  await expect(b.getByTestId('whatsnew')).toHaveCount(0);
 
   const a = anna.page;
   const aCard = await openCardBySearch(a, SHARED, 'Comptoir des Archives');
@@ -258,10 +259,10 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   await sync(anna);
   await sync(ben);
 
-  // Her two edits, and his own Chez Paulette, which the closed-place check (first run when his map
+  // Her edits (one summary: « Anna: 1 edited »), and his own Chez Paulette, which the closed-place check (first run when his map
   // opens) finds may no longer exist according to OpenStreetMap.
   await b.goto(autostart('/'));
-  await expect(b.getByTestId('whatsnew-badge')).toHaveText('3', { timeout: 30_000 });
+  await expect(b.getByTestId('whatsnew-badge')).toHaveText('2', { timeout: 30_000 });
   await expect(b.locator('[data-pin-id]').first()).toBeAttached({ timeout: 30_000 });
   await jump(b, 48.8594, 2.3624, 16);
   // Whose map: her shared place carries her dot, and says so (spec "Whose places").
@@ -279,10 +280,13 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
     await settle(b);
   }
   await openWhatsNew(b);
-  const item = b.getByTestId('whatsnew-item-comment');
-  await expect(item).toContainText('Anna commented on Le Comptoir des Archives');
-  await expect(item).toContainText('Best cider in the Marais');
+  const item = b.getByTestId('whatsnew-item-places');
+  await expect(item).toContainText('Anna: 1 edited');
   await expect(item.getByTestId('whatsnew-unseen')).toBeVisible();
+  // A tap lists its places: the one she edited, with her new comment.
+  await item.click();
+  await expect(b.getByTestId('whatsnew-summary-edited')).toContainText('Le Comptoir des Archives · edited');
+  await expect(b.getByTestId('whatsnew-summary-edited')).toContainText('Best cider in the Marais');
   await shot(b, 'phone-whatsnew.png');
   // Comments only, then "See on the map": only her place on the map (like a filter).
   await b.getByTestId('whatsnew-type-comments').click();
@@ -319,7 +323,7 @@ test('two people: publish, follow, shared places only, edits in What\'s new, rev
   if (SHOTS) {
     // French, dark and tablet variants of the same screens.
     await b.goto(autostart('/whatsnew?lang=fr'));
-    await expect(b.getByTestId('whatsnew-item-comment')).toContainText('a commenté');
+    await expect(b.getByTestId('whatsnew-item-places')).toContainText('Anna : 1 modification');
     await shot(b, 'phone-fr-whatsnew.png');
     await b.emulateMedia({ colorScheme: 'dark' });
     await b.goto(autostart('/sync'));

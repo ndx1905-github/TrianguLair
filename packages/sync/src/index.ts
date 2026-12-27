@@ -108,6 +108,19 @@ export {
   type TrSuggestion,
 } from './tr-suggestions.ts';
 export {
+  NOTIFY_DROPS_PREF,
+  NOTIFY_MINOR,
+  PING_DROP_LABEL,
+  PING_INTERVAL_MS,
+  desiredNotifyPacks,
+  notifyBody,
+  parseNotifyDrops,
+  pingDecision,
+  readNotifyMember,
+  type NotifyDropEntry,
+  type PingState,
+} from './notify-drops.ts';
+export {
   PERSONAL_PREFIX,
   MAX_PERSONAL_LINKS,
   MAX_LINK_NAME,

@@ -8,6 +8,8 @@
  *   Nextcloud server, one line: nobody can notify, the count shows in the app and on its icon.
  * - `NotifyOffer` (What's new, To handle): the same switch offered once, while something waits.
  * - `useClearOnOpen` (What's new): opening it is seeing it; Nextcloud's notification goes.
+ * - `AppBadgeAgent` also clears « Du nouveau chez un ami » (friends' pings, notify/friendNotify.ts)
+ *   when the app opens.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
@@ -56,7 +58,12 @@ function useNotifyContext(): { server: NotifyServer; client: NotifyClient | null
 
 export function AppBadgeAgent() {
   const count = useWhatsNewCount();
+  const { client } = useNotifyContext();
   useEffect(() => applyAppBadge(count), [count]);
+  // The app is open: Nextcloud's « Du nouveau chez un ami » goes (What's new shows the news).
+  useEffect(() => {
+    void client?.clearPing().catch(() => undefined);
+  }, [client]);
   return null;
 }
 

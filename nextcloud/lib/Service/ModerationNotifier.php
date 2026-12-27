@@ -29,6 +29,10 @@ use Psr\Log\LoggerInterface;
  *   and for `request` when no request is pending any more.
  * - Each new notification also goes to the user's installed web app by Web Push, if they turned it
  *   on (WebPush), without any payload.
+ * - « Du nouveau chez un ami » (`ping`): a friend's app uploaded a ping to one of the user's ping
+ *   drops (one per friend, labelled `triangulair-ping`, named by a random id: the server does not
+ *   know who the friend is). At most one alert per drop every PING_INTERVAL seconds; one live
+ *   notification per user, cleared when the app opens (`DELETE api/v1/notify/ping`).
  */
 class ModerationNotifier {
 	public const SUBJECT = 'moderate';
@@ -36,6 +40,9 @@ class ModerationNotifier {
 	public const KIND_REQUEST = 'request';
 	public const KINDS = [self::KIND_DROP, self::KIND_REQUEST];
 	public const MIN_INTERVAL = 600;
+	public const SUBJECT_NEWS = 'news';
+	public const KIND_PING = 'ping';
+	public const PING_INTERVAL = 10800;
 
 	public function __construct(
 		private IManager $manager,
@@ -77,6 +84,46 @@ class ModerationNotifier {
 			$this->push->send($uid);
 		} catch (\Throwable $e) {
 			$this->logger->warning('TrianguLair: could not notify', ['exception' => $e]);
+		}
+	}
+
+	private function news(string $uid): \OCP\Notification\INotification {
+		return $this->manager->createNotification()
+			->setApp(Application::APP_ID)
+			->setUser($uid)
+			->setObject('news', self::KIND_PING)
+			->setSubject(self::SUBJECT_NEWS);
+	}
+
+	/** A friend's ping arrived in the drop `$token`. Never throws. */
+	public function ping(string $uid, string $token, ?int $now = null): void {
+		if ($uid === '' || $token === '') {
+			return;
+		}
+		$now ??= time();
+		try {
+			// Per drop (a hash of its token: a user value name is short), never the friend.
+			$key = 'ping_at_' . substr(hash('sha256', $token), 0, 16);
+			$last = (int)$this->config->getUserValue($uid, Application::APP_ID, $key, '0');
+			if ($last > 0 && $now - $last < self::PING_INTERVAL) {
+				return;
+			}
+			$this->config->setUserValue($uid, Application::APP_ID, $key, (string)$now);
+			$n = $this->news($uid);
+			$this->manager->markProcessed($n);
+			$this->manager->notify($n->setDateTime(new \DateTime('@' . $now)));
+			$this->push->send($uid);
+		} catch (\Throwable $e) {
+			$this->logger->warning('TrianguLair: could not notify', ['exception' => $e]);
+		}
+	}
+
+	/** The app was opened: « Du nouveau chez un ami » goes (the per-drop intervals stay). */
+	public function clearPing(string $uid): void {
+		try {
+			$this->manager->markProcessed($this->news($uid));
+		} catch (\Throwable $e) {
+			$this->logger->warning('TrianguLair: could not clear a notification', ['exception' => $e]);
 		}
 	}
 

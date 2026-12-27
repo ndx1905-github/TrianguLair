@@ -167,7 +167,7 @@ async function ocsError(res: Response): Promise<DropProblem> {
 
 const SHARE_TOKEN_RE = /^[A-Za-z0-9_.+-]{1,128}$/;
 
-async function nextcloudDrop(t: NcTarget, linkId: string, now: Date, ttlDays: number | undefined, quiet: boolean): Promise<DropResult> {
+async function nextcloudDrop(t: NcTarget, linkId: string, now: Date, ttlDays: number | undefined, label: string | undefined): Promise<DropResult> {
   const policy = await ncPolicy(t);
   if (policy.major !== undefined && policy.major < 29) return { ok: false, problem: { code: 'noPublicDav' } };
   if (policy.links === false) return { ok: false, problem: { code: 'linksDisabled' } };
@@ -185,7 +185,7 @@ async function nextcloudDrop(t: NcTarget, linkId: string, now: Date, ttlDays: nu
     const body = new URLSearchParams({ path, shareType: String(PUBLIC_LINK), permissions: String(CREATE_ONLY) });
     if (expireDate) body.set('expireDate', expireDate);
     if (password) body.set('password', password);
-    if (quiet) body.set('label', QUIET_DROP_LABEL);
+    if (label) body.set('label', label);
     const res = await t.fetch(`${t.server}${SHARES}?format=json`, {
       method: 'POST',
       headers: { ...t.headers, ...OCS_HEADERS, 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -234,9 +234,10 @@ export function s3BucketUrl(c: Extract<StorageConfig, { kind: 's3' }>): string {
  * transfer): the S3 policy and the Nextcloud share expire then. A Nextcloud whose administrator
  * enforces an expiry gets one within it (the owner's app renews it: `checkDropHealth`), one that enforces
  * link passwords gets a random one, published with the drop (sent as Basic auth by the page).
- * `quiet`: what lands there is not for moderation (a device transfer), no notification.
+ * `quiet`: what lands there is not for moderation (a device transfer), no notification. `label`:
+ * another share label the Nextcloud app knows (`triangulair-ping`: a friend's ping drop, notify/friendNotify.ts).
  */
-export async function makeDropResult(c: StorageConfig | null, linkId: string, opts: { fetch?: FetchLike; now?: Date; ttlDays?: number; quiet?: boolean } = {}): Promise<DropResult> {
+export async function makeDropResult(c: StorageConfig | null, linkId: string, opts: { fetch?: FetchLike; now?: Date; ttlDays?: number; quiet?: boolean; label?: string } = {}): Promise<DropResult> {
   if (!c) return { ok: false, problem: { code: 'unsupported', detail: 'noStorage' } };
   const now = opts.now ?? new Date();
   try {
@@ -257,7 +258,7 @@ export async function makeDropResult(c: StorageConfig | null, linkId: string, op
     }
     const t = nextcloudTarget(c, opts.fetch);
     if (!t) return { ok: false, problem: { code: 'unsupported', detail: notNextcloudReason(c) ?? 'notNextcloud' } };
-    return await nextcloudDrop(t, linkId, now, opts.ttlDays, opts.quiet === true);
+    return await nextcloudDrop(t, linkId, now, opts.ttlDays, opts.quiet === true ? QUIET_DROP_LABEL : opts.label);
   } catch (e) {
     return { ok: false, problem: { code: 'unreachable', ...(e instanceof Error && e.message && { message: e.message.slice(0, 200) }) } };
   }

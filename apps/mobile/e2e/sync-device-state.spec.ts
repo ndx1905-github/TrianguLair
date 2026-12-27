@@ -232,7 +232,7 @@ test("What's new read on one of my devices: the bell clears on the other after a
   // First device: What's new opened (Ben's news read), anything waiting ignored, then left.
   await a.getByTestId('whatsnew-bell').filter({ visible: true }).click();
   await expect(a.getByTestId('whatsnew')).toBeVisible();
-  await expect(a.getByTestId(/^whatsnew-item-(followed|added)$/).first()).toBeVisible({ timeout: 30_000 });
+  await expect(a.getByTestId(/^whatsnew-item-(followed|added|places)$/).first()).toBeVisible({ timeout: 30_000 });
   const ignore = a.getByTestId('whatsnew-ignore');
   while ((await ignore.count()) > 0) {
     const before = await ignore.count();
@@ -251,7 +251,7 @@ test("What's new read on one of my devices: the bell clears on the other after a
   await expect(t2.getByTestId('filter-bar')).toBeVisible({ timeout: 30_000 });
   await expect(t2.getByTestId('whatsnew-bell')).toHaveCount(0, { timeout: 30_000 });
   await t2.goto(autostart('/whatsnew'));
-  await expect(t2.getByTestId(/^whatsnew-item-(followed|added)$/).first()).toBeVisible({ timeout: 30_000 });
+  await expect(t2.getByTestId(/^whatsnew-item-(followed|added|places)$/).first()).toBeVisible({ timeout: 30_000 });
   await expect(t2.getByTestId('whatsnew-todo')).toHaveCount(0);
   await expect(t2.getByTestId('whatsnew-unseen')).toHaveCount(0);
   for (const p of [anna, ben]) expect(p.errors).toEqual([]);

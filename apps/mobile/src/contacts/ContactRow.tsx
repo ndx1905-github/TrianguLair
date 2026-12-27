@@ -1,12 +1,13 @@
 /**
  * One friend as a row (name, verified badge, state in plain words: "Friend — you see their
- * places…"); a tap opens their details. On the friends screen and in Friends & lists.
+ * places…"), "Last edit: Dec 24" under the name (FriendLastUpdate); a tap opens their details. On the friends screen and in Friends & lists.
  */
 import { Pressable, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
+import { FriendLastUpdate } from './FriendLastUpdate';
 import { friendStatus } from './model';
 import type { ContactView } from './service';
 import { Strong, TrustBadge, shortKey } from './ui';
@@ -34,6 +35,7 @@ export function ContactRow({ c }: { c: ContactView }) {
         <Strong>{name}</Strong>
         <TrustBadge verified={c.verified} checkable={c.checkable} />
       </View>
+      <FriendLastUpdate owner={c.owner} testID={`contact-${c.owner.slice(8, 16)}-update`} />
       <Text style={{ color: ui.textMuted, fontSize: 14 }} maxFontSizeMultiplier={2} testID={`contact-${c.owner.slice(8, 16)}-status`}>
         {summary(t, c)}
       </Text>

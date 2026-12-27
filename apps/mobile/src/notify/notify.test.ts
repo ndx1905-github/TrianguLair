@@ -47,7 +47,8 @@ describe('api', () => {
     expect(await c.pushKey()).toBe(KEY);
     await c.subscribe('https://fcm.googleapis.com/fcm/send/x');
     await c.unsubscribe('https://fcm.googleapis.com/fcm/send/x');
-    expect(calls.map((x) => `${x.init.method} ${x.url.slice(urls.api.length)}`)).toEqual(['DELETE /notify', 'GET /notify/push', 'PUT /notify/push', 'DELETE /notify/push']);
+    await c.clearPing();
+    expect(calls.map((x) => `${x.init.method} ${x.url.slice(urls.api.length)}`)).toEqual(['DELETE /notify', 'GET /notify/push', 'PUT /notify/push', 'DELETE /notify/push', 'DELETE /notify/ping']);
     expect(calls.every((x) => (x.init.headers as Record<string, string>)['requesttoken'] === 'tok' && x.init.credentials === 'same-origin')).toBe(true);
     expect(JSON.parse(String(calls[2]!.init.body))).toEqual({ endpoint: 'https://fcm.googleapis.com/fcm/send/x' });
   });
@@ -80,7 +81,7 @@ describe('browser', () => {
   }
   const client = (): NotifyClient & { subs: string[] } => {
     const subs: string[] = [];
-    return { subs, clear: async () => {}, pushKey: async () => KEY, subscribe: async (e) => void subs.push(e), unsubscribe: async (e) => void subs.splice(subs.indexOf(e), 1) };
+    return { subs, clear: async () => {}, clearPing: async () => {}, pushKey: async () => KEY, subscribe: async (e) => void subs.push(e), unsubscribe: async (e) => void subs.splice(subs.indexOf(e), 1) };
   };
 
   it('the switch asks the permission on the tap, subscribes, and tells the server', async () => {

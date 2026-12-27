@@ -187,8 +187,15 @@ class FriendsCorsPlugin extends ServerPlugin {
 			// The user whose app made the drop's link (the inbox's owner only as a fallback: a folder
 			// shared with them, a group folder or external storage may belong to nobody or someone else).
 			$uid = $this->folders->dropUser($token) ?? $inbox->getOwner()?->getUID();
-			if ($uid !== null) {
-				\OCP\Server::get(ModerationNotifier::class)->notify($uid, ModerationNotifier::KIND_DROP);
+			if ($uid === null) {
+				return;
+			}
+			$notifier = \OCP\Server::get(ModerationNotifier::class);
+			// A friend's ping (« Du nouveau chez un ami »), not something to moderate.
+			if ($this->folders->dropPings($token)) {
+				$notifier->ping($uid, $token);
+			} else {
+				$notifier->notify($uid, ModerationNotifier::KIND_DROP);
 			}
 		} catch (\Throwable) {
 			// Never fails the upload.

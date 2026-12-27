@@ -10,6 +10,8 @@ import type { NextcloudUrls } from '../nextcloud/env';
 export interface NotifyClient {
   /** The « To handle » screen was opened: the server's notification goes. */
   clear(): Promise<void>;
+  /** The app was opened: « Du nouveau chez un ami » goes. */
+  clearPing(): Promise<void>;
   /** The server's VAPID public key (base64url). */
   pushKey(): Promise<string>;
   subscribe(endpoint: string): Promise<void>;
@@ -35,6 +37,7 @@ export function notifyClient(urls: NextcloudUrls, token: () => Promise<string>, 
   };
   return {
     clear: async () => void (await call('', 'DELETE')),
+    clearPing: async () => void (await call('/ping', 'DELETE')),
     async pushKey() {
       const j = (await call('/push', 'GET')) as Record<string, unknown> | null;
       const key = j?.['key'];

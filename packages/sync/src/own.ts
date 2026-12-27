@@ -81,6 +81,7 @@ import { planPacks, type DesiredItem, type ExistingPack } from './planner.ts';
 import { decodePayload, encodePayload, jsonBytes, parseJsonBody, utf8 } from './payload.ts';
 import { desiredListPacks, type DesiredListPack } from './list-packs.ts';
 import { desiredSuggestionPacks } from './tr-suggestions.ts';
+import { NOTIFY_DROPS_PREF, desiredNotifyPacks, parseNotifyDrops } from './notify-drops.ts';
 import type { DesiredCommunityPack } from './community/service.ts';
 import { isTombstone, listsReady, parseLists } from './lists.ts';
 import { PUBLIC_LISTS_NAME, buildPublicFiles } from './public-lists.ts';
@@ -1207,6 +1208,36 @@ export class OwnSync {
     return plan;
   }
 
+  /**
+   * What my places show each contact I share with, as one digest per contact (`featureHash` of the
+   * friends' version of each place they can read, without its `updated` time; photos aside): a friend who asked to be pinged
+   * (notify-drops.ts) is pinged only when theirs changed.
+   */
+  visibleDigests(): Map<string, string> {
+    const items = readOwnItems(this.store.repo);
+    const audiences = this.audiences(items);
+    const byKey = new Map<string, string[]>();
+    for (const it of items) {
+      const a = audiences.get(it.placeId);
+      if (!a) continue;
+      // Without `updated`: a change they cannot see (a private comment) still moves it.
+      const f = featureFor(it, 'friends', { photos: [] });
+      delete (f.properties as { updated?: string }).updated;
+      const line = `${it.placeId} ${featureHash(f)}`;
+      for (const k of a.keys) {
+        let l = byKey.get(k);
+        if (!l) byKey.set(k, (l = []));
+        l.push(line);
+      }
+    }
+    const out = new Map<string, string>();
+    for (const c of this.book.contacts()) {
+      if (c.policy.removed || c.policy.share === false) continue;
+      out.set(c.owner, packHash(utf8((byKey.get(c.sharingCert.key) ?? []).sort().join('\n'))));
+    }
+    return out;
+  }
+
   private audiences(items: readonly OwnItem[]): Map<string, Audience> {
     const repo = this.store.repo;
     return computeAudiences(items, {
@@ -1304,6 +1335,10 @@ export class OwnSync {
     }
     // Translations I propose to friends (tr-suggestions.ts): a lists pack per friend, sealed to them.
     for (const d of desiredSuggestionPacks({ myCert: this.sharing.cert, contacts: this.book.contacts(), entries: this.store.trSuggestions(), now })) {
+      want.set(`${d.audience.fp}|${d.h}`, d);
+    }
+    // My ping drops (notify-drops.ts): a lists pack per friend I share with, sealed to them.
+    for (const d of desiredNotifyPacks({ myCert: this.sharing.cert, contacts: this.book.contacts(), drops: parseNotifyDrops(this.store.accountPrefs()[NOTIFY_DROPS_PREF]?.v) })) {
       want.set(`${d.audience.fp}|${d.h}`, d);
     }
     const liveLists = new Set(repo.lists().map((l) => l.id));

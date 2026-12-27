@@ -55,7 +55,9 @@ describe("What's new on all my devices", () => {
     a.log.record([report(['osm:node/1'])], ctx(T0));
     b.log.record([report(['osm:node/1'])], ctx(T0 + 3_600_000));
     expect(a.log.entries()[0]!.id).not.toBe(b.log.entries()[0]!.id);
-    expect(entryKey(a.log.entries()[0]!)).toBe(entryKey(b.log.entries()[0]!));
+    // Each device's summary has its own window (key); the same places tie them together.
+    expect(a.log.entries().map((e) => e.kind)).toEqual(['places']);
+    expect(entryKey(a.log.entries()[0]!)).not.toBe(entryKey(b.log.entries()[0]!));
     expect(b.log.unseen()).toBe(1);
     a.log.markVisited(T0 + 60_000);
     expect(a.log.unseen()).toBe(0);
@@ -76,7 +78,8 @@ describe("What's new on all my devices", () => {
     b.log.record([report(['osm:node/1'])], ctx(T0 + 10));
     b.log.record([report(['osm:node/2'])], ctx(T0 + 20));
     expect(a.log.entries().map((e) => e.kind)).toEqual(['followed']);
-    expect(b.log.entries().map((e) => e.kind)).toEqual(['added', 'added']);
+    // B's passes merge into one unread summary of the same two places.
+    expect(b.log.entries().map((e) => [e.kind, e.items?.length])).toEqual([['places', 2]]);
     a.log.markVisited(T0 + 30);
     sync(a, b);
     expect(b.log.unseen()).toBe(0);
@@ -89,6 +92,39 @@ describe("What's new on all my devices", () => {
     d.log.markVisited(T0 + 30);
     sync(c, d);
     expect(c.log.unseen()).toBe(0);
+  });
+
+  it("a friend's summary read on one device: later summaries of that friend stay unread, here and on the other device", () => {
+    const a = device(1);
+    const b = device(2);
+    a.log.record([report(['osm:node/1'], [{ placeId: 'osm:node/5', fields: ['comment'] }])], ctx(T0));
+    b.log.record([report(['osm:node/1'], [{ placeId: 'osm:node/5', fields: ['comment'] }])], ctx(T0 + 10));
+    a.log.markVisited(T0 + 20);
+    sync(a, b);
+    expect(b.log.unseen()).toBe(0);
+    // New places from the same friend, the same day: a new window on both, unread on both.
+    a.log.record([report(['osm:node/2'])], ctx(T0 + 30));
+    b.log.record([report(['osm:node/2'])], ctx(T0 + 40));
+    for (const d of [a, b]) {
+      expect(d.log.entries().map((e) => [e.kind, e.items?.map((i) => i.placeId)])).toEqual([
+        ['places', ['osm:node/2']],
+        ['places', ['osm:node/1', 'osm:node/5']],
+      ]);
+      expect(d.log.unseen()).toBe(1);
+    }
+    expect(entryKey(a.log.entries()[0]!)).not.toBe(entryKey(a.log.entries()[1]!));
+    // Read on B: cleared on A too after a sync.
+    b.log.markVisited(T0 + 50);
+    sync(a, b);
+    expect(a.log.unseen()).toBe(0);
+    // Unread on B but read on A since: the next pass on B starts a new window, not a merge into the read one.
+    a.log.record([report(['osm:node/3'])], ctx(T0 + 60));
+    b.log.record([report(['osm:node/3'])], ctx(T0 + 70));
+    a.log.markVisited(T0 + 80);
+    sync(a, b);
+    b.log.record([report(['osm:node/4'])], ctx(T0 + 90));
+    expect(b.log.entries()[0]!.items!.map((i) => i.placeId)).toEqual(['osm:node/4']);
+    expect(b.log.unseen()).toBe(1);
   });
 
   it('ignored on A → no longer to handle on B (a closure flag; an import ignored as a whole clears its places one by one)', () => {

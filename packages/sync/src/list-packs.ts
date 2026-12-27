@@ -32,7 +32,7 @@ export interface DesiredListPack {
   body: Uint8Array;
   /** Hash of the body (with the audience fingerprint: what makes a listed pack reusable). */
   h: string;
-  role: 'friends' | 'link' | 'tombstone' | 'suggestions';
+  role: 'friends' | 'link' | 'tombstone' | 'suggestions' | 'notify';
   /** Lists in it. */
   lists: string[];
   /** Tombstone: kept until then even after the list leaves my trash. */

@@ -33,6 +33,8 @@ OC.L10N.register(
         "Sharing with friends": "Partage avec vos amis",
         "Storage": "Stockage",
         "Suggestions or answers waiting: %s": "Suggestions ou réponses en attente : %s",
+        "Something new from a friend in TrianguLair": "Du nouveau chez un ami dans TrianguLair",
+        "Open TrianguLair to see what is new.": "Ouvrez TrianguLair pour voir les nouveautés.",
         "The address of TrianguLair for phones and friends: %s": "L’adresse de TrianguLair pour les téléphones et les amis : %s",
         "The public link could not be made. Try again later.": "Le lien public n’a pas pu être créé. Réessayez plus tard.",
         "The public link is ready.": "Le lien public est prêt.",

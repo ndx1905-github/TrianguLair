@@ -597,6 +597,28 @@ Without a Nextcloud server (WebDAV, S3 storage, a hosted guest), no server can n
 handle shows in the app (the map's bell, « À traiter ») and on the installed app's icon
 (`navigator.setAppBadge`, where the system supports it); Settings says so in one line.
 
+**« Du nouveau chez un ami »** (friends' news, the app's « Me prévenir de ses nouveautés »; SPEC
+"Notifications from friends"):
+
+- For each friend I asked news from, my app makes one **ping drop**: an upload-only link of
+  `inbox/<random id>/`, shared with the label `triangulair-ping`. Neither the folder nor the label
+  names the friend. My app publishes that drop for that friend only (a pack sealed to them); their
+  app uploads one small random file there after publishing something I can see, at most once every
+  3 hours.
+- An upload accepted in a ping drop notifies « Something new from a friend in TrianguLair »
+  (« Du nouveau chez un ami dans TrianguLair »), « Open TrianguLair to see what is new. », linking to
+  What's new; never « to moderate », and not counted with suggestions. **At most one alert per drop
+  every 3 hours** (user preference `ping_at_<hash of the share token>`); one live notification per
+  user; the Web Push above goes with each alert.
+- **Cleared** when the app opens (`DELETE api/v1/notify/ping`); the app deletes the ping files at its
+  sync passes, and deletes the link when the switch is turned off.
+- **What the server learns**: that a file arrived in one of my ping drops, and when (so roughly when
+  one of my friends published something); not who (one random folder per friend, no name), nor what.
+  The push services learn when my browser was woken, as above. Hosted guests have no ping drops
+  (their storage cannot make upload-only links).
+
+Community maps have no such switch yet (What's new shows their news when the app opens).
+
 ## Keys kept in Nextcloud
 
 TrianguLair can open from **any browser logged in to your Nextcloud**, without adding the device, without the 12
