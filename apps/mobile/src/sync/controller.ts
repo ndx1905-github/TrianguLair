@@ -112,7 +112,7 @@ import type { SyncKeys } from './keys';
 import { confirmInFilter } from '../lists/sharing';
 import { checkDropHealth, makeDrop, makeDropResult, removeDrop, type DropProblem, type DropResult } from '../lists/drops';
 import { invitationsLogLine, logLine } from './problems';
-import { WhatsNewLog } from './whatsNew';
+import { storeMarks, WhatsNewLog } from './whatsNew';
 import { BLOCKED_STATE, BLOCKED_VALUE, REPORTED_STATE, parseBlocked, parseReported, withBlocked, withoutBlocked, type BlockedPerson, type ReportedList } from '../privacy/blocked';
 import { deleteAllContent, type DeleteAllSummary, type DeleteStep } from '../privacy/deleteAll';
 
@@ -300,7 +300,13 @@ export class SyncController implements StorageMoveHooks {
   readonly media: MediaCache;
 
   constructor(private readonly d: ControllerDeps) {
-    this.whatsNew = new WhatsNewLog(d.state);
+    // Read, handled and ignored follow my account (marks in my document, sync/whatsNew.ts).
+    this.whatsNew = new WhatsNewLog(d.state, storeMarks(d.store), () => d.store.closureAnswers());
+    try {
+      this.whatsNew.migrateMarks(Date.now());
+    } catch (e) {
+      console.warn("What's new marks not migrated", e);
+    }
     this.media = new SqliteMediaCache(d.store.repo.db);
     this.scheduler = new SyncScheduler({
       run: (reason, opts) => this.pass(reason, opts),

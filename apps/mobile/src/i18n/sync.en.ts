@@ -165,7 +165,7 @@ export const syncEn: Messages = {
   'card.onlyTheirs': 'Show only {name}’s places',
   'contacts.mapTitle': 'On the map',
   'contacts.seeOnMap': 'See their places on the map',
-  'contacts.mapHelp': 'A small dot in this colour marks {name}’s places on your map and in your filters. The colour is kept on this device.',
+  'contacts.mapHelp': 'A small dot in this colour marks {name}’s places on your map and in your filters. The colour is the same on all your devices.',
   'contacts.color': 'Their colour',
   'contacts.colorA11y': 'Colour of {name}: {color}',
   'contacts.colorDefault': 'default',

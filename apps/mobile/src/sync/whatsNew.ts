@@ -14,12 +14,23 @@
  * until I answer them (`answered`) or dismiss them ("Ignore", `dismiss`), whether or not I opened
  * What's new. Informational entries (friends' news) count only until What's new is left.
  *
- * Pure apart from the small key-value store it is given; unit-tested.
+ * Read, handled and ignored follow my account: each device builds its own log (entry ids are this
+ * device's), but an entry has the same key on all my devices (`entryKey`: what it says, not when
+ * this device saw it), and marking it read (leaving What's new), handled or ignored writes a mark
+ * of that key in my document (`WhatsNewMarks`, root `accountMarks`): reading or ignoring it on one
+ * device clears it on the others at their next sync. A friend's mark applies to the same news seen
+ * within a week (`MARK_WINDOW_MS`: a later identical event is news again); my own entries carry the
+ * answer they follow in their key (a flag raised again after "Still open" is new). A grouped entry
+ * (a friend's first places, an import's flags) also marks each place, as another device may list
+ * them one by one, and counts as marked once all of them are.
+ *
+ * Pure apart from the small key-value store and the marks it is given; unit-tested.
  */
 import type { ClosureSignal } from '@triangulair/osm';
 import type { FriendReport, SyncStateStore } from '@triangulair/sync';
 
 import { ClosureEventLog } from '../closure/events';
+import { shortHash } from '../data/accountSettings';
 
 export type WhatsNewKind = 'added' | 'comment' | 'status' | 'photo' | 'followed' | 'key' | 'moved' | 'identity' | 'closure' | 'closureImport' | 'osmFound' | 'mapDeleted' | 'hostedBy';
 
@@ -91,25 +102,132 @@ export interface RecordContext {
 const LOG_KEY = 'app:whatsnew';
 const VISIT_KEY = 'app:whatsnew:visit';
 const DISMISSED_KEY = 'app:whatsnew:dismissed';
+/** This device's read and ignored entries were written as marks (once). */
+const MIGRATED_KEY = 'app:whatsnew:marks';
 const MAX_DISMISSED = 1000;
 const MAX_ENTRIES = 400;
 const MAX_IDS = 500;
 const MEANINGFUL_STATUS = new Set(['tried', 'favorite']);
+/** A friend's news marked on one device counts for the same news recorded within this time on another. */
+export const MARK_WINDOW_MS = 7 * 86_400_000;
 
 type Kv = Pick<SyncStateStore, 'get' | 'set'>;
+
+/** Read, handled, ignored. */
+export type MarkFlag = 'r' | 'h' | 'i';
+
+/** The marks shared by my devices (my document's `accountMarks`; key → when marked). */
+export interface WhatsNewMarks {
+  get(): Readonly<Record<string, number>>;
+  add(keys: readonly string[], at: number): void;
+}
+
+/** The marks of my data store (packages/data `accountMarks`). */
+export function storeMarks(store: { accountMarks(): Readonly<Record<string, number>>; addAccountMarks(keys: readonly string[], at?: number): void }): WhatsNewMarks {
+  return { get: () => store.accountMarks(), add: (keys, at) => store.addAccountMarks(keys, at) };
+}
+
+/** My latest answer to each place's closure flag (synced), for the keys of my own entries. */
+export type AnswerTimes = () => Readonly<Record<string, { decidedAt: string }>>;
+
+/** The flag a closure entry belongs to: after which answer of mine it was raised. */
+function generation(placeId: string, at: number, answers: Readonly<Record<string, { decidedAt: string }>>): string {
+  const t = Date.parse(answers[placeId]?.decidedAt ?? '');
+  if (!Number.isFinite(t)) return '0';
+  return t <= at ? String(t) : `<${t}`;
+}
+
+const sorted = (ids: readonly string[] | undefined) => [...(ids ?? [])].sort().join(',');
+
+/**
+ * The same entry on all my devices (pure): what it says, never this device's id or time (my own
+ * entries: the place and the answer the flag follows; a friend's: who, what, which place, the text).
+ */
+export function entryKey(e: WhatsNewEntry, answers: Readonly<Record<string, { decidedAt: string }>> = {}): string {
+  switch (e.kind) {
+    case 'closure':
+      return `c|${e.placeId ?? ''}|${generation(e.placeId ?? '', e.at, answers)}`;
+    case 'closureImport':
+      return `ci|${sorted(e.placeIds)}`;
+    case 'osmFound':
+      return `o|${sorted(e.placeIds)}`;
+    case 'added':
+      // A place added is one event, whatever its comment then (a device may group it, `followed`).
+      return addedKey(e.owner, e.placeId ?? '');
+    case 'followed':
+      return `followed|${e.owner}|${sorted(e.placeIds)}`;
+    default:
+      return [e.kind, e.owner, e.placeId ?? '', e.comment ?? '', e.status ?? '', sorted(e.mediaIds), e.kind === 'mapDeleted' ? (e.name ?? '') : ''].join('|');
+  }
+}
+
+const addedKey = (owner: string, placeId: string) => `added|${owner}|${placeId}`;
+/** The key of one of my closure flags (an import's place, ignored with it). */
+const placeKey = (placeId: string, at: number, answers: Readonly<Record<string, { decidedAt: string }>>) => `c|${placeId}|${generation(placeId, at, answers)}`;
+
+/**
+ * The keys of what a grouped entry stands for, one per place: another device may show them one by
+ * one (a friend's first places, `followed` / `added`; an import's flags, `closureImport` / `closure`).
+ */
+function memberKeys(e: WhatsNewEntry, answers: Readonly<Record<string, { decidedAt: string }>>): string[] {
+  if (e.kind === 'followed') return (e.placeIds ?? []).map((id) => addedKey(e.owner, id));
+  if (e.kind === 'closureImport') return (e.placeIds ?? []).map((id) => placeKey(id, e.at, answers));
+  return [];
+}
+
+export const markKey = (flag: MarkFlag, key: string): string => `${flag}:${shortHash(key)}`;
 
 export class WhatsNewLog {
   readonly closures: ClosureEventLog;
 
-  constructor(private readonly kv: Kv) {
+  constructor(
+    private readonly kv: Kv,
+    private readonly marks: WhatsNewMarks | null = null,
+    private readonly answers: AnswerTimes = () => ({}),
+  ) {
     this.closures = new ClosureEventLog(kv);
   }
 
-  /** Friends' news and my places that may no longer exist, newest first. */
+  private markSet(): Readonly<Record<string, number>> {
+    try {
+      return this.marks?.get() ?? {};
+    } catch {
+      return {};
+    }
+  }
+
+  private addMarks(keys: readonly string[], at: number): void {
+    if (!this.marks || keys.length === 0) return;
+    try {
+      this.marks.add(keys, at);
+    } catch (e) {
+      console.warn("What's new: marks not written", e);
+    }
+  }
+
+  /** Whether `e` carries the mark (a friend's: marked within the window of when this device saw it). */
+  private has(flag: MarkFlag, e: WhatsNewEntry, m: Readonly<Record<string, number>>, answers: Readonly<Record<string, { decidedAt: string }>>): boolean {
+    const applies = (t: number | undefined) => t !== undefined && (isOwnEntry(e) || t >= e.at - MARK_WINDOW_MS);
+    if (applies(m[markKey(flag, entryKey(e, answers))])) return true;
+    // A grouped entry whose places were all marked one by one (or with another group) on another device.
+    const members = memberKeys(e, answers);
+    return members.length > 0 && members.every((k) => applies(m[markKey(flag, k)]));
+  }
+
+  /** The marks `flag` writes for `e`: its own key, and those of the places it groups. */
+  private keysOf(flag: MarkFlag, e: WhatsNewEntry, answers: Readonly<Record<string, { decidedAt: string }>>): string[] {
+    return [entryKey(e, answers), ...memberKeys(e, answers)].map((k) => markKey(flag, k));
+  }
+
+  /** Friends' news and my places that may no longer exist, newest first (handled on another device: answered). */
   entries(): WhatsNewEntry[] {
     const own = this.closures.entries();
     const friends = this.friendEntries();
-    return own.length === 0 ? friends : [...friends, ...own].sort((a, b) => b.at - a.at);
+    const all = own.length === 0 ? friends : [...friends, ...own].sort((a, b) => b.at - a.at);
+    const m = this.markSet();
+    if (Object.keys(m).length === 0) return all;
+    const answers = this.answers();
+    return all.map((e) => (isActionable(e) && !e.answered && this.has('h', e, m, answers) ? { ...e, answered: true } : e));
   }
 
   /** Friends' news only (the log `record` writes). */
@@ -118,24 +236,76 @@ export class WhatsNewLog {
     return Array.isArray(v) ? v : [];
   }
 
-  /** When What's new was last left (0: never). */
+  /** When What's new was last left on this device (0: never). */
   lastVisit(): number {
     return this.kv.get<number>(VISIT_KEY) ?? 0;
   }
 
+  /** Ids of the entries read (here: before the last visit; on another device: marked read). */
+  seenIds(): Set<string> {
+    const v = this.lastVisit();
+    const m = this.markSet();
+    const answers = this.answers();
+    return new Set(this.entries().filter((e) => e.at <= v || this.has('r', e, m, answers)).map((e) => e.id));
+  }
+
+  /** What's new was left: read here, and on all my devices (marks). */
   markVisited(at: number): void {
     this.kv.set(VISIT_KEY, at);
+    const m = this.markSet();
+    const answers = this.answers();
+    const keys = this.entries()
+      .filter((e) => e.at <= at && !this.has('r', e, m, answers))
+      .flatMap((e) => this.keysOf('r', e, answers));
+    this.addMarks(keys, at);
   }
 
-  /** Entries dismissed with "Ignore" (kept in the history, no longer to handle). */
+  /** Entries dismissed with "Ignore" (kept in the history, no longer to handle), here or on another device. */
   dismissed(): Set<string> {
     const v = this.kv.get<string[]>(DISMISSED_KEY);
-    return new Set(Array.isArray(v) ? v : []);
+    const out = new Set(Array.isArray(v) ? v : []);
+    const m = this.markSet();
+    if (Object.keys(m).length === 0) return out;
+    const answers = this.answers();
+    for (const e of this.entries()) if (isActionable(e) && !out.has(e.id) && this.has('i', e, m, answers)) out.add(e.id);
+    return out;
   }
 
-  dismiss(id: string): void {
-    const v = [...this.dismissed()].filter((x) => x !== id);
+  dismiss(id: string, at: number = Date.now()): void {
+    const v = (this.kv.get<string[]>(DISMISSED_KEY) ?? []).filter((x) => x !== id);
     this.kv.set(DISMISSED_KEY, [id, ...v].slice(0, MAX_DISMISSED));
+    const e = this.entries().find((x) => x.id === id);
+    if (e) this.addMarks(this.ignoreKeys(e), at);
+  }
+
+  /** Ignoring an import's flags ignores each place's flag too (another device lists them one by one). */
+  private ignoreKeys(e: WhatsNewEntry, answers = this.answers()): string[] {
+    return this.keysOf('i', e, answers);
+  }
+
+  /** Handled (here or on another device): no longer to handle, kept in the history. */
+  handle(id: string, at: number = Date.now()): void {
+    const e = this.entries().find((x) => x.id === id);
+    if (e) this.addMarks([markKey('h', entryKey(e, this.answers()))], at);
+  }
+
+  /**
+   * Once per device: what this device read (before its last visit) and ignored before marks
+   * existed becomes marks, so my other devices clear them too.
+   */
+  migrateMarks(now: number): void {
+    if (!this.marks || this.kv.get<boolean>(MIGRATED_KEY) === true) return;
+    const v = this.lastVisit();
+    const d = new Set(this.kv.get<string[]>(DISMISSED_KEY) ?? []);
+    const answers = this.answers();
+    const keys: string[] = [];
+    for (const e of this.entries()) {
+      if (v > 0 && e.at <= v) keys.push(...this.keysOf('r', e, answers));
+      if (d.has(e.id)) keys.push(...this.ignoreKeys(e, answers));
+      if (e.answered && isActionable(e)) keys.push(markKey('h', entryKey(e, answers)));
+    }
+    this.addMarks(keys, now);
+    this.kv.set(MIGRATED_KEY, true);
   }
 
   /** Entries still asking for an action, newest first: they stay until handled, even once seen. */
@@ -146,12 +316,12 @@ export class WhatsNewLog {
 
   /**
    * What the bell and the badges count: entries to handle (seen or not), plus informational entries
-   * newer than the last visit.
+   * not read yet (here: newer than the last visit; on another device: not marked read).
    */
   unseen(): number {
-    const v = this.lastVisit();
     const d = this.dismissed();
-    return this.entries().filter((e) => needsAction(e, d) || (!isActionable(e) && e.at > v)).length;
+    const seen = this.seenIds();
+    return this.entries().filter((e) => needsAction(e, d) || (!isActionable(e) && !seen.has(e.id))).length;
   }
 
   /** Adds what a pass brought; returns the new entries. */

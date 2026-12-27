@@ -160,8 +160,13 @@ function WhatsNewScreen() {
   const sync = useSync();
   const { setHighlight, focusPlace } = useAppState();
   const pull = usePullToRefresh();
-  // Items newer than the last visit keep their dot while the screen is open.
-  const [since] = useState(() => sync.lastVisit());
+  // Items not read yet (here or on another of my devices) keep their dot while the screen is open:
+  // taken once the sync state is loaded (a reload opens the screen before it).
+  const [seenAtOpen, setSeenAtOpen] = useState<ReadonlySet<string> | null>(() => (sync.snapshot ? sync.whatsNewSeen() : null));
+  useEffect(() => {
+    if (seenAtOpen === null && sync.snapshot) setSeenAtOpen(sync.whatsNewSeen());
+  }, [sync.snapshot]); // eslint-disable-line react-hooks/exhaustive-deps
+  const seen = seenAtOpen ?? new Set<string>();
   const [type, setType] = useState<WhatsNewType>('all');
   const [owner, setOwner] = useState<string | null>(null);
   useEffect(() => () => sync.markVisited(), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -251,7 +256,7 @@ function WhatsNewScreen() {
   const mapIds = placesOf(shown).filter((id) => !!repo.getPlace(id));
 
   const item = (e: WhatsNewEntry, toHandle: boolean) => {
-    const unseen = e.at > since && !e.answered;
+    const unseen = seenAtOpen !== null && !seen.has(e.id) && !e.answered;
     const body = (
       <Pressable
         key={toHandle ? undefined : e.id}

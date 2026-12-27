@@ -1,9 +1,9 @@
 /**
  * "May no longer exist according to OpenStreetMap" in What's new: the places the closed-place
  * check (T-113: the monthly run while the app is open, or a card opened) or an import newly flags
- * "maybe closed", dated when detected. Kept on this device only, in the local database (the sync
- * state table, next to the friends' What's new log): nothing goes into my shared document, and a
- * remote wipe erases it with the rest. Once I answer the flag (on any of my devices: my answers
+ * "maybe closed", dated when detected. Kept on this device, in the local database (the sync state
+ * table, next to the friends' What's new log), and a remote wipe erases it with the rest; only
+ * "Ignore" and "handled" go to my document, as marks of the entry's key (sync/whatsNew.ts). Once I answer the flag (on any of my devices: my answers
  * are in my document), its entries are marked answered: kept in the history, no longer unread
  * (`markAnswered`).
  *
@@ -173,10 +173,10 @@ export class ClosureEventLog {
    * recorded: a check on a device that did not have my answer yet records it after the answer),
    * and of the places `settled` says need nothing any more (glue.ts `isFlagSettled`: the place
    * cache, where every device applies my answers). They stay in the history but no longer count as
-   * unread or to handle. A grouped import entry, once all its places are answered. Returns the
-   * entries marked.
+   * unread or to handle. A grouped import entry, once all its places are answered. `onMarked` gets
+   * them (marked handled for all my devices, sync/whatsNew.ts). Returns how many were marked.
    */
-  markAnswered(resolutions: Readonly<Record<string, UserResolution>>, settled: (placeId: string) => boolean = () => false): number {
+  markAnswered(resolutions: Readonly<Record<string, UserResolution>>, settled: (placeId: string) => boolean = () => false, onMarked?: (entries: WhatsNewEntry[]) => void): number {
     const handled = (id: string | undefined, at: number): boolean => {
       if (!id) return false;
       const r = resolutions[id];
@@ -184,21 +184,22 @@ export class ClosureEventLog {
       const t = r ? Date.parse(r.decidedAt) : NaN;
       return (Number.isFinite(t) && t >= at) || settled(id);
     };
-    let marked = 0;
+    const marked: WhatsNewEntry[] = [];
     const after = this.entries().map((e) => {
       if (e.answered) return e;
       const done =
         (e.kind === 'closure' && handled(e.placeId, e.at)) ||
         (e.kind === 'closureImport' && Array.isArray(e.placeIds) && e.placeIds.length > 0 && e.placeIds.every((id) => handled(id, e.at)));
       if (!done) return e;
-      marked++;
+      marked.push(e);
       return { ...e, answered: true };
     });
-    if (marked > 0) {
+    if (marked.length > 0) {
       this.kv.set(CLOSURE_LOG_KEY, after);
+      onMarked?.(marked);
       for (const l of listeners) l();
     }
-    return marked;
+    return marked.length;
   }
 
   /** An import: one grouped entry ("N imported places…"), or a single place's own entry. */

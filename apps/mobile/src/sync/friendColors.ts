@@ -2,7 +2,7 @@
  * A colour per friend (spec "Interface" > "Whose places"): the dot next to their pins, their chip in
  * the filter bar and on the place card. By default it comes from the tag palette, chosen from the
  * friend's id (the same on every device, for ever); it can be changed on the friend's page, and that
- * choice is kept on this device (versioned JSON, parsed defensively).
+ * choice follows my account (data/accountSettings.ts; versioned JSON, parsed defensively).
  */
 import { useSyncExternalStore } from 'react';
 
