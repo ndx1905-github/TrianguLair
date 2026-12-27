@@ -59,6 +59,8 @@ import { PayloadError } from './errors.ts';
 import { hasCommentLang, parseFeatureArray, type ParsedFeature, type PlaceFeature } from './features.ts';
 import { parseJsonBody, utf8 } from './payload.ts';
 import { TR_SUGGESTIONS_MINOR, readSuggestionsMember, type TrSuggestion } from './tr-suggestions.ts';
+import { NOTIFY_MINOR, readNotifyMember } from './notify-drops.ts';
+import type { DropTarget } from './personal-links.ts';
 
 export const LIST_LINK_VERSION = 1;
 export const LISTS_VERSION = 1;
@@ -70,7 +72,11 @@ export const LISTS_VERSION = 1;
  * Minor 2: `translation_suggestions` in `triangulair` (tr-suggestions.ts): translations proposed to
  * the pack's one friend reader. A reader of minor 1 reads such a pack leniently and ignores it.
  */
-export const LISTS_MINOR = 2;
+/**
+ * Minor 3: `notify_drop` in `triangulair` (notify-drops.ts): where the pack's one friend reader
+ * pings me when they publish something I can see. A reader of minor 2 reads it leniently, ignores it.
+ */
+export const LISTS_MINOR = 3;
 /** Tombstones of deleted link-only lists stay this long (spec: deletion markers are kept six months). */
 export const LIST_TOMBSTONE_MS = 180 * 24 * 3600 * 1000;
 /** Places per link-only list pack (a bigger list is cut in several packs). */
@@ -295,6 +301,8 @@ export interface ParsedLists {
   author?: string;
   /** Translations proposed to me (minor 2, tr-suggestions.ts). */
   suggestions?: TrSuggestion[];
+  /** Where to ping the pack's author when I publish something they can see (minor 3, notify-drops.ts). */
+  notifyDrop?: DropTarget;
   lists: ListEntry[];
   features: ParsedFeature[];
 }
@@ -332,7 +340,7 @@ export function parseLists(body: Uint8Array): ParsedLists {
   if (typeof minor !== 'number' || !Number.isSafeInteger(minor) || (minor < 1 && meta.minor !== undefined)) fail('bad minor');
   const lenient = (minor as number) > LISTS_MINOR;
   for (const k of Object.keys(doc as object)) if (!['type', 'triangulair', 'features'].includes(k) && !lenient) fail(`unknown field ${k}`);
-  const known = ['kind', 'version', 'minor', 'author', 'lists', ...((minor as number) >= TR_SUGGESTIONS_MINOR ? ['translation_suggestions'] : [])];
+  const known = ['kind', 'version', 'minor', 'author', 'lists', ...((minor as number) >= TR_SUGGESTIONS_MINOR ? ['translation_suggestions'] : []), ...((minor as number) >= NOTIFY_MINOR ? ['notify_drop'] : [])];
   for (const k of Object.keys(meta)) if (!known.includes(k) && !lenient) fail(`unknown field triangulair.${k}`);
   const author = meta.author === undefined ? undefined : str(meta.author, 100, 'author');
   if (!Array.isArray(meta.lists) || meta.lists.length > MAX_LISTS_PER_PACK) fail('lists must be an array (bounded)');
@@ -362,7 +370,8 @@ export function parseLists(body: Uint8Array): ParsedLists {
   });
   const features = parseFeatureArray((doc as Record<string, unknown>).features, lenient);
   const suggestions = (minor as number) >= TR_SUGGESTIONS_MINOR && meta.translation_suggestions !== undefined ? readSuggestionsMember(meta.translation_suggestions) : [];
-  return { ...(author !== undefined && { author }), ...(suggestions.length && { suggestions }), lists, features };
+  const notifyDrop = (minor as number) >= NOTIFY_MINOR && meta.notify_drop !== undefined ? readNotifyMember(meta.notify_drop) : null;
+  return { ...(author !== undefined && { author }), ...(suggestions.length && { suggestions }), ...(notifyDrop && { notifyDrop }), lists, features };
 }
 
 // ------------------------------------------------------------------ public file, reader side

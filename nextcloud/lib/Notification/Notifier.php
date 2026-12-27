@@ -40,6 +40,15 @@ class Notifier implements INotifier {
 
 	public function prepare(INotification $notification, string $languageCode): INotification {
 		$kind = $notification->getObjectId();
+		if ($notification->getApp() === Application::APP_ID && $notification->getSubject() === ModerationNotifier::SUBJECT_NEWS && $kind === ModerationNotifier::KIND_PING) {
+			// A friend's news: the server knows no more (who, what); the app shows What's new.
+			$l = $this->l10nFactory->get(Application::APP_ID, $languageCode);
+			$notification->setParsedSubject($l->t('Something new from a friend in TrianguLair'));
+			$notification->setParsedMessage($l->t('Open TrianguLair to see what is new.'));
+			$notification->setIcon($this->url->getAbsoluteURL($this->url->imagePath(Application::APP_ID, 'app-dark.svg')));
+			$notification->setLink($this->url->getAbsoluteURL('/index.php/apps/' . Application::APP_ID . '/web/whatsnew'));
+			return $notification;
+		}
 		if ($notification->getApp() !== Application::APP_ID || $notification->getSubject() !== ModerationNotifier::SUBJECT
 			|| !in_array($kind, ModerationNotifier::KINDS, true)) {
 			// Nextcloud 30 and later: UnknownNotificationException (an InvalidArgumentException).

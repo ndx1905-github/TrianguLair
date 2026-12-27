@@ -255,6 +255,8 @@ Magics and versions:
 | Transfer blob | `"TLTX"`, purpose 1 | 2 | transfer-blob.md |
 | Key export | `"key-export"` | 3 | key-export.md |
 
+Payload members inside packs (no magic of their own): the ping drop `notify_drop` (lists payload minor 3), notify-drop.md.
+
 Hash and KDF contexts (all distinct, none a prefix of another followed by attacker-chosen data):
 `TrianguLair/root/v1` (BLAKE2b key = entropy), KDF contexts `TLmaster` and `TLvault_`, `TrianguLair/x25519-probe`,
 `TrianguLair-invitation-key-v1\n`, `TrianguLair-invitation-id-v1\n`, `TrianguLair-invitation-listing-v2\n`,

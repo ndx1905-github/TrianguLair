@@ -97,6 +97,14 @@ import {
   type GuestJoin,
   type GuestPending,
   type GuestDetails,
+  NOTIFY_DROPS_PREF,
+  PING_DROP_LABEL,
+  inboxPrefix,
+  newInboxFile,
+  parseNotifyDrops,
+  pingDecision,
+  type NotifyDropEntry,
+  type PingState,
 } from '@triangulair/sync';
 import { MB, cacheCapMb } from '../photos/model';
 
@@ -112,6 +120,8 @@ import type { SyncKeys } from './keys';
 import { confirmInFilter } from '../lists/sharing';
 import { checkDropHealth, makeDrop, makeDropResult, removeDrop, type DropProblem, type DropResult } from '../lists/drops';
 import { invitationsLogLine, logLine } from './problems';
+import { uploadToDrop } from '../contacts/dropUpload';
+import { NOTIFY_FRIENDS_SETTING, parseChoices, planDrops, storageTakesPings } from '../notify/friendNotify';
 import { storeMarks, WhatsNewLog } from './whatsNew';
 import { BLOCKED_STATE, BLOCKED_VALUE, REPORTED_STATE, parseBlocked, parseReported, withBlocked, withoutBlocked, type BlockedPerson, type ReportedList } from '../privacy/blocked';
 import { deleteAllContent, type DeleteAllSummary, type DeleteStep } from '../privacy/deleteAll';
@@ -152,6 +162,8 @@ const WRITTEN_KEY = 'app:vault-written';
 const RECOVERY_KEY = 'app:recovery-copy';
 const SELF_KEY = 'app:device-listed';
 /** Something signed into my vault copy that no successful publication has carried yet. */
+const PING_DROP_FAILED = 'notify:drop-failed';
+const PING_STATE = 'notify:ping:';
 const UNPUBLISHED_KEY = 'app:vault-unpublished';
 /** The sync package's own key for my vault records (SyncEngine BOOK_KEY), reset by an identity change. */
 const BOOK_KEY = 'vault:records';
@@ -432,6 +444,7 @@ export class SyncController implements StorageMoveHooks {
       await this.loadFriendKeys();
       if (opts.publish && engine.own && this.movedFrom) await this.clearMovedIndex(engine, this.movedFrom);
       if (opts.publish && engine.own) await this.beforePublish(engine);
+      if (opts.publish && engine.own) await this.reconcileNotifyDrops(engine).catch((e) => console.warn('Ping drops not updated', e));
       // People (and followed lists) with nothing in my cache yet: their first places are one grouped entry.
       const firstRead = this.unread([...engine.book.following().map((c) => c.owner), ...engine.book.followedLists().map((l) => l.id)]);
       const before = this.journalBase(engine);
@@ -442,8 +455,91 @@ export class SyncController implements StorageMoveHooks {
       this.recordJournal(before, report);
       this.afterPass(engine, report, firstRead);
       await this.afterOwn(engine, report, cfgAtStart);
+      const published = opts.publish && report.own && !report.wiped && !report.problems.some((p) => p.about === 'own');
+      if (published) await this.sendPings(engine).catch((e) => console.warn('Pings not sent', e));
+      await this.clearPings(engine).catch(() => undefined);
       return report;
     });
+  }
+
+  // ------------------------------------------------------------------ « Me prévenir de ses nouveautés » (notify/friendNotify.ts)
+
+  /** My ping drops, one per friend who should ping me (my document: all my devices publish the same). */
+  notifyDrops(): Record<string, NotifyDropEntry> {
+    return parseNotifyDrops(this.d.store.accountPrefs()[NOTIFY_DROPS_PREF]?.v);
+  }
+
+  /**
+   * Before a publication: a drop for each friend I want news from (switch on, shared with, my
+   * storage a Nextcloud); the others' drops go (their link deleted, no longer published). Without
+   * storage settings nothing changes; a drop that cannot be made is tried again after an hour.
+   */
+  private async reconcileNotifyDrops(engine: SyncEngine): Promise<void> {
+    const cfg = this.d.access.config();
+    if (!cfg) return;
+    const drops = this.notifyDrops();
+    const choices = parseChoices(this.d.store.accountPrefs()[NOTIFY_FRIENDS_SETTING]?.v);
+    const contacts = engine.book.contacts().map((c) => ({ owner: c.owner, share: c.policy.share, ...(c.policy.removed && { removed: true }) }));
+    const plan = planDrops({ choices, contacts, drops, storageOk: storageTakesPings(cfg) });
+    const failedAt = this.d.state.get<number>(PING_DROP_FAILED) ?? 0;
+    const create = this.now() - failedAt < 3600_000 ? [] : plan.create;
+    if (create.length === 0 && plan.remove.length === 0) return;
+    const next = { ...drops };
+    for (const owner of plan.remove) {
+      const e = next[owner]!;
+      await removeDrop(cfg, e.drop);
+      for (const f of await engine.own!.storage.list(inboxPrefix(e.id)).catch(() => [])) await engine.own!.storage.delete(f.path).catch(() => undefined);
+      delete next[owner];
+    }
+    for (const owner of create) {
+      const id = newLinkId();
+      const r = await makeDropResult(cfg, id, { label: PING_DROP_LABEL });
+      if (!r.ok) {
+        this.d.state.set(PING_DROP_FAILED, this.now());
+        break;
+      }
+      next[owner] = { id, drop: r.drop };
+    }
+    this.d.store.editAccountPrefs({ [NOTIFY_DROPS_PREF]: Object.keys(next).length ? JSON.stringify(next) : null }, this.now());
+  }
+
+  /**
+   * After a publication: a ping to each friend I share with who asked for them, when what my places
+   * show them changed (at most once every 3 hours each, notify-drops.ts `pingDecision`).
+   */
+  private async sendPings(engine: SyncEngine): Promise<void> {
+    const own = engine.own;
+    if (!own) return;
+    let digests: Map<string, string> | null = null;
+    for (const c of engine.book.contacts()) {
+      if (c.policy.removed || c.policy.share === false) continue;
+      const drop = safe(() => engine.reader.notifyDrop(c.owner), null);
+      const key = `${PING_STATE}${c.owner}`;
+      if (!drop) {
+        this.d.state.delete(key);
+        continue;
+      }
+      digests ??= own.visibleDigests();
+      const digest = digests.get(c.owner);
+      if (!digest) continue;
+      const prev = this.d.state.get<PingState>(key);
+      const r = pingDecision(prev, digest, this.now());
+      let next = r.next;
+      if (r.ping && !(await uploadToDrop(drop, newInboxFile(this.now()), new TextEncoder().encode(newPersonalSecret())))) {
+        // Not taken (their server down, the drop gone): tried again at the next pass.
+        next = { digest, at: prev?.at ?? 0, pending: true };
+      }
+      this.d.state.set(key, next);
+    }
+  }
+
+  /** Pings in my drops are read by my opening the app: they go. */
+  private async clearPings(engine: SyncEngine): Promise<void> {
+    const own = engine.own;
+    if (!own) return;
+    for (const e of Object.values(this.notifyDrops())) {
+      for (const f of await own.storage.list(inboxPrefix(e.id)).catch(() => [])) await own.storage.delete(f.path).catch(() => undefined);
+    }
   }
 
   // ------------------------------------------------------------------ my devices (T-206, T-207)

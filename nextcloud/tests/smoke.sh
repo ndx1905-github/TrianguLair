@@ -13,7 +13,7 @@
 # on the Nextcloud origin (with and without the browser's session cookie), the users' key copies
 # ("Keys kept in Nextcloud": owner only, administrator default, opt-in, off deletes), drops with
 # a password and with outgoing federation off, the end-to-end flow of a suggestion without an
-# account (TL_E2E_APP), the « New content to moderate » notifications (drop, account request: coalesced, cleared; Web Push
+# account (TL_E2E_APP), the « New content to moderate » notifications (drop, account request: coalesced, cleared; friends' pings « Something new from a friend », coalesced per drop; Web Push
 # subscriptions), and a clean removal. Not a required check (CI job "nextcloud app
 # (docker)"); run it by hand with Docker:
 #
@@ -308,6 +308,36 @@ if [ "${version:-0}" -ge 29 ]; then
       cors PUT "$BASE/public.php/dav/files/$qdrop/lz0abf-AAAAAAAAAAAA.tls" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/s.tls"
       notes drop > "$TMP/n.json"
       grep -Eq '^HTTP/[0-9.]+ 20[1-4]' "$TMP/c" && jq -e 'length == 0' "$TMP/n.json" >/dev/null && ok "notify: a device transfer's drop notifies nobody" || ko "notify: quiet drop ($(head -n1 "$TMP/c"), $(cat "$TMP/n.json"))"
+      # « Du nouveau chez un ami »: a friend's ping drop (labelled triangulair-ping, one per friend):
+      # one notification, not « to moderate »; a second ping on the same drop within 3 h makes no
+      # new alert (same notification); another friend's drop alerts again; opening the app clears it.
+      pdrop() { # <slot>: the token of a new ping drop
+        curl -fsS -u "$ADMIN:$PASS" -X MKCOL "$BASE/remote.php/dav/files/$ADMIN/$TLF/inbox/$1" >/dev/null || true
+        curl -fsS -u "$ADMIN:$PASS" -H 'OCS-APIRequest: true' -H 'Accept: application/json' -X POST \
+          --data-urlencode "path=$TLP/inbox/$1" -d 'shareType=3&permissions=4&label=triangulair-ping' "$BASE/ocs/v2.php/apps/files_sharing/api/v1/shares" | jq -r '.ocs.data.token // empty'
+      }
+      p1=$(pdrop pingslot0001)
+      p2=$(pdrop pingslot0002)
+      head -c 48 /dev/urandom > "$TMP/p.tls"
+      cors PUT "$BASE/public.php/dav/files/$p1/lz0ab1-AAAAAAAAAAAA.tls" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/p.tls"
+      notes ping > "$TMP/n.json"
+      check "ping: a friend's ping notifies once, « something new », not « to moderate »" jq -e 'length == 1 and (.[0].subject | test("new from a friend")) and (.[0].subject | test("moderate") | not)' "$TMP/n.json"
+      notes drop > "$TMP/n2.json"
+      check "ping: it is not counted as content to moderate" jq -e 'length == 0' "$TMP/n2.json"
+      first=$(jq -r '.[0].notification_id' "$TMP/n.json")
+      cors PUT "$BASE/public.php/dav/files/$p1/lz0ab2-AAAAAAAAAAAA.tls" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/p.tls"
+      notes ping > "$TMP/n.json"
+      check "ping: a second ping on the same drop within 3 h is coalesced (no new alert)" jq -e --arg id "$first" 'length == 1 and ((.[0].notification_id | tostring) == $id)' "$TMP/n.json"
+      cors PUT "$BASE/public.php/dav/files/$p2/lz0ab3-AAAAAAAAAAAA.tls" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/p.tls"
+      notes ping > "$TMP/n.json"
+      check "ping: another friend's drop alerts again (one live notification)" jq -e --arg id "$first" 'length == 1 and ((.[0].notification_id | tostring) != $id)' "$TMP/n.json"
+      check "ping: the link opens What's new" jq -e '.[0].link | test("/index.php/apps/triangulair/web/whatsnew$")' "$TMP/n.json"
+      code=$(curl -sS -o /dev/null -w '%{http_code}' -u "$ADMIN:$PASS" -b "$TMP/jar2" -c "$TMP/jar2" -H "requesttoken: $token" -H 'X-Requested-With: XMLHttpRequest' -X DELETE "$BASE/index.php/apps/triangulair/api/v1/notify/ping")
+      notes ping > "$TMP/n.json"
+      [ "$code" = 200 ] && jq -e 'length == 0' "$TMP/n.json" >/dev/null && ok "ping: cleared when the app opens" || ko "ping: clear answered $code ($(cat "$TMP/n.json"))"
+      cors PUT "$BASE/public.php/dav/files/$p1/lz0ab4-AAAAAAAAAAAA.tls" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/p.tls"
+      notes ping > "$TMP/n.json"
+      check "ping: still within 3 h after clearing, the same drop does not alert again" jq -e 'length == 0' "$TMP/n.json"
       # Web Push: only known push services are accepted as subscriptions; the server's VAPID key.
       wp() { curl -sS -u "$ADMIN:$PASS" -b "$TMP/jar2" -c "$TMP/jar2" -H "requesttoken: $token" -H 'X-Requested-With: XMLHttpRequest' -H 'Content-Type: application/json' "$@"; }
       wp "$BASE/index.php/apps/triangulair/api/v1/notify/push" -o "$TMP/wp.json"

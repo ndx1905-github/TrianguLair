@@ -42,6 +42,7 @@ import { FormModeSetting } from '../places/FormModeSetting';
 import { BrowserStorageSection } from '../pwa/BrowserStorageSection';
 import { NcKeysSection } from '../ncKeys/NcKeys';
 import { NotifySettings } from '../notify/Notify';
+import { FriendsNotifyDefault } from '../notify/FriendNotifySwitch';
 import { NEXTCLOUD_BUILD } from '../nextcloud/env';
 import { isMemoryOnly } from '../session/memoryOnly';
 import { PasskeySettings } from '../identity/PasskeySettings';
@@ -304,6 +305,7 @@ function WhatsNewSection() {
     <Section title={t('settings.whatsnew')} testID="settings-whatsnew-section">
       <Button kind="secondary" label={t('settings.whatsnew')} onPress={() => router.push('/whatsnew')} testID="settings-whatsnew" />
       <NotifySettings />
+      <FriendsNotifyDefault />
     </Section>
   );
 }

@@ -48,6 +48,7 @@ import { resolveLimits, type SyncLimits } from './limits.ts';
 import { decodePayload } from './payload.ts';
 import { isTombstone, parseLists, type ListDef } from './lists.ts';
 import type { TrSuggestion } from './tr-suggestions.ts';
+import type { DropTarget } from './personal-links.ts';
 import type { SyncStateStore } from './state.ts';
 import { ByteBudget, Semaphore, mapLimit } from './util.ts';
 
@@ -124,6 +125,8 @@ interface PackSeen {
   lists?: ListDef[];
   /** Translations they propose to me (tr-suggestions.ts). */
   trs?: TrSuggestion[];
+  /** Where they want my pings (notify-drops.ts). */
+  ndrop?: DropTarget;
   /** A readable places pack's translation share (translate-share.ts). */
   translate?: TranslateShare;
   /** Not readable with the keys of this fingerprint. */
@@ -145,6 +148,8 @@ interface FriendState {
   lists?: ListDef[];
   /** Translations they propose to me for my comments (tr-suggestions.ts). */
   trs?: TrSuggestion[];
+  /** Where they want me to ping them when I publish something they see (notify-drops.ts). */
+  ndrop?: DropTarget;
   /** Their translation share, from a pack I can read (translate-share.ts). */
   translate?: TranslateShare;
 }
@@ -186,6 +191,11 @@ export class FriendReader {
   /** Translations a friend proposes to me for my comments (as of the last successful read). */
   trSuggestions(owner: string): TrSuggestion[] {
     return this.stateOf(owner)?.trs ?? [];
+  }
+
+  /** Where a friend wants my pings (« Me prévenir de ses nouveautés » on their side), as of the last successful read. */
+  notifyDrop(owner: string): DropTarget | null {
+    return this.stateOf(owner)?.ndrop ?? null;
   }
 
   /**
@@ -333,7 +343,7 @@ export class FriendReader {
         if (kind === 'lists') {
           // List definitions shared with me (the places are in places packs).
           const parsed = parseLists(body);
-          st.packs[p.hash] = { items: {}, lists: parsed.lists.filter((l): l is ListDef => !isTombstone(l)), ...(parsed.suggestions && { trs: parsed.suggestions }) };
+          st.packs[p.hash] = { items: {}, lists: parsed.lists.filter((l): l is ListDef => !isTombstone(l)), ...(parsed.suggestions && { trs: parsed.suggestions }), ...(parsed.notifyDrop && { ndrop: parsed.notifyDrop }) };
           return;
         }
         if (kind !== 'places') {
@@ -435,6 +445,10 @@ export class FriendReader {
       }
       if (trs.size) st.trs = [...trs.values()];
       else delete st.trs;
+      // Their ping drop: from the readable pack with the lowest hash (deterministic; one is published).
+      const np = listed.filter((p) => st.packs[p.hash]?.ndrop).sort((a, b) => (a.hash < b.hash ? -1 : 1))[0];
+      if (np) st.ndrop = st.packs[np.hash]!.ndrop!;
+      else delete st.ndrop;
       // Their translation share: from the readable pack with the lowest hash (deterministic).
       const tp = listed.filter((p) => st.packs[p.hash]?.translate).sort((a, b) => (a.hash < b.hash ? -1 : 1))[0];
       if (tp) st.translate = st.packs[tp.hash]!.translate!;

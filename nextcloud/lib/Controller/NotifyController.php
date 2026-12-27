@@ -57,6 +57,18 @@ class NotifyController extends Controller {
 		return new DataResponse([]);
 	}
 
+	/** The app opened What's new (or synced on opening): « Du nouveau chez un ami » goes. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'DELETE', url: '/api/v1/notify/ping')]
+	public function clearPing(): DataResponse {
+		$uid = $this->uid();
+		if ($uid === null) {
+			return self::denied();
+		}
+		$this->notifier->clearPing($uid);
+		return new DataResponse([]);
+	}
+
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'GET', url: '/api/v1/notify/push')]
 	public function pushInfo(): DataResponse {

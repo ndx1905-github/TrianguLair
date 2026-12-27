@@ -296,6 +296,9 @@ test('settings: seven sections on one screen, each opening its page (French too)
   // What's new, in full, under My account.
   await page.goto(autostart('/settings/account?lang=fr'));
   await expect(page.getByTestId('settings-whatsnew')).toContainText('Nouveautés', { timeout: 30_000 });
+  // Friends' news need a Nextcloud storage: one line, no switch, without one.
+  await expect(page.getByTestId('notify-friends-unavailable')).toHaveText('Être prévenu des nouveautés de vos amis est disponible avec un stockage Nextcloud.');
+  await expect(page.getByTestId('notify-friends-default')).toHaveCount(0);
 });
 
 test('the recovery kit has one name, and this browser a French default name (browser and system)', async ({ page }) => {

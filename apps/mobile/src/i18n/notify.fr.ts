@@ -2,6 +2,13 @@ import type { Messages } from './core';
 
 /** « Me prévenir quand il y a quelque chose à modérer » (notify/Notify.tsx). */
 export const notifyFr: Messages = {
+  'notify.friend': 'Me prévenir de ses nouveautés',
+  'notify.friendHelp': 'Votre Nextcloud vous prévient (au plus toutes les 3 heures), sans dire quoi : les Nouveautés le montrent quand vous ouvrez l’app.',
+  'notify.friendNotShared': 'Disponible quand vous partagez avec cet ami',
+  'notify.friendNeedsNextcloud': 'Disponible avec un stockage Nextcloud',
+  'notify.friendsDefault': 'Me prévenir des nouveautés de mes amis',
+  'notify.friendsDefaultHelp': 'Pour les amis pour qui vous n’avez rien choisi sur leur page : votre Nextcloud vous prévient, au plus toutes les 3 heures par ami.',
+  'notify.friendsNeedsNextcloud': 'Être prévenu des nouveautés de vos amis est disponible avec un stockage Nextcloud.',
   'notify.switch': 'Me prévenir quand il y a quelque chose à modérer',
   'notify.nextcloud': 'Votre Nextcloud vous prévient aussi, dans sa cloche et ses applications.',
   'notify.noServer': 'Sans serveur Nextcloud, personne ne peut vous prévenir : ce qui attend s’affiche ici et sur l’icône de l’app.',

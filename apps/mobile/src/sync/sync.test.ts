@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import initSqlJs from 'sql.js';
 import {
   devicePublicKeys,
@@ -14,7 +14,7 @@ import {
 } from '@triangulair/crypto';
 import { DataStore } from '@triangulair/data';
 import { MemoryAdapter, StorageError, type StorageAdapter } from '@triangulair/storage';
-import { MemoryStateStore, SqliteStateStore, SyncEngine, classifyError, parseCommunityFragment, publicListPath, readCommunityByLink, type Suggestion, type SyncProblem, type SyncStatus } from '@triangulair/sync';
+import { MemoryStateStore, NOTIFY_DROPS_PREF, PING_INTERVAL_MS, SqliteStateStore, SyncEngine, classifyError, parseCommunityFragment, publicListPath, readCommunityByLink, type Suggestion, type SyncProblem, type SyncStatus } from '@triangulair/sync';
 
 import { SqlJsDriver } from '../data/sqljsDriver';
 import { createIdentity, type CreatedIdentity } from '../identity/create';
@@ -534,6 +534,62 @@ describe("What's new", () => {
     expect(summaryCounts(log.entries().find((e) => e.kind === 'places')!)).toEqual({ added: 1, edited: 1 });
     log.forget('lea');
     expect(log.entries().map((e) => e.owner)).toEqual(['sam']);
+  });
+});
+
+describe('SyncController: « Me prévenir de ses nouveautés »', () => {
+  it('a friend who asked for pings gets one after a change they can see, at most once every 3 hours', async () => {
+    let now = Date.now();
+    const a = makeUser('anna-ping', { now: () => now });
+    const b = makeUser('ben-ping', { now: () => now });
+    // Ben's storage is a Nextcloud (his ping drop is kept); both share with and follow each other.
+    b.config = { ...b.config, flavor: 'nextcloud', url: 'https://ben-ping.example/remote.php/dav/files/ben/TrianguLair/' } as StorageConfig;
+    a.store.putSave({ place: place(1, 'Chez Lili') });
+    await friends(a, b);
+    await a.ctl.setPolicy(b.created.record.owner, { follow: true });
+    await b.ctl.setPolicy(a.created.record.owner, { share: true });
+    const DROP = { kind: 'webdav' as const, url: 'https://ben-ping.example/public.php/dav/files/AbCdEf0123456789/' };
+    b.store.editAccountPrefs({ [NOTIFY_DROPS_PREF]: JSON.stringify({ [a.created.record.owner]: { id: 'pingslot0001', drop: { ...DROP, share: '7' } } }) });
+    b.store.editAccountPrefs({ 'notify-friends': JSON.stringify({ default: false, on: { [a.created.record.owner]: true } }) });
+    const puts: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      if (init?.method === 'PUT') puts.push(url);
+      return new Response('', { status: 201 });
+    }));
+    try {
+      await b.ctl.refresh();
+      await a.ctl.refresh(); // reads Ben's drop; the baseline, no ping
+      await a.ctl.refresh();
+      expect(puts).toEqual([]);
+      // A private place: nothing Ben can see, no ping.
+      a.store.putSave({ place: place(2, 'Secret'), sharing: 'private' });
+      await a.ctl.refresh();
+      expect(puts).toEqual([]);
+      // A place Ben sees: one ping, a random file in his drop.
+      a.store.putSave({ place: place(3, 'Bistro') });
+      await a.ctl.refresh();
+      expect(puts).toHaveLength(1);
+      expect(puts[0]).toMatch(/^https:\/\/ben-ping\.example\/public\.php\/dav\/files\/AbCdEf0123456789\/[a-z0-9]+-[A-Za-z0-9_-]+\.tls$/);
+      // Another one within 3 hours: waits; after them, it goes.
+      a.store.putSave({ place: place(4, 'Café') });
+      now += 60_000;
+      await a.ctl.refresh();
+      expect(puts).toHaveLength(1);
+      now += PING_INTERVAL_MS;
+      await a.ctl.refresh();
+      expect(puts).toHaveLength(2);
+      // Ben turns it off: his drop goes, Anna's app no longer pings.
+      b.store.editAccountPrefs({ 'notify-friends': JSON.stringify({ default: false, on: { [a.created.record.owner]: false } }) });
+      await b.ctl.refresh();
+      expect(b.ctl.notifyDrops()).toEqual({});
+      await a.ctl.refresh();
+      a.store.putSave({ place: place(5, 'Bar') });
+      now += PING_INTERVAL_MS;
+      await a.ctl.refresh();
+      expect(puts).toHaveLength(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
