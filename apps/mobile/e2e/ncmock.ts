@@ -62,7 +62,7 @@ export interface NcMock {
 export async function mockNextcloud(
   context: BrowserContext,
   dav: MiniDav,
-  o: { approveAfter?: number; displayName?: string; keys?: Partial<NcKeys>; lang?: string } = {},
+  o: { approveAfter?: number; displayName?: string; keys?: Partial<NcKeys>; lang?: string; anonymous?: boolean } = {},
 ): Promise<NcMock> {
   const seen: string[] = [];
   let polls = 0;
@@ -118,6 +118,8 @@ export async function mockNextcloud(
     }
     if (p.startsWith('/index.php/apps/triangulair/web')) return web(route, p.slice('/index.php/apps/triangulair/web'.length));
     if (p === `${new URL(API).pathname}/config`) {
+      // A visitor without an account (a friend opening a link served by this Nextcloud).
+      if (o.anonymous) return json(route, 200, { app: 'triangulair', version: 'test', user: null, share: null, hosting: null });
       return json(route, 200, {
         app: 'triangulair',
         version: 'test',

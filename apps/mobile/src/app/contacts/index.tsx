@@ -25,6 +25,7 @@ import { CommunityRow, useCommunities } from '../../community/CommunityList';
 import { useUiColors } from '../../hooks/useUiColors';
 import { useI18n } from '../../i18n';
 import { Muted, Section, StorageScreen } from '../../storage/components';
+import { OfferAllButton } from '../../hosted/HostOffers';
 
 function ContactsScreen() {
   const { t } = useI18n();
@@ -60,6 +61,7 @@ function ContactsScreen() {
         </View>
       ))}
       <Button label={t('friend.title')} onPress={() => router.push('/invite')} testID="contacts-invite" />
+      <OfferAllButton />
       <Section title={t('contacts.people')}>
         {contacts.length === 0 && pending.length === 0 ? (
           <Muted testID="contacts-empty">{t('friend.empty')}</Muted>

@@ -36,6 +36,7 @@ import { myPlaceIdFor } from '../places/myPlace';
 import { ProposedTranslations, useProposals } from '../translation/ProposedTranslations';
 import { useCommunities } from '../community/CommunityList';
 import { guestTodos, type GuestTodo } from '../community/guestTodo';
+import { HostOfferTodos, useWaitingOffers } from '../hosted/HostOffers';
 import type { Href } from 'expo-router';
 import { LinkifiedText } from '../components/LinkifiedText';
 import { NotifyOffer, useClearOnOpen } from '../notify/Notify';
@@ -175,7 +176,8 @@ function WhatsNewScreen() {
   const requests = useContacts()?.friendRequests().length ?? 0;
   const proposals = useProposals().length;
   const guest = useGuestTodos();
-  const todoCount = todo.length + requests + proposals + guest.length;
+  const hostOffers = Object.keys(useWaitingOffers()).length;
+  const todoCount = todo.length + requests + proposals + guest.length + hostOffers;
   const owners = useMemo(() => [...new Set(entries.filter((e) => !isOwnEntry(e) && e.kind !== 'mapDeleted').map((e) => e.owner))], [entries]);
   const shown = useMemo(() => filterEntries(entries, { type, owner }), [entries, type, owner]);
   const now = Date.now();
@@ -215,6 +217,8 @@ function WhatsNewScreen() {
         return t('wn.closureImport', { count: e.count ?? e.placeIds?.length ?? 0 });
       case 'mapDeleted':
         return t('wn.mapDeleted', { map: e.name || t('community.unnamed') });
+      case 'hostedBy':
+        return t('wn.hostedBy', { name });
       case 'osmFound':
         return t('whatsNew.osmFound', { count: e.count ?? e.placeIds?.length ?? 0, names: e.name ?? '' });
     }
@@ -313,6 +317,7 @@ function WhatsNewScreen() {
               {t('wn.todo', { count: todoCount })}
             </Text>
             <FriendRequests />
+            <HostOfferTodos />
             <ProposedTranslations showPlace />
             {guest.map((g) => (
               <GuestTodoItem key={g.key} g={g} />

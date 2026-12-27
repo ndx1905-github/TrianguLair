@@ -33,6 +33,8 @@ export interface InvitationLabel {
   auto?: boolean;
   /** Its link was shared or copied ("Invitation sent — waiting"). */
   sent?: boolean;
+  /** The space it carries on my server (hosted/friendHost.ts): kept to give it back if I cancel. */
+  host?: { server: string; token: string };
 }
 
 export interface LocalState {
@@ -74,7 +76,7 @@ export function parseLocal(s: string | null): LocalState {
     if (isObj(o['labels'])) {
       for (const [k, v] of Object.entries(o['labels'])) {
         if (!isObj(v) || typeof v['name'] !== 'string') continue;
-        labels[k] = { name: v['name'].slice(0, MAX_NAME), ...(v['faceToFace'] === true && { faceToFace: true }), ...(typeof v['faceToFaceOwner'] === 'string' && { faceToFaceOwner: v['faceToFaceOwner'] }), ...(v['auto'] === true && { auto: true }), ...(v['sent'] === true && { sent: true }) };
+        labels[k] = { name: v['name'].slice(0, MAX_NAME), ...(v['faceToFace'] === true && { faceToFace: true }), ...(typeof v['faceToFaceOwner'] === 'string' && { faceToFaceOwner: v['faceToFaceOwner'] }), ...(v['auto'] === true && { auto: true }), ...(v['sent'] === true && { sent: true }), ...(isObj(v['host']) && typeof v['host']['server'] === 'string' && typeof v['host']['token'] === 'string' && { host: { server: v['host']['server'], token: v['host']['token'] } }) };
       }
     }
     const rotations: Record<string, number> = {};

@@ -29,6 +29,11 @@ $mb = static fn (int $bytes): int => intdiv($bytes, 1024 * 1024);
 			<label for="triangulair-max-quota"><?php p($l->t('Largest space a user may give (MB)')); ?></label>
 			<input type="number" id="triangulair-max-quota" name="maxQuotaMb" min="1" value="<?php p((string)$mb($s['maxQuota'])); ?>">
 		</p>
+		<p class="triangulair-row">
+			<label for="triangulair-default-credits"><?php p($l->t('Invitations with storage per guest')); ?></label>
+			<input type="number" id="triangulair-default-credits" name="defaultCredits" min="-1" max="1000" value="<?php p((string)$s['defaultCredits']); ?>">
+		</p>
+		<p class="settings-hint"><?php p($l->t('How many friends each new guest may invite with a space on this server (0: none, -1: no limit). Each accepted invitation uses one; you can change it per guest in TrianguLair › Invite someone on my server.')); ?></p>
 		<p>
 			<input type="checkbox" class="checkbox" id="triangulair-delete-on-uninstall" name="deleteOnUninstall" <?php if ($s['deleteOnUninstall']) { print_unescaped('checked'); } ?>>
 			<label for="triangulair-delete-on-uninstall"><?php p($l->t('Delete the guests\' spaces when the app is disabled or removed')); ?></label>

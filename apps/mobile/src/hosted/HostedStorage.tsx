@@ -22,6 +22,7 @@ import { useIdentity } from '../identity/IdentityProvider';
 import { Muted, Section } from '../storage/components';
 import { useStorage } from '../storage/StorageProvider';
 import { isHosted, parsePending, PENDING_KEY, setJoining } from './pending';
+import { SpaceDeletedBanner } from './SpaceDeleted';
 
 export { isHosted, isJoining, PENDING_KEY, setJoining } from './pending';
 
@@ -70,6 +71,7 @@ export function HostedStorageNotice() {
   if (!isHosted(cur)) return null;
   return (
     <Section title={t('hosted.storage.title')}>
+      <SpaceDeletedBanner />
       <Muted testID="hosted-storage-host">{cur.host ? t('hosted.storage.by', { name: cur.host }) : t('hosted.storage.lead')}</Muted>
       <Banner testID="hosted-storage-photos">{t('hosted.photos')}</Banner>
       <Muted>{t('hosted.storage.e2e')}</Muted>

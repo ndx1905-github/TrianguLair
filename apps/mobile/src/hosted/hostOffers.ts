@@ -1,0 +1,115 @@
+/**
+ * A space on my Nextcloud for friends I already have (« Offrir un espace sur mon Nextcloud »,
+ * hosted/friendHost.ts for new friends): the host mints a hosted-guest invitation (30 days; a
+ * hosted guest uses their credits, same rules) and publishes it next to their index, sealed to that
+ * friend's sharing key (`offers/<name>.bin`, sync invite-inbox.ts), the channel the friend already
+ * reads on every sync pass.
+ *
+ * The friend's side (HostOffersRunner, hosted/HostOffers.tsx):
+ * - no storage: applied by itself (nothing to lose: the space becomes my storage, what is on this
+ *   device is published there), the recovery kit reminder follows (GuestKitBanner), and What's new
+ *   says « {name} vous héberge sur son Nextcloud »;
+ * - a storage already: « À traiter » « {name} vous propose un espace sur son Nextcloud », Accept
+ *   (the usual change of storage, copied and verified: app/storage/move.tsx) or Ignore (the space
+ *   is given back). Never moved without consent.
+ * Unused offers expire (30 days), which gives the credit back on the server.
+ *
+ * Pure parts here (tested); the store is this device's settings.
+ */
+import type { HostOffer, InviteHost } from '@triangulair/sync';
+
+import { getSetting, setSetting } from '../data/deviceSettings';
+
+export const OFFER_DAYS = 30;
+const DAY_MS = 86_400_000;
+
+// ------------------------------------------------------------------ host side
+
+/** My offers, per friend (owner id): the space and when it expires. */
+export type MyOffers = Record<string, { host: InviteHost; expires: number }>;
+const MINE_KEY = 'host-offers-made';
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const v = JSON.parse(getSetting(key) ?? 'null') as unknown;
+    return v && typeof v === 'object' ? (v as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function myOffers(): MyOffers {
+  return readJson<MyOffers>(MINE_KEY, {});
+}
+
+export function saveMyOffers(o: MyOffers): void {
+  setSetting(MINE_KEY, JSON.stringify(o));
+}
+
+export const offerExpiry = (now: number): number => now + OFFER_DAYS * DAY_MS;
+
+/** A live offer to this friend (not expired). */
+export function hasLiveOffer(offers: MyOffers, owner: string, now: number): boolean {
+  const o = offers[owner];
+  return !!o && o.expires > now;
+}
+
+/** The friends « À tous mes amis sans stockage » offers a space to: no storage, no live offer, not me. */
+export function friendsToHost(contacts: readonly { owner: string; checkable: boolean }[], offers: MyOffers, now: number): string[] {
+  return contacts.filter((c) => !c.checkable && !hasLiveOffer(offers, c.owner, now)).map((c) => c.owner);
+}
+
+/** Offers to take down: expired, or whose friend now publishes (they took it, or moved elsewhere). */
+export function staleOffers(offers: MyOffers, contacts: readonly { owner: string; checkable: boolean }[], now: number, sentToStorageless: Record<string, boolean>): string[] {
+  const byOwner = new Map(contacts.map((c) => [c.owner, c] as const));
+  return Object.keys(offers).filter((owner) => {
+    const c = byOwner.get(owner);
+    if (!c) return true; // no longer a friend
+    if (offers[owner]!.expires <= now) return true;
+    return !!sentToStorageless[owner] && c.checkable;
+  });
+}
+
+// ------------------------------------------------------------------ friend side
+
+/** Offers I handled (applied, accepted, ignored), by token: never asked again. */
+const HANDLED_KEY = 'host-offers-handled';
+/** Offers waiting for my answer (I have a storage), by friend. */
+const WAITING_KEY = 'host-offers-waiting';
+
+export type WaitingOffers = Record<string, HostOffer>;
+
+export function handledTokens(): string[] {
+  const v = readJson<unknown>(HANDLED_KEY, []);
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+}
+
+export function markHandled(token: string): void {
+  setSetting(HANDLED_KEY, JSON.stringify([...handledTokens().filter((t) => t !== token), token].slice(-100)));
+}
+
+export function waitingOffers(): WaitingOffers {
+  return readJson<WaitingOffers>(WAITING_KEY, {});
+}
+
+export function saveWaiting(w: WaitingOffers): void {
+  setSetting(WAITING_KEY, JSON.stringify(w));
+  for (const l of [...waitingListeners]) l();
+}
+
+const waitingListeners = new Set<() => void>();
+export function onWaitingChanged(l: () => void): () => void {
+  waitingListeners.add(l);
+  return () => {
+    waitingListeners.delete(l);
+  };
+}
+
+/**
+ * What my app does with an offer it read: nothing (handled, expired); apply it (no storage, and not
+ * already being hosted: nothing to lose); or ask (I have a storage).
+ */
+export function offerAction(o: { offer: HostOffer; handled: readonly string[]; hasStorage: boolean; now: number }): 'none' | 'apply' | 'ask' {
+  if (o.handled.includes(o.offer.host.token) || o.offer.expires <= o.now) return 'none';
+  return o.hasStorage ? 'ask' : 'apply';
+}

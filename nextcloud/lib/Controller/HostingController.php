@@ -10,6 +10,7 @@ namespace OCA\TrianguLair\Controller;
 
 use OCA\TrianguLair\AppInfo\Application;
 use OCA\TrianguLair\Service\AccountRequestService;
+use OCA\TrianguLair\Service\FolderService;
 use OCA\TrianguLair\Service\HostingException;
 use OCA\TrianguLair\Service\HostingService;
 use OCA\TrianguLair\Service\WebAssets;
@@ -23,6 +24,7 @@ use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\PublicPage;
 use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Http\DataResponse;
+use OCP\AppFramework\Http\Response;
 use OCP\IRequest;
 use OCP\IURLGenerator;
 use OCP\IUserSession;
@@ -32,10 +34,16 @@ use OCP\IUserSession;
  *
  * - owner (logged-in Nextcloud user, CSRF token): `GET hosting` (settings, open invitations, guests
  *   with the space they use), `POST hosting/invites`, `DELETE hosting/invites/{id}`,
- *   `PUT hosting/guests/{guestId}` (quota), `DELETE hosting/guests/{guestId}` (delete their space);
- * - administrator: `PUT hosting/admin` (allow hosting, default and largest quota);
- * - guest (public, no account): `POST join/info` and `POST join/accept` with the invitation token in
- *   the body (never in the address, so it stays out of logs), rate limited and brute-force protected;
+ *   `PUT hosting/guests/{guestId}` (quota, credits, suspended), `DELETE hosting/guests/{guestId}`
+ *   (delete their space);
+ * - the owner's own app, from anywhere (an app password, Basic, no cookie; or the session with its
+ *   CSRF token): `GET hosting/friend` (may my friend invitations carry a space here?) and
+ *   `POST hosting/friend` (one such invitation; its token is sealed in my storage by my app);
+ * - administrator: `PUT hosting/admin` (allow hosting, default and largest quota, default credits);
+ * - guest (public, no account): `POST join/info`, `POST join/accept` and `POST join/release` with the
+ *   invitation token in the body (never in the address, so it stays out of logs), rate limited and
+ *   brute-force protected. CORS `*` without credentials: a friend invitation is opened in the
+ *   invitee's app, on any origin;
  * - account requests (lib/Service/AccountRequestService.php): a visitor without an account asks
  *   (`GET request/open`, `POST request`, `POST request/status`, `POST request/forget`: public, rate
  *   limited, same origin only: the page is served by this server); administrators register their
@@ -50,6 +58,7 @@ class HostingController extends Controller {
 		private IURLGenerator $urlGenerator,
 		private WebAssets $assets,
 		private AccountRequestService $requests,
+		private FolderService $folders,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -60,6 +69,32 @@ class HostingController extends Controller {
 
 	private static function error(HostingException $e): DataResponse {
 		return new DataResponse(['error' => $e->error], $e->status);
+	}
+
+	/** CORS for the public and app-password routes (no credentials: cookies never go along). */
+	private static function cors(DataResponse $r): DataResponse {
+		$r->addHeader('Access-Control-Allow-Origin', '*');
+		$r->addHeader('Cache-Control', 'no-store');
+		return $r;
+	}
+
+	private static function preflightResponse(string $methods, string $headers): Response {
+		$r = new Response();
+		$r->setStatus(Http::STATUS_NO_CONTENT);
+		$r->addHeader('Access-Control-Allow-Origin', '*');
+		$r->addHeader('Access-Control-Allow-Methods', $methods);
+		$r->addHeader('Access-Control-Allow-Headers', $headers);
+		$r->addHeader('Access-Control-Max-Age', '3600');
+		return $r;
+	}
+
+	/**
+	 * An app password (Basic, no cookie) or the browser's session with its CSRF token (as
+	 * TranslateController::mayCall): a page on another site cannot add Authorization to a request
+	 * that carries the session's cookies.
+	 */
+	private function mayCall(): bool {
+		return stripos((string)$this->request->getHeader('Authorization'), 'Basic ') === 0 || $this->request->passesCSRFCheck();
 	}
 
 	private function guestUrls(string $guestId): array {
@@ -77,7 +112,8 @@ class HostingController extends Controller {
 		if ($uid === null) {
 			return new DataResponse(['error' => 'notLoggedIn'], Http::STATUS_UNAUTHORIZED);
 		}
-		$r = new DataResponse(['settings' => $this->hosting->settings()] + $this->hosting->overview($uid));
+		// `parentShared`: « This folder holds your guests' spaces: do not share it » (lib/Service/LayoutService.php).
+		$r = new DataResponse(['settings' => $this->hosting->settings(), 'parentShared' => $this->folders->parentShared($uid)] + $this->hosting->overview($uid));
 		$r->addHeader('Cache-Control', 'no-store');
 		return $r;
 	}
@@ -114,13 +150,23 @@ class HostingController extends Controller {
 
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'PUT', url: '/api/v1/hosting/guests/{guestId}')]
-	public function updateGuest(string $guestId, int $quota = 0): DataResponse {
+	public function updateGuest(string $guestId, ?int $quota = null, ?int $credits = null, ?bool $suspended = null): DataResponse {
 		$uid = $this->uid();
 		if ($uid === null) {
 			return new DataResponse(['error' => 'notLoggedIn'], Http::STATUS_UNAUTHORIZED);
 		}
 		try {
-			return new DataResponse(['quota' => $this->hosting->setQuota($uid, $guestId, $quota)]);
+			$out = [];
+			if ($quota !== null) {
+				$out['quota'] = $this->hosting->setQuota($uid, $guestId, $quota);
+			}
+			if ($credits !== null) {
+				$out['credits'] = $this->hosting->setCredits($uid, $guestId, $credits);
+			}
+			if ($suspended !== null) {
+				$out['suspended'] = $this->hosting->setSuspended($uid, $guestId, $suspended);
+			}
+			return new DataResponse($out);
 		} catch (HostingException $e) {
 			return self::error($e);
 		}
@@ -143,9 +189,60 @@ class HostingController extends Controller {
 
 	/** Administrators only (no #[NoAdminRequired]). */
 	#[FrontpageRoute(verb: 'PUT', url: '/api/v1/hosting/admin')]
-	public function admin(?bool $enabled = null, ?int $defaultQuotaMb = null, ?int $maxQuotaMb = null, ?bool $deleteOnUninstall = null): DataResponse {
-		$this->hosting->saveSettings($enabled, $defaultQuotaMb, $maxQuotaMb, $deleteOnUninstall);
+	public function admin(?bool $enabled = null, ?int $defaultQuotaMb = null, ?int $maxQuotaMb = null, ?bool $deleteOnUninstall = null, ?int $defaultCredits = null): DataResponse {
+		$this->hosting->saveSettings($enabled, $defaultQuotaMb, $maxQuotaMb, $deleteOnUninstall, $defaultCredits);
 		return new DataResponse(['settings' => $this->hosting->settings()]);
+	}
+
+	// ---------------------------------------------------------------- my friend invitations carry a space
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	#[FrontpageRoute(verb: 'GET', url: '/api/v1/hosting/friend')]
+	public function friendState(): DataResponse {
+		$uid = $this->uid();
+		if ($uid === null) {
+			return self::cors(new DataResponse(['error' => 'notLoggedIn'], Http::STATUS_UNAUTHORIZED));
+		}
+		// A user of this server hosts without credits (the administrator allows hosting or not).
+		return self::cors(new DataResponse(['canHost' => $this->hosting->enabled(), 'credits' => null]));
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	#[UserRateLimit(limit: 30, period: 3600)]
+	#[FrontpageRoute(verb: 'POST', url: '/api/v1/hosting/friend')]
+	public function friendInvite(?int $days = null): DataResponse {
+		$uid = $this->uid();
+		if ($uid === null) {
+			return self::cors(new DataResponse(['error' => 'notLoggedIn'], Http::STATUS_UNAUTHORIZED));
+		}
+		if (!$this->mayCall()) {
+			return self::cors(new DataResponse(['error' => 'csrf'], Http::STATUS_PRECONDITION_FAILED));
+		}
+		try {
+			// 7 days with a friend invitation (its own expiry), up to 30 for a space offered to a friend I have.
+			$i = $this->hosting->createInvite($uid, null, $days ?? HostingService::DEFAULT_INVITE_DAYS);
+		} catch (HostingException $e) {
+			return self::cors(self::error($e));
+		}
+		return self::cors(new DataResponse(['invite' => ['token' => $i['token'], 'expiresAt' => $i['expiresAt']]], Http::STATUS_CREATED));
+	}
+
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonRateLimit(limit: 120, period: 60)]
+	#[FrontpageRoute(verb: 'OPTIONS', url: '/api/v1/hosting/friend')]
+	public function preflightFriend(): Response {
+		return self::preflightResponse('GET, POST, OPTIONS', 'Authorization, Content-Type, X-Requested-With');
+	}
+
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonRateLimit(limit: 120, period: 60)]
+	#[FrontpageRoute(verb: 'OPTIONS', url: '/api/v1/join/{action}')]
+	public function preflightJoin(string $action = ''): Response {
+		return self::preflightResponse('POST, OPTIONS', 'Content-Type, X-Requested-With');
 	}
 
 	#[PublicPage]
@@ -158,11 +255,9 @@ class HostingController extends Controller {
 		if ($info === null) {
 			$r = new DataResponse(['error' => $this->hosting->enabled() ? 'invalidInvite' : 'hostingDisabled'], Http::STATUS_NOT_FOUND);
 			$r->throttle(['action' => 'info']);
-			return $r;
+			return self::cors($r);
 		}
-		$r = new DataResponse(['invite' => $info]);
-		$r->addHeader('Cache-Control', 'no-store');
-		return $r;
+		return self::cors(new DataResponse(['invite' => $info]));
 	}
 
 	#[PublicPage]
@@ -170,19 +265,32 @@ class HostingController extends Controller {
 	#[AnonRateLimit(limit: 10, period: 300)]
 	#[BruteForceProtection(action: 'triangulair-join')]
 	#[FrontpageRoute(verb: 'POST', url: '/api/v1/join/accept')]
-	public function joinAccept(string $token = ''): DataResponse {
+	public function joinAccept(string $token = '', ?string $name = null): DataResponse {
 		try {
-			$g = $this->hosting->accept($token);
+			$g = $this->hosting->accept($token, $name);
 		} catch (HostingException $e) {
 			$r = self::error($e);
 			if ($e->status === Http::STATUS_NOT_FOUND) {
 				$r->throttle(['action' => 'accept']);
 			}
-			return $r;
+			return self::cors($r);
 		}
-		$r = new DataResponse(['guest' => $g + $this->guestUrls($g['guestId'])], Http::STATUS_CREATED);
-		$r->addHeader('Cache-Control', 'no-store');
-		return $r;
+		return self::cors(new DataResponse(['guest' => $g + $this->guestUrls($g['guestId'])], Http::STATUS_CREATED));
+	}
+
+	/** An unused invitation given back (the invitee has a storage already): it is deleted. */
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonRateLimit(limit: 30, period: 300)]
+	#[BruteForceProtection(action: 'triangulair-join')]
+	#[FrontpageRoute(verb: 'POST', url: '/api/v1/join/release')]
+	public function joinRelease(string $token = ''): DataResponse {
+		if (!$this->hosting->release($token)) {
+			$r = new DataResponse(['error' => 'invalidInvite'], Http::STATUS_NOT_FOUND);
+			$r->throttle(['action' => 'release']);
+			return self::cors($r);
+		}
+		return self::cors(new DataResponse([]));
 	}
 
 	// ---------------------------------------------------------------- account requests

@@ -5,7 +5,8 @@
 # config with and without an account, the folder's public link read anonymously over public
 # WebDAV and its CORS for friends (reads of that link only), the personal setting and its French
 # translation, the installable app's manifest, hosted guests (invitation, the guest's storage with
-# its token, quota, media refused, public read with CORS, revocation), account requests of visitors
+# its token, quota, media refused, public read with CORS, revocation), hosted friend invitations
+# (the owner's app, a guest's credits consumed on redemption, 0 refuses, tree, suspension), account requests of visitors
 # (closed without a key, sealed request, polling secret hashed, answer, refusal, forget), the translation proxy for
 # friends (token, CORS, limits, rotation, a stub Ollama, nothing stored) and for the user's own app
 # ("my server": app password or session, own limit, Tailscale addresses accepted, link-local refused), WebDAV with an app password
@@ -158,7 +159,10 @@ check "Nextcloud page: the frame" grep -q 'id="triangulair-frame" src="/index.ph
 check "config anonymous: no user" sh -c "curl -fsS '$BASE/index.php/apps/triangulair/api/v1/config' | jq -e '.app == \"triangulair\" and .user == null'"
 curl -fsS -u "$ADMIN:$PASS" -H 'X-Requested-With: XMLHttpRequest' -c "$TMP/jar2" "$BASE/index.php/apps/triangulair/api/v1/config" -o "$TMP/config.json"
 check "config with an account: uid" jq -e --arg u "$ADMIN" '.user.uid == $u' "$TMP/config.json"
-check "config with an account: WebDAV folder" jq -e --arg u "$ADMIN" '.user.davUrl | endswith("/remote.php/dav/files/" + $u + "/TrianguLair/")' "$TMP/config.json"
+check "config with an account: WebDAV folder (the folder layout: TrianguLair › My places)" jq -e --arg u "$ADMIN" '.user.davUrl | endswith("/remote.php/dav/files/" + $u + "/TrianguLair/My%20places/")' "$TMP/config.json"
+# The owner's data folder in URLs, and as a path for the OCS Share API (lib/Service/LayoutService.php).
+TLF='TrianguLair/My%20places'
+TLP='/TrianguLair/My places'
 
 # WebDAV with an app password on the Nextcloud origin itself (the web app served by this app: a
 # paired device, or "Use my Nextcloud account"): Basic auth, same Origin, X-Requested-With, no
@@ -173,13 +177,14 @@ D="$BASE/remote.php/dav/files/$ADMIN"
 same() { curl -sS -o "$TMP/dav" -w '%{http_code}' -H "Origin: $BASE" -H 'X-Requested-With: XMLHttpRequest' -u "$ADMIN:$apppw" "$@"; }
 code=$(same -X PROPFIND -H 'Depth: 0' "$D/")
 [ "$code" = 207 ] && ok "app password, same origin, no cookies: PROPFIND 207" || ko "app password PROPFIND answered $code"
-code=$(same -X MKCOL "$D/TrianguLair/")
+same -X MKCOL "$D/TrianguLair/" >/dev/null
+code=$(same -X MKCOL "$D/$TLF/")
 case "$code" in 201|405) ok "app password: MKCOL ($code)" ;; *) ko "app password MKCOL answered $code" ;; esac
-code=$(same -T "$TMP/m.json" "$D/TrianguLair/.triangulair-test-smoke.bin")
+code=$(same -T "$TMP/m.json" "$D/$TLF/.triangulair-test-smoke.bin")
 case "$code" in 201|204) ok "app password: PUT ($code)" ;; *) ko "app password PUT answered $code" ;; esac
-code=$(same -I "$D/TrianguLair/.triangulair-test-smoke.bin")
+code=$(same -I "$D/$TLF/.triangulair-test-smoke.bin")
 [ "$code" = 200 ] && ok "app password: HEAD 200" || ko "app password HEAD answered $code"
-code=$(same -X DELETE "$D/TrianguLair/.triangulair-test-smoke.bin")
+code=$(same -X DELETE "$D/$TLF/.triangulair-test-smoke.bin")
 [ "$code" = 204 ] && ok "app password: DELETE 204" || ko "app password DELETE answered $code"
 # A logged-in browser session (its cookies), as in the page inside Nextcloud: the login form, as
 # a browser posts it (a session made by a Basic-auth request is a client login, not this).
@@ -190,20 +195,20 @@ code=$(curl -sS -c "$TMP/sess" -b "$TMP/sess" -o /dev/null -w '%{http_code}' -H 
   --data-urlencode 'timezone=UTC' --data-urlencode 'timezone_offset=0' "$BASE/index.php/login")
 stoken=$(curl -fsS -b "$TMP/sess" -c "$TMP/sess" -H 'X-Requested-With: XMLHttpRequest' "$BASE/index.php/apps/triangulair/api/v1/config" | jq -r '.user.requestToken // empty')
 [ -n "$stoken" ] && ok "browser login: a session (login answered $code)" || ko "browser login: no session (login answered $code)"
-code=$(same -b "$TMP/sess" -T "$TMP/m.json" "$D/TrianguLair/.triangulair-test-cookie.bin")
+code=$(same -b "$TMP/sess" -T "$TMP/m.json" "$D/$TLF/.triangulair-test-cookie.bin")
 if [ "$code" = 401 ]; then
   ok "app password + session cookie: PUT refused (401, $(grep -o 'CSRF check not passed' "$TMP/dav" | head -n1 || echo 'no message'))"
 else
   echo "  note app password + session cookie: PUT answered $code (this Nextcloud does not refuse it)"
 fi
-code=$(same -b "$TMP/sess" -X PROPFIND -H 'Depth: 0' "$D/TrianguLair/")
+code=$(same -b "$TMP/sess" -X PROPFIND -H 'Depth: 0' "$D/$TLF/")
 [ "$code" = 401 ] && echo "  note app password + session cookie: PROPFIND refused too (401)" || echo "  note app password + session cookie: PROPFIND answered $code"
-code=$(curl -sS -o /dev/null -w '%{http_code}' -b "$TMP/sess" -H "Origin: $BASE" -H 'X-Requested-With: XMLHttpRequest' -H "requesttoken: $stoken" -T "$TMP/m.json" "$D/TrianguLair/.triangulair-test-session.bin")
+code=$(curl -sS -o /dev/null -w '%{http_code}' -b "$TMP/sess" -H "Origin: $BASE" -H 'X-Requested-With: XMLHttpRequest' -H "requesttoken: $stoken" -T "$TMP/m.json" "$D/$TLF/.triangulair-test-session.bin")
 case "$code" in 201|204) ok "session cookie + its CSRF token (the page's own way): PUT ($code)" ;; *) ko "session PUT answered $code" ;; esac
-curl -sS -o /dev/null -u "$ADMIN:$apppw" -X DELETE "$D/TrianguLair/.triangulair-test-session.bin" || true
-curl -sS -o /dev/null -u "$ADMIN:$apppw" -X DELETE "$D/TrianguLair/.triangulair-test-cookie.bin" || true
+curl -sS -o /dev/null -u "$ADMIN:$apppw" -X DELETE "$D/$TLF/.triangulair-test-session.bin" || true
+curl -sS -o /dev/null -u "$ADMIN:$apppw" -X DELETE "$D/$TLF/.triangulair-test-cookie.bin" || true
 # After the refusal above, the app password still works without cookies (no lockout).
-code=$(same -X PROPFIND -H 'Depth: 0' "$D/TrianguLair/")
+code=$(same -X PROPFIND -H 'Depth: 0' "$D/$TLF/")
 [ "$code" = 207 ] && ok "app password, no cookies, after the refused cookie request: PROPFIND 207" || ko "app password after refusal answered $code"
 
 # The public link (POST share, with the session's CSRF token).
@@ -215,7 +220,7 @@ if [ "${version:-0}" -ge 29 ]; then
   if [ -n "$read_url" ]; then
     ok "share: public read address $read_url"
     # Friends read anonymously over public WebDAV: put a file with the account, read it without.
-    curl -fsS -u "$ADMIN:$PASS" -T "$TMP/m.json" "$BASE/remote.php/dav/files/$ADMIN/TrianguLair/probe.json" >/dev/null
+    curl -fsS -u "$ADMIN:$PASS" -T "$TMP/m.json" "$BASE/remote.php/dav/files/$ADMIN/$TLF/probe.json" >/dev/null
     read_url="${read_url/http:\/\/localhost\//$BASE/}"
     check "share: file read anonymously at the read address" sh -c "curl -fsS '${read_url}probe.json' | grep -q start_url"
 
@@ -266,11 +271,11 @@ if [ "${version:-0}" -ge 29 ]; then
     # origin only on an upload-only link of <TrianguLair folder>/inbox/<link id>/, size-capped.
     ocs_share() { # <path> <permissions>: the token of a new public link
       curl -fsS -u "$ADMIN:$PASS" -H 'OCS-APIRequest: true' -H 'Accept: application/json' -X POST \
-        -d "path=$1&shareType=3&permissions=$2" "$BASE/ocs/v2.php/apps/files_sharing/api/v1/shares" | jq -r '.ocs.data.token // empty'
+        --data-urlencode "path=$1" -d "shareType=3&permissions=$2" "$BASE/ocs/v2.php/apps/files_sharing/api/v1/shares" | jq -r '.ocs.data.token // empty'
     }
-    curl -fsS -u "$ADMIN:$PASS" -X MKCOL "$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox" >/dev/null || true
-    curl -fsS -u "$ADMIN:$PASS" -X MKCOL "$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox/abcdefghijkl" >/dev/null || true
-    drop=$(ocs_share /TrianguLair/inbox/abcdefghijkl 4)
+    curl -fsS -u "$ADMIN:$PASS" -X MKCOL "$BASE/remote.php/dav/files/$ADMIN/$TLF/inbox" >/dev/null || true
+    curl -fsS -u "$ADMIN:$PASS" -X MKCOL "$BASE/remote.php/dav/files/$ADMIN/$TLF/inbox/abcdefghijkl" >/dev/null || true
+    drop=$(ocs_share "$TLP/inbox/abcdefghijkl" 4)
     if [ -n "$drop" ]; then
       D="$BASE/public.php/dav/files/$drop"
       head -c 300 /dev/urandom > "$TMP/s.tls"
@@ -284,7 +289,7 @@ if [ "${version:-0}" -ge 29 ]; then
       cors PUT "$D/lz0abc-AAAAAAAAAAAA.tls" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/s.tls"
       check "drop: PUT of a suggestion 2xx" grep -Eq '^HTTP/[0-9.]+ 20[1-4]' "$TMP/c"
       check "drop: PUT has ACAO *, no credentials" acao_is_star
-      check "drop: the suggestion is in the owner's inbox" sh -c "curl -fsS -u '$ADMIN:$PASS' -o /dev/null '$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox/abcdefghijkl/lz0abc-AAAAAAAAAAAA.tls'"
+      check "drop: the suggestion is in the owner's inbox" sh -c "curl -fsS -u '$ADMIN:$PASS' -o /dev/null '$BASE/remote.php/dav/files/$ADMIN/$TLF/inbox/abcdefghijkl/lz0abc-AAAAAAAAAAAA.tls'"
       # « New content to moderate »: one notification for the owner, without content; a second
       # arrival updates its count (coalesced, no new alert); opening the app's What's new clears it.
       notes drop > "$TMP/n.json"
@@ -297,9 +302,9 @@ if [ "${version:-0}" -ge 29 ]; then
       notes drop > "$TMP/n.json"
       [ "$code" = 200 ] && jq -e 'length == 0' "$TMP/n.json" >/dev/null && ok "notify: cleared when the app opens What's new" || ko "notify: clear answered $code ($(cat "$TMP/n.json"))"
       # A device transfer's drop (labelled by the app) notifies nobody.
-      curl -fsS -u "$ADMIN:$PASS" -X MKCOL "$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox/quietslot123" >/dev/null || true
+      curl -fsS -u "$ADMIN:$PASS" -X MKCOL "$BASE/remote.php/dav/files/$ADMIN/$TLF/inbox/quietslot123" >/dev/null || true
       qdrop=$(curl -fsS -u "$ADMIN:$PASS" -H 'OCS-APIRequest: true' -H 'Accept: application/json' -X POST \
-        -d 'path=/TrianguLair/inbox/quietslot123&shareType=3&permissions=4&label=triangulair-quiet' "$BASE/ocs/v2.php/apps/files_sharing/api/v1/shares" | jq -r '.ocs.data.token // empty')
+        --data-urlencode "path=$TLP/inbox/quietslot123" -d 'shareType=3&permissions=4&label=triangulair-quiet' "$BASE/ocs/v2.php/apps/files_sharing/api/v1/shares" | jq -r '.ocs.data.token // empty')
       cors PUT "$BASE/public.php/dav/files/$qdrop/lz0abf-AAAAAAAAAAAA.tls" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/s.tls"
       notes drop > "$TMP/n.json"
       grep -Eq '^HTTP/[0-9.]+ 20[1-4]' "$TMP/c" && jq -e 'length == 0' "$TMP/n.json" >/dev/null && ok "notify: a device transfer's drop notifies nobody" || ko "notify: quiet drop ($(head -n1 "$TMP/c"), $(cat "$TMP/n.json"))"
@@ -324,7 +329,7 @@ if [ "${version:-0}" -ge 29 ]; then
       cors PUT "$D/tlprobe-0123456789abcdef01.tls" -H 'Content-Type: application/octet-stream' -H 'X-Requested-With: XMLHttpRequest' -H 'If-Match: "tlprobe-none"' --data-binary "@$TMP/s.tls"
       notes drop > "$TMP/n.json"
       grep -Eq '^HTTP/[0-9.]+ 412' "$TMP/c" && grep -qi '^access-control-allow-origin: \*' "$TMP/c" && jq -e 'length == 0' "$TMP/n.json" >/dev/null && ok "drop: the owner's upload test passes every check (412, ACAO *) and notifies nobody" || ko "drop: upload test ($(head -n1 "$TMP/c"), $(cat "$TMP/n.json"))"
-      code=$(curl -sS -o /dev/null -w '%{http_code}' -u "$ADMIN:$PASS" "$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox/abcdefghijkl/tlprobe-0123456789abcdef01.tls")
+      code=$(curl -sS -o /dev/null -w '%{http_code}' -u "$ADMIN:$PASS" "$BASE/remote.php/dav/files/$ADMIN/$TLF/inbox/abcdefghijkl/tlprobe-0123456789abcdef01.tls")
       [ "$code" = 404 ] && ok "drop: the upload test leaves no file" || ko "drop: the upload test's file is there ($code)"
       # Outgoing federated shares off: public WebDAV refuses every PUT without X-Requested-With
       # (401), the cause of « the map's drop did not answer » in 0.9.0-beta.54; the page sends it.
@@ -346,10 +351,10 @@ if [ "${version:-0}" -ge 29 ]; then
       # A drop with a password (an administrator who enforces link passwords: the owner's app sets a
       # random one and publishes it with the drop): still a TrianguLair drop; the preflight allows
       # Authorization; the page's PUT with Basic <token>:<password> goes in; without it, refused.
-      curl -fsS -u "$ADMIN:$PASS" -X MKCOL "$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox/pwslot123456" >/dev/null || true
+      curl -fsS -u "$ADMIN:$PASS" -X MKCOL "$BASE/remote.php/dav/files/$ADMIN/$TLF/inbox/pwslot123456" >/dev/null || true
       DPW='Xy7-kq.P2m!Zr8tLw4@Hn9cV'
       pdrop=$(curl -fsS -u "$ADMIN:$PASS" -H 'OCS-APIRequest: true' -H 'Accept: application/json' -X POST \
-        --data-urlencode 'path=/TrianguLair/inbox/pwslot123456' -d 'shareType=3&permissions=4' --data-urlencode "password=$DPW" "$BASE/ocs/v2.php/apps/files_sharing/api/v1/shares" | jq -r '.ocs.data.token // empty')
+        --data-urlencode "path=$TLP/inbox/pwslot123456" -d 'shareType=3&permissions=4' --data-urlencode "password=$DPW" "$BASE/ocs/v2.php/apps/files_sharing/api/v1/shares" | jq -r '.ocs.data.token // empty')
       if [ -n "$pdrop" ]; then
         P="$BASE/public.php/dav/files/$pdrop"
         cors OPTIONS "$P/lz0abi-AAAAAAAAAAAA.tls" -H 'Access-Control-Request-Method: PUT' -H 'Access-Control-Request-Headers: authorization, content-type, x-requested-with'
@@ -361,7 +366,7 @@ if [ "${version:-0}" -ge 29 ]; then
         fi
         cors PUT "$P/lz0abi-AAAAAAAAAAAA.tls" -H 'Content-Type: application/octet-stream' -H 'X-Requested-With: XMLHttpRequest' -u "$pdrop:$DPW" --data-binary "@$TMP/s.tls"
         check "password drop: PUT with Basic token:password 2xx, ACAO *" sh -c "grep -Eq '^HTTP/[0-9.]+ 20[1-4]' $TMP/c && grep -qi '^access-control-allow-origin: \\*' $TMP/c"
-        check "password drop: the suggestion is in the owner's inbox" sh -c "curl -fsS -u '$ADMIN:$PASS' -o /dev/null '$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox/pwslot123456/lz0abi-AAAAAAAAAAAA.tls'"
+        check "password drop: the suggestion is in the owner's inbox" sh -c "curl -fsS -u '$ADMIN:$PASS' -o /dev/null '$BASE/remote.php/dav/files/$ADMIN/$TLF/inbox/pwslot123456/lz0abi-AAAAAAAAAAAA.tls'"
         code=$(curl -sS -o /dev/null -w '%{http_code}' -X PUT -H 'X-Requested-With: XMLHttpRequest' --data-binary "@$TMP/s.tls" "$P/lz0abj-AAAAAAAAAAAA.tls")
         [ "$code" = 401 ] && ok "password drop: without the password, refused (401)" || ko "password drop: without the password answered $code"
         code=$(curl -sS -o /dev/null -w '%{http_code}' -X PUT -H 'X-Requested-With: XMLHttpRequest' -H 'If-Match: "tlprobe-none"' -u "$pdrop:$DPW" --data-binary "@$TMP/s.tls" "$P/tlprobe-0123456789abcdef02.tls")
@@ -384,8 +389,8 @@ if [ "${version:-0}" -ge 29 ]; then
     # or a transfer slot is named by its 22-character id, and a sealed answer (up to 8192 bytes)
     # goes in from any origin; a GET of it from that origin gets nothing.
     inv_id="AbCdEfGhIjKlMnOpQrStUv"
-    curl -fsS -u "$ADMIN:$PASS" -X MKCOL "$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox/$inv_id" >/dev/null || true
-    idrop=$(ocs_share "/TrianguLair/inbox/$inv_id" 4)
+    curl -fsS -u "$ADMIN:$PASS" -X MKCOL "$BASE/remote.php/dav/files/$ADMIN/$TLF/inbox/$inv_id" >/dev/null || true
+    idrop=$(ocs_share "$TLP/inbox/$inv_id" 4)
     if [ -n "$idrop" ]; then
       I="$BASE/public.php/dav/files/$idrop"
       head -c 8192 /dev/urandom > "$TMP/answer.tls"
@@ -395,7 +400,7 @@ if [ "${version:-0}" -ge 29 ]; then
       check "invite drop: preflight has ACAO * once, no credentials" acao_is_star
       cors PUT "$I/m4x9kq2a-BBBBBBBBBBBB.tls" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/answer.tls"
       check "invite drop: PUT of an answer at the size cap 2xx" grep -Eq '^HTTP/[0-9.]+ 20[1-4]' "$TMP/c"
-      check "invite drop: the answer is in the owner's inbox" sh -c "curl -fsS -u '$ADMIN:$PASS' -o /dev/null '$BASE/remote.php/dav/files/$ADMIN/TrianguLair/inbox/$inv_id/m4x9kq2a-BBBBBBBBBBBB.tls'"
+      check "invite drop: the answer is in the owner's inbox" sh -c "curl -fsS -u '$ADMIN:$PASS' -o /dev/null '$BASE/remote.php/dav/files/$ADMIN/$TLF/inbox/$inv_id/m4x9kq2a-BBBBBBBBBBBB.tls'"
       cors PUT "$I/m4x9kq2b-BBBBBBBBBBBB.tls" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/answer-big.tls"
       check "invite drop: one byte over the cap is refused (413)" sh -c "grep -Eq '^HTTP/[0-9.]+ 413' $TMP/c"
       cors PUT "$I/invites.bin" -H 'Content-Type: application/octet-stream' --data-binary "@$TMP/s.tls"
@@ -534,7 +539,7 @@ code=$(curl -sS -o /dev/null -w '%{http_code}' -X PUT --data-binary x "$H/pub/x.
 case "$code" in 2*) ko "friend: a write to the public address answered $code" ;; *) ok "friend: no write to the public address ($code)" ;; esac
 owner "$API/hosting" -o "$TMP/ov.json"
 check "owner: the guest listed with label and space used" jq -e --arg g "$gid" '.guests | map(select(.id == $g)) | .[0] | .label == "Sam" and .used > 0' "$TMP/ov.json"
-check "owner: their files are in the owner's files (sizes only, encrypted by the app)" sh -c "curl -fsS -u '$ADMIN:$PASS' -X PROPFIND -H 'Depth: 1' '$BASE/remote.php/dav/files/$ADMIN/.triangulair-guests/$gid/' | grep -q 'index.json'"
+check "owner: their files are in TrianguLair › Guests › <pseudo> (<short id>) (sizes only, encrypted by the app)" sh -c "curl -fsS -u '$ADMIN:$PASS' -X PROPFIND -H 'Depth: 1' '$BASE/remote.php/dav/files/$ADMIN/TrianguLair/Guests/Sam%20(${gid:0:6})/' | grep -q 'index.json'"
 curl -fsS -H "$T" -X DELETE "$H/files/packs/a1.bin" >/dev/null
 check "guest: DELETE removes the file" sh -c "[ \"\$(curl -sS -o /dev/null -w '%{http_code}' -H '$T' '$H/files/packs/a1.bin')\" = 404 ]"
 owner -X DELETE "$API/hosting/guests/$gid" -o /dev/null
@@ -542,6 +547,144 @@ code=$(curl -sS -o /dev/null -w '%{http_code}' -H "$T" "$H/files/index.json")
 [ "$code" = 401 ] && ok "revoked: the token is refused (401)" || ko "revoked: token answered $code"
 code=$(curl -sS -o /dev/null -w '%{http_code}' "$H/pub/index.json")
 [ "$code" = 404 ] && ok "revoked: nothing public left (404)" || ko "revoked: public read answered $code"
+
+# Hosted friend invitations (HostingService: credits, tree, suspension): a friend invitation made by
+# the owner's app carries a space here; a hosted guest's own friend invitations carry one only
+# within their credits, consumed atomically when redeemed; at 0 the redemption is refused.
+owner -X PUT -d '{"defaultCredits":3}' "$API/hosting/admin" -o "$TMP/adm.json"
+check "admin: default credits per guest (3)" jq -e '.settings.defaultCredits == 3' "$TMP/adm.json"
+appf() { curl -sS -u "$ADMIN:$apppw" -H 'X-Requested-With: XMLHttpRequest' -H 'Content-Type: application/json' "$@"; }
+appf "$API/hosting/friend" -o "$TMP/fs.json"
+check "friend invite: the owner's app (app password, no cookie) may host, no credit limit" jq -e '.canHost == true and .credits == null' "$TMP/fs.json"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -b "$TMP/sess" -H 'X-Requested-With: XMLHttpRequest' -X POST "$API/hosting/friend")
+[ "$code" = 412 ] && ok "friend invite: the browser's session without its CSRF token refused (412)" || ko "friend invite: session without token answered $code"
+appf -X POST -d "{}" "$API/hosting/friend" -o "$TMP/fi.json"
+ftok=$(jq -r '.invite.token // empty' "$TMP/fi.json")
+[ ${#ftok} -ge 32 ] && ok "friend invite: a single-use token for the owner's friend" || ko "friend invite: $(cat "$TMP/fi.json")"
+cors OPTIONS "$API/join/accept" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type, x-requested-with'
+check "join: CORS preflight from the invitee's app (any origin)" sh -c "grep -Eq '^HTTP/[0-9.]+ 204' $TMP/c && grep -i '^access-control-allow-methods:' $TMP/c | grep -q POST"
+curl -sS -D "$TMP/c" -o "$TMP/ga.json" -H "Origin: $FRIEND" -H 'Content-Type: application/json' -X POST -d "{\"token\":\"$ftok\",\"name\":\"Alex\"}" "$API/join/accept"
+check "join: accepted from another origin, ACAO *, no credentials" acao_is_star
+gA=$(jq -r '.guest.guestId // empty' "$TMP/ga.json"); tA=$(jq -r '.guest.token // empty' "$TMP/ga.json")
+HA="$BASE/index.php/apps/triangulair/hosted/$gA"
+ga() { curl -sS -H "X-TrianguLair-Token: $tA" -H 'Content-Type: application/json' "$@"; }
+ga "$HA/invite" -o "$TMP/as.json"
+check "guest A: may host, 3 credits" jq -e '.canHost == true and .credits == 3' "$TMP/as.json"
+t1=$(ga -X POST -d "{}" "$HA/invite" | jq -r '.invite.token // empty')
+t2=$(ga -X POST -d "{}" "$HA/invite" | jq -r '.invite.token // empty')
+t3=$(ga -X POST -d "{}" "$HA/invite" | jq -r '.invite.token // empty')
+[ -n "$t1" ] && [ -n "$t2" ] && [ -n "$t3" ] && ok "guest A: three invitations with storage" || ko "guest A: minting failed"
+ga "$HA/invite" -o "$TMP/as.json"
+check "guest A: open invitations count, none left" jq -e '.canHost == false and .credits == 0' "$TMP/as.json"
+code=$(ga -o "$TMP/r" -w '%{http_code}' -X POST "$HA/invite")
+[ "$code" = 403 ] && jq -e '.error == "noCredits"' "$TMP/r" >/dev/null && ok "guest A: no invitation beyond the credits (403 noCredits)" || ko "guest A: fourth mint answered $code"
+code=$(anon -o /dev/null -w '%{http_code}' -X POST -d "{\"token\":\"$t3\"}" "$API/join/release")
+[ "$code" = 200 ] && ok "join: an unused invitation given back (the invitee has a storage)" || ko "join: release answered $code"
+ga "$HA/invite" -o "$TMP/as.json"
+check "guest A: the released invitation no longer counts" jq -e '.canHost == true and .credits == 1' "$TMP/as.json"
+code=$(anon -o /dev/null -w '%{http_code}' -X POST -d "{\"token\":\"$t3\"}" "$API/join/accept")
+[ "$code" = 404 ] && ok "join: a released invitation cannot be redeemed (404)" || ko "join: released redeem answered $code"
+anon -X POST -d "{\"token\":\"$t1\",\"name\":\"Bea\"}" "$API/join/accept" -o "$TMP/gb.json"
+gB=$(jq -r '.guest.guestId // empty' "$TMP/gb.json"); tB=$(jq -r '.guest.token // empty' "$TMP/gb.json")
+[ -n "$gB" ] && [ "$(sql "select credits from oc_triangulair_guests where guest_id = '$gA'")" = 2 ] && ok "chain: A's guest B redeemed, one credit consumed (2 left)" || ko "chain: B ($(cat "$TMP/gb.json"))"
+anon -X POST -d "{\"token\":\"$t2\",\"name\":\"Cy\"}" "$API/join/accept" -o "$TMP/gc.json"
+gC=$(jq -r '.guest.guestId // empty' "$TMP/gc.json")
+[ -n "$gC" ] && [ "$(sql "select credits from oc_triangulair_guests where guest_id = '$gA'")" = 1 ] && ok "chain: A's guest C redeemed (1 left)" || ko "chain: C ($(cat "$TMP/gc.json"))"
+HB="$BASE/index.php/apps/triangulair/hosted/$gB"
+curl -sS -H "X-TrianguLair-Token: $tB" "$HB/invite" -o "$TMP/bs.json"
+check "chain: B gets the default credits (3) for their own friends" jq -e '.canHost == true and .credits == 3' "$TMP/bs.json"
+ga -X POST -d '{"days":30}' "$HA/invite" -o "$TMP/m30.json"
+check "guest A: a space offered to a friend they have lasts 30 days" jq -e '.invite.expiresAt > (now + 29 * 86400)' "$TMP/m30.json"
+t30=$(jq -r '.invite.token // empty' "$TMP/m30.json")
+anon -o /dev/null -X POST -d "{\"token\":\"$t30\"}" "$API/join/release"
+t4=$(ga -X POST -d "{}" "$HA/invite" | jq -r '.invite.token // empty')
+owner -X PUT -d '{"credits":0}' "$API/hosting/guests/$gA" -o "$TMP/uc.json"
+check "owner: A's credits set to 0" jq -e '.credits == 0' "$TMP/uc.json"
+code=$(anon -o "$TMP/r" -w '%{http_code}' -X POST -d "{\"token\":\"$t4\"}" "$API/join/accept")
+[ "$code" = 403 ] && jq -e '.error == "noCredits"' "$TMP/r" >/dev/null && ok "chain: at 0 credits the redemption is refused (403 noCredits)" || ko "chain: redeem at 0 answered $code"
+owner "$API/hosting" -o "$TMP/ov.json"
+check "owner: the tree (B and C invited by A), labels from the invitees, A at 0" jq -e --arg a "$gA" --arg b "$gB" --arg c "$gC" '(.guests | map({(.id): .}) | add) as $g | $g[$b].parent == $a and $g[$c].parent == $a and $g[$a].parent == null and $g[$a].credits == 0 and $g[$a].label == "Alex" and $g[$b].label == "Bea"' "$TMP/ov.json"
+check "owner: quota applied to a guest's guest (the default space)" jq -e --arg b "$gB" '.guests | map(select(.id == $b)) | .[0].quota == 104857600' "$TMP/ov.json"
+owner -X PUT -d '{"quota":1}' "$API/hosting/guests/$gB" -o /dev/null
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "X-TrianguLair-Token: $tB" -T "$TMP/big" "$HB/files/packs/big.bin")
+[ "$code" = 507 ] && ok "chain: B's quota enforced (507)" || ko "chain: B's quota answered $code"
+owner -X PUT -d '{"credits":-1}' "$API/hosting/guests/$gA" -o /dev/null
+ga "$HA/invite" -o "$TMP/as.json"
+check "owner: A without limit" jq -e '.canHost == true and .credits == null' "$TMP/as.json"
+t5=$(ga -X POST -d "{}" "$HA/invite" | jq -r '.invite.token // empty')
+code=$(anon -o /dev/null -w '%{http_code}' -X POST -d "{\"token\":\"$t5\"}" "$API/join/accept")
+[ "$code" = 201 ] && [ "$(sql "select credits from oc_triangulair_guests where guest_id = '$gA'")" = -1 ] && ok "chain: unlimited credits stay unlimited" || ko "chain: unlimited redeem answered $code"
+owner -X PUT -d '{"suspended":true}' "$API/hosting/guests/$gB" -o "$TMP/us.json"
+check "owner: B suspended" jq -e '.suspended == true' "$TMP/us.json"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "X-TrianguLair-Token: $tB" "$HB/list")
+[ "$code" = 403 ] && ok "suspended: the token is refused (403)" || ko "suspended: token answered $code"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "X-TrianguLair-Token: $tB" -X POST "$HB/invite")
+[ "$code" = 403 ] && ok "suspended: no invitation with storage (403)" || ko "suspended: mint answered $code"
+code=$(curl -sS -o /dev/null -w '%{http_code}' "$HB/pub/index.json")
+[ "$code" = 403 ] && ok "suspended: the read address too (403)" || ko "suspended: public read answered $code"
+owner -X PUT -d '{"suspended":false}' "$API/hosting/guests/$gB" -o /dev/null
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "X-TrianguLair-Token: $tB" "$HB/list")
+[ "$code" = 200 ] && ok "suspension lifted: the token works again" || ko "unsuspended: token answered $code"
+t6=$(ga -X POST -d "{}" "$HA/invite" | jq -r '.invite.token // empty')
+owner -X DELETE "$API/hosting/guests/$gA" -o /dev/null
+code=$(anon -o /dev/null -w '%{http_code}' -X POST -d "{\"token\":\"$t6\"}" "$API/join/info")
+[ "$code" = 404 ] && ok "deleted guest: their open invitations with storage go too" || ko "deleted guest: invitation answered $code"
+owner "$API/hosting" -o "$TMP/ov.json"
+check "deleted guest: the people they invited keep their spaces" jq -e --arg b "$gB" '.guests | map(.id) | index($b) != null' "$TMP/ov.json"
+
+# The folder layout (lib/Service/LayoutService.php): a user of the former layout (data folder
+# `TrianguLair` with its public link and a drop, two hosted guests in `.triangulair-guests/<id>/`),
+# migrated on their first request: TrianguLair › My places and TrianguLair › Guests › <pseudo> (<id>),
+# moved (file ids kept), the link, the drop and the guests' tokens still work; a second run moves nothing.
+LU=legacyuser; LP='Legacy-Smoke-Pass-2026'
+docker exec -u www-data -e OC_PASS="$LP" "$NAME" php occ user:add --password-from-env "$LU" >/dev/null 2>&1
+LD="$BASE/remote.php/dav/files/$LU"
+lu() { curl -sS -u "$LU:$LP" "$@"; }
+printf '{"legacy":1}' > "$TMP/l.json"
+lu -o /dev/null -X MKCOL "$LD/TrianguLair"; lu -o /dev/null -T "$TMP/l.json" "$LD/TrianguLair/index.json"
+lu -o /dev/null -X MKCOL "$LD/TrianguLair/inbox"; lu -o /dev/null -X MKCOL "$LD/TrianguLair/inbox/legacyslot12"
+lshare() { lu -H 'OCS-APIRequest: true' -H 'Accept: application/json' -X POST --data-urlencode "path=$1" -d "shareType=3&permissions=$2" "$BASE/ocs/v2.php/apps/files_sharing/api/v1/shares" | jq -r '.ocs.data.token // empty'; }
+ltok=$(lshare /TrianguLair 1)
+ldrop=$(lshare /TrianguLair/inbox/legacyslot12 4)
+lu -o /dev/null -X MKCOL "$LD/.triangulair-guests"
+now=$(date +%s)
+for n in 1 2; do
+  lg=$(printf 'legacyguest%09d' "$n"); lt=$(printf 'LegacyGuestToken%027d' "$n")
+  lu -o /dev/null -X MKCOL "$LD/.triangulair-guests/$lg"; lu -o /dev/null -T "$TMP/l.json" "$LD/.triangulair-guests/$lg/index.json"
+  sql "insert into oc_triangulair_guests (guest_id, owner_uid, token_hash, label, quota, created_at, last_active, credits, suspended, space_deleted) values ('$lg', '$LU', '$(printf %s "$lt" | sha256sum | cut -d' ' -f1)', 'Old $n', 104857600, $now, $now, 3, 0, 0)" >/dev/null 2>&1
+done
+lg1=legacyguest000000001; lt1=LegacyGuestToken000000000000000000000000001
+[ -n "$ltok" ] && [ -n "$ldrop" ] && [ "$(sql "select count(*) from oc_triangulair_guests where owner_uid = '$LU'")" = 2 ] && ok "layout: a user of the former layout set up (link, drop, 2 guests)" || ko "layout: setup ($ltok $ldrop)"
+lu -H 'X-Requested-With: XMLHttpRequest' "$BASE/index.php/apps/triangulair/api/v1/config" -o "$TMP/lc.json"
+check "layout: migrated on the first request (the data folder is TrianguLair › My places)" jq -e '.user.folder == "TrianguLair/My places"' "$TMP/lc.json"
+check "layout: the data moved, not copied (nothing left at the former place)" sh -c "[ \"\$(curl -sS -o /dev/null -w '%{http_code}' -u '$LU:$LP' '$LD/TrianguLair/index.json')\" = 404 ] && curl -fsS -u '$LU:$LP' '$LD/TrianguLair/My%20places/index.json' | grep -q legacy"
+[ "${version:-0}" -ge 29 ] && check "layout: the public read link still serves (the share followed the folder)" sh -c "curl -fsS '$BASE/public.php/dav/files/$ltok/index.json' | grep -q legacy"
+check "layout: the guests' folders moved to TrianguLair › Guests › <pseudo> (<short id>)" sh -c "curl -fsS -u '$LU:$LP' '$LD/TrianguLair/Guests/Old%201%20(legacy)/index.json' | grep -q legacy && curl -fsS -u '$LU:$LP' '$LD/TrianguLair/Guests/Old%202%20(legacy)/index.json' | grep -q legacy"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -u "$LU:$LP" -X PROPFIND "$LD/.triangulair-guests")
+[ "$code" = 404 ] && ok "layout: the former guests folder is gone (it was empty)" || ko "layout: .triangulair-guests answered $code"
+check "layout: a guest's token still works (its folder found by file id)" sh -c "curl -fsS -H 'X-TrianguLair-Token: $lt1' '$BASE/index.php/apps/triangulair/hosted/$lg1/files/index.json' | grep -q legacy"
+if [ "${version:-0}" -ge 29 ]; then
+  printf 'sealed' > "$TMP/ld.tls"
+  code=$(curl -sS -o /dev/null -w '%{http_code}' -H "Origin: $FRIEND" -H 'Content-Type: application/octet-stream' -T "$TMP/ld.tls" "$BASE/public.php/dav/files/$ldrop/lz0abd-AAAAAAAAAAAA.tls")
+  case "$code" in 20[1-4]) ok "layout: the drop still accepts ($code)" ;; *) ko "layout: drop answered $code" ;; esac
+  check "layout: the drop's file is in My places › inbox" sh -c "curl -fsS -u '$LU:$LP' -o /dev/null '$LD/TrianguLair/My%20places/inbox/legacyslot12/lz0abd-AAAAAAAAAAAA.tls'"
+fi
+lid_before=$(occ user:setting "$LU" triangulair folder_id 2>/dev/null | tr -d '\r')
+lu -o /dev/null -H 'X-Requested-With: XMLHttpRequest' "$BASE/index.php/apps/triangulair/api/v1/config"
+lid_after=$(occ user:setting "$LU" triangulair folder_id 2>/dev/null | tr -d '\r')
+[ -n "$lid_before" ] && [ "$lid_before" = "$lid_after" ] && [ "$(occ user:setting "$LU" triangulair layout 2>/dev/null | tr -d '\r')" = 1 ] && curl -fsS -u "$LU:$LP" "$LD/TrianguLair/My%20places/index.json" | grep -q legacy && ok "layout: a second request moves nothing (idempotent, same folder id)" || ko "layout: second run ($lid_before → $lid_after)"
+check "layout: one log line for the migration" sh -c "docker exec '$NAME' grep -c 'folder layout for $LU' /var/www/html/data/nextcloud.log | grep -qx 1"
+cors GET "$BASE/public.php/dav/files/$(lshare /TrianguLair 1)/My%20places/index.json"
+check "layout: a link of the parent folder gets no CORS for friends" no_cors
+lu -H 'X-Requested-With: XMLHttpRequest' "$BASE/index.php/apps/triangulair/api/v1/config" -o "$TMP/lc.json"
+check "layout: the parent folder shared is flagged (« do not share it »)" jq -e '.share.parentShared == true' "$TMP/lc.json"
+check "layout: flagged in the personal settings too" sh -c "curl -fsS -u '$LU:$LP' '$BASE/index.php/settings/user/triangulair' | grep -q 'triangulair-parent-shared'"
+# A guest's folder deleted by hand: « space deleted », 410 for the guest, shown to the host.
+lu -o /dev/null -X DELETE "$LD/TrianguLair/Guests/Old%202%20(legacy)"
+code=$(curl -sS -o "$TMP/r" -w '%{http_code}' -H "X-TrianguLair-Token: LegacyGuestToken000000000000000000000000002" "$BASE/index.php/apps/triangulair/hosted/legacyguest000000002/list")
+[ "$code" = 410 ] && jq -e '.error == "spaceDeleted"' "$TMP/r" >/dev/null && ok "layout: a guest folder deleted by hand → the guest gets 410 spaceDeleted" || ko "layout: deleted folder answered $code"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "X-TrianguLair-Token: LegacyGuestToken000000000000000000000000002" -T "$TMP/l.json" "$BASE/index.php/apps/triangulair/hosted/legacyguest000000002/files/index.json")
+[ "$code" = 410 ] && [ "$(curl -sS -o /dev/null -w '%{http_code}' -u "$LU:$LP" -X PROPFIND "$LD/TrianguLair/Guests/Old%202%20(legacy)")" = 404 ] && ok "layout: never made again by a write" || ko "layout: write after deletion answered $code"
 
 # Account requests of visitors without an account (lib/Service/AccountRequestService.php).
 anon "$API/request/open" -o "$TMP/ro.json"

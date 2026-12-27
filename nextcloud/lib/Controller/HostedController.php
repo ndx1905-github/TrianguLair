@@ -35,6 +35,12 @@ use OCP\IRequest;
  * - `GET|HEAD hosted/{guestId}/pub/{path}`: anonymous, read-only: the read address the guest's
  *   friends read (as the public link of an owner's folder). Served as an attachment of type
  *   application/octet-stream (never rendered on this server's origin).
+ * - `GET hosted/{guestId}/invite`: may the guest's friend invitations carry a space on this server
+ *   (`{canHost, credits}`: credits left, null without limit); `POST hosted/{guestId}/invite`: one
+ *   such invitation, within the guest's credits (403 `noCredits`), sealed in their storage by
+ *   their app. A suspended guest is refused everywhere (403 `suspended`), their read address too.
+ * - A guest whose folder the host deleted by hand: 410 `spaceDeleted` everywhere (their app says
+ *   « Votre espace a été supprimé par l'hébergeur » and offers to move elsewhere).
  * - CORS: `Access-Control-Allow-Origin: *` without credentials (the guest's app or a friend's may run
  *   on another origin); the files are end-to-end encrypted. `OPTIONS` answers the preflights: reads
  *   only for `pub`, the token header and conditional writes for `files` and `list`.
@@ -72,7 +78,42 @@ class HostedController extends Controller {
 			$r->throttle(['guest' => substr($guestId, 0, 32)]);
 			return $r;
 		}
+		if (HostingService::isSuspended($g)) {
+			return self::fail('suspended', Http::STATUS_FORBIDDEN);
+		}
+		// The host deleted their folder by hand: their app says so and offers to move elsewhere.
+		if ($this->hosting->isSpaceDeleted($g)) {
+			return self::fail('spaceDeleted', Http::STATUS_GONE);
+		}
 		return $g;
+	}
+
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonRateLimit(limit: 120, period: 60)]
+	#[BruteForceProtection(action: 'triangulair-hosted')]
+	#[FrontpageRoute(verb: 'GET', url: '/hosted/{guestId}/invite')]
+	public function inviteState(string $guestId): Response {
+		$g = $this->guest($guestId);
+		return $g instanceof Response ? $g : self::cors(new DataResponse($this->hosting->guestHostState($g)));
+	}
+
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonRateLimit(limit: 30, period: 3600)]
+	#[BruteForceProtection(action: 'triangulair-hosted')]
+	#[FrontpageRoute(verb: 'POST', url: '/hosted/{guestId}/invite')]
+	public function mintInvite(string $guestId, ?int $days = null): Response {
+		$g = $this->guest($guestId);
+		if ($g instanceof Response) {
+			return $g;
+		}
+		try {
+			$i = $this->hosting->mintForGuest($g, $days);
+		} catch (HostingException $e) {
+			return self::fail($e->error, $e->status);
+		}
+		return self::cors(new DataResponse(['invite' => ['token' => $i['token'], 'expiresAt' => $i['expiresAt']]], Http::STATUS_CREATED));
 	}
 
 	private function fileResponse(array $g, string $path, bool $public): Response {
@@ -201,6 +242,12 @@ class HostedController extends Controller {
 	#[FrontpageRoute(verb: 'GET', url: '/hosted/{guestId}/pub/{path}', requirements: ['path' => '.+'])]
 	public function publicFile(string $guestId, string $path): Response {
 		$g = $this->hosting->guest($guestId);
+		if ($g !== null && HostingService::isSuspended($g)) {
+			return self::fail('suspended', Http::STATUS_FORBIDDEN);
+		}
+		if ($g !== null && $this->hosting->isSpaceDeleted($g)) {
+			return self::fail('spaceDeleted', Http::STATUS_GONE);
+		}
 		return $g === null ? self::fail('notFound', Http::STATUS_NOT_FOUND) : $this->fileResponse($g, $path, true);
 	}
 
@@ -218,7 +265,7 @@ class HostedController extends Controller {
 			$r->addHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
 			$r->addHeader('Access-Control-Allow-Headers', 'Range, If-None-Match, If-Modified-Since, X-Requested-With');
 		} else {
-			$r->addHeader('Access-Control-Allow-Methods', 'GET, HEAD, PUT, DELETE, OPTIONS');
+			$r->addHeader('Access-Control-Allow-Methods', 'GET, HEAD, PUT, POST, DELETE, OPTIONS');
 			$r->addHeader('Access-Control-Allow-Headers', 'X-TrianguLair-Token, If-Match, If-None-Match, Content-Type, X-Requested-With');
 		}
 		return $r;

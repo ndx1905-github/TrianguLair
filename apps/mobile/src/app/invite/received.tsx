@@ -7,8 +7,15 @@
  * are side by side (they tap "Scan"), or send it by message (they just open it). Their places shared
  * with friends show right away with the invitation key. The paste field shows only when no link
  * came with the screen (fallback); any other kind of link pasted there opens where it belongs.
+ *
+ * An invitation that carries a space on the inviter's server (hosted/friendHost.ts): without a
+ * storage, "Accept" also makes my space there and connects it (no question), waits for it, then
+ * answers with my places shared back (my app publishes at once: no "No storage", the friendship
+ * can be verified), and the recovery kit follows (a guest's keys are never on the server). With a
+ * storage, the space is given back. Either way, no import offer afterwards (firstLaunch/emptyOffer.ts).
  */
 import { useEffect, useReducer, useRef, useState } from 'react';
+import type { InviteHost } from '@triangulair/sync';
 import { ActivityIndicator, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
@@ -23,7 +30,11 @@ import type { OpenedInvitation } from '../../contacts/service';
 import { Card, LinkActions, PasteField, ProblemBanner, QrCode, Strong, TrustBadge } from '../../contacts/ui';
 import { useUiColors } from '../../hooks/useUiColors';
 import { useI18n } from '../../i18n';
-import { useReadyIdentity } from '../../identity/IdentityProvider';
+import { useIdentity, useReadyIdentity } from '../../identity/IdentityProvider';
+import { markInvited } from '../../firstLaunch/emptyOffer';
+import { hostedPlan, redeemHostedInvite, releaseHostedInvite } from '../../hosted/friendHost';
+import { PENDING_KEY, pendingChanged } from '../../hosted/HostedStorage';
+import { useStorage } from '../../storage/StorageProvider';
 import { classifyLink } from '../../links/classify';
 import type { OpenNotice } from '../../links/notice';
 import { OpenNoticeView } from '../../links/OpenNoticeView';
@@ -46,6 +57,14 @@ function ReceivedScreen() {
   const [notice, setNotice] = useState<OpenNotice | null>(null);
   const autoAnswer = useRef(false);
   const { open } = useOpenLink();
+  const { secrets } = useIdentity();
+  const storage = useStorage();
+  // The service is made again once my storage is connected: answer with the current one.
+  const svcRef = useRef(svc);
+  svcRef.current = svc;
+  const linkRef = useRef('');
+  /** My space on the inviter's server is being made and connected. */
+  const [preparing, setPreparing] = useState(false);
 
   /** An invitation is checked here; any other link opens where it belongs. */
   const submit = async (value: string) => {
@@ -56,6 +75,7 @@ function ReceivedScreen() {
 
   const check = async (link: string, f2f: boolean) => {
     if (!svc) return;
+    linkRef.current = link;
     dispatch({ type: 'submit', link });
     try {
       const o = await svc.openInvitation(link, { faceToFace: f2f });
@@ -82,19 +102,55 @@ function ReceivedScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [svc]);
 
+  /** Makes and connects my space on the inviter's server; true once I can publish. */
+  const joinHosted = async (h: InviteHost): Promise<boolean> => {
+    setPreparing(true);
+    try {
+      const config = await redeemHostedInvite(h, me.profile.name);
+      await secrets?.set(PENDING_KEY, JSON.stringify(config));
+      pendingChanged();
+      // HostedAutoStorage connects it; my app can publish once my sharing address is known.
+      const until = Date.now() + 45_000;
+      while (Date.now() < until && !svcRef.current?.canInvite()) await new Promise((r) => setTimeout(r, 300));
+      return true;
+    } catch (e) {
+      // Refused (no credits left, used, expired): their invitation without a space, as before.
+      console.warn('Hosted space not made', e);
+      return false;
+    } finally {
+      setPreparing(false);
+    }
+  };
+
   const accept = async () => {
     if (!svc || !opened) return;
     dispatch({ type: 'answer' });
     setAnswerProblem(null);
     try {
-      const r = await svc.answerInvitation(opened.token, {
+      let s = svc;
+      let token = opened.token;
+      let joined = false;
+      const plan = hostedPlan({ offer: !!opened.hosted, hasStorage: svc.canInvite() || !!storage.state.current });
+      if (plan === 'release') void releaseHostedInvite(opened.hosted!);
+      if (plan === 'redeem') {
+        joined = await joinHosted(opened.hosted!);
+        if (joined && svcRef.current && svcRef.current !== svc) {
+          s = svcRef.current;
+          token = (await s.openInvitation(linkRef.current, { faceToFace: opened.faceToFace })).token;
+        }
+      }
+      const r = await s.answerInvitation(token, {
         name: opened.name,
-        shareBack: svc.canInvite(),
+        shareBack: s.canInvite(),
         verified: opened.faceToFace,
         from: me.profile.name,
       });
+      // They already see their friend's places: never "Import from Google…" afterwards.
+      markInvited(me.record.owner);
       setDelivered(r.delivered);
       dispatch({ type: 'answered', returnLink: r.link });
+      // My new hosted space: the recovery kit now (nothing to send back when the answer was dropped).
+      if (joined && r.delivered && !opened.faceToFace) router.replace('/welcome/guest-kit');
     } catch (e) {
       setAnswerProblem(linkProblemOf(e));
       dispatch({ type: 'failed', problem: linkProblemOf(e) });
@@ -159,10 +215,11 @@ function ReceivedScreen() {
           {opened.known && <Muted>{t('received.known', { name: shownName })}</Muted>}
           <Muted testID="received-what">{t('friend.lead')}</Muted>
           {opened.faceToFace && <TrustBadge verified checkable testID="received-badge" />}
-          {!svc?.canInvite() && <Muted testID="received-no-storage">{t('friend.noStorage')}</Muted>}
+          {!svc?.canInvite() && (opened.hosted && !storage.state.current ? <Muted testID="received-hosted">{t('hostedFriend.included')}</Muted> : <Muted testID="received-no-storage">{t('friend.noStorage')}</Muted>)}
           {answerProblem && <ProblemBanner problem={answerProblem} testID="received-answer-problem" />}
           <Button label={t('friend.accept')} onPress={() => void accept()} disabled={state.step === 'answering'} testID="received-answer" />
           {state.step === 'answering' && <ActivityIndicator color={c.accent} />}
+          {preparing && <Muted testID="received-hosted-preparing">{t('hostedFriend.preparing')}</Muted>}
         </Card>
       )}
 

@@ -9,6 +9,7 @@ import { useMaybeData } from '../data/DataProvider';
 import { guestTodoCount } from '../community/guestTodo';
 import { pendingProposals, refusedProposals } from '../translation/suggestions';
 import { useMaybeSync } from './SyncProvider';
+import { useWaitingOffers } from '../hosted/HostOffers';
 import { attentionCount } from './whatsNew';
 
 export function useWhatsNewCount(): number {
@@ -18,5 +19,7 @@ export function useWhatsNewCount(): number {
   const ctl = sync?.controller() ?? null;
   const proposals = ctl && repo ? pendingProposals(ctl.trSuggestions(), (place) => repo.getMySaveForPlace(place), refusedProposals()).length : 0;
   const guest = ctl ? guestTodoCount(ctl.communities(), (m) => ctl.pendingGuestSuggestions(m), (m) => ctl.pendingGuestJoins(m)) : 0;
-  return attentionCount({ log: sync?.snapshot?.unseen ?? 0, friendRequests: svc?.friendRequests().length ?? 0, proposals, guestSuggestions: guest });
+  // A space a friend offers me (hosted/hostOffers.ts) waits there too.
+  const offers = Object.keys(useWaitingOffers()).length;
+  return attentionCount({ log: sync?.snapshot?.unseen ?? 0, friendRequests: (svc?.friendRequests().length ?? 0) + offers, proposals, guestSuggestions: guest });
 }

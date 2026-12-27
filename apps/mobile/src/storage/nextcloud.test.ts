@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { buildConfig, draftFromConfig, EMPTY_DRAFT, parseConfig } from './config';
+import { buildConfig, draftFromConfig, EMPTY_DRAFT, parseConfig, setNextcloudFolder } from './config';
 import { NextcloudError, ensurePublicShare, nextcloudUserId, pollLoginFlow, startLoginFlow, waitForLogin } from './nextcloud';
 
 const SERVER = 'https://cloud.example.org/nextcloud';
@@ -22,7 +22,7 @@ interface Share {
 }
 
 /** Mock Nextcloud: login/v2, its poll, cloud/user, MKCOL, shares (list, create). */
-function mockNextcloud(o: { approveAfter?: number; loginName?: string; userId?: string; publicLinks?: 'ok' | 'disabled' | 'password'; expiration?: string | null } = {}) {
+function mockNextcloud(o: { approveAfter?: number; loginName?: string; userId?: string; publicLinks?: 'ok' | 'disabled' | 'password'; expiration?: string | null; appFolder?: string } = {}) {
   const loginName = o.loginName ?? 'alice';
   const userId = o.userId ?? loginName;
   const appPassword = 'Abcde-Fghij-Klmno-Pqrst-Uvwxy';
@@ -51,9 +51,12 @@ function mockNextcloud(o: { approveAfter?: number; loginName?: string; userId?: 
     }
     if (headers['authorization'] !== auth) return new Response('', { status: 401 });
     if (p === '/ocs/v2.php/cloud/user') return ocs(200, { id: userId, 'display-name': 'Alice' });
+    // The TrianguLair Nextcloud app (its folder layout), when installed.
+    if (p === '/index.php/apps/triangulair/api/v1/config') return o.appFolder ? json(200, { app: 'triangulair', user: { folder: o.appFolder } }) : new Response('', { status: 404 });
     if (method === 'MKCOL') {
       const f = decodeURIComponent(p);
-      if (f !== `/remote.php/dav/files/${userId}/TrianguLair/`) return new Response('', { status: 409 });
+      const parent = f.replace(/[^/]+\/$/, '');
+      if (!f.startsWith(`/remote.php/dav/files/${userId}/TrianguLair/`) || (parent !== `/remote.php/dav/files/${userId}/` && !folders.has(parent))) return new Response('', { status: 409 });
       if (folders.has(f)) return new Response('', { status: 405 });
       folders.add(f);
       return new Response('', { status: 201 });
@@ -147,6 +150,20 @@ describe('Nextcloud public share link (OCS Share API)', () => {
     // The wizard turns the link into the public DAV read address.
     const { config } = buildConfig({ ...EMPTY_DRAFT, choice: 'nextcloud', ncServer: SERVER, ncUser: 'alice', ncPassword: nc.appPassword, ncShareLink: s.url });
     expect(config?.readUrl).toBe(`${SERVER}/public.php/dav/files/Ab12Cd34Ef/`);
+  });
+
+  it('with the TrianguLair app (folder layout): its data folder TrianguLair › My places, never the parent', async () => {
+    const nc = mockNextcloud({ appFolder: 'TrianguLair/My places' });
+    try {
+      await ensurePublicShare(SERVER, 'alice', creds(nc), { fetch: nc.fetch });
+      expect([...nc.folders]).toEqual(['/remote.php/dav/files/alice/TrianguLair/', '/remote.php/dav/files/alice/TrianguLair/My places/']);
+      const post = nc.calls.find((c) => c.method === 'POST' && c.url.includes('/shares'))!;
+      expect(new URLSearchParams(post.body).get('path')).toBe('/TrianguLair/My places');
+      const { config } = buildConfig({ ...EMPTY_DRAFT, choice: 'nextcloud', ncServer: SERVER, ncUser: 'alice', ncPassword: nc.appPassword, ncShareLink: `${SERVER}/s/Ab12Cd34Ef` });
+      expect(config && config.kind === 'webdav' ? config.url : '').toBe(`${SERVER}/remote.php/dav/files/alice/TrianguLair/My%20places/`);
+    } finally {
+      setNextcloudFolder(SERVER, null);
+    }
   });
 
   it('reuses an existing read-only public link instead of making another', async () => {

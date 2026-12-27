@@ -10,6 +10,7 @@ import { Redirect, useRouter } from 'expo-router';
 
 import { Banner, Button } from '../components/ui';
 import { Frame } from '../firstLaunch/Frame';
+import { markInvited } from '../firstLaunch/emptyOffer';
 import { ProfileFields } from '../firstLaunch/ProfileFields';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
@@ -86,11 +87,12 @@ export default function Join() {
     setJoining(true);
     let created = false;
     try {
-      // 1. My identity, on this device (as "Get started").
+      // 1. My identity, on this device (as "Get started"). Invited: never the import offer.
+      markInvited();
       await create({ name: profile.name.trim(), avatar: profile.avatar }, 'done');
       created = true;
       // 2. The space (the invitation is used up here), kept until it is my storage.
-      const config = await acceptInvite(urls.api, urls.server, token);
+      const config = await acceptInvite(urls.api, urls.server, token, undefined, profile.name);
       await secrets?.set(PENDING_KEY, JSON.stringify(config));
       pendingChanged();
       // No Nextcloud account: the server never keeps a guest's keys. The kit, now (rule 3).

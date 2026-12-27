@@ -188,12 +188,33 @@ export function nextcloudBase(server: string): string | null {
   return `${u.protocol}//${u.host}${path}`;
 }
 
-/** WebDAV folder of the app on a Nextcloud account: `<base>/remote.php/dav/files/<user>/TrianguLair/`. */
+/**
+ * The data folder the TrianguLair app of that Nextcloud names (its folder layout: `TrianguLair/My
+ * places`, nextcloud/lib/Service/LayoutService.php), learned when connecting (storage/nextcloud.ts
+ * `ensurePublicShare`); `TrianguLair` on a Nextcloud without the app. Never its parent: that one
+ * holds the hosted guests' spaces and must not be shared.
+ */
+const folderOf = new Map<string, string>();
+
+export function setNextcloudFolder(server: string, folder: string | null): void {
+  const base = nextcloudBase(server);
+  if (!base) return;
+  if (folder) folderOf.set(base, folder);
+  else folderOf.delete(base);
+}
+
+export function nextcloudFolder(server: string): string {
+  return folderOf.get(nextcloudBase(server) ?? '') ?? NEXTCLOUD_FOLDER;
+}
+
+const encodeFolder = (f: string) => f.split('/').map(encodeURIComponent).join('/');
+
+/** WebDAV folder of the app on a Nextcloud account: `<base>/remote.php/dav/files/<user>/<folder>/` (nextcloudFolder). */
 export function nextcloudDavUrl(server: string, user: string): string | null {
   const base = nextcloudBase(server);
   const u = user.trim();
   if (!base || !u) return null;
-  return `${base}/remote.php/dav/files/${encodeURIComponent(u)}/${NEXTCLOUD_FOLDER}/`;
+  return `${base}/remote.php/dav/files/${encodeURIComponent(u)}/${encodeFolder(nextcloudFolder(base))}/`;
 }
 
 /**

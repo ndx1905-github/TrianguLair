@@ -20,15 +20,21 @@ import {
   friendRequestsOf,
   inviteDropPath,
   inviteDropsOf,
+  inviteHostPath,
+  hostOfferPath,
+  openHostOffer,
+  sealHostOffer,
   inviteInboxPrefix,
   listsReady,
   mergeBooks,
   newInboxFile,
   openInviteAnswer,
   openInviteDrop,
+  openInviteHost,
   readInviteInbox,
   sealInviteAnswer,
   sealInviteDrop,
+  sealInviteHost,
   withFriendRequest,
   withInviteDrop,
   type DropTarget,
@@ -174,5 +180,43 @@ describe('cancelled invitations (« Annuler le lien »)', () => {
     await b.engine.sync();
     expect(ids(a)).toEqual([]);
     expect(ids(b)).toEqual([]);
+  });
+});
+
+describe('a space on the inviter\'s server (invites/<id>.host.bin)', () => {
+  const host = { server: 'https://cloud.example/nc', token: 'A'.repeat(43) };
+
+  it('opens only with the invitation key, and keeps the server and token', () => {
+    const kp = generateX25519KeyPair();
+    const other = generateX25519KeyPair();
+    const sealed = sealInviteHost(host, kp.publicKey);
+    expect(openInviteHost(sealed, kp)).toEqual(host);
+    expect(() => openInviteHost(sealed, other)).toThrow(InviteDropError);
+    expect(inviteHostPath('abcdEFGH12')).toBe('invites/abcdEFGH12.host.bin');
+    expect(() => inviteHostPath('../x')).toThrow(InviteDropError);
+  });
+
+  it('refuses a bad server or token', () => {
+    const kp = generateX25519KeyPair();
+    for (const bad of [{ ...host, token: 'short' }, { ...host, server: 'javascript:alert(1)' }, { ...host, server: 'https://u:p@cloud.example' }]) {
+      expect(() => sealInviteHost(bad, kp.publicKey)).toThrow(InviteDropError);
+    }
+  });
+});
+
+describe('a space offered to a friend I already have (offers/<name>.bin)', () => {
+  it('the same file name from both sides, opened only by them, with its expiry', () => {
+    const me = generateX25519KeyPair();
+    const friend = generateX25519KeyPair();
+    const other = generateX25519KeyPair();
+    const path = hostOfferPath(me, friend.publicKey);
+    expect(path).toMatch(/^offers\/[0-9a-f]{32}\.bin$/);
+    expect(hostOfferPath(friend, me.publicKey)).toBe(path);
+    expect(hostOfferPath(other, me.publicKey)).not.toBe(path);
+    const o = { host: { server: 'https://cloud.example', token: 'Z'.repeat(43) }, expires: 1_900_000_000_000 };
+    const sealed = sealHostOffer(o, friend.publicKey);
+    expect(openHostOffer(sealed, friend)).toEqual(o);
+    expect(() => openHostOffer(sealed, other)).toThrow(InviteDropError);
+    expect(() => sealHostOffer({ ...o, expires: 0 }, friend.publicKey)).toThrow(InviteDropError);
   });
 });

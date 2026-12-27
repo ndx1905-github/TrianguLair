@@ -79,6 +79,10 @@ export interface SyncPort {
   readInviteInbox?(invitationId: string, keyPair: KeyPair): Promise<DroppedAnswer[]>;
   /** Deletes a handled answer file. */
   dropInviteFile?(invitationId: string, file: string): Promise<void>;
+  /** Publishes the space an invitation of mine carries (`invites/<id>.host.bin`, sealed to the invitation key). */
+  putInviteHost?(invitationId: string, sealed: Uint8Array): Promise<void>;
+  /** Removes it (switch turned off, cancelled). */
+  removeInviteHost?(invitationId: string): Promise<void>;
   /** A small file at someone's read address (anonymous), or null. */
   readFile?(location: string, path: string, maxBytes: number): Promise<Uint8Array | null>;
 }
