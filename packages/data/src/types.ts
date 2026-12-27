@@ -87,6 +87,11 @@ export interface PlaceRecord extends PlaceSnapshot {
   myName?: string;
   /** My save's `osmAbsentAt` (marked "not on OpenStreetMap"), when I saved it. */
   osmAbsentAt?: number;
+  /**
+   * My save's `personal` when I decided (true: "Personal place", false: a public place); absent:
+   * not decided (`isPersonalPlace`: a legacy `osmAbsentAt` alone still counts as personal).
+   */
+  personal?: boolean;
   /** My save's `seenOpenAt` (seen open on site), when I saved it. */
   seenOpenAt?: number;
 }
@@ -158,6 +163,12 @@ export interface SaveRecord {
   commentTrAuto?: Readonly<Record<string, string>>;
   /** When I marked it "not on OpenStreetMap" (ms): never proposed again by the matching. My saves only. */
   osmAbsentAt?: number | null;
+  /**
+   * "Personal place" (true: not a public place, never linked to or checked on OpenStreetMap, no
+   * Google link; false: a public place, even if not on OpenStreetMap); null or absent: not decided
+   * (`isPersonalPlace`). Mine, and a friend's from their pack (places minor 9: true only).
+   */
+  personal?: boolean | null;
   /** When its owner saw it open on site (ms; null or absent: never). */
   seenOpenAt?: number | null;
   /** "Read before going": the comment is a warning (pin bubble, comment first on the card). Absent: no. */

@@ -6,6 +6,7 @@
  * better-sqlite3, `@triangulair/data/expo` for expo-sqlite).
  */
 export * from './types.ts';
+export * from './personal.ts';
 export type { SqlDriver, SqlValue, SqlParams, Row, RunResult } from './driver/types.ts';
 export * from './ids.ts';
 export * from './geo.ts';

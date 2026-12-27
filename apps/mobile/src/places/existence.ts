@@ -10,6 +10,9 @@
  *   ahead), with the planned reopening date when OpenStreetMap gives one; never "to check";
  * - `unverified`: not linked, and the OpenStreetMap review I ran found nothing for it (and I did
  *   not mark it "Not on OpenStreetMap" / personal, nor keep it as my point);
+ * - `notOnOsm`: not linked, and I answered "Not on OpenStreetMap" (my save's `osmAbsentAt`) for a
+ *   public place (not a personal one, personal.ts `isPersonalPlace`): it may be added to
+ *   OpenStreetMap; never "to check";
  * - `seen`: seen open on site on a date ("I saw it open", mine or a friend's), after any sign of
  *   a closure: it wins over the others.
  *
@@ -23,7 +26,7 @@
  * `needsVisit`: what "To check on site" lists (closed or gone but not confirmed by me, or not
  * found and not confirmed). Pure, unit-tested.
  */
-import type { PlaceRecord } from '@triangulair/data';
+import { isPersonalPlace, type PlaceRecord } from '@triangulair/data';
 import type { ClosureSignal } from '@triangulair/osm';
 
 export type Existence =
@@ -31,13 +34,14 @@ export type Existence =
   | { kind: 'closed'; confirmed: boolean }
   | { kind: 'temporarilyClosed'; reopening: string | null }
   | { kind: 'unverified' }
+  | { kind: 'notOnOsm' }
   | { kind: 'seen'; at: number };
 
 /** Signs of the closed-place check that say the place is gone (not only that something changed). */
 const HARD = new Set<ClosureSignal['code']>(['deleted', 'not_found', 'not_found_nearby', 'lifecycle_prefix', 'lifecycle_tag', 'shop_vacant', 'end_date_past', 'user_report', 'friend_report']);
 
 export interface ExistenceInput {
-  place: Pick<PlaceRecord, 'osmType' | 'kind' | 'status' | 'osmAbsentAt' | 'seenOpenAt'>;
+  place: Pick<PlaceRecord, 'osmType' | 'kind' | 'status' | 'osmAbsentAt' | 'personal' | 'seenOpenAt'>;
   /** The closed-place check's standing signs (closure/glue.ts `readSignals`). */
   signals?: readonly ClosureSignal[];
   /** The matching found nothing for it (this device's review). */
@@ -68,7 +72,10 @@ export function existenceOf(i: ExistenceInput): Existence | null {
   if (p.kind === 'zone') return null;
   // Not linked: nothing unless the review I ran found nothing and I did not set it aside.
   if (!p.osmType) {
-    if (p.osmAbsentAt || i.kept || !i.notFound) return null;
+    // A personal place (decided, or legacy "not on OpenStreetMap" not decided yet): nothing.
+    if (isPersonalPlace(p)) return null;
+    if (p.osmAbsentAt) return { kind: 'notOnOsm' };
+    if (i.kept || !i.notFound) return null;
     const seenAt = Math.max(p.seenOpenAt ?? 0, i.friendsSeenAt ?? 0);
     return seenAt > 0 ? { kind: 'seen', at: seenAt } : { kind: 'unverified' };
   }
@@ -97,7 +104,7 @@ export function existenceOf(i: ExistenceInput): Existence | null {
 export function isDoubtful(i: ExistenceInput): boolean {
   if (i.place.kind === 'zone') return false;
   const base = existenceOf({ ...i, place: { ...i.place, seenOpenAt: undefined }, friendsSeenAt: 0 });
-  return !!base && base.kind !== 'exists';
+  return !!base && base.kind !== 'exists' && base.kind !== 'notOnOsm';
 }
 
 /** "To check on site": closed or gone (not confirmed), or not found and never seen open. */

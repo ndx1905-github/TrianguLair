@@ -23,7 +23,8 @@
  * `commentVisibility`, `commentLang` (BCP-47 tag of the comment's language),
  * `status`, `priceLevel`, `customName` (my name for the place, an
  * OSM place's display name override), `osmAbsentAt` (when I marked it "not
- * on OpenStreetMap": never proposed again by the automatic matching),
+ * on OpenStreetMap": never proposed again by the automatic matching), `personal` (true: "Personal
+ * place", false: a public place; absent: not decided, personal.ts `isPersonalPlace`),
  * `seenOpenAt` (when I saw it open on site), `warning` (true: "Read before going", the comment
  * is a warning; absent: no), `mainTagId`, `createdAt`,
  * `updatedAt` (a `rating` key, star ratings of versions before 0.9.0-beta.49, is removed by
@@ -112,7 +113,7 @@ const BASE_CLIENT = 0;
 const SEP = '\n';
 
 /** Scalar keys and element prefixes of a save entry that this version knows (others are preserved and copied). */
-const SAVE_KEYS = new Set(['place', 'comment', 'commentVisibility', 'commentLang', 'status', 'priceLevel', 'customName', 'osmAbsentAt', 'seenOpenAt', 'warning', 'mainTagId', 'createdAt', 'updatedAt']);
+const SAVE_KEYS = new Set(['place', 'comment', 'commentVisibility', 'commentLang', 'status', 'priceLevel', 'customName', 'osmAbsentAt', 'personal', 'seenOpenAt', 'warning', 'mainTagId', 'createdAt', 'updatedAt']);
 const TAG = 't:';
 /** My version of the comment in another language (`tr:<lang>`, a string; last writer wins per language). */
 const TRANSLATION = 'tr:';
@@ -632,6 +633,8 @@ export interface SaveInput {
   commentTr?: Readonly<Record<string, string>>;
   /** When I marked it "not on OpenStreetMap" (ms; null: not marked). */
   osmAbsentAt?: number | null;
+  /** "Personal place" (true) or a public place (false); null: not decided. */
+  personal?: boolean | null;
   /** When I saw it open on site (ms; null: never). */
   seenOpenAt?: number | null;
   /** "Read before going": the comment is a warning (pin bubble, comment first on the card). */
@@ -679,6 +682,8 @@ export interface SavePatch {
   commentTrAuto?: Readonly<Record<string, string | null>>;
   /** When I marked it "not on OpenStreetMap" (ms; null: no longer, the key is removed). */
   osmAbsentAt?: number | null;
+  /** "Personal place" (true) or a public place (false); null: not decided (the key is removed). */
+  personal?: boolean | null;
   /** When I saw it open on site (ms; null: none, the key is removed). */
   seenOpenAt?: number | null;
   /** "Read before going" (false: the key is removed). */
@@ -887,6 +892,15 @@ function checkTime(v: number | null, what: string): number | null {
   if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) throw new TypeError(`invalid ${what}: ${String(v)}`);
   return Math.round(v);
 }
+function checkPersonal(v: boolean): boolean {
+  if (typeof v !== 'boolean') throw new TypeError('invalid personal');
+  return v;
+}
+/** `personal` of a save entry: a boolean, anything else (absent, unreadable) is not decided. */
+export function readPersonal(m: YMap): boolean | null {
+  const v = m.get('personal');
+  return typeof v === 'boolean' ? v : null;
+}
 /** A date (ms) of a save entry: a positive number, anything else (absent, unreadable) is none. */
 export function readTime(m: YMap, key: 'osmAbsentAt' | 'seenOpenAt'): number | null {
   const v = m.get(key);
@@ -1054,6 +1068,7 @@ export class DocTx {
       if (customName !== null) e.set('customName', customName);
       if (commentLang !== null) e.set('commentLang', commentLang);
       if (osmAbsentAt !== null) e.set('osmAbsentAt', osmAbsentAt);
+      if (input.personal != null) e.set('personal', checkPersonal(input.personal));
       if (seenOpenAt !== null) e.set('seenOpenAt', seenOpenAt);
       if (input.warning === true) e.set('warning', true);
       writeTr(e, tr);
@@ -1073,6 +1088,7 @@ export class DocTx {
       ...(input.commentLang !== undefined && { commentLang: input.commentLang }),
       ...(input.commentTr !== undefined && { commentTr: input.commentTr }),
       ...(input.osmAbsentAt !== undefined && { osmAbsentAt: input.osmAbsentAt }),
+      ...(input.personal !== undefined && { personal: input.personal }),
       ...(input.seenOpenAt !== undefined && { seenOpenAt: input.seenOpenAt }),
       ...(input.warning !== undefined && { warning: input.warning }),
       ...(input.sharing !== undefined && { sharing: input.sharing }),
@@ -1128,6 +1144,7 @@ export class DocTx {
     }
     const osmAbsentAt = patch.osmAbsentAt === undefined ? undefined : checkTime(patch.osmAbsentAt, 'osmAbsentAt');
     const seenOpenAt = patch.seenOpenAt === undefined ? undefined : checkTime(patch.seenOpenAt, 'seenOpenAt');
+    const personal = patch.personal == null ? patch.personal : checkPersonal(patch.personal);
     const sharing = patch.sharing === undefined ? undefined : check(patch.sharing, SHARINGS, 'sharing');
     let place: PlaceSnapshot | null = null;
     if (patch.name !== undefined || patch.geometry !== undefined || patch.edge !== undefined || patch.category !== undefined) {
@@ -1170,6 +1187,11 @@ export class DocTx {
       if (v === null) {
         if (s.has(k)) s.delete(k);
       } else if (s.get(k) !== v) s.set(k, v);
+    }
+    if (personal !== undefined) {
+      if (personal === null) {
+        if (s.has('personal')) s.delete('personal');
+      } else if (s.get('personal') !== personal) s.set('personal', personal);
     }
     if (tr) writeTr(s, tr);
     for (const [tag, on] of trOutdated) {
@@ -1713,7 +1735,7 @@ function fold(w: YMap, l: YMap, lk: string): void {
   const wc = getText(w, 'comment');
   const lc = getText(l, 'comment');
   if (lc && !wc.includes(lc)) w.set('comment', new Y.Text(wc ? `${wc}\n\n${lc}` : lc));
-  for (const k of ['status', 'priceLevel', 'customName', 'osmAbsentAt', 'seenOpenAt', 'warning', 'mainTagId', 'commentVisibility', 'commentLang'] as const) {
+  for (const k of ['status', 'priceLevel', 'customName', 'osmAbsentAt', 'personal', 'seenOpenAt', 'warning', 'mainTagId', 'commentVisibility', 'commentLang'] as const) {
     if (w.get(k) == null && l.get(k) != null) w.set(k, l.get(k));
   }
   const lc0 = getNum(l, 'createdAt');
