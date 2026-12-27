@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.64] - 2026-12-27
+
+Fixed: hosted guests could not publish (parallel writes refused by the guest lock), so adding or removing a device failed; precise error messages. "Not on OpenStreetMap" no longer makes a place personal (review list for existing ones), "Add to OpenStreetMap" link, clearer OSM notes; hosted guests no longer see offer buttons.
+
 - **Hosted guests**: no « Offrir un espace sur mon Nextcloud » buttons (the server is not theirs); their invitation switch reads « Avec un stockage sur cette instance », within the credits the host gave them.
 ### Fixed
 
