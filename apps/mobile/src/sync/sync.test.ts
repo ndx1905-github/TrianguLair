@@ -28,7 +28,10 @@ import { guestTodoCount, guestTodos } from '../community/guestTodo';
 import { sendGuestSuggestion } from '../viewer/guest';
 import { openSyncKeys, parseSyncKeys, serializeSyncKeys } from './keys';
 import { ageParts, friendNote, ownNote, sinceParts } from './problems';
-import { WhatsNewLog, filterEntries, groupByDay, placesOf, type WhatsNewEntry } from './whatsNew';
+import { translate } from '../i18n/core';
+import { en } from '../i18n/en';
+import { fr } from '../i18n/fr';
+import { WhatsNewLog, filterEntries, groupByDay, mergeItems, placesOf, summaryCounts, type WhatsNewEntry } from './whatsNew';
 
 await ready();
 const SQL = await initSqlJs();
@@ -173,7 +176,7 @@ describe('SyncController', () => {
     expect(theirPlaces(b, a.created.record.owner).map((p) => p.name)).toEqual(['Chez Ines', 'Second']);
     expect(b.ctl.snapshot().friends).toMatchObject([{ name: 'Inès', follow: true, places: 2 }]);
     // Her first place, read right after answering (not in a pass), is in What's new too.
-    expect(b.ctl.whatsNew.entries().map((e) => [e.kind, e.name])).toEqual(expect.arrayContaining([['added', 'Chez Ines'], ['added', 'Second']]));
+    expect(b.ctl.whatsNew.entries().flatMap((e) => (e.items ?? []).map((i) => [i.change, i.name]))).toEqual(expect.arrayContaining([['added', 'Chez Ines'], ['added', 'Second']]));
 
     await ines.receiveAnswer(link);
     const answer = ines.answers(inv.id)!;
@@ -218,10 +221,12 @@ describe('SyncController', () => {
     await new Promise((r) => setTimeout(r, 5));
     await a.ctl.refresh();
     await b.ctl.refresh();
+    // One summary for Anna: a place added, one edited (comment and favorite).
     const news = b.ctl.whatsNew.entries().filter((e) => e.kind !== 'followed');
-    expect(news.map((e) => [e.kind, e.name]).sort()).toEqual([['added', 'Le Marais Deli'], ['comment', 'Chez Lili'], ['status', 'Chez Lili']]);
-    expect(news.find((e) => e.kind === 'comment')?.comment).toBe('Best pizza in town');
-    expect(b.ctl.snapshot().unseen).toBe(3);
+    expect(news).toMatchObject([{ kind: 'places', owner }]);
+    expect(news[0]!.items!.map((i) => [i.change, i.name]).sort()).toEqual([['added', 'Le Marais Deli'], ['edited', 'Chez Lili']]);
+    expect(news[0]!.items!.find((i) => i.change === 'edited')).toMatchObject({ comment: 'Best pizza in town', status: 'favorite' });
+    expect(b.ctl.snapshot().unseen).toBe(1);
     expect(b.data).toBeGreaterThan(0);
 
     // A stops sharing with B: B's cache drops A's places, and their news.
@@ -229,7 +234,7 @@ describe('SyncController', () => {
     await a.ctl.refresh();
     await b.ctl.refresh();
     expect(theirPlaces(b, owner)).toEqual([]);
-    expect(b.ctl.whatsNew.entries().filter((e) => e.placeId)).toEqual([]);
+    expect(b.ctl.whatsNew.entries().filter((e) => e.placeId || e.items)).toEqual([]);
   });
 
   it('storage move: publishes at the new storage, leaves the signed redirect, friends follow it', async () => {
@@ -510,18 +515,86 @@ describe("What's new", () => {
       ],
       ctx(day2),
     );
-    expect(log.entries().map((e) => e.kind).sort()).toEqual(['added', 'comment', 'followed', 'key', 'moved', 'status']);
-    expect(log.unseen()).toBe(5);
+    expect(log.entries().map((e) => e.kind).sort()).toEqual(['followed', 'key', 'moved', 'places']);
+    expect(log.entries().find((e) => e.kind === 'places')!.items).toEqual([
+      { placeId: 'p4', change: 'added', name: 'Name p4' },
+      { placeId: 'p2', change: 'edited', name: 'Name p2', comment: 'New comment' },
+      { placeId: 'p3', change: 'edited', name: 'Name p3', status: 'tried' },
+    ]);
+    expect(log.unseen()).toBe(3);
     const groups = groupByDay(log.entries(), day2 + 3_600_000);
-    expect(groups.map((g) => [g.daysAgo, g.entries.length])).toEqual([[0, 5], [1, 1]]);
-    expect(filterEntries(log.entries(), { type: 'comments', owner: null }).map((e) => e.placeId)).toEqual(['p2']);
+    expect(groups.map((g) => [g.daysAgo, g.entries.length])).toEqual([[0, 3], [1, 1]]);
+    expect(filterEntries(log.entries(), { type: 'comments', owner: null }).map((e) => e.kind)).toEqual(['places']);
+    expect(filterEntries(log.entries(), { type: 'statuses', owner: null }).map((e) => e.kind)).toEqual(['places']);
     expect(filterEntries(log.entries(), { type: 'people', owner: 'sam' }).map((e) => e.kind)).toEqual(['moved']);
-    expect(placesOf(filterEntries(log.entries(), { type: 'places', owner: 'lea' })).sort()).toEqual(['p1', 'p4', 'p9']);
+    expect(placesOf(filterEntries(log.entries(), { type: 'places', owner: 'lea' })).sort()).toEqual(['p1', 'p2', 'p3', 'p4', 'p9']);
     // p2 left Léa's shared places: its comment goes.
     log.record([report('lea', { removed: ['p2'] })], ctx(day2 + 10));
-    expect(log.entries().some((e: WhatsNewEntry) => e.placeId === 'p2')).toBe(false);
+    expect(log.entries().some((e: WhatsNewEntry) => e.placeId === 'p2' || !!e.items?.some((i) => i.placeId === 'p2'))).toBe(false);
+    expect(summaryCounts(log.entries().find((e) => e.kind === 'places')!)).toEqual({ added: 1, edited: 1 });
     log.forget('lea');
     expect(log.entries().map((e) => e.owner)).toEqual(['sam']);
+  });
+});
+
+describe("What's new: one summary per friend", () => {
+  const kv = () => new MemoryStateStore();
+  const report = (owner: string, wn: Partial<{ added: string[]; changed: { placeId: string; meaningful: boolean; fields: string[] }[]; removed: string[] }>) => ({
+    owner, status: 'updated' as const, whatsNew: { added: [], changed: [], removed: [], ...wn }, downloaded: { packs: 0, bytes: 0 },
+  });
+  const ctx = (now: number) => ({
+    now,
+    firstRead: new Set<string>(),
+    placeName: (id: string) => `Name ${id}`,
+    theirSave: (_o: string, id: string) => ({ comment: `About ${id}`, status: 'favorite' }),
+  });
+  const edit = (placeId: string) => ({ placeId, meaningful: true, fields: ['comment'] });
+
+  it('groups a pass per friend: « Anaïs : 4 ajouts · 2 modifications »', () => {
+    const log = new WhatsNewLog(kv());
+    log.record([report('anais', { added: ['a', 'b', 'c', 'd'], changed: [edit('e'), edit('f'), { placeId: 'g', meaningful: false, fields: ['details'] }] }), report('sam', { added: ['s'] })], ctx(1000));
+    const entries = log.entries();
+    expect(entries.map((e) => [e.kind, e.owner])).toEqual([['places', 'anais'], ['places', 'sam']]);
+    expect(summaryCounts(entries[0]!)).toEqual({ added: 4, edited: 2 });
+    expect(placesOf([entries[0]!]).sort()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+    expect(log.unseen()).toBe(2);
+    expect(translate('fr', fr, en, 'wn.summary', { name: 'Anaïs', what: [translate('fr', fr, en, 'wn.summaryAdded', { count: 4 }), translate('fr', fr, en, 'wn.summaryEdited', { count: 2 })].join(' · ') })).toBe('Anaïs : 4 ajouts · 2 modifications');
+    expect(translate('en', en, en, 'wn.summary', { name: 'Anaïs', what: [translate('en', en, en, 'wn.summaryAdded', { count: 4 }), translate('en', en, en, 'wn.summaryEdited', { count: 2 })].join(' · ') })).toBe('Anaïs: 4 added · 2 edited');
+    expect(translate('fr', fr, en, 'wn.summaryAdded', { count: 1 })).toBe('1 ajout');
+  });
+
+  it('merges later passes into the unread summary (counts and time), then starts a new one once read', () => {
+    const log = new WhatsNewLog(kv());
+    log.record([report('anais', { added: ['a', 'b'] })], ctx(1000));
+    const first = log.entries()[0]!;
+    // Still unread: one entry, updated; an added place edited later stays added; a new edit is counted.
+    log.record([report('anais', { added: ['c'], changed: [edit('a'), edit('z')] })], ctx(2000));
+    const merged = log.entries();
+    expect(merged).toHaveLength(1);
+    expect(merged[0]).toMatchObject({ id: first.id, kind: 'places', at: 2000 });
+    expect(merged[0]!.items!.map((i) => [i.placeId, i.change])).toEqual([['a', 'added'], ['b', 'added'], ['c', 'added'], ['z', 'edited']]);
+    expect(summaryCounts(merged[0]!)).toEqual({ added: 3, edited: 1 });
+    expect(log.unseen()).toBe(1);
+    // Read: the next news are a new summary, the old one stays in the history.
+    log.markVisited(2500);
+    expect(log.unseen()).toBe(0);
+    log.record([report('anais', { changed: [edit('b')] })], ctx(3000));
+    const after = log.entries();
+    expect(after.map((e) => [e.kind, e.at])).toEqual([['places', 3000], ['places', 2000]]);
+    expect(summaryCounts(after[0]!)).toEqual({ added: 0, edited: 1 });
+    expect(log.unseen()).toBe(1);
+    // A place that left their shared places leaves the summaries; an emptied summary goes.
+    log.record([report('anais', { removed: ['b'] })], ctx(4000));
+    expect(log.entries().map((e) => e.items!.map((i) => i.placeId))).toEqual([['a', 'c', 'z']]);
+  });
+
+  it('mergeItems keeps the order, the newest details, and "added" once added', () => {
+    expect(
+      mergeItems(
+        [{ placeId: 'a', change: 'added', name: 'A', comment: 'old' }, { placeId: 'b', change: 'edited' }],
+        [{ placeId: 'a', change: 'edited', comment: 'new' }, { placeId: 'b', change: 'added' }, { placeId: 'c', change: 'edited' }],
+      ),
+    ).toEqual([{ placeId: 'a', change: 'added', name: 'A', comment: 'new' }, { placeId: 'b', change: 'added' }, { placeId: 'c', change: 'edited' }]);
   });
 });
 

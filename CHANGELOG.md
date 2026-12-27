@@ -7,6 +7,7 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **What's new: one summary per friend** instead of one item per place: « Anaïs : 4 ajouts · 2 modifications » ("Anaïs: 4 added · 2 edited"), merged with later syncs while unread (counts and time updated), a new one once read. A tap lists the places (name, ajouté / modifié), each opening its card, and « Voir sur la carte » shows only those added; read state is that of the summary. New photos keep their own item.
 - **Friends list: « Dernière édition : 24 déc. »** (« Last edit: Dec 24 ») in small muted text under each friend's name, in Amis et listes and in the friends screen: the newest addition or change (comment, tags) among the places that friend shares with me, from their pack already received; the year only when it is not this year; nothing when they share no place. The order of the list is unchanged.
 - « Offrir un espace sur mon Nextcloud » and « À tous mes amis sans stockage » are now primary (blue) buttons, easier to see.
 

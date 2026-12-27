@@ -126,12 +126,12 @@ describe('closed-place news (What’s new)', () => {
     );
     wn.markVisited(T0 + 1);
     wn.closures.recordChecks([det('osm:node/1', 'Chez Paulette')], {}, T0 + DAY);
-    expect(wn.entries().map((e) => e.kind)).toEqual(['closure', 'added']);
+    expect(wn.entries().map((e) => e.kind)).toEqual(['closure', 'places']);
     expect(wn.unseen()).toBe(1);
-    expect(wn.friendEntries().map((e) => e.kind)).toEqual(['added']);
+    expect(wn.friendEntries().map((e) => e.kind)).toEqual(['places']);
     expect(filterEntries(wn.entries(), { type: 'closures', owner: null }).map((e) => e.placeId)).toEqual(['osm:node/1']);
-    expect(filterEntries(wn.entries(), { type: 'places', owner: null }).map((e) => e.kind)).toEqual(['added']);
-    expect(filterEntries(wn.entries(), { type: 'all', owner: 'lea' }).map((e) => e.kind)).toEqual(['added']);
+    expect(filterEntries(wn.entries(), { type: 'places', owner: null }).map((e) => e.kind)).toEqual(['places']);
+    expect(filterEntries(wn.entries(), { type: 'all', owner: 'lea' }).map((e) => e.kind)).toEqual(['places']);
     // Friends' news recorded later do not swallow mine; forgetting a friend leaves mine.
     wn.record(
       [{ owner: 'lea', status: 'updated', whatsNew: { added: ['p2'], changed: [], removed: [] }, downloaded: { packs: 0, bytes: 0 } } as never],

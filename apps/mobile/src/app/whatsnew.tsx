@@ -9,6 +9,9 @@
  * items too, newest first), with « Rien de nouveau pour l’instant » when empty.
  * My own places that may no longer exist according to OpenStreetMap (closed-place check, import) are
  * listed too, with their own icon and type: tapping one opens its card, where I can answer.
+ * A friend's places added and edited are one summary (« Anaïs : 4 ajouts · 2 modifications »): a tap
+ * shows its places (name, added or edited), each opening its card, and « Voir sur la carte » for
+ * the ones added.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -30,7 +33,7 @@ import { useAppState } from '../state/AppState';
 import { Avatar } from '../sync/FriendsPicker';
 import { usePullToRefresh } from '../sync/usePullToRefresh';
 import { useSync } from '../sync/SyncProvider';
-import { filterEntries, groupByDay, isOwnEntry, needsAction, placesOf, type WhatsNewEntry, type WhatsNewType } from '../sync/whatsNew';
+import { filterEntries, groupByDay, isOwnEntry, needsAction, placesOf, summaryCounts, type WhatsNewEntry, type WhatsNewItem, type WhatsNewType } from '../sync/whatsNew';
 import { PhotoStrip } from '../photos/PhotoStrip';
 import { myPlaceIdFor } from '../places/myPlace';
 import { ProposedTranslations, useProposals } from '../translation/ProposedTranslations';
@@ -164,6 +167,13 @@ function WhatsNewScreen() {
   const [since] = useState(() => sync.lastVisit());
   const [type, setType] = useState<WhatsNewType>('all');
   const [owner, setOwner] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = (id: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
   useEffect(() => () => sync.markVisited(), []); // eslint-disable-line react-hooks/exhaustive-deps
   // Opening What's new is seeing what waits: the Nextcloud notification « New content to moderate » goes.
   useClearOnOpen();
@@ -195,6 +205,11 @@ function WhatsNewScreen() {
     const name = nameOf(e.owner);
     const place = e.name ?? (e.placeId ? repo.getPlace(e.placeId)?.name : undefined) ?? t('wn.placeGone');
     switch (e.kind) {
+      case 'places': {
+        const n = summaryCounts(e);
+        const what = [n.added > 0 ? t('wn.summaryAdded', { count: n.added }) : null, n.edited > 0 ? t('wn.summaryEdited', { count: n.edited }) : null].filter(Boolean).join(' · ');
+        return t('wn.summary', { name, what });
+      }
       case 'added':
         return t('wn.added', { name, place });
       case 'comment':
@@ -250,15 +265,53 @@ function WhatsNewScreen() {
 
   const mapIds = placesOf(shown).filter((id) => !!repo.getPlace(id));
 
+  /** A summary's places, once expanded: each opens its card; « Voir sur la carte » shows the ones added. */
+  const summaryPlaces = (e: WhatsNewEntry) => {
+    const items = e.items ?? [];
+    const added = items.filter((i) => i.change === 'added' && !!repo.getPlace(i.placeId)).map((i) => i.placeId);
+    const label = (i: WhatsNewItem) => `${i.name ?? repo.getPlace(i.placeId)?.name ?? t('wn.placeGone')} · ${t(i.change === 'added' ? 'wn.itemAdded' : 'wn.itemEdited')}`;
+    return (
+      <View style={{ gap: 6, paddingLeft: 48 }} testID="whatsnew-summary-places">
+        {items.map((i) => (
+          <Pressable
+            key={i.placeId}
+            onPress={() => open({ ...e, kind: 'added', placeId: i.placeId, ...(i.name !== undefined && { name: i.name }) })}
+            style={({ pressed }) => [styles.place, { borderColor: c.border, backgroundColor: pressed ? c.surfaceAlt : c.surface }]}
+            accessibilityRole="button"
+            accessibilityLabel={label(i)}
+            testID={`whatsnew-summary-${i.change}`}
+          >
+            <Text style={{ color: c.text, fontSize: 14 }} maxFontSizeMultiplier={2}>
+              {label(i)}
+            </Text>
+            {i.comment ? (
+              <Text style={{ color: c.text, fontSize: 13, fontStyle: 'italic' }} maxFontSizeMultiplier={2} numberOfLines={2}>
+                “<LinkifiedText text={i.comment} />”
+              </Text>
+            ) : null}
+          </Pressable>
+        ))}
+        {added.length > 0 && (
+          <View style={{ alignSelf: 'flex-start' }}>
+            <Button kind="secondary" label={t('wn.seeOnMap')} onPress={() => seeOnMap(added)} testID="whatsnew-summary-map" />
+          </View>
+        )}
+      </View>
+    );
+  };
+
   const item = (e: WhatsNewEntry, toHandle: boolean) => {
     const unseen = e.at > since && !e.answered;
+    const summary = e.kind === 'places';
+    const isOpen = summary && expanded.has(e.id);
     const body = (
       <Pressable
-        key={toHandle ? undefined : e.id}
-        onPress={() => open(e)}
+        key={toHandle || summary ? undefined : e.id}
+        onPress={() => (summary ? toggle(e.id) : open(e))}
         style={({ pressed }) => [styles.item, toHandle && { flex: 1 }, { borderColor: c.border, backgroundColor: pressed ? c.surfaceAlt : c.surface }]}
         accessibilityRole="button"
-        accessibilityLabel={`${unseen ? `${t('wn.new')}. ` : ''}${text(e)}${e.comment ? `. ${e.comment}` : ''}${detail(e) ? `. ${detail(e)}` : ''}`}
+        accessibilityLabel={`${unseen ? `${t('wn.new')}. ` : ''}${text(e)}${e.comment ? `. ${e.comment}` : ''}${detail(e) ? `. ${detail(e)}` : ''}${summary ? `. ${t(isOpen ? 'wn.summaryHide' : 'wn.summaryShow')}` : ''}`}
+        {...(summary && { accessibilityState: { expanded: isOpen } })}
         testID={`whatsnew-item-${e.kind}`}
       >
         {isOwnEntry(e) ? <ClosureIcon /> : <Avatar name={e.kind === 'mapDeleted' ? e.name || '?' : nameOf(e.owner)} uri={repo.getPerson(e.owner)?.avatar ?? null} size={36} />}
@@ -284,6 +337,13 @@ function WhatsNewScreen() {
         {unseen && <View style={[styles.dot, { backgroundColor: c.accent }]} testID="whatsnew-unseen" />}
       </Pressable>
     );
+    if (summary)
+      return (
+        <View key={e.id} style={{ gap: 6 }}>
+          {body}
+          {isOpen && summaryPlaces(e)}
+        </View>
+      );
     if (!toHandle) return body;
     return (
       <View key={e.id} style={styles.todoRow} testID="whatsnew-todo-item">
@@ -370,6 +430,7 @@ const styles = StyleSheet.create({
   chips: { gap: 8, paddingVertical: 2 },
   day: { fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5, marginTop: 4 },
   item: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
+  place: { gap: 2, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
   dot: { width: 10, height: 10, borderRadius: 5 },
   todoRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   empty: { textAlign: 'center', marginTop: 32, fontSize: 15 },
