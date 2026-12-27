@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.65] - 2026-12-27
+
+Hosted guests: devices added from another origin, friends' places on a new device, storage settings published when adding a device, precise error messages; recovery kit step simplified (one "Save", optional check); the app opens on the map.
+
 ### Fixed
 
 - **A hosted guest's new device on another address than the hosting Nextcloud** (user reports on 0.9.0-beta.64: pasting the other device's code said « Votre stockage n'a pas donné ses clés à cet appareil (no answer) », the 12 words « Rien ne répond à cette adresse », from a self-hosted web app; it worked from the Nextcloud's own address). The hosted routes answer every origin on every answer now, also Nextcloud's own refusals before the route runs (its rate limit's 429, a brute force throttle), which had no `Access-Control-Allow-Origin` and so reached the app as a network failure; their preflights also allow `Cache-Control` and `Pragma`, which Safari sends with a `no-store` read (the read addresses of friends' Nextcloud folders too). Anonymous reads never send the browser's cookies (`HttpsReadOnlyAdapter`). Tested in a browser with the web app on another origin than a real Nextcloud: a hosted guest's new device pairs by pasting the codes, another restores with the 12 words.
