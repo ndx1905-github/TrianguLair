@@ -12,7 +12,8 @@
  * removes it (a key change, everything re-encrypted and published); the recovery kit restores on
  * a third device. `TL_HOSTED_LABEL` names the guest (a pseudonym with spaces and parentheses by default).
  *
- * Environment: TL_NC_URL (http://localhost:8080), TL_NC_USER, TL_NC_APPPW (an app password of the host).
+ * Environment: TL_NC_URL (http://localhost:8080), TL_NC_USER, TL_NC_APPPW (an app password of the host),
+ * TL_HOSTED_INVITE (an invitation token of the host, hosting enabled; made here when absent).
  */
 import initSqlJs from 'sql.js';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -38,6 +39,7 @@ const NC = process.env['TL_NC_URL']?.replace(/\/+$/, '');
 const USER = process.env['TL_NC_USER'] ?? 'admin';
 const APPPW = process.env['TL_NC_APPPW'] ?? '';
 const LABEL = process.env['TL_HOSTED_LABEL'] ?? 'Sam (le neveu) Lee';
+const INVITE = process.env['TL_HOSTED_INVITE'] ?? '';
 const basic = `Basic ${Buffer.from(`${USER}:${APPPW}`).toString('base64')}`;
 const api = (path: string, init: RequestInit = {}) =>
   fetch(`${NC}/index.php/apps/triangulair/api/v1/${path}`, {
@@ -52,10 +54,16 @@ const reader = (loc: string): StorageAdapter => new HttpsReadOnlyAdapter({ baseU
 /** The storage settings as the app keeps them (`readUrl` public), and as the adapter reaches them here. */
 const reach = (c: StorageConfig): StorageAdapter => writeAdapter({ ...c, readUrl: c.readUrl.replace(PUBLIC, NC!) } as StorageConfig);
 
-async function hostedGuest(label: string): Promise<HostedConfig> {
+/** The host's invitation: `TL_HOSTED_INVITE` (made by smoke.sh with the browser session: Nextcloud 28 wants its CSRF token), or made here. */
+async function inviteToken(label: string): Promise<string> {
+  if (INVITE) return INVITE;
   expect((await api('hosting/admin', { method: 'PUT', body: JSON.stringify({ enabled: true }) })).status).toBe(200);
   const inv = (await (await api('hosting/invites', { method: 'POST', body: JSON.stringify({ label, days: 7 }) })).json()) as { invite: { url: string } };
-  const token = inv.invite.url.split('#')[1]!;
+  return inv.invite.url.split('#')[1]!;
+}
+
+async function hostedGuest(label: string): Promise<HostedConfig> {
+  const token = await inviteToken(label);
   const res = await fetch(`${NC}/index.php/apps/triangulair/api/v1/join/accept`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, name: label }) });
   const g = ((await res.json()) as { guest: { token: string; writeUrl: string; readUrl: string } }).guest;
   return { kind: 'hosted', url: g.writeUrl, token: g.token, readUrl: publicName(g.readUrl), host: USER };

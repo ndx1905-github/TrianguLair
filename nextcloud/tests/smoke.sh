@@ -1017,7 +1017,9 @@ if [ -n "${TL_E2E_APP:-}" ]; then
   fi
   # A hosted guest's own app (apps/mobile src/devices/hostedPairing.nextcloud.test.ts): publications
   # (parallel writes), a second device paired, which publishes, removed (key change), the recovery kit.
-  if (cd "$TL_E2E_APP" && TL_NC_URL="$BASE" TL_NC_USER="$ADMIN" TL_NC_APPPW="$apppw" npx vitest run src/devices/hostedPairing.nextcloud.test.ts); then
+  owner -X PUT -d '{"enabled":true}' "$API/hosting/admin" -o /dev/null
+  hinv=$(owner -X POST -d '{"label":"Sam (le neveu) Lee","days":7}' "$API/hosting/invites" | jq -r '.invite.url // empty')
+  if (cd "$TL_E2E_APP" && TL_NC_URL="$BASE" TL_NC_USER="$ADMIN" TL_NC_APPPW="$apppw" TL_HOSTED_INVITE="${hinv#*#}" npx vitest run src/devices/hostedPairing.nextcloud.test.ts); then
     ok "end to end: a hosted guest publishes, adds a device, removes it, restores with the recovery kit"
   else
     ko "end to end: a hosted guest publishes, adds a device, removes it, restores with the recovery kit"
