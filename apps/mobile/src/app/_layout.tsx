@@ -32,6 +32,8 @@ import { SyncProvider } from '../sync/SyncProvider';
 import { TranslationAgent } from '../translation/agent';
 import { isViewerPath } from '../viewer/link';
 import { Dock, DockProvider, useDockReserve, useShownTab } from '../nav/Dock';
+import { opensOnMapAtLaunch } from '../nav/launch';
+import { LandOnMap } from '../nav/LandOnMap';
 
 /**
  * The public page (`/v#…`, app/v.tsx) opened in a browser: read-only, for anyone. It gets the
@@ -39,6 +41,8 @@ import { Dock, DockProvider, useDockReserve, useShownTab } from '../nav/Dock';
  * mounted, so opening it creates no key and touches no data of this browser. Decided once, from
  * the page's first address; "Get TrianguLair" leaves it with a full page load.
  */
+// Opening the app (relaunch, reload, restored tab) lands on the map: decided from the first address.
+const OPEN_ON_MAP = Platform.OS === 'web' && opensOnMapAtLaunch(process.env.EXPO_BASE_URL ?? '');
 // The browser's install prompt fires once, soon after the page loads (app/computer.tsx offers it).
 if (NEXTCLOUD_BUILD) catchInstallPrompt();
 
@@ -122,6 +126,7 @@ export default function RootLayout() {
                       <PublicSession />
                       <DockProvider>
                         <ScreensWithDock />
+                        {OPEN_ON_MAP && <LandOnMap />}
                       </DockProvider>
                     </View>
                     <PendingInvitation />

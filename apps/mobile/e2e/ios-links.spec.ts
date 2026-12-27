@@ -71,8 +71,10 @@ test('in the installed app, links open directly; "Copied a link?" never on the m
   await page.getByTestId('friends-open-link').click();
   await expect(page.getByTestId('open-screen')).toBeVisible();
 
-  // Settings › I have a link.
-  await page.goto(autostart('/settings/sharing'));
+  // Settings › I have a link (reached in the app: a relaunch on Settings opens on the map).
+  await openMap(page);
+  await page.getByTestId('tab-settings').click();
+  await page.getByTestId('settings-section-sharing').click();
   await page.getByTestId('settings-open-link').click();
   await expect(page.getByTestId('open-screen')).toBeVisible();
 });

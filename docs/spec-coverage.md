@@ -361,7 +361,7 @@ the web test build) from meeting a v1 promise.
 | First launch | WebDAV, S3, SFTP forms; HTTPS-only explanation | partial | Forms exist; S3 signs only on web (Hermes lacks `crypto.subtle`), and SFTP is "Desktop only" | S3 signer on Hermes; SFTP on mobile |
 | First launch | Full test: write, read, delete, external read | done | `app/storage/connectionTest.ts`; `storage.test.ts`; e2e `storage.spec.ts` | — |
 | First launch | First friend: invite, publish the index, share sheet or QR | done | `/invite`; e2e `invitations.spec.ts` | — |
-| Kit | 12 words, check of 3 words, password manager entry, clipboard cleared after 1 min, printable PDF with QR | done | `app/app/kit.tsx`, `app/identity/kit.ts` (`kitQrSvg`: QR code of the read address on the printed page), `clipboard.ts`, `print.*`; `identity.test.ts`; e2e `recovery.spec.ts` (the printed QR code decoded with ZXing); shot `web-kit-print-qr.png` | — |
+| Kit | 12 words shown at once, one « Save » (password manager / share sheet / clipboard, one block), « Print / PDF » with QR, « I wrote it down », optional check of 2 tapped words with a reminder, clipboard cleared after 1 min | done | `app/app/kit.tsx`, `app/identity/KitSave.tsx`, `saveKit.ts`, `app/identity/kit.ts` (`kitQrSvg`: QR code of the read address on the printed page), `clipboard.ts`, `print.*`; `identity.test.ts`; e2e `recovery.spec.ts` (the printed QR code decoded with ZXing), `recovery-kit.spec.ts`; shot `web-kit-print-qr.png` | — |
 | Kit | Vault: friends, anchors, invitations, retired identities, app data | done | `crypto/vault.ts`; crypto `vault.test.ts`; second reader `docs/format/reference-reader/` (all vault vectors); the app restores friends with their "verified" mark and the names given to them (vault value `contact-names`): `contacts/flow.test.ts`, e2e `recovery.spec.ts` | — |
 | Kit | Loss: on the new device the kit is enough, everything is restored (places, photos, friends, storage access) | done | e2e `recovery.spec.ts` against Apache WebDAV: browser storage wiped, restored from the pasted kit and from the printed page; shot `phone-restored-photo.png` | — |
 | Kit | Storage credentials changed since: the app asks for them again | done | A vault without them: `devices.test.ts` ("its storage access is asked again"); rejected ones: the "Credentials rejected" error row (`error-cases.md`) opens the storage form | — |
@@ -372,7 +372,7 @@ the web test build) from meeting a v1 promise.
 | Device | App lock by code or biometrics, on by default without a screen lock, auto-lock, lock or wipe after N days without sync | done | `app/identity/LockGate.tsx`, `lock.ts`; `devices.test.ts` (stale sync lock) | — |
 | Device | Keys and credentials in the system secure vault | done | `secretStore.native.ts` (`WHEN_UNLOCKED_THIS_DEVICE_ONLY`) | — |
 | Device | Local database encrypted with a key in the vault | missing | `openStore.native.ts` opens `triangulair.db` in plain form | SQLCipher |
-| Device | Recovery phrase not kept after setup | done | Erased once the 3 words match (README "Recovery kit") | — |
+| Device | Recovery phrase not kept after setup | done | Erased once the optional 2-word check matches (README "Recovery kit") | — |
 | First launch | After installation, offer to paste the received link | done | `/welcome/invitation` (paste field) | — |
 
 ### Error cases

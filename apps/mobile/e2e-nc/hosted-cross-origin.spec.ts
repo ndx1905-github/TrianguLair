@@ -57,16 +57,15 @@ test('hosted guest: a device on another origin pairs by pasting the codes, anoth
   await a.goto(inv.invite.url);
   await a.getByTestId('profile-name').fill('Sam', { timeout: 120_000 });
   await a.getByTestId('join-accept').click();
-  await a.getByTestId('guest-kit-save').click({ timeout: 120_000 });
-  await a.getByTestId('kit-reveal').click();
-  const labels = await a.getByTestId('kit-words').locator('[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''));
-  const words = labels.filter((l) => /\d+\s*:/.test(l)).map((l) => l.replace(/^.*?\d+\s*:\s*/, ''));
-  expect(words).toHaveLength(12);
+  // The kit (welcome/guest-kit, identity/KitSave.tsx): the 12 words shown at once, « I wrote it down », Continue.
+  const cells = a.getByTestId('kit-words').locator('[aria-label]');
+  await expect(cells).toHaveCount(12, { timeout: 120_000 });
+  const labels = await cells.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''));
+  const words = labels.map((l) => l.replace(/^.*?\d+\s*:\s*/, ''));
+  expect(words.every((w) => /^[a-z]+$/.test(w))).toBe(true);
+  await a.getByTestId('kit-noted').click();
   await a.getByTestId('kit-next').click();
-  const asked = a.locator('[data-testid^="kit-word-"]');
-  for (let n = 0; n < 3; n++) await asked.nth(n).fill(words[Number((await asked.nth(n).getAttribute('aria-label'))!.replace(/\D/g, '')) - 1]!);
-  await a.getByTestId('kit-confirm').click();
-  await expect(a.getByTestId('kit-done')).toBeVisible();
+  await expect(a.getByTestId('kit-words')).toHaveCount(0, { timeout: 60_000 });
   await a.goto(`${NC_WEB}/storage`);
   await expect(a.getByTestId('hosted-storage-host')).toBeVisible({ timeout: 120_000 });
 

@@ -92,7 +92,8 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = new URL('whatsnew', SCOPE).href;
+  // `open=`: a link that targets What's new (nav/launch.ts keeps it instead of opening on the map).
+  const target = new URL('whatsnew?open=notification', SCOPE).href;
   event.waitUntil(
     (async () => {
       const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
