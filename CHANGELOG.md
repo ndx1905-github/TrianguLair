@@ -7,6 +7,8 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Place card**: a place that simply exists shows « OpenStreetMap – Google Maps », both links, same small size (instead of « Existe (sur OpenStreetMap) » + Google Maps).
+
 - « Offrir un espace sur mon Nextcloud » and « À tous mes amis sans stockage » are now primary (blue) buttons, easier to see.
 
 ## [0.9.0-beta.62] - 2026-12-27
