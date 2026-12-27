@@ -29,6 +29,11 @@ describe('the discreet "Check on Google Maps" on every place card', () => {
     // "Personal place" (a friend's home) and zones: never.
     expect(discreetGoogleCheck({ place: { ...place, osmAbsentAt: 1 }, existenceLinks: false })).toBe(false);
     expect(discreetGoogleCheck({ place: { kind: 'zone' as const }, existenceLinks: false })).toBe(false);
+    // "Not on OpenStreetMap" from a review, a public place: still shown. Legacy (no decision): personal.
+    expect(discreetGoogleCheck({ place: { ...place, osmAbsentAt: 1, personal: false }, existenceLinks: false })).toBe(true);
+    expect(discreetGoogleCheck({ place: { ...place, personal: true }, existenceLinks: false })).toBe(false);
+    // A friend's place I did not save, which a friend marked personal (their home): never.
+    expect(discreetGoogleCheck({ place, existenceLinks: false, friendPersonal: true })).toBe(false);
     // In doubt: the existence section shows its own Google link, one is enough.
     expect(discreetGoogleCheck({ place, existenceLinks: true })).toBe(false);
   });

@@ -42,6 +42,8 @@ export const ACCOUNT_SETTING_KEYS: readonly string[] = [
   'protect-snoozed',
   'tags:cuisineCleanupDismissed',
   'hosted-photos-noted',
+  // What's new « N lieux marqués personnels à vérifier » ignored (osmLink/personal.ts).
+  'personal-review-dismissed',
   // Friends: « Me prévenir de ses nouveautés » (notify/friendNotify.ts), per friend and the default.
   'notify-friends',
 ];

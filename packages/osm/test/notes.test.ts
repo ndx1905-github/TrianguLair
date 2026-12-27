@@ -1,16 +1,28 @@
 /** "Add to OpenStreetMap": the text of a note (exactly what is sent), its request, the links by hand. */
 import { describe, expect, it } from 'vitest';
 
-import { MAX_NOTE_CHARS, createNote, noteText, osmEditUrls } from '../src/osmapi.ts';
+import { MAX_NOTE_CHARS, NOTE_HASHTAG, createNote, missingPlaceEnglish, noteTags, noteText, osmEditUrls } from '../src/osmapi.ts';
 import { fakeFetch, json, testHttp } from './support/fake.ts';
 
 const API = 'https://api.openstreetmap.org';
 
 describe('OSM notes', () => {
-  it('the text: heading and name, category, footer; no control characters; bounded', () => {
-    expect(noteText({ heading: 'Missing place:', name: 'Le Kiosque\n', category: 'Café', footer: 'Seen on site.' })).toBe('Missing place: Le Kiosque\nCafé\nSeen on site.');
-    expect(noteText({ heading: 'Missing place:', name: 'X', category: null, footer: 'F' })).toBe('Missing place: X\nF');
-    expect(noteText({ heading: 'H', name: 'x'.repeat(5000), footer: 'F' }).length).toBe(MAX_NOTE_CHARS);
+  it('the text: the sentence, the suggested tags, the English sentence (once), the hashtag; no control characters; bounded', () => {
+    const tags = noteTags('Paulownia\n', 'amenity=restaurant');
+    expect(tags).toEqual([['amenity', 'restaurant'], ['name', 'Paulownia']]);
+    expect(noteTags('X', null)).toEqual([['name', 'X']]);
+    expect(noteTags('X', 'not a tag')).toEqual([['name', 'X']]);
+    const english = missingPlaceEnglish('Paulownia', 'restaurant');
+    expect(english).toBe('Missing place: restaurant "Paulownia" at this location, seen on site.');
+    expect(missingPlaceEnglish('X', null)).toBe('Missing place: "X" at this location, seen on site.');
+    expect(noteText({ line: 'Lieu manquant : restaurant « Paulownia », à cet emplacement. Je l’ai vu sur place.', english, tags })).toBe(
+      'Lieu manquant : restaurant « Paulownia », à cet emplacement. Je l’ai vu sur place.\namenity=restaurant\nname=Paulownia\nMissing place: restaurant "Paulownia" at this location, seen on site.\n#TrianguLair',
+    );
+    // In English: the sentence once.
+    expect(noteText({ line: english, english, tags })).toBe(`${english}\namenity=restaurant\nname=Paulownia\n#TrianguLair`);
+    const long = noteText({ line: 'x'.repeat(5000) });
+    expect(long.length).toBe(MAX_NOTE_CHARS);
+    expect(long.endsWith(`\n${NOTE_HASHTAG}`)).toBe(true);
   });
 
   it('posts lat, lon and the text (form encoded), anonymously, once; returns its id and page', async () => {

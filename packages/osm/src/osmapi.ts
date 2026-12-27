@@ -76,16 +76,24 @@ export class OsmApiClient {
   }
 }
 
-/** What a note says about a place missing from OpenStreetMap (only what the user knows first hand). */
+/**
+ * What a note says about a place missing from OpenStreetMap, in the usual style of mapping apps'
+ * notes (self-explanatory, factual, short): the sentence in the user's language, the suggested
+ * tags one per line, the same sentence in English when the user's is another language (notes are
+ * read by local and international mappers), then the app's hashtag. Only what the user knows first
+ * hand: never anything from a proprietary map, no personal data, no comment.
+ */
 export interface NoteInput {
-  name: string;
-  /** Its kind, in the user's words ("Café", "Bakery"); omitted when unknown. */
-  category?: string | null;
-  /** The line naming the app (localized), e.g. "Seen on site; noted with TrianguLair." */
-  footer: string;
-  /** The heading line (localized), e.g. "Missing place:". */
-  heading: string;
+  /** The sentence in the user's language, e.g. « Lieu manquant : restaurant « Paulownia », à cet emplacement. Je l'ai vu sur place. » */
+  line: string;
+  /** The same in English (omitted, or equal to `line`: not repeated). */
+  english?: string | null;
+  /** Suggested tags, in order (`amenity=restaurant`, `name=Paulownia`). */
+  tags?: readonly (readonly [string, string])[];
 }
+
+/** The hashtag ending every note (like #StreetComplete or #organicmaps). */
+export const NOTE_HASHTAG = '#TrianguLair';
 
 /** Longest note text sent (the API takes far more; a note is a short hint for mappers). */
 export const MAX_NOTE_CHARS = 1000;
@@ -93,8 +101,29 @@ export const MAX_NOTE_CHARS = 1000;
 /** The exact text of the note (shown to the user before it is sent). */
 export function noteText(n: NoteInput): string {
   const one = (s: string) => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
-  const lines = [`${one(n.heading)} ${one(n.name)}`, ...(n.category?.trim() ? [one(n.category)] : []), one(n.footer)];
-  return lines.join('\n').slice(0, MAX_NOTE_CHARS);
+  const line = one(n.line);
+  const english = n.english ? one(n.english) : '';
+  const tags = (n.tags ?? []).map(([k, v]) => [one(k), one(v)] as const).filter(([k, v]) => k && v).map(([k, v]) => `${k}=${v}`);
+  const lines = [line, ...tags, ...(english && english !== line ? [english] : []), NOTE_HASHTAG];
+  const text = lines.join('\n');
+  return text.length <= MAX_NOTE_CHARS ? text : `${text.slice(0, MAX_NOTE_CHARS - NOTE_HASHTAG.length - 1)}\n${NOTE_HASHTAG}`;
+}
+
+/** The English sentence of a note: `Missing place: restaurant "Paulownia" at this location, seen on site.` */
+export function missingPlaceEnglish(name: string, kind: string | null): string {
+  return `Missing place: ${kind ? `${kind} ` : ''}"${name.trim()}" at this location, seen on site.`;
+}
+
+/**
+ * The tags a note suggests: the place's own OSM category (`key=value`, as saved), then its name.
+ * Nothing else (no address, no hours: they may come from elsewhere than the user).
+ */
+export function noteTags(name: string, category: string | null | undefined): [string, string][] {
+  const out: [string, string][] = [];
+  const m = category ? /^([a-z_:]+)=([^=\s][^=]*)$/.exec(category.trim()) : null;
+  if (m) out.push([m[1]!, m[2]!]);
+  if (name.trim()) out.push(['name', name.trim()]);
+  return out;
 }
 
 /** Where to open a new note or the iD editor at a spot, by hand (zoom 19). */

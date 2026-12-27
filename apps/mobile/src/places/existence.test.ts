@@ -28,6 +28,13 @@ describe('existence of a place', () => {
     expect(existenceOf({ place: { ...mine, osmAbsentAt: 5 } })).toBeNull();
     expect(existenceOf({ place: { ...mine, osmAbsentAt: 5 }, notFound: true })).toBeNull();
     expect(existenceOf({ place: mine, notFound: true, kept: true })).toBeNull();
+    // A public place not on OpenStreetMap (decided): "Not on OpenStreetMap", never to check, not in doubt.
+    expect(existenceOf({ place: { ...mine, osmAbsentAt: 5, personal: false } })).toEqual({ kind: 'notOnOsm' });
+    expect(existenceOf({ place: { ...mine, osmAbsentAt: 5, personal: false, seenOpenAt: 9 }, notFound: true })).toEqual({ kind: 'notOnOsm' });
+    expect(needsVisit(existenceOf({ place: { ...mine, osmAbsentAt: 5, personal: false } }))).toBe(false);
+    expect(isDoubtful({ place: { ...mine, osmAbsentAt: 5, personal: false } })).toBe(false);
+    // Personal (decided, or legacy osmAbsentAt alone): nothing.
+    expect(existenceOf({ place: { ...mine, osmAbsentAt: 5, personal: true }, notFound: true })).toBeNull();
     expect(existenceOf({ place: mine })).toBeNull();
     expect(existenceOf({ place: { ...mine, kind: 'zone' }, notFound: true })).toBeNull();
   });

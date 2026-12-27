@@ -391,6 +391,15 @@ const V14 = `
 UPDATE saves SET rating = NULL WHERE rating IS NOT NULL;
 `;
 
+/**
+ * Version 15: "Personal place" (`personal`: 1 personal, 0 a public place, NULL not decided; my
+ * saves and friends'), apart from "not on OpenStreetMap" (`osm_absent_at`, which meant both
+ * before: personal.ts). The projection is rebuilt after the upgrade (PROJECTION_VERSION 14).
+ */
+const V15 = `
+ALTER TABLE saves ADD COLUMN personal INTEGER;
+`;
+
 const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -477,6 +486,12 @@ const MIGRATIONS: readonly Migration[] = [
     version: 14,
     up(db) {
       db.exec(V14);
+    },
+  },
+  {
+    version: 15,
+    up(db) {
+      db.exec(V15);
     },
   },
 ];

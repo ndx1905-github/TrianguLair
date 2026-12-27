@@ -50,6 +50,18 @@ export function onLocalEdit(fn: () => void): () => void {
   return () => editListeners.delete(fn);
 }
 
+/**
+ * Test builds only (seeded with the demo data): `triangulair:e2e.legacyAbsent` in localStorage, sample
+ * place ids seeded as marked "Not on OpenStreetMap" by an earlier version (demo.ts `legacyAbsent`).
+ */
+function e2eLegacyAbsent(): string[] {
+  try {
+    return (globalThis.localStorage?.getItem('triangulair:e2e.legacyAbsent') ?? '').split(',').filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 function lastChunk(store: DataStore): number {
   try {
     return store.repo.db.get<{ n: number | null }>(`SELECT max(rowid) AS n FROM doc_chunks`)?.n ?? 0;
@@ -96,6 +108,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 tagName: (id) => tRef.current(`demoTag.${id}`),
                 subTagName: (id) => tRef.current(`demoTag.${id}`),
                 fixtures: OSM_FIXTURES,
+                legacyAbsent: e2eLegacyAbsent(),
               });
             } else {
               seedStarterTags(app.store, (id) => tRef.current(`demoTag.${id}`));

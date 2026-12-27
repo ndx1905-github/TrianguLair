@@ -131,7 +131,7 @@ describe('payload', () => {
     expect(() => parsePlaces(utf8(text.replace('"name":"A"', '"name":"A","name":"B"')))).toThrow(/written form/);
     expect(() => parsePlaces(utf8(text.replace('"name":"A"', '"name":"A","evil":1')))).toThrow(/unknown property/);
     // A higher minor: unknown fields are ignored.
-    expect(parsePlaces(utf8(text.replace('"version":1}', '"version":1,"minor":9}').replace('"name":"A"', '"name":"A","future":1'))).length).toBe(1);
+    expect(parsePlaces(utf8(text.replace('"version":1}', '"version":1,"minor":10}').replace('"name":"A"', '"name":"A","future":1'))).length).toBe(1);
     expect(() => parsePlaces(utf8(text.replace('"version":1}', '"version":2}')))).toThrow(expect.objectContaining({ unsupported: true }));
     expect(() => parsePlaces(utf8(text.replace('osm:node/1', '../../etc')))).toThrow(/place id/);
     expect(() => parsePlaces(utf8(text.replace('[2.35,48.85]', '[2.35,"x"]')))).toThrow(PayloadError);
@@ -189,6 +189,24 @@ describe('payload', () => {
     expect(() => parseLists(lists)).toThrow(/warning is not allowed/);
   });
 
+  it('places: a personal place goes to friends as `personal`, under minor 9 (older readers read the pack without it)', () => {
+    const item: OwnItem = {
+      placeId: 'local:abcd0010', saveId: 's10', sharing: 'friends', comment: '', commentVisibility: 'friends', status: null,
+      priceLevel: null, seenOpenAt: null, personal: true, commentLang: null, commentTr: {}, createdAt: 0, updatedAt: 0, name: 'Home', category: null, kind: 'place', edge: 'sharp',
+      geometry: { type: 'Point', coordinates: [2.35, 48.85] }, lat: 48.85, lon: 2.35, placeStatus: 'open', address: null, tags: [],
+    };
+    const friends = featureFor(item, 'friends');
+    expect(friends.properties.personal).toBe(true);
+    expect(featureFor(item, 'public').properties.personal).toBeUndefined();
+    expect(featureFor({ ...item, personal: false }, 'friends').properties.personal).toBeUndefined();
+    const body = placesCollection([friends]);
+    expect(new TextDecoder().decode(body)).toContain('"minor":9');
+    expect(toForeignSave('ed25519:x', parsePlaces(body)[0]!.feature).personal).toBe(true);
+    expect(() => parsePlaces(utf8(new TextDecoder().decode(body).replace('"personal":true', '"personal":false')))).toThrow(/bad personal/);
+    const lists = utf8(JSON.stringify({ type: 'FeatureCollection', triangulair: { kind: 'lists', version: 1, lists: [] }, features: [friends] }));
+    expect(() => parseLists(lists)).toThrow(/personal is not allowed/);
+  });
+
   it('places: tag labels per language go to friends only, under minor 5 (older readers read the pack without them)', () => {
     const item: OwnItem = {
       placeId: 'osm:node/2', saveId: 's2', sharing: 'friends', comment: '', commentVisibility: 'friends', status: null,
@@ -239,7 +257,7 @@ describe('payload', () => {
     expect(toForeignSave('ed25519:x', parsePlaces(body)[0]!.feature)).toMatchObject({ commentLang: 'fr', commentTr: { en: 'Great pizza' } });
     expect(new TextDecoder().decode(placesCollection([featureFor({ ...item, commentLang: null, commentTr: {} }, 'friends')]))).not.toContain('minor');
     // An earlier reader (minor 2): 3 > 2, so it reads the pack leniently, without them.
-    const older = utf8(text.replace('"comment_lang":"fr"', '"comment_lang":"fr","future":1').replace('"minor":3', '"minor":9'));
+    const older = utf8(text.replace('"comment_lang":"fr"', '"comment_lang":"fr","future":1').replace('"minor":3', '"minor":10'));
     expect(parsePlaces(older)).toHaveLength(1);
     for (const [from, to] of [
       ['"comment_lang":"fr"', '"comment_lang":"FR"'],

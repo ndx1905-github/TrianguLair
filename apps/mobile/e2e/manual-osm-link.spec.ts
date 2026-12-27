@@ -263,7 +263,7 @@ test('review: "Delete this place" (confirmed) moves it to the trash; undo brings
   await expect(page.getByTestId('osm-review-list').getByTestId('osm-review-row-Le Baron Rouge')).toBeVisible();
 });
 
-test('review: "Not on OpenStreetMap" keeps it unlinked, never proposed again; the card: no existence UI, "More": personal place, add to OpenStreetMap (a note)', async ({ page }) => {
+test('review: "Not on OpenStreetMap" keeps it unlinked, never proposed again, a public place: "Not on OpenStreetMap · Add to OpenStreetMap – Google Maps" (a note); "Personal place" in "More"', async ({ page }) => {
   await world(page);
   const notes: string[] = [];
   await page.route('https://api.openstreetmap.org/api/0.6/notes.json', (r) => {
@@ -282,35 +282,80 @@ test('review: "Not on OpenStreetMap" keeps it unlinked, never proposed again; th
   await openMap(page);
   await openPin(page, BARON.id, BARON.lat, BARON.lon);
   const pc = page.getByTestId('place-card');
-  // Not on OpenStreetMap (a personal place): no existence line, no "I saw it open", no checks.
-  await expect(pc.getByTestId('card-existence-section')).toHaveCount(0);
+  // Still a public place (a real bar): "Not on OpenStreetMap · Add to OpenStreetMap – Google Maps",
+  // the Google Maps link once; no "I saw it open", nothing to check.
+  const line = pc.getByTestId('card-existence');
+  await expect(line).toHaveAttribute('data-kind', 'notOnOsm');
+  await expect(line).toHaveText(/^Not on OpenStreetMap\s*·\s*Add to OpenStreetMap\s*–\s*Google Maps$/);
+  await expect(pc.getByTestId('card-existence-google')).toHaveAttribute('role', 'link');
+  await expect(pc.getByTestId('card-google-discreet')).toHaveCount(0);
   await expect(pc.getByTestId('card-saw-open')).toHaveCount(0);
   await expect(pc.getByTestId('card-check-google')).toHaveCount(0);
-  await expect(pc.getByTestId('card-google-discreet')).toHaveCount(0);
-  await expect(pc.getByTestId('card-add-osm')).toHaveCount(0);
-  // The card's "More" (manage mode): it is a personal place; "It is a public place" offers "Add to OpenStreetMap".
-  await manageCard(pc);
-  await pc.getByTestId('card-more-toggle').click();
-  await expect(pc.getByTestId('card-personal-on')).toBeVisible();
-  await pc.getByTestId('card-personal-undo').click();
-  // No longer personal: the discreet "Check on Google Maps" text link beside Directions, anchored
-  // at the place's position (never a button), as on every place card but personal ones and zones.
-  const discreet = pc.getByTestId('card-google-discreet');
-  await expect(discreet).toBeVisible();
-  await expect(discreet).toHaveText('Check on Google Maps');
-  await expect(discreet).toHaveAttribute('role', 'link');
-  await pc.getByTestId('card-add-osm').click();
+  await pc.getByTestId('card-existence-add-osm').click();
   const add = pc.getByTestId('add-osm');
   await expect(add.getByTestId('add-osm-licence')).toContainText('Never copy anything from Google Maps');
-  await expect(add.getByTestId('add-osm-note-text')).toHaveText('Missing place: Le Baron Rouge\nBar\nSeen on site (noted with TrianguLair, from what I know first hand).');
+  await expect(add.getByTestId('add-osm-note-text')).toHaveText('Missing place: bar "Le Baron Rouge" at this location, seen on site.\namenity=bar\nname=Le Baron Rouge\n#TrianguLair');
   await expect(add.getByTestId('add-osm-editor')).toBeVisible();
   await add.getByTestId('add-osm-note-send').click();
   await expect(add.getByTestId('add-osm-note-sent')).toContainText('Note sent.');
   expect(notes).toHaveLength(1);
-  expect(decodeURIComponent(notes[0]!)).toContain('text=Missing place: Le Baron Rouge');
+  expect(decodeURIComponent(notes[0]!.replace(/\+/g, ' '))).toContain('text=Missing place: bar "Le Baron Rouge"');
   expect(notes[0]).toContain(`lat=${BARON.lat.toFixed(7)}`);
 
-  // Personal again: out of the linking and re-checks for good.
+  // The card's "More" (manage mode): "Personal place" makes it one: no existence line, no Google link.
+  await manageCard(pc);
+  await pc.getByTestId('card-more-toggle').click();
   await pc.getByTestId('card-personal').click();
   await expect(pc.getByTestId('card-personal-on')).toBeVisible();
+  await expect(pc.getByTestId('card-google-discreet')).toHaveCount(0);
+  // "It is a public place": the discreet "Check on Google Maps" text link beside Directions, anchored
+  // at the place's position (never a button), as on every place card but personal ones and zones.
+  await pc.getByTestId('card-personal-undo').click();
+  const discreet = pc.getByTestId('card-google-discreet');
+  await expect(discreet).toBeVisible();
+  await expect(discreet).toHaveText('Check on Google Maps');
+  await expect(discreet).toHaveAttribute('role', 'link');
+  await expect(pc.getByTestId('card-add-osm')).toBeVisible();
+});
+
+test('personal places marked in an earlier review: Settings › "Personal places (1)", "It is a public place": the Google Maps link comes back; What\'s new once', async ({ page }) => {
+  await world(page);
+  // Seeded as an earlier version left it: "not on OpenStreetMap" alone (personal until I decide).
+  await page.addInitScript((id) => localStorage.setItem('triangulair:e2e.legacyAbsent', id), BARON.id);
+  await openMap(page);
+  await openPin(page, BARON.id, BARON.lat, BARON.lon);
+  const pc = page.getByTestId('place-card');
+  // Treated as personal, as before: no existence line, no Google link (never reclassified by itself).
+  await expect(pc.getByTestId('card-existence-section')).toHaveCount(0);
+  await expect(pc.getByTestId('card-google-discreet')).toHaveCount(0);
+
+  // Settings › Advanced › My places: the entry, with the count.
+  await page.goto(autostart('/settings/advanced'));
+  await expect(page.getByTestId('settings-personal-places')).toHaveText('Personal places (1)');
+  // What's new: one item to handle.
+  await page.goto(autostart('/whatsnew'));
+  const todo = page.getByTestId('whatsnew-todo-personal');
+  await expect(todo).toContainText('1 place marked personal to check');
+  await todo.getByTestId('whatsnew-personal').click();
+  const list = page.getByTestId('personal-places');
+  await expect(list.getByTestId('personal-legacy-hint')).toHaveText('Marked during an OpenStreetMap review: check those that are public places.');
+  const row = list.getByTestId('personal-row-Le Baron Rouge');
+  await expect(row).toContainText('To check');
+  await expect(row.getByTestId('personal-keep')).toBeVisible();
+  await row.getByTestId('personal-public').click();
+  await expect(list.getByTestId('personal-none')).toBeVisible();
+  await savedOnDevice(page);
+
+  // Settings › Advanced: no personal place left, so no entry.
+  await page.goto(autostart('/settings/advanced'));
+  await expect(page.getByTestId('settings-my-places')).toBeVisible();
+  await expect(page.getByTestId('settings-personal-places')).toHaveCount(0);
+  await page.goto(autostart('/whatsnew'));
+  await expect(page.getByTestId('whatsnew-todo-personal')).toHaveCount(0);
+
+  // The card: a public place not on OpenStreetMap, the Google Maps link is back.
+  await openMap(page);
+  await openPin(page, BARON.id, BARON.lat, BARON.lon);
+  await expect(pc.getByTestId('card-existence')).toHaveAttribute('data-kind', 'notOnOsm');
+  await expect(pc.getByTestId('card-existence-google')).toBeVisible();
 });

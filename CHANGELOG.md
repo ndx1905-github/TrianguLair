@@ -8,6 +8,19 @@ All notable changes to TrianguLair are listed here. The format follows
 ## [Unreleased]
 
 - **Hosted guests**: no « Offrir un espace sur mon Nextcloud » buttons (the server is not theirs); their invitation switch reads « Avec un stockage sur cette instance », within the credits the host gave them.
+### Fixed
+
+- **« Pas sur OpenStreetMap » no longer makes a place personal** (user report: a real restaurant answered « pas sur OpenStreetMap » in the review silently became a personal place and lost its Google Maps link). Two save fields now (synced, backward compatible): `osmAbsentAt` (not on OpenStreetMap: never proposed again by the matching) and `personal` (true only when I choose « Lieu personnel »). The review's and the picker's answer keeps the place public: Google Maps link, existence line « Pas sur OpenStreetMap · Ajouter à OpenStreetMap – Google Maps ». Places marked before this version stay personal until I decide: nothing is reclassified by itself.
+
+### Added
+
+- **Réglages › Avancé › Mes lieux › « Lieux personnels (N) »**: my places treated as personal (name, tags, town), the ones marked during an OpenStreetMap review first (« Marqués lors d'une revue OpenStreetMap : vérifiez ceux qui sont des lieux publics »), each with « C'est un lieu public » / « Garder personnel ». What's new › À traiter: « N lieux marqués personnels à vérifier », once.
+- **Place card**: a public place of mine not on OpenStreetMap shows « Pas sur OpenStreetMap · Ajouter à OpenStreetMap – Google Maps »; « Ajouter à OpenStreetMap » opens the note / iD form there (never for personal places, zones or friends' places).
+- **Friends' packs**: `personal: true` on a place its owner treats as personal (places minor 9, friends' packs only; older apps read the pack without it): no Google Maps link on a friend's home. Data: CRDT key `personal`, schema 15, projection 14.
+
+### Changed
+
+- **OpenStreetMap note of « Ajouter à OpenStreetMap »** in the usual style of mapping apps' notes, clear to mappers who do not know TrianguLair: « Lieu manquant : restaurant « Paulownia », à cet emplacement. Je l'ai vu sur place. », the suggested tags (`amenity=restaurant`, `name=Paulownia`), the English sentence when the app is in another language, then `#TrianguLair` (instead of « noté avec TrianguLair »).
 
 ## [0.9.0-beta.63] - 2026-12-27
 
