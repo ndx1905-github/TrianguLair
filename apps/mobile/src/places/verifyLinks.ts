@@ -3,7 +3,7 @@
  * doubt: plain links the user opens to check before answering "I saw it open" or "Still open".
  * No automatic check and no Google API: nothing is sent beyond opening the link. Pure, unit-tested.
  */
-import type { PlaceRecord } from '@triangulair/data';
+import { isPersonalPlace, type PlaceRecord } from '@triangulair/data';
 
 type Linkable = Pick<PlaceRecord, 'name' | 'address' | 'lat' | 'lon'> & Partial<Pick<PlaceRecord, 'osmType' | 'osmId'>>;
 
@@ -35,10 +35,15 @@ export function osmObjectUrl(p: Linkable): string | null {
 /**
  * The discreet "Check on Google Maps" (a small muted link next to "Directions") on every place card
  * (mine, linked to OpenStreetMap or not, a friend's, a community map's, a place of the base map):
- * never for a zone or a place marked personal ("Personal place", the `osmAbsentAt` flag: a friend's
- * home), nor when the existence section on screen already offers its own Google link (a place whose
+ * never for a zone or a personal place ("Personal place": mine, personal.ts `isPersonalPlace`, or,
+ * for a friend's place I did not save, one a friend marked personal: their home), nor when the existence section on screen already offers its own Google link (a place whose
  * existence is in doubt): one link, never two. The public pages never show it.
  */
-export function discreetGoogleCheck(i: { place: Pick<PlaceRecord, 'kind' | 'osmAbsentAt'>; existenceLinks: boolean }): boolean {
-  return i.place.kind !== 'zone' && !i.place.osmAbsentAt && !i.existenceLinks;
+export function discreetGoogleCheck(i: {
+  place: Pick<PlaceRecord, 'kind' | 'osmAbsentAt' | 'personal'>;
+  existenceLinks: boolean;
+  /** A friend's place I did not save, marked personal by a friend (places minor 9). */
+  friendPersonal?: boolean;
+}): boolean {
+  return i.place.kind !== 'zone' && !isPersonalPlace(i.place) && !i.friendPersonal && !i.existenceLinks;
 }

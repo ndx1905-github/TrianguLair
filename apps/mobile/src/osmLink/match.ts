@@ -100,7 +100,10 @@ export function keptIds(reviewKept: readonly string[], places: readonly Pick<Pla
 
 /**
  * "Not on OpenStreetMap" on my saves (or no longer, `on` false: proposed again), in one change of
- * my document: synced to my devices, the automatic matching never proposes them again.
+ * my document: synced to my devices, the automatic matching never proposes them again. A public
+ * place: `personal` is set to false (decided: Google link, existence "Not on OpenStreetMap", may be
+ * added to it), unless I chose "Personal place" for it (personal.ts). Before 0.9.0-beta.64 this
+ * answer also made it a personal place.
  */
 export function markNotOnOsm(store: DataStore, placeIds: readonly string[], on: boolean, now: number = Date.now()): number {
   const live = placeIds.filter((id) => {
@@ -109,8 +112,34 @@ export function markNotOnOsm(store: DataStore, placeIds: readonly string[], on: 
   });
   if (live.length === 0) return 0;
   store.change((tx) => {
-    for (const id of live) tx.updateSave(id, { osmAbsentAt: on ? now : null });
+    for (const id of live) {
+      const s = store.repo.getMySaveForPlace(id)!;
+      tx.updateSave(id, on ? { osmAbsentAt: now, ...(s.personal !== true && { personal: false }) } : { osmAbsentAt: null });
+    }
   }, on ? 'not on OpenStreetMap' : 'proposed again on OpenStreetMap');
+  return live.length;
+}
+
+/**
+ * "Personal place" (`on`) on my saves: `personal` true, and "not on OpenStreetMap" so the matching
+ * never proposes them again. `on` false, the card's "It is a public place": `personal` false and
+ * proposed again on OpenStreetMap (`clearAbsent`, default) or still not on it (the list of personal
+ * places: answered "Not on OpenStreetMap" in a review before 0.9.0-beta.64). One change, synced.
+ */
+export function markPersonal(store: DataStore, placeIds: readonly string[], on: boolean, opts: { clearAbsent?: boolean; now?: number } = {}): number {
+  const now = opts.now ?? Date.now();
+  const live = placeIds.filter((id) => {
+    const s = store.repo.getMySaveForPlace(id);
+    return !!s && s.deletedAt === null;
+  });
+  if (live.length === 0) return 0;
+  store.change((tx) => {
+    for (const id of live) {
+      const s = store.repo.getMySaveForPlace(id)!;
+      if (on) tx.updateSave(id, { personal: true, ...(!s.osmAbsentAt && { osmAbsentAt: now }) });
+      else tx.updateSave(id, { personal: false, ...((opts.clearAbsent ?? true) && { osmAbsentAt: null }) });
+    }
+  }, on ? 'personal place' : 'public place');
   return live.length;
 }
 

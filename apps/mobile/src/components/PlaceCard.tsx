@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { parseOsmPlaceId, pickNewTagColor, shownName, type SavePatch } from '@triangulair/data';
+import { isPersonalPlace, parseOsmPlaceId, pickNewTagColor, shownName, type SavePatch } from '@triangulair/data';
 import { ownerName, selectionOwner } from '../sync/ownerName';
 import { localityNamesOf } from '@triangulair/import';
 import type { Photo } from '@triangulair/osm';
@@ -108,7 +108,9 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
   const card = place ? cardInfo(place, info, now, tr, tr.region) : null;
   // A discreet "Check on Google Maps" beside Directions on every place (not personal, not a zone).
   // In read mode, not twice: a place in doubt has it in the existence section (manage mode has none).
-  const googleCheckManage = !!place && discreetGoogleCheck({ place, existenceLinks: false });
+  // A friend's place I did not save, which a friend marked personal (their home): no Google link either.
+  const friendPersonal = !save && friendSaves.some((s) => s.personal === true);
+  const googleCheckManage = !!place && discreetGoogleCheck({ place, existenceLinks: false, friendPersonal });
   const googleCheckRead = googleCheckManage && !!place && !existenceShowsChecks(place, friendSaves);
 
   const [comment, setComment] = useState(save?.comment ?? '');
@@ -419,7 +421,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
           {save && place.kind !== 'zone' && (
             <NameField placeName={osmName} customName={save.customName ?? null} osm={!!place.osmType} onCommit={rename} />
           )}
-          {save && !place.osmType && place.kind !== 'zone' && !isKept(place.id) && !place.osmAbsentAt && manualFor !== placeId && <LinkOsmSection place={place} onLink={linkToOsm} />}
+          {save && !place.osmType && place.kind !== 'zone' && !isKept(place.id) && !isPersonalPlace(place) && manualFor !== placeId && <LinkOsmSection place={place} onLink={linkToOsm} />}
           {save && place.kind === 'place' && place.geometry.type === 'Point' &&
             (manualFor === placeId ? (
               <ManualLink

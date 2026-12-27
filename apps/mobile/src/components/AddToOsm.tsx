@@ -2,37 +2,35 @@
  * "Add to OpenStreetMap" for a place of mine not on OpenStreetMap: an anonymous note at its
  * position (the exact text shown before it is sent), or the iD editor there. Always with the
  * reminder: only what I know myself, never anything copied from a proprietary map. Offered in the
- * card's "More" (manage mode) and on the review screen for places not found; never by default on
- * the card (a personal place is not a public place).
+ * card's "More" (manage mode), on the review screen for places not found, and as a small link on
+ * the existence line « Pas sur OpenStreetMap · Ajouter à OpenStreetMap – Google Maps » of a public
+ * place of mine not on OpenStreetMap (`open` given: the line has the link, this is the panel);
+ * never for a personal place. The note's text: places/osmNote.ts.
  */
 import { useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { shownName, type PlaceRecord } from '@triangulair/data';
-import { noteText, osmEditUrls, type CreatedNote } from '@triangulair/osm';
+import { osmEditUrls, type CreatedNote } from '@triangulair/osm';
 
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
 import { osmClient } from '../osm/client';
-import { categoryLabel } from '../places/card';
-import { categoryOf } from '../places/filters';
+import { osmNoteText } from '../places/osmNote';
 import { Button } from './ui';
 
 type NoteState = { s: 'idle' } | { s: 'sending' } | { s: 'sent'; note: CreatedNote } | { s: 'failed' };
 
-export function AddToOsm({ place, testID = 'card-add-osm' }: { place: PlaceRecord; testID?: string }) {
+export function AddToOsm({ place, testID = 'card-add-osm', open }: { place: PlaceRecord; testID?: string; open?: boolean }) {
   const c = useUiColors();
   const tr = useI18n();
   const { t } = tr;
-  const [adding, setAdding] = useState(false);
+  const [addingHere, setAdding] = useState(false);
+  // `open` given: opened by a link elsewhere (the existence line), no button here.
+  const adding = open ?? addingHere;
   const [note, setNote] = useState<NoteState>({ s: 'idle' });
   if (place.osmType || place.kind === 'zone') return null;
-  const cat = categoryOf({ category: place.category, info: null });
-  const body = noteText({
-    heading: t('addOsm.noteHeading'),
-    name: shownName(place),
-    category: cat && cat.id !== 'other' ? categoryLabel(cat.id, tr) : null,
-    footer: t('addOsm.noteFooter'),
-  });
+  if (open === false) return null;
+  const body = osmNoteText(place, tr);
   const urls = osmEditUrls(place);
   const send = () => {
     setNote({ s: 'sending' });
@@ -50,9 +48,11 @@ export function AddToOsm({ place, testID = 'card-add-osm' }: { place: PlaceRecor
   );
   return (
     <View style={{ gap: 8 }}>
-      <View style={{ alignSelf: 'flex-start' }}>
-        <Button kind="secondary" label={t('addOsm.open')} onPress={() => setAdding((v) => !v)} testID={testID} />
-      </View>
+      {open === undefined && (
+        <View style={{ alignSelf: 'flex-start' }}>
+          <Button kind="secondary" label={t('addOsm.open')} onPress={() => setAdding((v) => !v)} testID={testID} />
+        </View>
+      )}
       {adding && (
         <View style={[styles.panel, { borderColor: c.border, backgroundColor: c.surfaceAlt }]} testID="add-osm">
           <Text style={{ color: c.text, fontSize: 15, fontWeight: '700' }} maxFontSizeMultiplier={2} accessibilityRole="header">

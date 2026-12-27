@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
-import { DataStore, haversineM } from '@triangulair/data';
+import { DataStore, haversineM, isLegacyPersonal, isPersonalPlace } from '@triangulair/data';
 
 import { SqlJsDriver } from '../data/sqljsDriver';
 import type { Candidate } from '../places/add';
@@ -31,7 +31,7 @@ import {
   tagOf,
   unnamedLabel,
 } from './manual';
-import { keptIds, linkablePlaces, markNotOnOsm, matchWithTiles, placesInScope, tileCandidate, unlinkPlaces } from './match';
+import { keptIds, linkablePlaces, markNotOnOsm, markPersonal, matchWithTiles, placesInScope, tileCandidate, unlinkPlaces } from './match';
 import { emptyReview, forgetLinks, parseReview, recordManualLink } from './review';
 
 async function store(): Promise<DataStore> {
@@ -331,5 +331,32 @@ describe('"Not on OpenStreetMap", persisted on my save', () => {
     // Proposed again.
     expect(markNotOnOsm(s, ['local:baaa0030'], false)).toBe(1);
     expect(s.repo.getMySaveForPlace('local:baaa0030')!.osmAbsentAt).toBeNull();
+  });
+
+  it('the review\'s "Not on OpenStreetMap" keeps it a public place; "Personal place" is apart; a legacy one is never reclassified', async () => {
+    const s = await store();
+    s.putSave({ place: { id: 'local:baaa0040', name: 'Paulownia', category: 'amenity=restaurant', geometry: pt(AT.lat, AT.lon) } });
+    s.putSave({ place: { id: 'local:baaa0041', name: 'Chez nous', geometry: pt(AT.lat, AT.lon + 0.001) } });
+    s.putSave({ place: { id: 'local:baaa0042', name: 'Bistrot', geometry: pt(AT.lat, AT.lon + 0.002) }, osmAbsentAt: 99 });
+    markNotOnOsm(s, ['local:baaa0040'], true, 1234);
+    expect(s.repo.getMySaveForPlace('local:baaa0040')).toMatchObject({ osmAbsentAt: 1234, personal: false });
+    expect(isPersonalPlace(s.repo.getPlace('local:baaa0040')!)).toBe(false);
+    // Still never proposed again by the automatic matching.
+    expect(linkablePlaces([s.repo.getPlace('local:baaa0040')], { kept: new Set() })).toEqual([]);
+    markPersonal(s, ['local:baaa0041'], true, { now: 555 });
+    expect(s.repo.getMySaveForPlace('local:baaa0041')).toMatchObject({ osmAbsentAt: 555, personal: true });
+    // "Not on OpenStreetMap" again on a personal place never makes it public.
+    markNotOnOsm(s, ['local:baaa0041'], false);
+    markNotOnOsm(s, ['local:baaa0041'], true, 777);
+    expect(s.repo.getMySaveForPlace('local:baaa0041')!.personal).toBe(true);
+    // Legacy (osmAbsentAt alone): personal until I decide; nothing changed it.
+    expect(s.repo.getMySaveForPlace('local:baaa0042')!.personal).toBeNull();
+    expect(isLegacyPersonal(s.repo.getPlace('local:baaa0042')!)).toBe(true);
+    // "It is a public place" from the list: still not on OpenStreetMap, no longer personal.
+    markPersonal(s, ['local:baaa0042'], false, { clearAbsent: false });
+    expect(s.repo.getMySaveForPlace('local:baaa0042')).toMatchObject({ osmAbsentAt: 99, personal: false });
+    // From the card: proposed again on OpenStreetMap.
+    markPersonal(s, ['local:baaa0041'], false);
+    expect(s.repo.getMySaveForPlace('local:baaa0041')).toMatchObject({ osmAbsentAt: null, personal: false });
   });
 });
