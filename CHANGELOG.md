@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.63] - 2026-12-27
+
+What's new and preferences synced across devices; friends list "Last edit" and one What's new summary per friend; optional notification when a friend publishes (pings to a drop on my Nextcloud, no polling); "OpenStreetMap – Google Maps" links on the existence line; hosting offer buttons in blue.
+
 ### Added
 
 - **« Me prévenir de ses nouveautés »** ("Let me know when they have something new"), off by default, on a friend's page, with a default for all friends in Settings › What's new; with a Nextcloud storage only (« Disponible avec un stockage Nextcloud »), and only for a friend I share with (« Disponible quand vous partagez avec cet ami »). My app makes one upload-only link per friend (`inbox/<random id>/`, no name) and publishes it in a pack sealed to that friend (lists minor 3, `notify_drop`, docs/format/notify-drop.md; older apps ignore it); their app pings it after publishing a change I can see, at most once every 3 hours; my Nextcloud notifies « Du nouveau chez un ami » (no name, no content, at most once per link every 3 hours, with the Web Push when on), cleared when the app opens, which deletes the pings and shows What's new. No polling. Community maps: not yet. **Upgrade the TrianguLair app in Nextcloud.**
