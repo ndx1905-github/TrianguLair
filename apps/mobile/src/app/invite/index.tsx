@@ -143,7 +143,7 @@ function AddFriendScreen() {
           <Strong testID="invite-what">{t('friend.lead')}</Strong>
           {view === 'switch' && (
             <ToggleRow
-              label={t('hostedFriend.switch')}
+              label={t(target?.kind === 'guest' ? 'hostedFriend.switchGuest' : 'hostedFriend.switch')}
               help={!hostOn ? t('hostedFriend.helpOff') : hosted && host?.state?.credits != null ? t('hostedFriend.helpCredits', { count: host.state.credits }) : t('hostedFriend.help')}
               value={hostOn}
               onChange={(v) => void toggleHost(v)}
