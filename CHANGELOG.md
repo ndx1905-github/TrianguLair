@@ -7,6 +7,11 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **What's new is the same on all my devices** (user reports: « les nouveautés ne sont pas synchronisées entre appareils », « si j'ai un stockage, tout devrait être synchro »). Reading What's new, answering or « Ignorer » on one device now clears the same items on my other devices at their next sync: read, handled and ignored are marks in my own document (sealed to my devices, never published; compact hashed keys, pruned), and each item has the same key on every device, whatever its id or time there (a friend's first places grouped on one device and listed one by one on another are the same news; a closure flag raised again after « Toujours ouvert » is new). Refused translation proposals and handled hosting offers follow the account the same way; closure answers, friend requests and suggestions without an account already did.
+- **Settings that follow the account**: theme and language (when chosen), Réglages › Traduction (automatic translation, background translation and its languages), the simple or detailed form, friends' colours, « Héberger mon invité sur mon Nextcloud » and the offers I made, photo quality and « privée par défaut », and the hints and banners I dismissed. What stays on each device: keys, device id and name, storage access, the app lock, caches, the map's position, the filter bar and friends shown, push notifications, the translation source and Ollama address, the schedules of this device's checks. This device's values move into my document once, silently, at the first launch (the device migrated last wins, lists are merged). docs/SPEC.md "Settings that follow the account".
+- **Réglages › Traduction**: the background translation text says what it does since 0.9.0-beta.62 (« chaque commentaire et chaque tag reçoit une version en français et en anglais… »).
 - « Offrir un espace sur mon Nextcloud » and « À tous mes amis sans stockage » are now primary (blue) buttons, easier to see.
 
 ## [0.9.0-beta.62] - 2026-12-27

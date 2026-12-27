@@ -82,7 +82,7 @@ export const translationEn: Messages = {
   'translation.settings.bgOffline': { one: 'Offline: {count} comment left, later.', other: 'Offline: {count} comments left, later.' },
   'translation.settings.bgError': { one: 'My Ollama server did not answer: {count} comment left, trying again later.', other: 'My Ollama server did not answer: {count} comments left, trying again later.' },
   'translation.settings.auto': 'Translate comments automatically (French ↔ English)',
-  'translation.settings.autoHelp': 'In the background while the app is open: my comments and tags get a version in the other language, published with them; comments by others in the other language are translated into mine and kept for all my devices. Originals are never changed.',
+  'translation.settings.autoHelp': 'In the background, while the app is open: every comment and every tag gets a French and an English version (an original in another language is kept and gets both). Translations follow the same access rules as the comment. Originals are never changed.',
   'translation.settings.progress': '{done} / {total} comments translated',
   'translation.settings.pause': 'Pause',
   'translation.settings.resume': 'Resume',

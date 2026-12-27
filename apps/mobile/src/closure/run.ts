@@ -27,6 +27,7 @@ import {
   type ResolutionMap,
 } from './glue';
 import { ClosureEventLog, type Detection } from './events';
+import { entryKey, markKey } from '../sync/whatsNew';
 
 /**
  * My answers to closure flags: in my document (DataStore `closureAnswers`, the same on all my
@@ -92,10 +93,22 @@ export function applySyncedAnswers(store: DataStore): boolean {
  * the next load. A place no longer in the cache keeps its entries as they are. Returns how many.
  */
 export function markHandled(store: DataStore, answers: ResolutionMap = loadResolutions(store)): number {
-  return closureLogOf(store).markAnswered(answers, (id) => {
-    const p = store.repo.getPlace(id);
-    return !!p && isFlagSettled(p, answers[id]);
-  });
+  return closureLogOf(store).markAnswered(
+    answers,
+    (id) => {
+      const p = store.repo.getPlace(id);
+      return !!p && isFlagSettled(p, answers[id]);
+    },
+    // Handled on all my devices (a device whose place cache lags behind clears them too).
+    (entries) => {
+      try {
+        const synced = store.closureAnswers();
+        store.addAccountMarks(entries.map((e) => markKey('h', entryKey(e, synced))));
+      } catch (e) {
+        console.warn('Closure entries not marked handled', e);
+      }
+    },
+  );
 }
 
 /** What's new entries of my places that may no longer exist (local database, this device only). */
