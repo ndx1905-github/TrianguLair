@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, View } from 'react-native';
 import { IosPasteAsk } from '../../links/ClipboardLinkPrompt';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ready } from '@triangulair/crypto';
@@ -15,6 +15,7 @@ import { Scanner } from '../../contacts/Scanner';
 import { defaultDeviceName } from '../../devices/local';
 import { DropReceiver, LinkReceiver, QrReceiver, RestoreFailed, restoreWithPhrase, type Joined, type NewDeviceDeps } from '../../devices/sessions';
 import { ErrorText, Fingerprint, WordsField, useMachine, usePoll } from '../../devices/ui';
+import { probe, type ReadFailure } from '../../devices/reach';
 import { cleanWordText, wordsFromText } from '../../devices/words';
 import { Frame } from '../../firstLaunch/Frame';
 import { ToggleRow } from '../../firstLaunch/ToggleRow';
@@ -36,7 +37,36 @@ type Way = 'onescan' | 'link' | 'phrase';
 const deps: NewDeviceDeps = {
   readAdapter: (location) => new HttpsReadOnlyAdapter({ baseUrl: location }),
   writeAdapter: (config) => writeAdapter(config),
+  ...(Platform.OS === 'web' && { probe }),
 };
+
+/**
+ * Under a read failure without an HTTP status: whether the server is there at all from this site
+ * (reach.ts), and for a storage hosted by a Nextcloud opened from another origin, a button to do
+ * the same step on that Nextcloud's own web app.
+ */
+function ReadHelp({ failure, way }: { failure: Partial<ReadFailure>; way: 'onescan' | 'link' | 'phrase' }) {
+  const { t } = useI18n();
+  if (!failure.reach && !failure.openAt) return null;
+  const host = failure.openAt ? new URL(failure.openAt).host : '';
+  return (
+    <View style={{ gap: 8 }} testID="device-read-help">
+      {failure.reach && (
+        <View testID={`device-reach-${failure.reach}`}>
+          <Frame.Note>{t(`device.reach.${failure.reach}`)}</Frame.Note>
+        </View>
+      )}
+      {failure.openAt && (
+        <Button
+          kind="secondary"
+          label={t('device.openAt', { host })}
+          onPress={() => void Linking.openURL(`${failure.openAt}welcome/device${way === 'onescan' ? '' : `?way=${way}`}`)}
+          testID="device-open-at"
+        />
+      )}
+    </View>
+  );
+}
 
 /**
  * "I already have an account" (spec "Adding a device", T-206, one scan): one screen that tries the
@@ -177,6 +207,7 @@ function LinkWay({ name, onJoined }: { name: string; onJoined: (j: Joined) => vo
         <WordsField label={t('device.link.code')} value={code} onChange={setCode} testID="device-code" lines={2} words error={enterError === 'wrong-code'} />
         <Frame.Note>{t('device.link.codeHelp')}</Frame.Note>
         {enterError && <ErrorText testID="device-link-error">{t(`device.error.${enterError}`, { detail: s?.phase === 'enter' ? (s.detail ?? '') : '' })}</ErrorText>}
+        {s?.phase === 'enter' && <ReadHelp failure={s} way="link" />}
         {notice && <OpenNoticeView notice={notice} testID="device-link-notice" />}
         <Button label={t('device.link.open')} onPress={() => void open()} disabled={!link.trim() || (!other && wordsFromText(code).length !== 6)} testID="device-link-open" />
       </View>
@@ -268,6 +299,7 @@ function OneScanWay({ name, location, onJoined }: { name: string; location: stri
       <Scanner onScanned={scanned} testID="device-qr-scan" />
       <WordsField label={t('device.onescan.paste')} value={answer} onChange={setAnswer} testID="device-qr-answer" lines={2} />
       {(s.error || ds.error) && <ErrorText testID="device-qr-error">{t(`device.error.${s.error ?? ds.error}`, { detail: s.detail ?? '' })}</ErrorText>}
+      {s.error && <ReadHelp failure={s} way="onescan" />}
       <Button label={t('device.qr.open')} onPress={() => scanned(answer)} disabled={!answer.trim()} testID="device-qr-open" />
     </View>
   );
@@ -285,6 +317,7 @@ function PhraseWay({ location, onJoined }: { location: string | null; onJoined: 
   const [primary, setPrimary] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<ReadFailure | null>(null);
   const [found, setFound] = useState<'both' | 'words' | 'address' | 'nothing' | null>(null);
   const go = async () => {
     setBusy(true);
@@ -294,6 +327,7 @@ function PhraseWay({ location, onJoined }: { location: string | null; onJoined: 
       onJoined(await restoreWithPhrase(phrase, address, deps, { primary }));
     } catch (e) {
       setError(e instanceof RestoreFailed ? e.code : 'failed');
+      setFailure(e instanceof RestoreFailed ? (e.info ?? null) : null);
       setBusy(false);
     }
   };
@@ -331,7 +365,7 @@ function PhraseWay({ location, onJoined }: { location: string | null; onJoined: 
         </Banner>
       )}
       <WordsField label={t('device.phrase.words')} value={phrase} onChange={(v) => take(v, 'typed')} testID="device-phrase-words" error={error === 'phrase'} />
-      {!location && found !== 'both' && (
+      {(!location || error === 'address' || error === 'not-found') && found !== 'both' && (
         <>
           <Field label={t('device.phrase.address')} value={address} onChange={setAddress} keyboard="url" placeholder="https://…" testID="device-phrase-address" />
           <Frame.Note>{t('device.phrase.scanHelp')}</Frame.Note>
@@ -346,7 +380,8 @@ function PhraseWay({ location, onJoined }: { location: string | null; onJoined: 
         </>
       )}
       <ToggleRow label={t('device.phrase.primary')} help={t('device.phrase.primaryHelp')} value={primary} onChange={setPrimary} testID="device-phrase-primary" />
-      {error && <ErrorText testID="device-phrase-error">{t(`device.error.${error}`)}</ErrorText>}
+      {error && <ErrorText testID="device-phrase-error">{t(`device.error.${error}`)}{failure ? ` (${failure.detail})` : ''}</ErrorText>}
+      {error && failure && <ReadHelp failure={failure} way="phrase" />}
       {busy ? (
         <ActivityIndicator color={c.accent} />
       ) : (

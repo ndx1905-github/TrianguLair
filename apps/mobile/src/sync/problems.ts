@@ -91,13 +91,16 @@ export function ownNote(s: SyncStatus, hasStorage: boolean): Note | null {
  * One followed person's line on the sync status screen. `keptAt`: when I last chose to keep the
  * places of this friend whose storage no longer answers (the offer comes back 3 months later).
  */
-export function friendNote(problem: SyncProblem | null | undefined, lastSuccess: number | null, now: number, keptAt: number | null = null): Note {
+export function friendNote(problem: SyncProblem | null | undefined, lastSuccess: number | null, now: number, keptAt: number | null = null, access: { packs: number; readable: number } | null = null): Note {
   const ago = (): Note =>
     lastSuccess === null
       ? { id: 'never', key: 'sync.friend.never', tone: 'warning', action: null }
       : now - lastSuccess >= FRIEND_STALE_MS && (keptAt === null || now - keptAt >= FRIEND_STALE_MS)
         ? { id: 'stale', key: 'sync.friend.stale', params: { ageMs: now - lastSuccess }, tone: 'warning', action: 'keep-or-remove' }
         : { id: 'updated-ago', key: 'sync.friend.updatedAgo', params: { ageMs: now - lastSuccess }, tone: now - lastSuccess > 3 * DAY ? 'warning' : 'info', action: null };
+  // Read fine, but none of their packs opens with my keys: nothing shared with me yet, or the key
+  // that opens them (an invitation I answered) is not on this device.
+  if (!problem && access && access.packs > 0 && access.readable === 0) return { id: 'nothing-for-me', key: 'sync.friend.nothingForMe', tone: 'warning', action: null };
   if (!problem) {
     return lastSuccess === null
       ? { id: 'waiting', key: 'sync.friend.waiting', tone: 'info', action: null }

@@ -29,6 +29,7 @@ export const syncEn: Messages = {
   'sync.note.open': 'Details',
   'sync.note.fix': 'Reconnect',
 
+  'sync.friend.nothingForMe': 'Nothing of theirs opens on this device: they share nothing with you yet, or they have not accepted your answer and the key of their invitation is not here. Open the app on the device where you answered once, then sync again.',
   'sync.friend.waiting': 'Not read yet',
   'sync.friend.ok': 'Updated {when}',
   'sync.friend.updatedAgo': 'Updated {when}',

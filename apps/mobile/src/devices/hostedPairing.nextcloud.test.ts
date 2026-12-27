@@ -13,7 +13,7 @@
  * a third device. `TL_HOSTED_LABEL` names the guest (a pseudonym with spaces and parentheses by default).
  *
  * Environment: TL_NC_URL (http://localhost:8080), TL_NC_USER, TL_NC_APPPW (an app password of the host),
- * TL_HOSTED_INVITE (an invitation token of the host, hosting enabled; made here when absent).
+ * TL_HOSTED_INVITE (invitation tokens of the host, comma-separated, hosting enabled; made here when absent).
  */
 import initSqlJs from 'sql.js';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -39,7 +39,8 @@ const NC = process.env['TL_NC_URL']?.replace(/\/+$/, '');
 const USER = process.env['TL_NC_USER'] ?? 'admin';
 const APPPW = process.env['TL_NC_APPPW'] ?? '';
 const LABEL = process.env['TL_HOSTED_LABEL'] ?? 'Sam (le neveu) Lee';
-const INVITE = process.env['TL_HOSTED_INVITE'] ?? '';
+/** Invitation tokens made by smoke.sh (comma-separated), used one per guest; made here when none is left. */
+const INVITES = (process.env['TL_HOSTED_INVITE'] ?? '').split(',').filter(Boolean);
 const basic = `Basic ${Buffer.from(`${USER}:${APPPW}`).toString('base64')}`;
 const api = (path: string, init: RequestInit = {}) =>
   fetch(`${NC}/index.php/apps/triangulair/api/v1/${path}`, {
@@ -56,7 +57,8 @@ const reach = (c: StorageConfig): StorageAdapter => writeAdapter({ ...c, readUrl
 
 /** The host's invitation: `TL_HOSTED_INVITE` (made by smoke.sh with the browser session: Nextcloud 28 wants its CSRF token), or made here. */
 async function inviteToken(label: string): Promise<string> {
-  if (INVITE) return INVITE;
+  const given = INVITES.shift();
+  if (given) return given;
   expect((await api('hosting/admin', { method: 'PUT', body: JSON.stringify({ enabled: true }) })).status).toBe(200);
   const inv = (await (await api('hosting/invites', { method: 'POST', body: JSON.stringify({ label, days: 7 }) })).json()) as { invite: { url: string } };
   return inv.invite.url.split('#')[1]!;
@@ -200,5 +202,56 @@ describe.skipIf(!NC)('a hosted guest adds a device, on a real Nextcloud', () => 
     const restored = await restoreWithPhrase(created.phrase, cfg.readUrl, newDeps);
     expect(restored.storage).toEqual(cfg);
     expect(restored.sharing.cert.rotation).toBe(idx.sharing_cert.rotation);
+  }, 300_000);
+  it('a new device shows the friends’ places at its first sync (friends on other hosted spaces)', async () => {
+    const person = async (name: string) => {
+      const cfg = await hostedGuest(name);
+      const created = createIdentity({ primary: true });
+      const rot = rotateStoredSharingKey(created.record, created.secrets, { location: cfg.readUrl }, { kind: 'primary' });
+      const d = await device(name, { record: created.record, deviceKeys: created.secrets.deviceKeys, sharingKey: rot.sealedForThisDevice, syncKeys: null, primaryIdentity: created.secrets.primaryIdentity, recoveryCopy: encodeRecoveryCopy(rot.vaultCopy, rot.cert) }, cfg);
+      return { cfg, created, d };
+    };
+    const sam = await person('Sam');
+    const ben = await person('Ben');
+    const cy = await person('Cy');
+    sam.d.store.putSave({ place: place(1, 'Sam’s') });
+    ben.d.store.putSave({ place: place(2, 'Ben’s') });
+    cy.d.store.putSave({ place: place(3, 'Cy’s') });
+    for (const x of [sam, ben, cy]) await x.d.ctl.refresh();
+    for (const f of [ben, cy]) {
+      await f.d.ctl.addContact({ location: sam.cfg.readUrl, owner: sam.created.record.owner, name: 'Sam', follow: true, share: true });
+      await sam.d.ctl.addContact({ location: f.cfg.readUrl, owner: f.created.record.owner, name: f === ben ? 'Ben' : 'Cy', follow: true, share: true });
+    }
+    for (const x of [ben, cy, sam, ben, cy, sam]) await x.d.ctl.refresh();
+    const theirs = (d: Dev, owner: string) => d.store.repo.db.all<{ place_id: string }>(`SELECT place_id FROM saves WHERE owner_id = ? AND deleted_at IS NULL`, [owner]).map((r) => r.place_id);
+    expect(theirs(sam.d, ben.created.record.owner)).toEqual(['osm:node/2']);
+    expect(theirs(sam.d, cy.created.record.owner)).toEqual(['osm:node/3']);
+
+    // Sam's new device (the way a hosted space pairs), then its first sync.
+    const storage = reach(sam.cfg);
+    const a = sam.d;
+    const oldDeps = {
+      storage,
+      location: sam.cfg.readUrl,
+      sharing: async () => (await openSyncKeys(a.record, { deviceKeys: a.deviceKeys, sharingKey: a.sharingKey, syncKeys: a.syncKeys })).sharing,
+      certify: async (pub: { device: string; box: string }) => issueDeviceCert(masterIdentity(a.record, { deviceKeys: a.deviceKeys, sharingKey: a.sharingKey, primaryIdentity: a.primaryIdentity }, { kind: 'primary' }), pub),
+      register: (cert: Parameters<SyncController['addDevice']>[0], name: string) => a.ctl.addDevice(cert, name),
+    };
+    const receiver = new QrReceiver({ readAdapter: reader, writeAdapter: (c) => reach(c) }, 'laptop');
+    const offer = receiver.state;
+    if (offer.phase !== 'showing') throw new Error(offer.phase);
+    const sender = new QrSender(oldDeps);
+    sender.scanned(offer.offer);
+    await sender.approve({ kind: 'primary' });
+    const shown = sender.state;
+    if (shown.phase !== 'showing') throw new Error(shown.phase);
+    await receiver.scanned(shown.reply);
+    const r = receiver.state;
+    if (r.phase !== 'approved') throw new Error(`${r.phase} ${JSON.stringify(r)}`);
+    const j = joinedIdentity(r.joined, Date.now());
+    const b = await device('laptop', { record: j.record, deviceKeys: j.secrets.deviceKeys, sharingKey: j.secrets.sharingKey, syncKeys: null, primaryIdentity: null, recoveryCopy: null }, r.joined.storage as HostedConfig);
+    await b.ctl.refresh();
+    expect(theirs(b, ben.created.record.owner)).toEqual(['osm:node/2']);
+    expect(theirs(b, cy.created.record.owner)).toEqual(['osm:node/3']);
   }, 300_000);
 });

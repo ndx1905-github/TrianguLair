@@ -50,12 +50,16 @@ export const devicesEn: Messages = {
   'device.error.phrase-mismatch': 'These words are not those of this identity.',
   'device.error.bad-code': 'This is not a TrianguLair device code.',
   'device.error.phrase': 'These are not 12 valid words.',
-  'device.error.address': 'Nothing answers at this address.',
+  'device.error.address': 'Nothing readable for this identity at this address.',
   'device.error.not-found': 'No copy of your key at this address for these words.',
   'device.error.unreadable': 'Your storage did not give this device its keys ({detail}). Try again in a moment; if it goes on, check your storage from your other device (Settings › Storage › Test the connection).',
   'device.error.not-for-me': 'This answer is not for this device’s code (another try, or another device’s answer). On your other device, scan the code this device shows now.',
   'device.error.other-address': 'The answer names another storage address than the one your keys certify. Let your other device sync once, then start again.',
   'device.error.store': 'This device was approved but could not keep its keys ({reason}). Start again from your other device.',
+  'device.reach.cors': 'The server answers, but does not let this site read it (CORS). Open TrianguLair from the address of your storage’s server, or ask its administrator.',
+  'device.reach.unreachable': 'Nothing gets through from this site: no network, a name or certificate problem, or the browser blocks it (a site on the Internet asking a server of your local network: allow “Local network access” for this site in the browser’s site settings).',
+  'device.reach.timeout': 'Your storage did not answer in time.',
+  'device.openAt': 'Do it on {host} instead',
   'device.error.stale': 'The copy of your key at this address is older than the key your storage publishes (it may have been put back). Add this device from another of your devices instead, and check your storage access.',
 
   // Settings › Devices

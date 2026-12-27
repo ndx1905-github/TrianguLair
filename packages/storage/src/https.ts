@@ -32,6 +32,9 @@ export interface HttpsReadOnlyOptions {
  * If the server sends no ETag, a weak substitute is built from
  * Last-Modified + Content-Length (prefixed `W/"lm:`), good enough for
  * "skip if unchanged" but not for conditional writes (which are impossible here anyway).
+ *
+ * Anonymous by definition: never the browser's cookies (`credentials: 'omit'`), also on the
+ * origin that serves the web app (a Nextcloud page's session would otherwise ride along).
  */
 export class HttpsReadOnlyAdapter implements StorageAdapter {
   readonly capabilities: Capabilities;
@@ -68,7 +71,7 @@ export class HttpsReadOnlyAdapter implements StorageAdapter {
   }
 
   private async getOnce(url: string, path: string, max: number | undefined): Promise<GetResult | null> {
-    const res = await doFetch(this.fetch, url, { method: 'GET', headers: this.headers, cache: 'no-store' }, path);
+    const res = await doFetch(this.fetch, url, { method: 'GET', headers: this.headers, cache: 'no-store', credentials: 'omit' }, path);
     if (res.status === 404 || res.status === 410) return null;
     if (!res.ok) throw httpError(res, `GET ${path}`, path);
     const data = await readBody(res, path, max);
@@ -81,7 +84,7 @@ export class HttpsReadOnlyAdapter implements StorageAdapter {
   }
 
   private async headOnce(url: string, path: string): Promise<HeadResult | null> {
-    const res = await doFetch(this.fetch, url, { method: 'HEAD', headers: this.headers, cache: 'no-store' }, path);
+    const res = await doFetch(this.fetch, url, { method: 'HEAD', headers: this.headers, cache: 'no-store', credentials: 'omit' }, path);
     if (res.status === 404 || res.status === 410) return null;
     if (!res.ok) throw httpError(res, `HEAD ${path}`, path);
     const len = res.headers.get('content-length');

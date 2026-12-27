@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace OCA\TrianguLair\AppInfo;
 
 use OCA\TrianguLair\Listener\SabreListener;
+use OCA\TrianguLair\Middleware\HostedCorsMiddleware;
 use OCA\TrianguLair\Listener\UserDeletedListener;
 use OCA\TrianguLair\Notification\Notifier;
 use OCP\AppFramework\App;
@@ -38,6 +39,8 @@ class Application extends App implements IBootstrap {
 		$context->registerEventListener(UserDeletedEvent::class, UserDeletedListener::class);
 		// « New content to moderate in TrianguLair » (lib/Service/ModerationNotifier.php).
 		$context->registerNotifierService(Notifier::class);
+		// A hosted guest's routes answer every origin, Nextcloud's own refusals (429…) included.
+		$context->registerMiddleware(HostedCorsMiddleware::class);
 	}
 
 	public function boot(IBootContext $context): void {

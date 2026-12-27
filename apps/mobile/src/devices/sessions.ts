@@ -55,6 +55,7 @@ import { adoptLinkOriginFrom } from '../links/origin';
 import type { MasterKeySource } from '../storage/certify';
 import { asNextcloud, parseConfig, type StorageConfig } from '../storage/config';
 import { cleanWordText } from './words';
+import { readFailure, type ReadFailure } from './reach';
 import {
   TRANSFER_WINDOW_MS,
   decodeInvite,
@@ -99,6 +100,12 @@ import {
 export const VALUE_STORAGE = 'storage';
 export const VALUE_PROFILE = 'profile';
 export const VALUE_CONTACT_NAMES = 'contact-names';
+/**
+ * The invitation links I answered whose inviter has not accepted my answer yet (`invitations-received`
+ * of the secret store): their key alone reads that friend's places until then, so every device of
+ * mine needs it (beta.64 report: a hosted guest's new device listed their friends, without places).
+ */
+export const VALUE_RECEIVED_INVITATIONS = 'invitations-received';
 /** Longest contact name kept in the vault value (what the contact screens accept). */
 export const MAX_CONTACT_NAME = 80;
 
@@ -143,6 +150,20 @@ function registerNow(d: OldDeviceDeps, cert: DeviceCert, name: string): Promise<
     () => true,
     () => false, // listed again when it picks its keys up, and by itself at its first publication
   );
+}
+
+/** How long an approval waits for that publication (the vault with my storage settings) before it goes anyway. */
+const VAULT_WAIT_MS = 20_000;
+
+/**
+ * The approval waits for the publication of my vault first: the new device reads my storage
+ * settings there right after it opens the approval, and a vault published before they were in it
+ * (a hosted guest pairing soon after joining) gave it no storage (« Local uniquement », its
+ * friends without places). Never longer than VAULT_WAIT_MS, never failing the approval.
+ */
+function vaultFirst(p: Promise<boolean>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([p.then(() => undefined), new Promise<void>((r) => (timer = setTimeout(r, VAULT_WAIT_MS)))]).finally(() => clearTimeout(timer));
 }
 
 function errorCode(e: unknown): string {
@@ -278,12 +299,13 @@ export class LinkSender extends Machine<LinkSenderState> {
     try {
       const cert = await this.d.certify({ device: s.device.device, box: s.device.box }, master);
       const sharing = await this.d.sharing();
-      await this.d.storage.put(slotFiles(this.slot).approval, sealApproval({ cert, sealed: sealSharingKey(sharing, cert) }, this.key, this.slot), { contentType: 'application/octet-stream' });
+      this.early = registerNow(this.d, cert, s.device.name);
+      await vaultFirst(this.early);
+      await this.d.storage.put(slotFiles(this.slot).approval, sealApproval({ cert, sealed: sealSharingKey(sharing, cert) }, this.key!, this.slot), { contentType: 'application/octet-stream' });
       await quietDelete(this.d.storage, slotFiles(this.slot).blob);
       this.cert = cert;
       this.wipe();
       this.set({ phase: 'sent', name: s.device.name, device: cert.device, expiresAt: s.expiresAt });
-      this.early = registerNow(this.d, cert, s.device.name);
     } catch (e) {
       const error = errorCode(e);
       // A wrong phrase can be typed again; anything else ends the transfer.
@@ -439,9 +461,10 @@ export class QrSender extends Machine<QrSenderState> {
       const bytes = v2 ? qrFileV2(eph.publicKey, sealed) : sealed;
       const expiresAt = this.now() + TRANSFER_WINDOW_MS;
       this.d.trackSlot?.(this.slot, expiresAt);
+      this.early = registerNow(this.d, cert, s.device.name);
+      await vaultFirst(this.early);
       await this.d.storage.put(slotFiles(this.slot).qr, bytes, { contentType: 'application/octet-stream' });
       this.cert = cert;
-      this.early = registerNow(this.d, cert, s.device.name);
       this.set({ phase: 'showing', reply: encodeReply({ slot: this.slot, ephemeral: eph.publicKey, location: this.d.location }), name: s.device.name, expiresAt, ...(this.offer.finds && { finds: true }) });
     } catch (e) {
       const error = errorCode(e);
@@ -523,6 +546,8 @@ export interface NewDeviceDeps {
   /** My storage with the credentials found in the vault. */
   writeAdapter(config: StorageConfig): StorageAdapter;
   now?: () => number;
+  /** Whether a read address answers at all from here when a read failed without a status (reach.ts `probe`). */
+  probe?: (url: string) => Promise<'cors' | 'unreachable'>;
 }
 
 /**
@@ -550,7 +575,7 @@ export async function readVaultValues(adapter: StorageAdapter, sharing: SharingK
 }
 
 export type LinkReceiverState =
-  | { phase: 'enter'; error?: 'bad-link' | 'wrong-code' | 'expired' | 'gone' | 'failed' | 'unreadable'; detail?: string }
+  | ({ phase: 'enter'; error?: 'bad-link' | 'wrong-code' | 'expired' | 'gone' | 'failed' | 'unreadable' } & Partial<ReadFailure>)
   | { phase: 'opening' }
   | { phase: 'waiting'; requestLink: string; fingerprint: string; error?: string }
   | { phase: 'approved'; joined: Joined }
@@ -602,7 +627,8 @@ export class LinkReceiver extends Machine<LinkReceiverState> {
       if (invite.location !== link.location || invite.slot !== link.slot) return this.set({ phase: 'enter', error: 'failed' });
     } catch (e) {
       const r = receiveError(e);
-      return this.set({ phase: 'enter', ...(r.error === 'unreadable' ? r : { error: 'failed' }) } as LinkReceiverState);
+      if (r.error !== 'unreadable') return this.set({ phase: 'enter', error: 'failed' });
+      return this.set({ phase: 'enter', error: 'unreadable', ...(await readFailure(e, link.location, { ...(this.d.probe && { probe: this.d.probe }) })) });
     }
     this.linkText = linkText;
     const pub = devicePublicKeys(this.deviceKeys);
@@ -711,7 +737,7 @@ export function receiveError(e: unknown): { error: ReceiveError; detail?: string
 }
 
 export type QrReceiverState =
-  | { phase: 'showing'; offer: string; fingerprint: string; error?: ReceiveError; detail?: string; finds?: boolean }
+  | ({ phase: 'showing'; offer: string; fingerprint: string; error?: ReceiveError; finds?: boolean } & Partial<ReadFailure>)
   | { phase: 'opening' }
   | { phase: 'approved'; joined: Joined };
 
@@ -779,7 +805,7 @@ export class QrReceiver extends Machine<QrReceiverState> {
   async scanned(text: string): Promise<void> {
     const s = this.s;
     if (s.phase !== 'showing') return;
-    const { error: _e, detail: _d, ...shown } = s;
+    const { error: _e, detail: _d, reach: _r, openAt: _o, ...shown } = s;
     let reply;
     try {
       reply = parseReply(text);
@@ -795,8 +821,10 @@ export class QrReceiver extends Machine<QrReceiverState> {
       await this.openPackage(bytes, reply.ephemeral, reply.slot, reply.location);
     } catch (e) {
       const r = receiveError(e);
-      console.warn('Device package not taken', r.error, e instanceof Error ? e.message : e);
-      this.set({ ...shown, ...r });
+      // The storage's answer, or the browser's error and whether the server is there at all (reach.ts).
+      const f = r.error === 'unreadable' ? await readFailure(e, reply.location, { ...(this.d.probe && { probe: this.d.probe }) }) : null;
+      console.warn('Device package not taken', r.error, f?.detail ?? (e instanceof Error ? e.message : e));
+      this.set({ ...shown, ...r, ...f });
     }
   }
 }
@@ -922,12 +950,13 @@ export class DropSender extends Machine<DropSenderState> {
     try {
       const cert = await this.d.certify({ device: s.device.device, box: s.device.box }, master);
       const sharing = await this.d.sharing();
-      await this.d.storage.put(slotFiles(this.slot).approval, sealApproval({ cert, sealed: sealSharingKey(sharing, cert) }, this.key, this.slot), { contentType: 'application/octet-stream' });
+      this.early = registerNow(this.d, cert, s.device.name);
+      await vaultFirst(this.early);
+      await this.d.storage.put(slotFiles(this.slot).approval, sealApproval({ cert, sealed: sealSharingKey(sharing, cert) }, this.key!, this.slot), { contentType: 'application/octet-stream' });
       this.cert = cert;
       await this.closeDrop();
       this.wipe();
       this.set({ phase: 'sent', name: s.device.name, device: cert.device, expiresAt: s.expiresAt });
-      this.early = registerNow(this.d, cert, s.device.name);
     } catch (e) {
       const error = errorCode(e);
       if (error === 'phrase-mismatch' || error === 'master-key-needed') this.set({ ...s, error });
@@ -1093,7 +1122,11 @@ export function normalizePhrase(p: string): string {
 export type RestoreError = 'phrase' | 'address' | 'not-found' | 'stale' | 'failed';
 
 export class RestoreFailed extends Error {
-  constructor(readonly code: RestoreError) {
+  constructor(
+    readonly code: RestoreError,
+    /** For `address`: which address, what came back (reach.ts). */
+    readonly info?: ReadFailure,
+  ) {
     super(code);
   }
 }
@@ -1143,8 +1176,9 @@ export async function restoreWithIdentity(id: Identity, location: string, d: New
         reader = d.readAdapter(at);
         published = await publishedCert(reader, id.owner);
         g = await reader.get(keyPath(id.owner), { maxBytes: MAX_FILE });
-      } catch {
-        throw new RestoreFailed('address');
+      } catch (e) {
+        // Not a TrianguLair index of mine there (another address), or the storage's answer / the browser's error.
+        throw new RestoreFailed('address', e instanceof StorageError ? await readFailure(e, at, { ...(d.probe && { probe: d.probe }) }) : { detail: 'index.json: not an index of this identity' });
       }
       // A previous storage: its index is the signed redirect to where I live now.
       if (hop === 0 && published?.location && published.location !== at) {

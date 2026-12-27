@@ -161,7 +161,7 @@ function SyncScreen() {
             </Text>
           ) : (
             snap!.friends.map((f) => {
-              const n = friendNote(f.problem, f.lastSuccess, now, f.keptAt);
+              const n = friendNote(f.problem, f.lastSuccess, now, f.keptAt, f.access);
               const name = f.name || t('card.aFriend');
               return (
                 <View key={f.owner} style={[styles.person, { borderColor: c.border, backgroundColor: c.surface }]} testID={`sync-person-${name}`}>

@@ -158,6 +158,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         const received = parseReceived(await secrets.get('invitations-received'), now);
         return (owner) => receivedKeysFor(received, owner, now);
       },
+      // Kept in my vault for my other devices (a new device reads these friends at its first pass).
+      receivedInvitations: async () => parseReceived(await secrets.get('invitations-received'), Date.now()),
       onEngine: () => {
         if (alive) registerSyncPort(c.port());
       },

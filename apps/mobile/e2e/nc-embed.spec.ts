@@ -225,6 +225,56 @@ test('a friend invitation with a space on my Nextcloud: the friend joins with st
   await other.close();
 });
 
+test('a hosted guest adds a second device by pasting the codes (beta.64 report: « … (no answer) » on the new device)', async ({ page, context, browser }) => {
+  test.setTimeout(300_000);
+  await mockNextcloud(context, dav, { lang: 'en', displayName: 'Dominique', keys: { admin: true, enabled: true } });
+  const other = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const pageB = await other.newPage();
+  const errorsB = await preparePage(pageB);
+  await mockNextcloud(other, dav, { lang: 'en', anonymous: true });
+  // Sam's new device: another browser on the same address, no account, nothing stored.
+  const third = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const pageC = await third.newPage();
+  const errorsC = await preparePage(pageC);
+  await mockNextcloud(third, dav, { lang: 'en', anonymous: true });
+  const hosting = await mockHosting([context, other, third]);
+
+  await page.goto(`${NC}/index.php/apps/triangulair/`);
+  await page.frameLocator('#tl').getByTestId('welcome-nc-continue').click({ timeout: 60_000 });
+  await expect.poll(() => [...dav.files.keys()].some((k) => k.endsWith('/TrianguLair/index.json')), { timeout: 60_000 }).toBe(true);
+  await page.goto(`${NC_WEB}/invite`);
+  await expect(page.getByTestId('invite-ready')).toBeVisible({ timeout: 60_000 });
+  const link = (await page.getByTestId('invite-link').textContent())!;
+  await pageB.goto(`${NC_WEB}/i#${link.split('#')[1]!}`);
+  await pageB.getByTestId('welcome-invite-name').fill('Sam', { timeout: 60_000 });
+  await pageB.getByTestId('invite-continue').click();
+  await expect(pageB.getByTestId('received-answered')).toBeVisible({ timeout: 120_000 });
+  const guest = [...hosting.guests.values()][0]!;
+  await expect.poll(() => [...guest.files.keys()].some((k) => k === 'vault.bin'), { timeout: 60_000 }).toBe(true);
+
+  // The new device shows its code; the first one has no drop (hosted space) and takes it pasted.
+  await pageC.goto(`${NC_WEB}/welcome/device`);
+  await expect(pageC.getByTestId('device-qr-code')).toBeVisible({ timeout: 60_000 });
+  const offer = await pageC.getByTestId('device-qr-code').getAttribute('data-qr-value');
+  await pageB.goto(`${NC_WEB}/devices/add`);
+  await pageB.getByTestId('add-qr-input').fill(offer!, { timeout: 60_000 });
+  await pageB.getByTestId('add-qr-open').click();
+  await expect(pageB.getByTestId('add-fingerprint')).toHaveText((await pageC.getByTestId('device-digits').textContent())!);
+  await pageB.getByTestId('master-go').click();
+  await expect(pageB.getByTestId('add-qr-reply')).toBeVisible({ timeout: 60_000 });
+  const reply = await pageB.getByTestId('add-qr-reply').getAttribute('data-qr-value');
+  // « Ou collez le code de votre autre appareil », then « Continuer ».
+  await pageC.getByTestId('device-qr-answer').fill(reply!);
+  await pageC.getByTestId('device-qr-open').click();
+  await expect(pageC.getByTestId('device-qr-error')).toHaveCount(0, { timeout: 20_000 });
+  await expect(pageC.getByTestId('open-add')).toBeVisible({ timeout: 90_000 });
+  await expect(pageB.getByTestId('add-done')).toBeVisible({ timeout: 60_000 });
+  expect(errorsB).toEqual([]);
+  expect(errorsC).toEqual([]);
+  await other.close();
+  await third.close();
+});
+
 test('a space offered to a friend I already have, who has no storage: applied by itself, said in What\'s new', async ({ page, context, browser }) => {
   test.setTimeout(240_000);
   await mockNextcloud(context, dav, { lang: 'en', displayName: 'Dominique', keys: { admin: true, enabled: true } });
