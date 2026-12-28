@@ -890,8 +890,6 @@ code=$(mine -H "Origin: $FRIEND" -X POST -d '{"text":"hello","target":"fr"}' "$M
 # Nextcloud's own refusals before the route runs (not logged in: a wrong app password) are
 # readable from another origin (lib/Middleware/HostedCorsMiddleware.php): the app says « refused », not « unreachable ».
 check "my server: Nextcloud's own 401 (not logged in) carries ACAO *, no credentials" acao_is_star
-code=$(mine -u "$ADMIN:not-the-app-password" -H "Origin: $FRIEND" "$MINE")
-[ "$code" = 401 ] && acao_is_star && ok "my server: a wrong app password, 401 readable from another origin" || ko "my server: wrong app password answered $code ($(grep -i '^access-control' "$TMP/c" | tr '\r\n' '  '))"
 code=$(mine -u "$ADMIN:$apppw" "$MINE")
 [ "$code" = 200 ] && jq -e '.ready == true and .source == "ollama" and .model == "stub:1" and .daily == 3 and .maxChars == 50 and .usedToday == 0 and (has("url") | not)' "$TMP/mine.json" >/dev/null && ok "my server: state with an app password (ready, model, limits, no address)" || ko "my server: state answered $code $(cat "$TMP/mine.json")"
 code=$(mine -u "$ADMIN:$apppw" -H "Origin: $FRIEND" -X POST -d "{\"text\":\"$secret mine\",\"source\":\"en\",\"target\":\"fr\"}" "$MINE")
@@ -1058,6 +1056,8 @@ if [ -n "${TL_E2E_APP:-}" ]; then
       ko "cross-origin: a hosted guest's device on another origin pairs by pasting the codes, another restores with the 12 words; my Nextcloud translates for the web app there (app password, no cookies)"
     fi
     docker exec "$NAME" sh -c 'pkill -f tl-ollama-stub || true' >/dev/null 2>&1
+    # The browser test's wrong app password counts in the brute force protection: forgotten, so later logins are not slowed down.
+    sql "delete from oc_bruteforce_attempts" >/dev/null 2>&1 || true
   fi
   owner -X PUT -d '{"enabled":false}' "$API/hosting/admin" -o /dev/null
   # The creator's « New content to moderate » made by the visitor's suggestion (the app's drop, the
@@ -1300,6 +1300,11 @@ check "hosted: Nextcloud's own 429 (rate limit) carries Access-Control-Allow-Ori
 seq 1 130 | xargs -P 8 -I{} curl -sS -o /dev/null -u "$ADMIN:$apppw" -H 'Content-Type: application/json' -X POST -d '{"text":"","target":"fr"}' "$MINE"
 cors POST "$MINE" -u "$ADMIN:$apppw" -H 'Content-Type: application/json' -d '{"text":"","target":"fr"}'
 check "my server: Nextcloud's own 429 (rate limit) carries Access-Control-Allow-Origin: *" sh -c "grep -Eq '^HTTP/[0-9.]+ 429' $TMP/c && grep -qi '^access-control-allow-origin: \\*' $TMP/c"
+# A wrong app password is refused by Nextcloud before any app runs (lib/Listener/LoginFailedCorsListener.php):
+# readable from another origin too. Last, as it counts against this address in the brute force
+# protection, which slows down every later login from here.
+code=$(mine -u "$ADMIN:not-the-app-password" -H "Origin: $FRIEND" "$MINE")
+[ "$code" = 401 ] && acao_is_star && ok "my server: a wrong app password, 401 readable from another origin" || ko "my server: wrong app password answered $code ($(grep -i '^access-control' "$TMP/c" | tr '\r\n' '  '))"
 
 # Clean removal.
 occ app:disable triangulair >/dev/null
