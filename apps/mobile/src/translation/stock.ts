@@ -31,9 +31,15 @@
  * Two devices: before translating, a device writes a claim (`c\n<hash>\n<lang>`, an expiry) in my
  * document; the other devices skip claimed items until the expiry (best effort: it depends on how
  * soon the documents sync).
+ *
+ * An item that fails (background.ts `ItemFailure`) gets a record in my document too
+ * (`f\n<hash>\n<lang>`): every device waits before trying it again, and one given up (« non
+ * traduisible »: too long, language unknown, repeated errors) is left out of the queue and counted
+ * as `impossible`, with its reason (`skipped`), so that all my devices show the same count.
  */
-import { normalizeLangTag, primaryLang, type CommentTranslations } from '@triangulair/data';
+import { MAX_COMMENT_TRANSLATIONS, normalizeLangTag, primaryLang, type CommentTranslations } from '@triangulair/data';
 
+import type { ItemFailure, SkipReason } from './background';
 import { classifyLanguage, detectFrEn } from './detect';
 import { commentHash } from './hash';
 
@@ -169,12 +175,25 @@ export interface StockInput {
   now: number;
 }
 
+/** An item given up (« non traduisible »), for the « Voir » list. */
+export interface SkippedItem {
+  key: string;
+  kind: StockKind;
+  text: string;
+  target: FrEn;
+  reason: SkipReason;
+  placeId?: string;
+}
+
 export interface Stock {
-  /** What remains, in order, claims by other devices left out. */
+  /** What remains, in order, claims by other devices and items waiting after a failure left out. */
   items: StockItem[];
   /** Translated already (mine and others', tags included). */
   done: number;
-  /** done + remaining (claimed by another device included). */
+  /** Given up (« non traduisible »): `skipped` says which and why. */
+  impossible: number;
+  skipped: SkippedItem[];
+  /** done + impossible + remaining (claimed by another device and waiting after a failure included). */
   total: number;
 }
 
@@ -204,11 +223,36 @@ export function claimedElsewhere(raw: string | null | undefined, device: string,
   if (!raw) return false;
   try {
     const v = JSON.parse(raw) as { d?: unknown; x?: unknown };
-    return typeof v.d === 'string' && v.d !== device && typeof v.x === 'number' && v.x > now;
+    // A claim far beyond its normal length (a device with a wrong clock) is not honoured.
+    return typeof v.d === 'string' && v.d !== device && typeof v.x === 'number' && v.x > now && v.x <= now + 2 * CLAIM_MS;
   } catch {
     return false;
   }
 }
+
+export const failKey = (item: Pick<StockItem, 'key'>): string => {
+  const [h, l] = item.key.split('|');
+  return `f\n${h}\n${l}`;
+};
+
+const REASONS: readonly SkipReason[] = ['tooLong', 'unknownLang', 'unsupportedLang', 'error'];
+
+/** A failure record (`autoTr` `f\n…`), or null. */
+export function parseFailure(raw: string | null | undefined): ItemFailure | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as { n?: unknown; r?: unknown; at?: unknown; nx?: unknown; g?: unknown };
+    const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : 0);
+    const reason = REASONS.includes(v.r as SkipReason) ? (v.r as SkipReason) : 'error';
+    const final = v.g === 1;
+    return { n: num(v.n), reason, at: num(v.at), next: final ? Number.MAX_SAFE_INTEGER : num(v.nx), final };
+  } catch {
+    return null;
+  }
+}
+
+/** The JSON of a failure record. */
+export const failureValue = (f: ItemFailure): string => JSON.stringify({ n: f.n, r: f.reason, at: f.at, ...(f.final ? { g: 1 } : { nx: f.next }) });
 
 /** How long a claim holds (a translation takes seconds; a device that closes leaves it to expire). */
 export const CLAIM_MS = 10 * 60_000;
@@ -220,13 +264,18 @@ export function buildStock(i: StockInput): Stock {
   const items: StockItem[] = [];
   let done = 0;
   let claimed = 0;
+  let waiting = 0;
+  const skipped: SkippedItem[] = [];
   const views = (placeId?: string) => (placeId ? (i.views?.get(placeId) ?? 0) : 0);
   const visible = (placeId?: string) => !!placeId && !!i.visible?.has(placeId);
   const seen = new Set<string>();
   const push = (it: StockItem) => {
     if (seen.has(it.key)) return;
     seen.add(it.key);
-    if (claimedElsewhere(i.synced[claimKey(it)], i.device, i.now)) claimed++;
+    const f = parseFailure(i.synced[failKey(it)]);
+    if (f?.final) skipped.push({ key: it.key, kind: it.kind, text: it.text, target: it.target, reason: f.reason, ...(it.placeId && { placeId: it.placeId }) });
+    else if (f && f.next > i.now) waiting++;
+    else if (claimedElsewhere(i.synced[claimKey(it)], i.device, i.now)) claimed++;
     else items.push(it);
   };
 
@@ -297,6 +346,7 @@ export function buildStock(i: StockInput): Stock {
     myHashes.add(hash);
     const l = langOf(text, lang);
     if (!l) return;
+    let versions = Object.keys(tr).length;
     for (const target of targetsOf(l)) {
       const have = versionIn(tr, target);
       if (have) {
@@ -306,7 +356,10 @@ export function buildStock(i: StockInput): Stock {
           done++;
           continue;
         }
-      }
+      } else if (versions >= MAX_COMMENT_TRANSLATIONS) {
+        // A comment holds at most that many versions: one more would be refused at every pass.
+        continue;
+      } else versions++;
       push({ key: `${kind === 'mine' ? base.placeId : `${base.map}:${base.p}`}:${hash}|${target}`, kind, hash, text, source: l.source, target, ...(l.other && { other: true }), ...(l.detected && { detected: true }), author: null, visible: visible(base.placeId), views: views(base.placeId), at, ...base } as StockItem);
     }
   };
@@ -348,7 +401,7 @@ export function buildStock(i: StockInput): Stock {
   const rank = (x: StockItem) => (x.kind === 'tag' ? 0 : x.visible ? 1 : 2);
   const mineFirst = (x: StockItem) => (x.target === reader ? 0 : 1);
   items.sort((a, b) => rank(a) - rank(b) || b.views - a.views || b.at - a.at || mineFirst(a) - mineFirst(b) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  return { items, done, total: done + items.length + claimed };
+  return { items, done, impossible: skipped.length, skipped, total: done + skipped.length + items.length + claimed + waiting };
 }
 
 // ------------------------------------------------------------------ quota
@@ -371,8 +424,11 @@ export function nextUtcDay(now: number): number {
 
 // ------------------------------------------------------------------ housekeeping
 
+/** How long a failure record is kept (a given up item is tried again after that). */
+export const FAILURE_KEEP_MS = 60 * 24 * 3600_000;
+
 /**
- * Entries of `autoTr` to remove: expired claims, and the oldest translations beyond `max`
+ * Entries of `autoTr` to remove: expired claims, failure records older than FAILURE_KEEP_MS, and the oldest translations beyond `max`
  * (a comment edited or gone leaves its old translation behind until then).
  */
 export function autoTrToPrune(entries: Readonly<Record<string, string>>, now: number, max: number): string[] {
@@ -386,6 +442,11 @@ export function autoTrToPrune(entries: Readonly<Record<string, string>>, now: nu
       } catch {
         out.push(k);
       }
+    } else if (k.startsWith('f\n')) {
+      // A failure is forgotten after FAILURE_KEEP_MS (the item is tried again then): the record of
+      // an edited or deleted comment does not stay forever.
+      const f = parseFailure(v);
+      if (!f || f.at + FAILURE_KEEP_MS <= now) out.push(k);
     } else if (k.startsWith('r\n')) {
       let at = 0;
       try {

@@ -36,6 +36,10 @@ export interface OwnerServerDetail {
   status?: number;
   /** Why my Nextcloud's own translation failed (a failed task's message, no worker ran it). */
   nextcloudError?: string;
+  /** The failure is this text's only (my Nextcloud's translation ran and failed on it, or took too long): the source itself works. */
+  textOnly?: boolean;
+  /** No answer could be read (myServer.ts): `cors` the server answers but does not let this site read it, `network` nothing gets through. */
+  reach?: 'cors' | 'network';
 }
 
 /** The detail of a refusal's JSON body, or undefined. */
@@ -56,6 +60,7 @@ export async function detailOf(res: Response): Promise<OwnerServerDetail | undef
     ...(str(o['model']) && { model: str(o['model']) }),
     ...(str(o['nextcloudError']) && { nextcloudError: str(o['nextcloudError']) }),
     ...(typeof o['status'] === 'number' && Number.isInteger(o['status']) && { status: o['status'] as number }),
+    ...(o['textOnly'] === true && { textOnly: true }),
   };
   return Object.keys(d).length ? d : undefined;
 }

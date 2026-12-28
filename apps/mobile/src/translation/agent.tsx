@@ -19,12 +19,13 @@ import { useNextcloud } from '../nextcloud/state';
 import { useStorage } from '../storage/StorageProvider';
 import { useSync } from '../sync/SyncProvider';
 import { useI18n } from '../i18n';
-import { BackgroundTranslator, type BackgroundState } from './background';
+import { BackgroundTranslator, ItemError, type BackgroundState } from './background';
+import { itemErrorOf, sourceFailure } from './failures';
 import { detectFrEn, detectLanguage } from './detect';
 import { backgroundSettings, stockDeviceId, stockPaused } from './settings';
 import { OwnerServerError, ownerServerProvider } from './ownerServer';
 import { activeSource, chooseProvider, commentAuthorProvider, registerTranslationProvider, setMyServerStatus } from './providers';
-import { asLabel, autoTrToPrune, buildStock, claimKey, claimValue, claimedElsewhere, nextUtcDay, quotaReached, readKey, readValue, type CommunityMineInput, type FrEn, type StockItem } from './stock';
+import { asLabel, autoTrToPrune, buildStock, claimKey, claimValue, claimedElsewhere, failKey, failureValue, nextUtcDay, parseFailure, quotaReached, readKey, readValue, type CommunityMineInput, type FrEn, type SkippedItem, type StockItem } from './stock';
 import { onVisibleChange, placeViews, visiblePlaces } from './visible';
 import { conceptOf, labelLang, tagLabel } from '../tags/concepts';
 import { autoAttachments, autoProposalEntry, proposalsToWithdraw } from './suggestions';
@@ -65,14 +66,22 @@ export function useTranslationSettingsVersion(): number {
 }
 
 let bgState: BackgroundState<StockItem> = { kind: 'off' };
-let progress: { done: number; total: number } | null = null;
+/** The queue's counter (from my synced data: the same on all my devices). */
+export interface StockProgress {
+  done: number;
+  total: number;
+  /** Given up (« non traduisible »), and which. */
+  impossible: number;
+  skipped: readonly SkippedItem[];
+}
+let progress: StockProgress | null = null;
 const stateListeners = new Set<() => void>();
 function setBgState(s: BackgroundState<StockItem>): void {
   bgState = s;
   for (const l of stateListeners) l();
 }
-function setStockProgress(p: { done: number; total: number } | null): void {
-  if (p?.done === progress?.done && p?.total === progress?.total) return;
+function setStockProgress(p: StockProgress | null): void {
+  if (p?.done === progress?.done && p?.total === progress?.total && p?.impossible === progress?.impossible && p?.skipped.map((x) => x.key).join() === progress?.skipped.map((x) => x.key).join()) return;
   progress = p;
   for (const l of stateListeners) l();
 }
@@ -83,9 +92,15 @@ const subscribe = (l: () => void) => {
 export function useBackgroundState(): BackgroundState<StockItem> {
   return useSyncExternalStore(subscribe, () => bgState);
 }
-/** « 312 / 1,140 comments translated » (null: the queue is off). */
-export function useStockProgress(): { done: number; total: number } | null {
+/** « 312 / 1,140 comments translated », « 3 impossible » (null: the queue is off). */
+export function useStockProgress(): StockProgress | null {
   return useSyncExternalStore(subscribe, () => progress);
+}
+
+let forgetFailures: (() => void) | null = null;
+/** « Try again »: forgets every failure record of the queue (all my devices try those items again). */
+export function forgetStockFailures(): void {
+  forgetFailures?.();
 }
 
 type Data = NonNullable<ReturnType<typeof useMaybeData>>;
@@ -297,11 +312,26 @@ export function TranslationAgent() {
       const d = dataRef.current;
       if (!d) return null;
       const stock = planStock(d, syncRef.current.controller()?.communityService() ?? null, locale, device);
-      setStockProgress({ done: stock.done, total: stock.total });
+      setStockProgress({ done: stock.done, total: stock.total, impossible: stock.impossible, skipped: stock.skipped });
       return stock;
     };
+    // The source's own test, before a failure that may be the source's counts against an item (at most every 10 min).
+    let worksAt = 0;
+    const sourceWorks = async () => {
+      if (Date.now() - worksAt < 10 * 60_000) return true;
+      const req = { text: 'Bonjour tout le monde', source: 'fr', target: 'en', author: null };
+      const p = await chooseProvider(req);
+      if (!p) return false;
+      const ok = !!(await p.translate(req).catch(() => '')).trim();
+      if (ok) worksAt = Date.now();
+      return ok;
+    };
     const w = new BackgroundTranslator<StockItem>({
-      pending: () => (activeSource() ? (plan()?.items ?? []) : []),
+      // The counter is planned even without a source (the same on all my devices); the items only with one.
+      pending: () => {
+        const stock = plan();
+        return activeSource() ? (stock?.items ?? []) : [];
+      },
       blocked: () => {
         if (stockPaused()) return { reason: 'user' };
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return { reason: 'hidden' };
@@ -334,8 +364,19 @@ export function TranslationAgent() {
           // nothing to release
         }
       },
+      failureOf: (item) => parseFailure(dataRef.current?.store.autoTrEntry(failKey(item))),
+      recordFailure: (item, f) => {
+        // In my document: every device of mine waits, and counts it the same way.
+        dataRef.current?.mutate((st) => st.editAutoTr({ [failKey(item)]: f ? failureValue(f) : null }));
+      },
+      keyOf: (item) => item.key,
+      isGlobal: sourceFailure,
+      sourceWorks,
       translate: async (item, signal) => {
         await myServer.refresh().catch(() => undefined);
+        // Longer than my server takes: never sent (it would refuse it every time).
+        const max = activeSource() === 'my-server' ? myServer.maxChars() : null;
+        if (max !== null && item.text.length > max) throw new ItemError('tooLong', true);
         // Another language the device could not name: the browser's detector, else the source detects it ('').
         const source = item.source ?? (await detectLanguage(item.text)) ?? '';
         if (source && !item.source) detectedLangs.set(item.key, source);
@@ -343,12 +384,18 @@ export function TranslationAgent() {
         if (source && primaryLang(source) === item.target) return item.text;
         const req = { text: item.text, source, target: item.target, author: item.author, signal, onDetected: (l: string) => void detectedLangs.set(item.key, l) };
         const provider = await chooseProvider(req);
-        if (!provider) throw new Error('no translator');
+        if (!provider) {
+          // The browser's translator works for French and English but takes nothing for this one: its
+          // language (it needs one to start with). Any other source declines only as a whole (paused,
+          // its limit, not ready): the queue waits.
+          if (usable && activeSource() === 'on-device') throw new ItemError(source ? 'unsupportedLang' : 'unknownLang', !source, false);
+          throw new Error('no translator');
+        }
         try {
           return (await provider.translate(req)).trim();
         } catch (e) {
           if (e instanceof OwnerServerError && e.problem === 'limit') quotaUntil = nextUtcDay(Date.now());
-          throw e;
+          throw itemErrorOf(e, source) ?? e;
         }
       },
       save: (item, text) => {
@@ -366,12 +413,19 @@ export function TranslationAgent() {
       idleMs: 60_000,
     });
     worker.current = w;
+    forgetFailures = () => {
+      const d = dataRef.current;
+      if (!d) return;
+      const keys = Object.keys(d.store.autoTr()).filter((k) => k.startsWith('f\n'));
+      if (keys.length) d.mutate((st) => st.editAutoTr(Object.fromEntries(keys.map((k) => [k, null]))));
+    };
     w.start();
     const offVisible = onVisibleChange(() => w.nudge());
     return () => {
       offVisible();
       w.stop();
       worker.current = null;
+      forgetFailures = null;
     };
   }, [ready, settings, locale]);
 

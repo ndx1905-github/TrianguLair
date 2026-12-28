@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace OCA\TrianguLair\AppInfo;
 
+use OCA\TrianguLair\Listener\LoginFailedCorsListener;
 use OCA\TrianguLair\Listener\SabreListener;
 use OCA\TrianguLair\Middleware\HostedCorsMiddleware;
 use OCA\TrianguLair\Listener\UserDeletedListener;
@@ -16,6 +17,7 @@ use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
 use OCP\AppFramework\Bootstrap\IRegistrationContext;
+use OCP\Authentication\Events\AnyLoginFailedEvent;
 use OCP\BeforeSabrePubliclyLoadedEvent;
 use OCP\SabrePluginEvent;
 use OCP\User\Events\UserDeletedEvent;
@@ -41,6 +43,8 @@ class Application extends App implements IBootstrap {
 		$context->registerNotifierService(Notifier::class);
 		// A hosted guest's routes answer every origin, Nextcloud's own refusals (429…) included.
 		$context->registerMiddleware(HostedCorsMiddleware::class);
+		// The same for "my server"'s translation when Nextcloud refuses the app password itself (before any app runs).
+		$context->registerEventListener(AnyLoginFailedEvent::class, LoginFailedCorsListener::class);
 	}
 
 	public function boot(IBootContext $context): void {

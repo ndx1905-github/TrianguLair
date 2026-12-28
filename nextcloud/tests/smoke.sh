@@ -885,15 +885,21 @@ MINE="$API/translate/mine"
 mine() { curl -sS -o "$TMP/mine.json" -D "$TMP/c" -w '%{http_code}' -H 'Content-Type: application/json' -H 'X-Requested-With: XMLHttpRequest' "$@"; }
 owner -X PUT -d '{"enabled":false,"ownDaily":3}' "$API/translate/settings" -o "$TMP/ts.json"
 check "my server: own daily limit saved, separate from the friends' one" jq -e '.settings.ownDaily == 3 and .settings.daily == 20 and .settings.enabled == false' "$TMP/ts.json"
-code=$(mine -X POST -d '{"text":"hello","target":"fr"}' "$MINE")
+code=$(mine -H "Origin: $FRIEND" -X POST -d '{"text":"hello","target":"fr"}' "$MINE")
 [ "$code" = 401 ] && ok "my server: not logged in 401" || ko "my server: anonymous answered $code"
+# Nextcloud's own refusals before the route runs (not logged in: a wrong app password) are
+# readable from another origin (lib/Middleware/HostedCorsMiddleware.php): the app says « refused », not « unreachable ».
+check "my server: Nextcloud's own 401 (not logged in) carries ACAO *, no credentials" acao_is_star
 code=$(mine -u "$ADMIN:$apppw" "$MINE")
 [ "$code" = 200 ] && jq -e '.ready == true and .source == "ollama" and .model == "stub:1" and .daily == 3 and .maxChars == 50 and .usedToday == 0 and (has("url") | not)' "$TMP/mine.json" >/dev/null && ok "my server: state with an app password (ready, model, limits, no address)" || ko "my server: state answered $code $(cat "$TMP/mine.json")"
 code=$(mine -u "$ADMIN:$apppw" -H "Origin: $FRIEND" -X POST -d "{\"text\":\"$secret mine\",\"source\":\"en\",\"target\":\"fr\"}" "$MINE")
 [ "$code" = 200 ] && jq -e '.text == "Bonjour le monde"' "$TMP/mine.json" >/dev/null && ok "my server: app password, no cookie, friends' sharing off: translated" || ko "my server: app password answered $code $(cat "$TMP/mine.json")"
 check "my server: answer with ACAO *, no credentials" acao_is_star
-cors OPTIONS "$MINE" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization, content-type'
-check "my server: CORS preflight (Authorization, POST)" sh -c "grep -Eq '^HTTP/[0-9.]+ 204' $TMP/c && grep -i '^access-control-allow-headers:' $TMP/c | grep -qi authorization && grep -i '^access-control-allow-methods:' $TMP/c | grep -q POST"
+cors OPTIONS "$MINE" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization, cache-control, content-type, ocs-apirequest, pragma, x-requested-with'
+check "my server: CORS preflight without login (Authorization, Content-Type, OCS-APIRequest, X-Requested-With, Cache-Control, Pragma; GET, POST, OPTIONS)" sh -c "grep -Eq '^HTTP/[0-9.]+ 204' $TMP/c && for h in authorization content-type ocs-apirequest x-requested-with cache-control pragma; do grep -i '^access-control-allow-headers:' $TMP/c | grep -qi \$h || exit 1; done && for m in GET POST OPTIONS; do grep -i '^access-control-allow-methods:' $TMP/c | grep -q \$m || exit 1; done"
+check "my server: preflight ACAO * once, no credentials" acao_is_star
+code=$(mine -u "$ADMIN:$apppw" -H "Origin: $FRIEND" "$MINE")
+[ "$code" = 200 ] && acao_is_star && ok "my server: its state from another origin (ACAO *)" || ko "my server: state from another origin answered $code"
 code=$(mine -b "$TMP/sess" -X POST -d '{"text":"csrf","target":"fr"}' "$MINE")
 [ "$code" = 412 ] && ok "my server: the browser's session without its CSRF token refused (412)" || ko "my server: session without token answered $code"
 code=$(mine -b "$TMP/sess" -H "requesttoken: $stoken" -X POST -d '{"text":"session","target":"fr"}' "$MINE")
@@ -1041,11 +1047,17 @@ if [ -n "${TL_E2E_APP:-}" ]; then
   if [ -n "${TL_E2E_WEB:-}" ]; then
     # The invitation made here (Nextcloud 28 wants the browser session's CSRF token for it).
     cinv=$(owner -X POST -d '{"label":"Sam (le neveu)","days":7}' "$API/hosting/invites" | jq -r '.invite.url // empty')
+    # The Ollama stub again, for my server's translation from the other origin (translate-cross-origin.spec.ts).
+    docker exec -d -u www-data "$NAME" php -S 127.0.0.1:11434 /tmp/tl-ollama-stub.php
+    owner -X PUT -d '{"url":"http://127.0.0.1:11434","model":"stub:1"}' "$API/translate/settings" -o /dev/null
     if TL_HOSTED_INVITE="${cinv#*#}" bash "$(dirname "$0")/cross-origin.sh" "$PORT" "$TL_E2E_WEB" "$apppw" "docker exec -u www-data $NAME php occ"; then
-      ok "cross-origin: a hosted guest's device on another origin pairs by pasting the codes, another restores with the 12 words"
+      ok "cross-origin: a hosted guest's device on another origin pairs by pasting the codes, another restores with the 12 words; my Nextcloud translates for the web app there (app password, no cookies)"
     else
-      ko "cross-origin: a hosted guest's device on another origin pairs by pasting the codes, another restores with the 12 words"
+      ko "cross-origin: a hosted guest's device on another origin pairs by pasting the codes, another restores with the 12 words; my Nextcloud translates for the web app there (app password, no cookies)"
     fi
+    docker exec "$NAME" sh -c 'pkill -f tl-ollama-stub || true' >/dev/null 2>&1
+    # The browser test's wrong app password counts in the brute force protection: forgotten, so later logins are not slowed down.
+    sql "delete from oc_bruteforce_attempts" >/dev/null 2>&1 || true
   fi
   owner -X PUT -d '{"enabled":false}' "$API/hosting/admin" -o /dev/null
   # The creator's « New content to moderate » made by the visitor's suggestion (the app's drop, the
@@ -1248,6 +1260,17 @@ PHP
   owner -X PUT -d '{"url":"http://127.0.0.1:11434"}' "$API/translate/settings" -o /dev/null
   code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"Hello","source":"en","target":"fr","test":true}' "$MINE")
   [ "$code" = 200 ] && jq -e '.via == "nextcloud" and .text == "async fr"' "$TMP/mine.json" >/dev/null && ok "Task Processing: the settings' test tries it again (and it works again)" || ko "Task Processing test answered $code $(cat "$TMP/mine.json")"
+  owner -X PUT -d '{"url":""}' "$API/translate/settings" -o /dev/null
+  # One text failing (the queue's « stuck » items) is that text's: said so (textOnly), and the
+  # provider is not set aside, so the next text still goes to it.
+  code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"fail-me","source":"en","target":"fr"}' "$MINE")
+  [ "$code" = 502 ] && jq -e '.error == "nextcloudFailed" and .textOnly == true' "$TMP/mine.json" >/dev/null && ok "Task Processing: a task failing on one text says textOnly" || ko "Task Processing one failing text answered $code $(cat "$TMP/mine.json")"
+  code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"hello","source":"en","target":"fr"}' "$MINE")
+  [ "$code" = 200 ] && jq -e '.via == "nextcloud" and .text == "async fr"' "$TMP/mine.json" >/dev/null && ok "Task Processing: after one text failed, the next one still goes to it (not left aside)" || ko "Task Processing after a failing text answered $code $(cat "$TMP/mine.json")"
+  # A language its provider does not offer, and no Ollama: 422 languageNotOffered (the app gives that comment up).
+  code=$(mine -u "$ADMIN:$apppw" -X POST -d '{"text":"hello","source":"en","target":"de"}' "$MINE")
+  [ "$code" = 422 ] && jq -e '.error == "languageNotOffered"' "$TMP/mine.json" >/dev/null && ok "Task Processing: a language it does not offer, no Ollama: 422 languageNotOffered" || ko "Task Processing unsupported language answered $code $(cat "$TMP/mine.json")"
+  owner -X PUT -d '{"url":"http://127.0.0.1:11434"}' "$API/translate/settings" -o /dev/null
   worker_off
   docker exec "$NAME" sh -c "tail -n +$(( ${log_lines:-0} + 1 )) /var/www/html/data/nextcloud.log 2>/dev/null" > "$TMP/tplog" || true
   if jq -e -s 'map(select(.level >= 3 and ((.app // "") == "triangulair" or ((.message // "") | test("TrianguLair|triangulair"))))) | length == 0' "$TMP/tplog" >/dev/null 2>&1; then
@@ -1273,6 +1296,15 @@ occ config:system:delete ratelimit.protection.enabled >/dev/null 2>&1
 seq 1 130 | xargs -P 8 -I{} curl -sS -o /dev/null -H "X-TrianguLair-Token: $tB" "$HB/invite"
 cors GET "$HB/invite" -H "X-TrianguLair-Token: $tB"
 check "hosted: Nextcloud's own 429 (rate limit) carries Access-Control-Allow-Origin: *" sh -c "grep -Eq '^HTTP/[0-9.]+ 429' $TMP/c && grep -qi '^access-control-allow-origin: \\*' $TMP/c"
+# The same for my server's translation (the web app on another origin with an app password).
+seq 1 130 | xargs -P 8 -I{} curl -sS -o /dev/null -u "$ADMIN:$apppw" -H 'Content-Type: application/json' -X POST -d '{"text":"","target":"fr"}' "$MINE"
+cors POST "$MINE" -u "$ADMIN:$apppw" -H 'Content-Type: application/json' -d '{"text":"","target":"fr"}'
+check "my server: Nextcloud's own 429 (rate limit) carries Access-Control-Allow-Origin: *" sh -c "grep -Eq '^HTTP/[0-9.]+ 429' $TMP/c && grep -qi '^access-control-allow-origin: \\*' $TMP/c"
+# A wrong app password is refused by Nextcloud before any app runs (lib/Listener/LoginFailedCorsListener.php):
+# readable from another origin too. Last, as it counts against this address in the brute force
+# protection, which slows down every later login from here.
+code=$(mine -u "$ADMIN:not-the-app-password" -H "Origin: $FRIEND" "$MINE")
+[ "$code" = 401 ] && acao_is_star && ok "my server: a wrong app password, 401 readable from another origin" || ko "my server: wrong app password answered $code ($(grep -i '^access-control' "$TMP/c" | tr '\r\n' '  '))"
 
 # Clean removal.
 occ app:disable triangulair >/dev/null
