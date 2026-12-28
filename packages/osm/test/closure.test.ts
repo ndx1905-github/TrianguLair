@@ -21,7 +21,7 @@ import {
 import { OsmApiClient } from '../src/osmapi.ts';
 import { OverpassClient } from '../src/overpass.ts';
 import type { OsmElement } from '../src/types.ts';
-import { fakeFetch, fixture, fixtureJson, testHttp } from './support/fake.ts';
+import { fakeFetch, fixture, fixtureJson, json, testHttp } from './support/fake.ts';
 
 const NOW = new Date('2026-10-26T09:00:00Z');
 const refresh = fixtureJson<{ elements: OsmElement[] }>('overpass/elements-refresh.json').elements;
@@ -104,11 +104,23 @@ describe('osmSignals on recorded OSM cases', () => {
     expect(sameName("L'Écume", 'l ecume')).toBe(true);
   });
 
-  it('deleted (confirmed) and missing (unconfirmed)', () => {
+  it('deleted (confirmed), re-mapped, and unknown (never a signal)', () => {
     expect(osmSignals({ kind: 'deleted', deletedAt: '2026-09-03T17:41:20Z' }, undefined, NOW)).toEqual([
       { code: 'deleted', reliability: 'high', source: 'osm', detail: 'Deleted from OpenStreetMap', since: '2026-09-03T17:41:20Z', observedAt: NOW.toISOString() },
     ]);
-    expect(codes(osmSignals({ kind: 'missing' }, undefined, NOW))).toEqual(['not_found:high']);
+    for (const reason of ['api_failed', 'api_skipped', 'api_not_found', 'overpass_empty'] as const) {
+      expect(osmSignals({ kind: 'unknown', reason }, undefined, NOW)).toEqual([]);
+    }
+    const moved = osmSignals(
+      { kind: 'remapped', replacement: { ref: { type: 'way', id: 77 }, name: 'Le Petit Fictif', location: { lat: 48.8589, lon: 2.3619 }, category: 'amenity=restaurant', distance: 24.4 } },
+      undefined,
+      NOW,
+    );
+    expect(codes(moved)).toEqual(['remapped:medium']);
+    expect(moved[0]!.data).toMatchObject({ type: 'way', id: '77', name: 'Le Petit Fictif', category: 'amenity=restaurant', distance: '24' });
+    // Moved or redrawn is not a closure.
+    expect(assessClosure(moved).status).toBe('open');
+    expect(assessClosure(moved).signals).toHaveLength(1);
   });
 
   it('endDatePassed handles years, months, days', () => {
@@ -150,7 +162,7 @@ describe('reports and assessment', () => {
     expect(assessClosure(s, { decision: 'still_open', decidedAt: '2026-10-01T00:00:00Z' }).status).toBe('open');
     expect(assessClosure(s, { decision: 'still_open', decidedAt: '2026-09-01T00:00:00Z' }).status).toBe('maybe_closed');
     // Undated evidence was seen by the user when answering.
-    expect(assessClosure(osmSignals({ kind: 'missing' }, undefined, NOW), { decision: 'still_open', decidedAt: '2026-01-01T00:00:00Z' }).status).toBe('open');
+    expect(assessClosure(osmSignals({ kind: 'deleted' }, undefined, NOW), { decision: 'still_open', decidedAt: '2026-01-01T00:00:00Z' }).status).toBe('open');
   });
 
   it('offers to fix OSM when only people report the closure', () => {
@@ -261,14 +273,16 @@ describe('ClosureChecker against recorded Overpass and OSM API responses', () =>
     expect(r.every((x) => x.checkedAt === NOW.toISOString())).toBe(true);
   });
 
-  it('without the OSM API, a missing element is "not found" (high)', async () => {
+  it('without the OSM API, an element missing from Overpass is inconclusive, never "not found"', async () => {
     const { checker } = setup(false);
     const r = await checker.check([inputs[2]!]);
-    expect(codes(r[0]!.signals)).toEqual(['not_found:high']);
-    expect(r[0]!.assessment.status).toBe('maybe_closed');
+    expect(r[0]!.observation).toEqual({ kind: 'unknown', reason: 'api_skipped' });
+    expect(r[0]!.inconclusive).toBe(true);
+    expect(r[0]!.signals).toEqual([]);
+    expect(r[0]!.assessment.status).toBe('open');
   });
 
-  it('respects the OSM API budget', async () => {
+  it('respects the OSM API budget: the rest is inconclusive', async () => {
     const { ff, checker } = setup();
     const c = new ClosureChecker({
       overpass: (checker as unknown as { o: { overpass: OverpassClient } }).o.overpass,
@@ -278,8 +292,119 @@ describe('ClosureChecker against recorded Overpass and OSM API responses', () =>
       now: () => NOW,
     });
     const r = await c.check([inputs[2]!]);
-    expect(r[0]!.observation.kind).toBe('missing');
+    expect(r[0]!.observation.kind).toBe('unknown');
+    expect(r[0]!.signals).toEqual([]);
     expect(ff.calls.some((call) => call.url.startsWith(API))).toBe(false);
+  });
+});
+
+describe('absent only on 410 Gone (the 23 December false "not found in OpenStreetMap")', () => {
+  const OP = 'https://overpass.test/api/interpreter';
+  const API = 'https://osmapi.test';
+  const restaurant = (id: number, extra: Partial<OsmElement> = {}): OsmElement => ({
+    type: 'node', id, lat: 48.8601, lon: 2.3502, version: 4, timestamp: '2026-05-01T10:00:00Z',
+    tags: { amenity: 'restaurant', name: 'Le Comptoir Fictif' }, ...extra,
+  });
+  const overpassWith = (elements: OsmElement[]) => json({ version: 0.6, osm3s: { timestamp_osm_base: '2026-12-23T08:00:00Z' }, elements });
+  const input = (id: number, type: 'node' | 'way' = 'node') => ({
+    ref: { type, id },
+    previous: { name: 'Le Comptoir Fictif', category: 'restaurant' as const, location: { lat: 48.8601, lon: 2.3502 } },
+  });
+  function checkerWith(ff: ReturnType<typeof fakeFetch>, extra: { maxDeletionChecks?: number } = {}) {
+    const http = testHttp(ff);
+    return new ClosureChecker({ overpass: new OverpassClient({ http, endpoints: [OP] }), osmApi: new OsmApiClient({ http, baseUrl: API }), now: () => NOW, ...extra });
+  }
+
+  it('200 from the OSM API: present, no signal, card refreshed', async () => {
+    const ff = fakeFetch()
+      .on('(id:', overpassWith([]))
+      .on(`${API}/api/0.6/node/501.json`, json({ version: '0.6', elements: [restaurant(501)] }));
+    const [r] = await checkerWith(ff).check([input(501)]);
+    expect(r!.observation.kind).toBe('present');
+    expect(r!.inconclusive).toBe(false);
+    expect(r!.signals).toEqual([]);
+    expect(r!.assessment.status).toBe('open');
+    expect(r!.place?.name).toBe('Le Comptoir Fictif');
+  });
+
+  it('410 Gone, nothing of that name nearby: deleted (high)', async () => {
+    const ff = fakeFetch()
+      .on('around:', fixture('overpass/empty.json'))
+      .on('(id:', overpassWith([]))
+      .on(`${API}/api/0.6/node/502.json`, new Response('', { status: 410 }))
+      .on(`${API}/api/0.6/node/502/history.json`, json({ elements: [restaurant(502, { version: 4 }), { type: 'node', id: 502, version: 5, visible: false, timestamp: '2026-12-20T09:00:00Z' }] }));
+    const [r] = await checkerWith(ff).check([input(502)]);
+    expect(r!.observation).toMatchObject({ kind: 'deleted', deletedAt: '2026-12-20T09:00:00Z' });
+    expect(codes(r!.signals)).toEqual(['deleted:high']);
+    expect(r!.assessment.status).toBe('maybe_closed');
+  });
+
+  it('visible: false in a 200 answer counts as deleted', async () => {
+    const ff = fakeFetch()
+      .on('around:', fixture('overpass/empty.json'))
+      .on('(id:', overpassWith([]))
+      .on(`${API}/api/0.6/node/503.json`, json({ elements: [{ type: 'node', id: 503, version: 6, visible: false, timestamp: '2026-12-21T09:00:00Z' }] }));
+    const [r] = await checkerWith(ff).check([input(503)]);
+    expect(r!.observation.kind).toBe('deleted');
+  });
+
+  it('410, re-mapped under a new id within 50 m (node merged into its building): "moved or redrawn", not closed', async () => {
+    const building: OsmElement = { type: 'way', id: 88001, center: { lat: 48.86027, lon: 2.35041 }, tags: { amenity: 'restaurant', name: 'LE COMPTOIR FICTIF', building: 'yes' } };
+    const ff = fakeFetch()
+      .on('around:50,', overpassWith([building]))
+      .on('around:', fixture('overpass/empty.json'))
+      .on('(id:', overpassWith([]))
+      .on(`${API}/api/0.6/node/504.json`, new Response('', { status: 410 }))
+      .on(`${API}/api/0.6/node/504/history.json`, json({ elements: [restaurant(504), { type: 'node', id: 504, version: 5, visible: false, timestamp: '2026-12-19T09:00:00Z' }] }));
+    const [r] = await checkerWith(ff).check([input(504)]);
+    expect(r!.observation).toMatchObject({ kind: 'remapped', replacement: { ref: { type: 'way', id: 88001 }, name: 'LE COMPTOIR FICTIF', category: 'amenity=restaurant' } });
+    expect(codes(r!.signals)).toEqual(['remapped:medium']);
+    expect(r!.signals[0]!.data).toMatchObject({ type: 'way', id: '88001' });
+    expect(r!.assessment.status).toBe('open');
+    expect(r!.successor).toBeUndefined();
+  });
+
+  it('410 with another kind of place of that name nearby: still deleted', async () => {
+    const shop: OsmElement = { type: 'node', id: 88002, lat: 48.8602, lon: 2.3503, tags: { shop: 'bakery', name: 'Le Comptoir Fictif' } };
+    const ff = fakeFetch()
+      .on('around:50,', overpassWith([shop]))
+      .on('around:', fixture('overpass/empty.json'))
+      .on('(id:', overpassWith([]))
+      .on(`${API}/api/0.6/node/505.json`, new Response('', { status: 410 }))
+      .on(`${API}/api/0.6/node/505/history.json`, json({ elements: [restaurant(505)] }));
+    const [r] = await checkerWith(ff).check([input(505)]);
+    expect(r!.observation.kind).toBe('deleted');
+  });
+
+  it('404, an OSM API error or a rate limit: inconclusive, no signal', async () => {
+    const ff = fakeFetch()
+      .on('(id:', overpassWith([]))
+      .on(`${API}/api/0.6/node/506.json`, new Response('', { status: 404 }))
+      .on(`${API}/api/0.6/node/507.json`, new Response('Bandwidth limit exceeded', { status: 509 }))
+      .on(`${API}/api/0.6/node/508.json`, new Response('slow down', { status: 429, headers: { 'Retry-After': '1' } }));
+    const r = await checkerWith(ff).check([input(506), input(507), input(508)]);
+    expect(r.map((x) => x.observation)).toEqual([
+      { kind: 'unknown', reason: 'api_not_found' },
+      { kind: 'unknown', reason: 'api_failed' },
+      { kind: 'unknown', reason: 'api_failed' },
+    ]);
+    expect(r.every((x) => x.inconclusive && x.signals.length === 0 && x.assessment.status === 'open')).toBe(true);
+  });
+
+  it('an empty Overpass answer for a whole batch: nothing concluded, the OSM API not asked', async () => {
+    const ff = fakeFetch().on('(id:', overpassWith([]));
+    const ids = [511, 512, 513, 514, 515, 516];
+    const r = await checkerWith(ff).check(ids.map((id) => input(id)));
+    expect(r.every((x) => x.observation.kind === 'unknown' && x.inconclusive && x.signals.length === 0)).toBe(true);
+    expect(ff.calls.some((c) => c.url.startsWith(API))).toBe(false);
+  });
+
+  it('a failed Overpass query (runtime error remark, 504) throws: nothing is concluded', async () => {
+    const remark = fakeFetch().on('(id:', fixture('overpass/runtime-error.json'));
+    await expect(checkerWith(remark).check([input(521)])).rejects.toThrow();
+    const busy = fakeFetch().on('(id:', new Response('Gateway Timeout', { status: 504 }));
+    await expect(checkerWith(busy).check([input(522)])).rejects.toThrow();
+    expect(busy.calls.some((c) => c.url.startsWith(API))).toBe(false);
   });
 });
 

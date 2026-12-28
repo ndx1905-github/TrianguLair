@@ -30,7 +30,7 @@ import { ListsSection } from './ListsSection';
 import { LinkOsmSection } from './LinkOsmSection';
 import { ManualLink } from '../osmLink/ManualLink';
 import type { Candidate } from '../places/add';
-import { setLinked, useLinked } from '../places/linkUndo';
+import { setLinked, useLinked, type LinkedPlace } from '../places/linkUndo';
 import { SaveEditor, type SaveFields } from './SaveEditor';
 import { FriendsSection, friendSavesOf, namesPreview } from '../sync/FriendsSection';
 import { usePhotosService } from '../photos/usePhotos';
@@ -252,6 +252,11 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
     focusPlace(id);
     if (pathname.startsWith('/place/')) router.setParams({ id });
   };
+  // « Relier au nouveau » (the element was re-mapped on OpenStreetMap): as a link made by hand, with Undo.
+  const relinked = (r: LinkedPlace) => {
+    setLinked(r);
+    showPlace(r.to);
+  };
   // My unlinked place becomes that OpenStreetMap place: my tags, comment, status… stay; its
   // position and OSM data become the OpenStreetMap ones.
   const linkToOsm = (target: Candidate) => {
@@ -461,7 +466,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
               </View>
             </View>
           )}
-          <ClosureSection place={place} mine={!!save} />
+          <ClosureSection place={place} mine={!!save} onRelinked={relinked} />
           {card.opening && (
             <Text style={[styles.opening, { color: toneColor }]} maxFontSizeMultiplier={2} testID="opening-line">
               {card.opening.text}
@@ -611,7 +616,7 @@ export function PlaceCard({ placeId, onClose, onDeleted }: Props) {
               ))}
             </View>
           )}
-          <ClosureSection place={place} mine={!!save} />
+          <ClosureSection place={place} mine={!!save} onRelinked={relinked} />
           <ExistenceSection place={place} save={save} friendSaves={friendSaves} />
           {card.opening && (
             <Text style={[styles.opening, { color: toneColor }]} numberOfLines={1} maxFontSizeMultiplier={2} testID="opening-line">

@@ -7,6 +7,19 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A linked place that exists and is open showed « Peut-être fermé — Introuvable dans OpenStreetMap (signal fort) »** (user report on 0.9.0-beta.65, iPhone, flagged on 23 December). The closed-place check read "absent" from an element missing in an Overpass answer whenever the OSM API did not confirm it: an API error, timeout or rate limit, a 404, or more than 10 missing elements in one batch (the API budget per batch) all gave a strong "not found" signal. An Overpass instance answering 200 with an empty or partial result (a mirror being rebuilt or lagging behind, the main instance busy so the check failed over) therefore flagged every place of the batch it left out: up to 40 of the 50 places of a batch, up to 120 of the 150 checked in one run, or all of them when the OSM API did not answer. Now a place is only ever "deleted" when the OSM API answers 410 Gone (or shows the element `visible: false`); anything else is inconclusive and changes nothing (asked again at the next run), and an Overpass answer with none of 5 or more elements asked is not read at all.
+- **Existing false flags clear themselves**: places with that "not found" flag are checked again at once (not in a month); when OpenStreetMap answers the element is there, the flag goes, with its What's new and « À traiter » entries. A closure I confirmed stays as I answered.
+
+### Added
+
+- **« Déplacé ou redessiné sur OpenStreetMap »**: when the linked element was deleted (410) and the same place (same name, same kind) stands within 50 m under another element (a node merged into its building, redrawn under a new id), the place is not "maybe closed": its card proposes « Relier au nouveau », one tap, with Undo; nothing is linked by itself.
+
+### Changed
+
+- **A clearer card for a place in doubt**: one question, two answers « Il est fermé » / « Il est ouvert », a discreet « Plus tard », and one small line « Vérifier : OpenStreetMap – Google Maps » (as the existence line). Gone: « Je sais », « Confirmer la fermeture », « Toujours ouvert », and the « Fermé ou disparu » / « Je l'ai vu ouvert » / « Vérifier sur… » section that repeated them below. A temporary closure asks « Est-il toujours fermé ? ». The existence section's check links use the same small line.
+
 ## [0.9.0-beta.65] - 2026-12-27
 
 Hosted guests: devices added from another origin, friends' places on a new device, storage settings published when adding a device, precise error messages; recovery kit step simplified (one "Save", optional check); the app opens on the map.

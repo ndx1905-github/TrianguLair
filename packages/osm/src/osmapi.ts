@@ -9,6 +9,7 @@
  * It also opens a note ("Add to OpenStreetMap"): an anonymous note at a spot,
  * the text the user confirmed (`noteText`), never anything else.
  */
+import { BadResponseError } from './errors.ts';
 import type { HttpClient } from './http/client.ts';
 import type { OsmElement, OsmRef, RequestOptions } from './types.ts';
 
@@ -58,7 +59,10 @@ export class OsmApiClient {
       };
     }
     const element = r.data?.elements?.[0];
-    return element ? { status: 'present', element } : { status: 'not_found' };
+    if (!element) throw new BadResponseError(`OSM API answer without the element ${ref.type}/${ref.id}`);
+    // Visibly deleted (`visible: false`): as a 410.
+    if (element.visible === false) return { status: 'deleted', ...(element.timestamp ? { deletedAt: element.timestamp } : {}) };
+    return { status: 'present', element };
   }
 
   /** An anonymous note at a spot (`createNote`). */

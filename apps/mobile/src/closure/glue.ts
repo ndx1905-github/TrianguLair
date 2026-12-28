@@ -56,22 +56,35 @@ export interface CheckCandidate {
   status: PlaceRecord['status'];
 }
 
-export function candidateOf(place: Pick<PlaceRecord, 'id' | 'osmType' | 'osmId' | 'osmSyncedAt' | 'status'>): CheckCandidate {
+export function candidateOf(place: Pick<PlaceRecord, 'id' | 'osmType' | 'osmId' | 'osmSyncedAt' | 'status'> & Partial<Pick<PlaceRecord, 'closedSignals'>>): CheckCandidate {
   return {
     placeId: place.id,
     ref: refOf(place),
-    lastCheckedAt: place.osmSyncedAt ? new Date(place.osmSyncedAt).toISOString() : null,
+    // An unconfirmed "not found" of an older version: checked again first, at once.
+    lastCheckedAt: place.osmSyncedAt && !hasUnconfirmedAbsence(place) ? new Date(place.osmSyncedAt).toISOString() : null,
     status: place.status,
   };
 }
 
+/**
+ * The place carries the "Not found in OpenStreetMap" flag of an older version (before
+ * 0.9.0-beta.66): raised when the element was missing from an Overpass answer (an empty, partial or
+ * lagging answer) and the OSM API did not confirm a deletion. It was never evidence: the place is
+ * checked again at once, and the flag goes when OpenStreetMap answers it is there. A closure I
+ * confirmed is never checked (my answer stays).
+ */
+export function hasUnconfirmedAbsence(place: Partial<Pick<PlaceRecord, 'closedSignals' | 'status'>>): boolean {
+  if (place.status === 'closed') return false;
+  return storedSignals({ closedSignals: place.closedSignals ?? [] }).some((s) => s.code === 'not_found');
+}
+
 /** My saved OSM places due for a check, never-checked first (at most `max`). */
-export function dueCandidates(places: readonly Pick<PlaceRecord, 'id' | 'osmType' | 'osmId' | 'osmSyncedAt' | 'status'>[], now: Date, max = RUN_BATCH): CheckCandidate[] {
+export function dueCandidates(places: readonly (Pick<PlaceRecord, 'id' | 'osmType' | 'osmId' | 'osmSyncedAt' | 'status'> & Partial<Pick<PlaceRecord, 'closedSignals'>>)[], now: Date, max = RUN_BATCH): CheckCandidate[] {
   return placesDueForCheck(places.map(candidateOf), now, { maxBatch: max });
 }
 
 /** Card opened: check now when the last check is more than a month old. */
-export function isDueOnCardOpen(place: Pick<PlaceRecord, 'id' | 'osmType' | 'osmId' | 'osmSyncedAt' | 'status'>, now: Date): boolean {
+export function isDueOnCardOpen(place: Pick<PlaceRecord, 'id' | 'osmType' | 'osmId' | 'osmSyncedAt' | 'status'> & Partial<Pick<PlaceRecord, 'closedSignals'>>, now: Date): boolean {
   return isCheckDue(candidateOf(place), now);
 }
 
@@ -138,13 +151,21 @@ export function patchFromResolution(decision: UserResolution['decision'], signal
  * with my answer; undefined when this device never fetched them (the answer then works by date).
  */
 export function tagsHashOf(place: Pick<PlaceRecord, 'osmTags' | 'closedSignals'>): string | undefined {
-  if (readSignals(place).some((s) => s.code === 'deleted' || s.code === 'not_found')) return closureTagsHash(null);
+  if (readSignals(place).some((s) => s.code === 'deleted' || s.code === 'not_found' || s.code === 'remapped')) return closureTagsHash(null);
   return place.osmTags ? closureTagsHash(place.osmTags) : undefined;
 }
 
 /** The signals of a place that still call for an answer (not acknowledged). */
 export function openSignals(place: Pick<PlaceRecord, 'closedSignals'>): ClosureSignal[] {
   return readSignals(place).filter((s) => !s.acknowledged);
+}
+
+/**
+ * Whether the card shows the doubtful-place box (ClosureSection: the question, its answers and the
+ * checks); the existence section then repeats none of it.
+ */
+export function closureCardShown(place: Pick<PlaceRecord, 'status' | 'closedSignals'> & Partial<Pick<PlaceRecord, 'osmTags'>>): boolean {
+  return place.status === 'maybe_closed' && openSignals(place).length > 0;
 }
 
 /** All signals are about a temporary closure (works, renovation, hours off, opening date ahead). */
@@ -158,7 +179,7 @@ export function reopeningOf(signals: readonly ClosureSignal[]): string | null {
 }
 
 const SIGNAL_CODES = new Set([
-  'deleted', 'not_found', 'not_found_nearby', 'lifecycle_prefix', 'lifecycle_tag', 'shop_vacant', 'end_date_past', 'name_changed',
+  'deleted', 'not_found', 'remapped', 'not_found_nearby', 'lifecycle_prefix', 'lifecycle_tag', 'shop_vacant', 'end_date_past', 'name_changed',
   'category_changed', 'opening_hours_removed', 'opening_hours_off', 'temporarily_closed', 'user_report', 'friend_report',
 ]);
 
@@ -199,6 +220,27 @@ export function falseFlagPatch(place: Pick<PlaceRecord, 'closedSignals' | 'osmTa
   if (kept.length === stored.length) return null;
   const status = place.status === 'maybe_closed' && !kept.some((s) => !s.acknowledged) ? 'open' : place.status;
   return { status, closedSignals: kept };
+}
+
+/** The element a re-mapped place stands under now ("Moved or redrawn on OpenStreetMap"), from its signal. */
+export interface RemapTarget {
+  ref: OsmRef;
+  name: string;
+  lat: number;
+  lon: number;
+  category: string | null;
+}
+
+/** The new element of a place re-mapped on OpenStreetMap, while that signal waits for an answer (null otherwise). */
+export function remapTargetOf(place: Pick<PlaceRecord, 'closedSignals'> & Partial<Pick<PlaceRecord, 'osmTags'>>): RemapTarget | null {
+  const s = openSignals(place).find((x) => x.code === 'remapped');
+  const d = s?.data;
+  if (!d) return null;
+  const id = Number(d.id);
+  const lat = Number(d.lat);
+  const lon = Number(d.lon);
+  if ((d.type !== 'node' && d.type !== 'way' && d.type !== 'relation') || !Number.isSafeInteger(id) || id <= 0 || !Number.isFinite(lat) || !Number.isFinite(lon) || !d.name) return null;
+  return { ref: { type: d.type, id }, name: d.name, lat, lon, category: d.category ?? null };
 }
 
 /** Earliest date of the signals ("maybe closed since"). */

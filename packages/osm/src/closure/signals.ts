@@ -8,14 +8,26 @@
  */
 import { type CategoryId, LIFECYCLE_PREFIXES, PRIMARY_KEYS, categorize } from '../categories.ts';
 import { isPermanentlyOff } from '../opening-hours.ts';
-import type { LatLon, OsmElement } from '../types.ts';
+import type { LatLon, OsmElement, OsmRef } from '../types.ts';
 
 export type PlaceStatus = 'open' | 'maybe_closed' | 'closed';
 export type Reliability = 'low' | 'medium' | 'high';
 
 export type ClosureSignalCode =
   | 'deleted'
+  /**
+   * Older versions only (before 0.9.0-beta.66): the element was missing from an Overpass answer
+   * and its deletion was not confirmed. Never raised any more: absence is only ever read from the
+   * OSM API (410 Gone); stored ones are re-checked and cleared once the element answers.
+   */
   | 'not_found'
+  /**
+   * The element was deleted (410 Gone) and an element with the same name and kind of place stands
+   * within ~50 m (re-mapped: a node merged into its building, re-drawn under a new id). Not a
+   * closure: `data` holds the new element (`type`, `id`, `name`, `lat`, `lon`, `category`), the
+   * card offers to link to it (one tap, never by itself).
+   */
+  | 'remapped'
   /** At import: no OSM place of that name near the position the source gave (low reliability). */
   | 'not_found_nearby'
   | 'lifecycle_prefix'
@@ -66,8 +78,25 @@ export type OsmObservation =
   | { kind: 'present'; element: OsmElement }
   /** Deletion confirmed (OSM API 410 Gone). */
   | { kind: 'deleted'; deletedAt?: string; lastVersion?: OsmElement }
-  /** Overpass does not return it and the deletion could not be confirmed. */
-  | { kind: 'missing' };
+  /** Deleted (410 Gone), but re-mapped: the same place under a new element nearby. */
+  | { kind: 'remapped'; deletedAt?: string; lastVersion?: OsmElement; replacement: RemappedTo }
+  /**
+   * Nothing can be said: Overpass did not return it and the OSM API could not be asked (error,
+   * timeout, rate limit, budget used up) or never knew the id (404). No signal: the check is
+   * inconclusive and is retried (an empty or failed answer is never "absent").
+   */
+  | { kind: 'unknown'; reason: 'api_failed' | 'api_skipped' | 'api_not_found' | 'overpass_empty' };
+
+/** The element a re-mapped place stands under now. */
+export interface RemappedTo {
+  ref: OsmRef;
+  name: string;
+  location: LatLon;
+  /** `key=value` of its main tag (`amenity=restaurant`). */
+  category?: string;
+  /** Metres from where the old element was. */
+  distance: number;
+}
 
 export function snapshotOf(el: OsmElement): PlaceSnapshot {
   const tags = el.tags ?? {};
@@ -202,9 +231,30 @@ export function osmSignals(obs: OsmObservation, previous: PlaceSnapshot | undefi
       },
     ];
   }
-  if (obs.kind === 'missing') {
-    return [{ code: 'not_found', reliability: 'high', source: 'osm', detail: 'No longer in OpenStreetMap', observedAt }];
+  if (obs.kind === 'remapped') {
+    const r = obs.replacement;
+    return [
+      {
+        code: 'remapped',
+        reliability: 'medium',
+        source: 'osm',
+        detail: `Moved or redrawn in OpenStreetMap (now ${r.ref.type}/${r.ref.id})`,
+        ...(obs.deletedAt ? { since: obs.deletedAt } : {}),
+        observedAt,
+        data: {
+          type: r.ref.type,
+          id: String(r.ref.id),
+          name: r.name,
+          lat: String(r.location.lat),
+          lon: String(r.location.lon),
+          distance: String(Math.round(r.distance)),
+          ...(r.category ? { category: r.category } : {}),
+        },
+      },
+    ];
   }
+  // Absence is never read from an empty or failed answer.
+  if (obs.kind === 'unknown') return [];
 
   const el = obs.element;
   const tags = el.tags ?? {};
@@ -377,13 +427,15 @@ export function assessClosure(
   // `signals` also lists the acknowledged ones (marked), after the standing ones; they never count.
   const dates = standing.map((s) => s.since).filter((d): d is string => !!d).sort();
   const fromOsm = standing.some((s) => s.source === 'osm');
-  const status: PlaceStatus = resolution?.decision === 'closed' ? 'closed' : standing.length > 0 ? 'maybe_closed' : 'open';
+  // "Moved or redrawn" is not a closure: it waits for an answer ("Link to the new one") without "maybe closed".
+  const closing = standing.filter((s) => s.code !== 'remapped');
+  const status: PlaceStatus = resolution?.decision === 'closed' ? 'closed' : closing.length > 0 ? 'maybe_closed' : 'open';
   return {
     status,
     signals: [...standing, ...acknowledged],
     ...(reliability ? { reliability } : {}),
     ...(dates[0] ? { since: dates[0] } : {}),
     // OSM does not know yet: the information comes from people only.
-    suggestOsmEdit: !fromOsm && (status === 'closed' || standing.length > 0),
+    suggestOsmEdit: !fromOsm && (status === 'closed' || closing.length > 0),
   };
 }
