@@ -288,7 +288,9 @@ credentials (the web app served elsewhere with an app password, also Â« WebDAV Â
 part of the address before `/remote.php`); `OPTIONS` answers the preflight without login (allows `Authorization`,
 `Content-Type`, `OCS-APIRequest`, `X-Requested-With`, `Cache-Control`, `Pragma`; `GET, POST, OPTIONS`), and
 Nextcloud's own refusals before the route (401 for a wrong app password, its rate limit's 429, a throttle) carry
-`Access-Control-Allow-Origin: *` too (`lib/Middleware/HostedCorsMiddleware.php`). Limits can be
+`Access-Control-Allow-Origin: *` too (`lib/Middleware/HostedCorsMiddleware.php`; a wrong app password is refused
+by Nextcloud before any app runs: `lib/Listener/LoginFailedCorsListener.php` adds the header on Nextcloud's login
+failure event, on these routes only). Limits can be
 changed with `PUT api/v1/translate/settings` (`ownDaily`, `daily`, `maxChars`).
 
 What Nextcloud offers: Nextcloud 28 and 29 have only translation providers (`ITranslationManager`); Nextcloud 30 and
