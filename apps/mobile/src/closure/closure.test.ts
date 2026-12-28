@@ -352,7 +352,7 @@ describe('"Not found in OpenStreetMap" flags of older versions (an empty or fail
     // My "closed" stays.
     expect(store.repo.getPlace('osm:node/604')!.status).toBe('closed');
     expect(store.closureAnswers()['osm:node/604']?.decision).toBe('closed');
-    // Deleted (410) and the same restaurant 3 m away as a building: moved or redrawn, not closed.
+    // Deleted (410) and the same restaurant some 20 m away as a building: moved or redrawn, not closed.
     const moved = store.repo.getPlace('osm:node/605')!;
     expect(moved.status).toBe('open');
     expect(readSignals(moved).map((s) => s.code)).toEqual(['remapped']);
