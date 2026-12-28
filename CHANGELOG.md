@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.66] - 2026-12-28
+
+Fixed: false "not found in OpenStreetMap" flags from partial Overpass answers (cleared automatically), simpler closure card; translation through my Nextcloud from any origin, translation queue no longer stalls on bad items.
+
 ### Fixed
 
 - **A linked place that exists and is open showed « Peut-être fermé — Introuvable dans OpenStreetMap (signal fort) »** (user report on 0.9.0-beta.65, iPhone, flagged on 23 December). The closed-place check read "absent" from an element missing in an Overpass answer whenever the OSM API did not confirm it: an API error, timeout or rate limit, a 404, or more than 10 missing elements in one batch (the API budget per batch) all gave a strong "not found" signal. An Overpass instance answering 200 with an empty or partial result (a mirror being rebuilt or lagging behind, the main instance busy so the check failed over) therefore flagged every place of the batch it left out: up to 40 of the 50 places of a batch, up to 120 of the 150 checked in one run, or all of them when the OSM API did not answer. Now a place is only ever "deleted" when the OSM API answers 410 Gone (or shows the element `visible: false`); anything else is inconclusive and changes nothing (asked again at the next run), and an Overpass answer with none of 5 or more elements asked is not read at all.
