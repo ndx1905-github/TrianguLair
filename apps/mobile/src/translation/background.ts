@@ -56,6 +56,57 @@ export function pendingTranslations(saves: readonly MySave[], targets: readonly 
 
 export type PauseReason = 'offline' | 'error' | 'quota' | 'user' | 'hidden' | 'none';
 
+/**
+ * Why an item could not be translated (« non traduisible »): longer than the source takes
+ * (`tooLong`), of a language nothing could name (`unknownLang`), of a language the source does not
+ * offer (`unsupportedLang`), or failures of its own (`error`: the source failed on this text only,
+ * or the translation could not be kept).
+ */
+export type SkipReason = 'tooLong' | 'unknownLang' | 'unsupportedLang' | 'error';
+
+/**
+ * A failure that belongs to the item, not to the source. `final`: no use trying again (its length,
+ * its language). `sure`: it is known to be the item's (else it counts against the item only once
+ * the source is known to work: see `BackgroundOptions.sourceWorks`).
+ */
+export class ItemError extends Error {
+  constructor(
+    readonly reason: SkipReason,
+    readonly final: boolean,
+    readonly sure: boolean = final,
+    message: string = reason,
+  ) {
+    super(message);
+    this.name = 'ItemError';
+  }
+}
+
+/**
+ * The failures of one item so far (kept with the item, agent.tsx: synced to my devices). `n`
+ * failures that counted, the last `at`, not tried again before `next`; `final`: given up
+ * (« non traduisible », `reason`).
+ */
+export interface ItemFailure {
+  n: number;
+  reason: SkipReason;
+  at: number;
+  next: number;
+  final: boolean;
+}
+
+/** Failures that count before an item is given up. */
+export const MAX_ITEM_FAILURES = 3;
+/** First wait before an item that failed is tried again (doubled each time, at most 12 h). */
+export const ITEM_RETRY_MS = 10 * 60_000;
+
+/** The record after one more failure (`counts`: false when it may have been the source's). */
+export function nextFailure(prev: ItemFailure | null, reason: SkipReason, opts: { final: boolean; counts: boolean; now: number; retryMs?: number; max?: number }): ItemFailure {
+  const n = (prev?.n ?? 0) + (opts.counts ? 1 : 0);
+  const final = opts.final || n >= (opts.max ?? MAX_ITEM_FAILURES);
+  const wait = Math.min((opts.retryMs ?? ITEM_RETRY_MS) * 2 ** Math.max(0, n - 1), 12 * 3600_000);
+  return { n, reason: opts.counts || !prev ? reason : prev.reason, at: opts.now, next: final ? Number.MAX_SAFE_INTEGER : opts.now + wait, final };
+}
+
 export type BackgroundState<T = BackgroundItem> =
   | { kind: 'off' }
   | { kind: 'idle'; remaining: number }
@@ -94,6 +145,22 @@ export interface BackgroundOptions<T = BackgroundItem> {
   retryMs?: number;
   /** Look for new work when idle (default 1 min). */
   idleMs?: number;
+  /**
+   * Per-item failures (both or neither): the record of an item, and its new one (null: cleared
+   * after a success). With them the queue never stalls on a bad item: a failing item waits
+   * (`nextFailure`), the next one is tried, and after `MAX_ITEM_FAILURES` (or at once for a
+   * `final` ItemError) it is given up and left out.
+   */
+  failureOf?: (item: T) => ItemFailure | null;
+  recordFailure?: (item: T, f: ItemFailure | null) => void;
+  /** The item's identity (an item still pending right after its translation was saved: not kept, a failure). */
+  keyOf?: (item: T) => string;
+  /** The error is the source's (offline, unreachable, limit…): the whole queue waits. */
+  isGlobal?: (e: unknown) => boolean;
+  /** Whether the source translates now (a short test), asked before an unsure failure counts against an item. */
+  sourceWorks?: () => Promise<boolean>;
+  /** First wait of a failing item (default ITEM_RETRY_MS). */
+  itemRetryMs?: number;
   now?: () => number;
   timers?: Timers;
 }
@@ -106,6 +173,10 @@ export class BackgroundTranslator<T = BackgroundItem> {
   private failures = 0;
   private stateNow: BackgroundState<T> = { kind: 'off' };
   private inBatch = 0;
+  /** When a translation (or the source's test) last succeeded, in this session. */
+  private lastSuccessAt = 0;
+  /** The item saved by the previous step (still pending at the next one: its save did nothing). */
+  private justSaved: T | null = null;
   private readonly t: Timers;
   constructor(private readonly o: BackgroundOptions<T>) {
     this.t = o.timers ?? { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
@@ -133,7 +204,7 @@ export class BackgroundTranslator<T = BackgroundItem> {
 
   /** Something changed (a comment edited, back online): look again soon. */
   nudge(): void {
-    if (!this.running || this.ctrl) return;
+    if (!this.running || this.ctrl || this.busy) return;
     const s = this.stateNow;
     // Between two comments the pause is kept, and a failing server is not asked again sooner.
     if ((s.kind === 'idle' && s.remaining > 0) || (s.kind === 'paused' && (s.reason === 'error' || s.reason === 'quota'))) return;
@@ -153,22 +224,93 @@ export class BackgroundTranslator<T = BackgroundItem> {
     }, ms);
   }
 
+  private now(): number {
+    return this.o.now?.() ?? Date.now();
+  }
+
+  private get tracking(): boolean {
+    return !!this.o.failureOf && !!this.o.recordFailure;
+  }
+
+  /** Records a failure of `item`; true when it was given up. */
+  private async itemFailed(item: T, e: unknown): Promise<boolean> {
+    if (!this.tracking) return false;
+    const prev = this.o.failureOf!(item);
+    const ie = e instanceof ItemError ? e : null;
+    let counts = (ie?.sure ?? false) || this.lastSuccessAt > (prev?.at ?? 0);
+    if (!counts && this.o.sourceWorks) {
+      try {
+        if (await this.o.sourceWorks()) {
+          this.lastSuccessAt = this.now();
+          counts = true;
+        }
+      } catch {
+        // not known: does not count
+      }
+    }
+    const f = nextFailure(prev, ie?.reason ?? 'error', { final: ie?.final ?? false, counts, now: this.now(), ...(this.o.itemRetryMs !== undefined && { retryMs: this.o.itemRetryMs }) });
+    try {
+      this.o.recordFailure!(item, f);
+    } catch {
+      // not kept: tried again at the next pass
+    }
+    return f.final;
+  }
+
+  private busy = false;
+
   private async step(): Promise<void> {
-    if (!this.running || this.ctrl) return;
-    const list = this.o.pending();
+    if (!this.running || this.ctrl || this.busy) return;
+    this.busy = true;
+    try {
+      await this.stepInner();
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async stepInner(): Promise<void> {
+    let list = this.o.pending();
+    const saved = this.justSaved;
+    this.justSaved = null;
+    if (saved && this.tracking && this.o.keyOf) {
+      const k = this.o.keyOf(saved);
+      const again = list.find((x) => this.o.keyOf!(x) === k);
+      // Translated and saved, yet still to do: the save keeps nothing (a full comment, a review gone…).
+      if (again) await this.itemFailed(again, new ItemError('error', false, true, 'not kept'));
+      if (!this.running) return;
+    }
+    // What remains, items waiting after a failure included (given up ones are not).
+    let remaining = list.length;
+    if (this.tracking) {
+      const now = this.now();
+      const all = list;
+      remaining = all.filter((x) => !this.o.failureOf!(x)?.final).length;
+      list = list.filter((x) => {
+        const f = this.o.failureOf!(x);
+        return !f || (!f.final && f.next <= now);
+      });
+      if (!list.length && all.length) {
+        // Only items that failed lately (or were given up) are left: look again when the first may be tried.
+        const waits = all.map((x) => this.o.failureOf!(x)).filter((f): f is ItemFailure => !!f && !f.final).map((f) => f.next - now);
+        this.set({ kind: 'idle', remaining });
+        this.schedule(Math.max(1_000, Math.min(this.o.idleMs ?? 60_000, ...waits)));
+        return;
+      }
+    }
     if (!list.length) {
       this.set({ kind: 'idle', remaining: 0 });
       this.schedule(this.o.idleMs ?? 60_000);
       return;
     }
     if (this.o.online && !this.o.online()) {
-      this.set({ kind: 'paused', remaining: list.length, reason: 'offline' });
+      this.set({ kind: 'paused', remaining, reason: 'offline' });
       this.schedule(this.o.retryMs ?? 120_000);
       return;
     }
     const b = this.o.blocked?.();
     if (b) {
-      this.set({ kind: 'paused', remaining: list.length, reason: b.reason, ...(b.until !== undefined && { until: b.until }) });
+      this.set({ kind: 'paused', remaining, reason: b.reason, ...(b.until !== undefined && { until: b.until }) });
       const now = this.o.now?.() ?? Date.now();
       const wait = b.reason === 'quota' && b.until !== undefined ? Math.max(60_000, Math.min(b.until - now, 6 * 3600_000)) : b.reason === 'quota' ? 30 * 60_000 : this.o.idleMs ?? 60_000;
       this.schedule(wait);
@@ -177,31 +319,52 @@ export class BackgroundTranslator<T = BackgroundItem> {
     const item = this.o.claim ? list.find((x) => this.o.claim!(x)) : list[0];
     if (item === undefined) {
       // Everything left is another device's for now.
-      this.set({ kind: 'idle', remaining: list.length });
+      this.set({ kind: 'idle', remaining });
       this.schedule(this.o.idleMs ?? 60_000);
       return;
     }
-    this.set({ kind: 'working', remaining: list.length, item });
+    this.set({ kind: 'working', remaining, item });
     const ctrl = (this.ctrl = new AbortController());
     try {
       const text = await this.o.translate(item, ctrl.signal);
       if (!this.running || ctrl.signal.aborted) return;
       this.o.save(item, text);
       this.failures = 0;
+      this.lastSuccessAt = this.now();
+      if (this.tracking) {
+        if (this.o.failureOf!(item)) this.o.recordFailure!(item, null);
+        this.justSaved = item;
+      }
       this.ctrl = null;
-      this.set({ kind: 'idle', remaining: Math.max(0, list.length - 1) });
+      this.set({ kind: 'idle', remaining: Math.max(0, remaining - 1) });
       this.inBatch++;
       if (this.inBatch >= (this.o.batchSize ?? 5)) {
         this.inBatch = 0;
         this.schedule(this.o.batchPauseMs ?? 60_000);
       } else this.schedule(this.o.pauseMs ?? 3_000);
-    } catch {
+    } catch (e) {
       this.ctrl = null;
       this.o.release?.(item);
       if (!this.running) return;
+      if (this.tracking) {
+        const global = !(e instanceof ItemError) && (this.o.isGlobal?.(e) ?? false);
+        const gaveUp = await this.itemFailed(item, e);
+        if (!this.running) return;
+        this.failures++;
+        // The item's own failure: the next item, after the usual pause (several in a row: a longer wait).
+        if (!global && this.failures < 3) {
+          this.set({ kind: 'idle', remaining: gaveUp ? Math.max(0, remaining - 1) : remaining });
+          this.schedule(this.o.pauseMs ?? 3_000);
+          return;
+        }
+        const wait = Math.min((this.o.retryMs ?? 120_000) * 2 ** Math.max(0, this.failures - (global ? 1 : 3)), 30 * 60_000);
+        this.set({ kind: 'paused', remaining, reason: 'error' });
+        this.schedule(wait);
+        return;
+      }
       this.failures++;
       const wait = Math.min((this.o.retryMs ?? 120_000) * 2 ** (this.failures - 1), 30 * 60_000);
-      this.set({ kind: 'paused', remaining: list.length, reason: 'error' });
+      this.set({ kind: 'paused', remaining, reason: 'error' });
       this.schedule(wait);
     } finally {
       if (this.ctrl === ctrl) this.ctrl = null;

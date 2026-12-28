@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { en } from '../i18n/en';
 import { fr } from '../i18n/fr';
 import type { StorageConfig, WebDavConfig } from '../storage/config';
-import { myServerErrorText, myServerProvider, myServerTarget, myServerTranslate, parseMyServerState, type MyServerTarget } from './myServer';
+import { fetchMyServerState, myServerErrorText, myServerProvider, myServerTarget, myServerTranslate, parseMyServerState, type MyServerTarget } from './myServer';
 import { pickActiveSource } from './providers';
 import { OwnerServerError } from './ownerServer';
 import { chooseProvider, orderProviders, type TranslationProvider, type TranslationRequest } from './providers';
@@ -47,6 +47,34 @@ describe('my server: where and how', () => {
   it('WebDAV settings whose address is a Nextcloud also count', () => {
     const generic: WebDavConfig = { ...NC, flavor: 'generic', nextcloud: undefined } as WebDavConfig;
     expect(myServerTarget(generic, { urls: null, loggedIn: false })?.url).toBe(ROUTE);
+  });
+
+  it('« WebDAV » settings with an app password (another origin, PR #164): the server from the address, whatever the folder', () => {
+    const root: WebDavConfig = { ...NC, flavor: 'generic', url: `${SERVER}/remote.php/dav/files/alex/`, nextcloud: undefined } as WebDavConfig;
+    const legacy: WebDavConfig = { ...NC, flavor: 'generic', url: `${SERVER}/nc/remote.php/webdav/Places/`, username: 'alex@example.org', nextcloud: undefined } as WebDavConfig;
+    const t = myServerTarget(root, { urls: null, loggedIn: false });
+    expect(t?.url).toBe(ROUTE);
+    expect(t?.headers['Authorization']).toBe(`Basic ${btoa('alex:app-password')}`);
+    expect(t).toMatchObject({ host: 'cloud.example.org', user: 'alex' });
+    expect(myServerTarget(legacy, { urls: null, loggedIn: false })?.url).toBe(`${SERVER}/nc/index.php/apps/triangulair/api/v1/translate/mine`);
+    expect(myServerTarget({ ...root, password: '' }, { urls: null, loggedIn: false })).toBeNull();
+  });
+
+  it('no answer: blocked by CORS (the server is there) or nothing gets through; 401 and HTTP n said as such', async () => {
+    const t: MyServerTarget = { ...target(async () => Promise.reject(new TypeError('Load failed'))), host: 'cloud.example.org', user: 'alex', probe: async () => 'cors' };
+    const cors = await fetchMyServerState(t).catch((e: unknown) => e);
+    expect(cors).toMatchObject({ problem: 'unreachable', detail: { reach: 'cors' } });
+    expect(myServerErrorText(cors, t)).toEqual({ key: 'translation.myServer.cors', params: { host: 'cloud.example.org' } });
+    const down = await fetchMyServerState({ ...t, probe: async () => 'unreachable' }).catch((e: unknown) => e);
+    expect(myServerErrorText(down, t)).toEqual({ key: 'translation.myServer.network', params: { host: 'cloud.example.org' } });
+    const refused = await fetchMyServerState({ ...t, fetch: (async () => json({ message: '' }, 401)) as MyServerTarget['fetch'] }).catch((e: unknown) => e);
+    expect(myServerErrorText(refused, t)).toEqual({ key: 'translation.myServer.unauthorizedUser', params: { host: 'cloud.example.org', user: 'alex' } });
+    const http = await fetchMyServerState({ ...t, fetch: (async () => json({}, 500)) as MyServerTarget['fetch'] }).catch((e: unknown) => e);
+    expect(myServerErrorText(http, t)).toEqual({ key: 'translation.myServer.httpStatus', params: { status: '500' } });
+    for (const k of ['cors', 'network', 'unauthorizedUser', 'unauthorizedAt', 'languageNotOffered']) {
+      expect(fr[`translation.myServer.${k}`]).toBeTruthy();
+      expect(en[`translation.myServer.${k}`]).toBeTruthy();
+    }
   });
 
   it('the app served by my Nextcloud: its session (no password)', () => {

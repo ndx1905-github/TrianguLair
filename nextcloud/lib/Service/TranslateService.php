@@ -88,10 +88,19 @@ class TranslateService {
 	public const TASK_TIMEOUT = 30;
 	/** The same for the settings' test. */
 	public const TASK_TEST_TIMEOUT = 90;
+	/**
+	 * A task a worker is running at TASK_TIMEOUT (a long text on a small model) gets this long in
+	 * all, below the app's own timeout (60 s): it is this text's slowness, not a broken provider.
+	 */
+	public const TASK_RUNNING_TIMEOUT = 50;
 	public const CUSTOM_ID = 'triangulair-translate';
 
 	/** Why this Nextcloud's translation failed in this request (shown when Ollama cannot take over). */
 	private string $nextcloudError = '';
+	/** This Nextcloud's translation failed on this text only (it ran and failed, or ran too long), not as a whole. */
+	private bool $textOnly = false;
+	/** This Nextcloud's translation was skipped because it does not offer the language (nor its detection). */
+	private bool $langSkipped = false;
 
 	public function __construct(
 		private IConfig $config,
@@ -135,6 +144,13 @@ class TranslateService {
 		} catch (\Throwable) {
 		}
 		$this->logger->info('This Nextcloud\'s translation failed (' . $why . '): the user\'s Ollama server is used instead for ' . self::BROKEN_TTL . ' s', ['app' => Application::APP_ID] + ($e !== null ? ['exception' => $e] : []));
+	}
+
+	/** This Nextcloud's translation failed on this text only: said to the caller (`textOnly`), the provider is not set aside. */
+	private function textFailed(string $why): void {
+		$this->nextcloudError = mb_substr($why, 0, 300);
+		$this->textOnly = true;
+		$this->logger->info('This Nextcloud\'s translation failed on one text (' . $why . ')', ['app' => Application::APP_ID]);
 	}
 
 	private function nextcloudWorked(): void {
@@ -278,6 +294,7 @@ class TranslateService {
 		$from = ($source !== '' ? self::pickLang($origins, $source) : null) ?? self::pickLang($origins, 'detect_language');
 		if ($to === null || $from === null) {
 			$this->note('Task Processing skipped: its provider does not offer ' . ($to === null ? 'the target language ' . $target : 'the source language ' . $source . ' nor detect_language'));
+			$this->langSkipped = true;
 			return null;
 		}
 		$task = null;
@@ -292,16 +309,32 @@ class TranslateService {
 				$task = $tp->runTask($task);
 			} else {
 				$tp->scheduleTask($task);
-				$deadline = microtime(true) + $wait;
-				while (!in_array($task->getStatus(), $done, true) && microtime(true) < $deadline && $task->getId() !== null) {
+				$start = microtime(true);
+				$deadline = $start + $wait;
+				while (!in_array($task->getStatus(), $done, true) && $task->getId() !== null) {
+					$now = microtime(true);
+					// A task being run gets a little longer (a long text on a small model).
+					$running = $task->getStatus() === \OCP\TaskProcessing\Task::STATUS_RUNNING;
+					if ($now >= ($running && !$retry ? max($deadline, $start + self::TASK_RUNNING_TIMEOUT) : $deadline)) {
+						break;
+					}
 					usleep(250000);
 					$task = $tp->getTask((int)$task->getId());
 				}
 			}
 			if ($task->getStatus() !== \OCP\TaskProcessing\Task::STATUS_SUCCESSFUL) {
 				$error = method_exists($task, 'getErrorMessage') ? (string)$task->getErrorMessage() : '';
-				$why = in_array($task->getStatus(), $done, true)
-					? $name . ': the task failed' . ($error !== '' ? ': ' . $error : '')
+				$status = $task->getStatus();
+				if ($status === \OCP\TaskProcessing\Task::STATUS_FAILED || $status === \OCP\TaskProcessing\Task::STATUS_RUNNING) {
+					// It ran: this text failed, or was too slow. Not the provider as a whole, which is
+					// not set aside (a bad text no longer stops every other one for BROKEN_TTL).
+					$this->textFailed($status === \OCP\TaskProcessing\Task::STATUS_RUNNING
+						? $name . ': the task was still running after ' . self::TASK_RUNNING_TIMEOUT . ' s (a long text?)'
+						: $name . ': the task failed' . ($error !== '' ? ': ' . $error : ''));
+					return null;
+				}
+				$why = in_array($status, $done, true)
+					? $name . ': the task was cancelled'
 					: $name . ': no worker ran the scheduled task within ' . $wait . ' s';
 				$this->nextcloudFailed($why);
 				return null;
@@ -309,7 +342,7 @@ class TranslateService {
 			$output = $task->getOutput();
 			$out = is_array($output) ? ($output['output'] ?? '') : '';
 			if (!is_string($out) || trim(self::clean($out)) === '') {
-				$this->nextcloudFailed($name . ': empty answer');
+				$this->textFailed($name . ': empty answer');
 				return null;
 			}
 			$this->nextcloudWorked();
@@ -708,6 +741,8 @@ class TranslateService {
 			throw new TranslateException('disabledByAdmin', 403, 'The administrator disabled translations in TrianguLair.');
 		}
 		$this->nextcloudError = '';
+		$this->textOnly = false;
+		$this->langSkipped = false;
 		$out = $this->viaTaskProcessing($uid, $text, $source, $target, $test) ?? $this->viaTranslationManager($text, $source, $target, $test);
 		if ($out !== null) {
 			return ['text' => self::clean($out), 'via' => 'nextcloud'];
@@ -743,7 +778,10 @@ class TranslateService {
 		if ($url === '') {
 			$this->note('Ollama skipped: no address set');
 			if ($this->nextcloudError !== '') {
-				throw new TranslateException('nextcloudFailed', 502, 'This Nextcloud\'s translation failed (' . $this->nextcloudError . ') and no Ollama server is set (Nextcloud › Settings › TrianguLair).', ['nextcloudError' => $this->nextcloudError]);
+				throw new TranslateException('nextcloudFailed', 502, 'This Nextcloud\'s translation failed (' . $this->nextcloudError . ') and no Ollama server is set (Nextcloud › Settings › TrianguLair).', ['nextcloudError' => $this->nextcloudError] + ($this->textOnly ? ['textOnly' => true] : []));
+			}
+			if ($this->langSkipped) {
+				throw new TranslateException('languageNotOffered', 422, 'This Nextcloud\'s translation does not offer ' . ($source !== '' ? 'the language ' . $source : 'to detect the language') . ' (to ' . $target . ') and no Ollama server is set (Nextcloud › Settings › TrianguLair).');
 			}
 			throw new TranslateException('notConfigured', 503, 'No translation source: this Nextcloud has no working translation provider and no Ollama server is set (Nextcloud › Settings › TrianguLair).');
 		}

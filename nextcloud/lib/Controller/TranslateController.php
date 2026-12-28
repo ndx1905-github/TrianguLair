@@ -60,6 +60,19 @@ use OCP\IUserSession;
 class TranslateController extends Controller {
 	private const TOKEN_HEADER = 'X-TrianguLair-Token';
 
+	/**
+	 * The routes an app on another origin calls: every answer of theirs, Nextcloud's own refusals
+	 * included (lib/Middleware/HostedCorsMiddleware.php), is readable from any origin.
+	 */
+	public const CROSS_ORIGIN = ['translate', 'preflight', 'mineState', 'mine', 'preflightMine'];
+
+	/**
+	 * What the apps send: Safari puts the `Cache-Control` and `Pragma` of a `no-store` request in
+	 * the preflight's list, and a client may send `OCS-APIRequest`; a preflight that does not allow
+	 * one of them fails as a network error.
+	 */
+	public const ALLOW_HEADERS = 'Authorization, Content-Type, OCS-APIRequest, X-Requested-With, Cache-Control, Pragma';
+
 	public function __construct(
 		IRequest $request,
 		private IUserSession $userSession,
@@ -143,7 +156,7 @@ class TranslateController extends Controller {
 		$r->setStatus(Http::STATUS_NO_CONTENT);
 		$r->addHeader('Access-Control-Allow-Origin', '*');
 		$r->addHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-		$r->addHeader('Access-Control-Allow-Headers', 'Authorization, X-TrianguLair-Token, Content-Type, X-Requested-With');
+		$r->addHeader('Access-Control-Allow-Headers', self::ALLOW_HEADERS . ', X-TrianguLair-Token');
 		$r->addHeader('Access-Control-Max-Age', '3600');
 		return $r;
 	}
@@ -218,7 +231,7 @@ class TranslateController extends Controller {
 		$r->setStatus(Http::STATUS_NO_CONTENT);
 		$r->addHeader('Access-Control-Allow-Origin', '*');
 		$r->addHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-		$r->addHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Requested-With');
+		$r->addHeader('Access-Control-Allow-Headers', self::ALLOW_HEADERS);
 		$r->addHeader('Access-Control-Max-Age', '3600');
 		return $r;
 	}

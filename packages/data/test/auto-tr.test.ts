@@ -24,6 +24,14 @@ describe('autoTr: translations of comments I read, synced to my devices', () => 
     expect(Object.keys(a.autoTr())).toEqual(['r\nHASH\nfr']);
   });
 
+  it("the queue's failure records travel too (every device skips a « non traduisible » item)", () => {
+    const a = openStore({ actor: hexActor(1) });
+    const b = openStore({ actor: hexActor(2) });
+    a.editAutoTr({ 'f\nHASH\nen': JSON.stringify({ n: 3, r: 'tooLong', at: 1, nx: 0, g: 1 }) });
+    b.merge(a.exportDoc());
+    expect(b.autoTrEntry('f\nHASH\nen')).toContain('tooLong');
+  });
+
   it('refuses bad keys and values, and more than the limit; ignores foreign values', () => {
     const doc = createDataDoc();
     expect(() => doc.transact(() => writeAutoTr(doc, { 'x\nh\nfr': 'v' }))).toThrow('bad key');

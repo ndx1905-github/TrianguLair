@@ -21,7 +21,8 @@ import { Button, SectionTitle } from '../components/ui';
 import { ToggleRow } from '../firstLaunch/ToggleRow';
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
-import { myServer, translationSettingsChanged, useBackgroundState, useMyServerTarget, useStockProgress, useTranslationSettingsVersion } from './agent';
+import { forgetStockFailures, myServer, translationSettingsChanged, useBackgroundState, useMyServerTarget, useStockProgress, useTranslationSettingsVersion } from './agent';
+import type { SkipReason } from './background';
 import { fetchMyServerState, MY_SERVER_TEST_TIMEOUT_MS, myServerErrorText, myServerTranslate, type MyServerView } from './myServer';
 import { useNextcloud } from '../nextcloud/state';
 import { saveBrowserOllama } from '../nextcloud/translateShare';
@@ -62,7 +63,7 @@ export function TranslationSettings() {
     setMy({ kind: 'checking' });
     fetchMyServerState(target).then(
       (st) => live && setMy({ kind: 'state', s: st }),
-      (e) => live && setMy({ kind: 'error', problem: problemOfError(e) }),
+      (e) => live && setMy({ kind: 'error', problem: problemOfError(e), error: e }),
     );
     return () => {
       live = false;
@@ -109,7 +110,7 @@ export function TranslationSettings() {
       setMyStatus(t('translation.myServer.testOk', { text: out.slice(0, 200) }));
       setMy({ kind: 'state', s: await fetchMyServerState(target) });
     } catch (e) {
-      const m = myServerErrorText(e);
+      const m = myServerErrorText(e, target);
       setMyStatus(t(m.key, m.params));
     } finally {
       setMyTesting(false);
@@ -163,7 +164,10 @@ export function TranslationSettings() {
         </Text>
         {active === 'my-server' && my?.kind === 'error' ? (
           <Text style={[muted, { color: c.danger }]} maxFontSizeMultiplier={2} testID="settings-my-server-state">
-            {t(`translation.myServer.${my.problem}`)}
+            {(() => {
+              const m = myServerErrorText(my.error ?? new OwnerServerError(my.problem), target);
+              return t(m.key, m.params);
+            })()}
           </Text>
         ) : active === 'my-server' && my?.kind === 'state' && !my.s.allowed ? (
           <Text style={[muted, { color: c.danger }]} maxFontSizeMultiplier={2} testID="settings-my-server-state">
@@ -294,12 +298,19 @@ export function TranslationSettings() {
   );
 }
 
-/** « Translate comments automatically (French ↔ English) », its progress and Pause / Resume. */
+const REASON_ORDER: readonly SkipReason[] = ['tooLong', 'unknownLang', 'unsupportedLang', 'error'];
+
+/**
+ * « Translate comments automatically (French ↔ English) », its progress (« 691 / 694 comments
+ * translated, 3 impossible (too long, language unknown) », « See » the list with each reason,
+ * « Try again ») and Pause / Resume.
+ */
 function AutoSection() {
   const c = useUiColors();
   const { t, locale } = useI18n();
   const state = useBackgroundState();
   const progress = useStockProgress();
+  const [showSkipped, setShowSkipped] = useState(false);
   const on = backgroundSettings().on && autoTranslateComments();
   const paused = stockPaused();
   const muted = { color: c.textMuted, fontSize: 14 } as const;
@@ -334,21 +345,55 @@ function AutoSection() {
         ? t('translation.settings.stockWorking')
         : progress && progress.total > 0 && progress.done >= progress.total
           ? t('translation.settings.stockDone')
-          : '';
+          : progress && progress.total > 0 && progress.impossible > 0 && progress.done + progress.impossible >= progress.total
+            ? t('translation.settings.stockDoneSkipped', { count: progress.impossible })
+            : '';
+  const reasons = progress ? REASON_ORDER.filter((r) => progress.skipped.some((x) => x.reason === r)).map((r) => t(`translation.skip.${r}`)) : [];
   return (
     <View style={{ gap: 8 }} testID="settings-translation-background">
       <ToggleRow label={t('translation.settings.auto')} help={t('translation.settings.autoHelp')} value={on} onChange={write} testID="settings-translation-auto" />
       {on && progress ? (
         <>
           <Text style={[muted, { color: c.text }]} maxFontSizeMultiplier={2} accessibilityLiveRegion="polite" testID="settings-bg-progress">
-            {t('translation.settings.progress', { done: fmt(progress.done), total: fmt(progress.total) })}
+            {progress.impossible > 0
+              ? t('translation.settings.progressSkipped', { done: fmt(progress.done), total: fmt(progress.total), count: progress.impossible, n: fmt(progress.impossible), reasons: reasons.join(', ') })
+              : t('translation.settings.progress', { done: fmt(progress.done), total: fmt(progress.total) })}
           </Text>
+          {progress.impossible > 0 ? (
+            <Pressable onPress={() => setShowSkipped((v) => !v)} accessibilityRole="button" aria-expanded={showSkipped} testID="settings-bg-skipped-toggle">
+              <Text style={[muted, { color: c.accent, fontWeight: '600' }]} maxFontSizeMultiplier={2}>
+                {showSkipped ? '▾ ' : '▸ '}
+                {t('translation.settings.skippedSee')}
+              </Text>
+            </Pressable>
+          ) : null}
+          {progress.impossible > 0 && showSkipped ? (
+            <View style={{ gap: 6 }} testID="settings-bg-skipped">
+              {progress.skipped.slice(0, 50).map((x) => (
+                <Text key={x.key} style={muted} maxFontSizeMultiplier={2} numberOfLines={2} testID="settings-bg-skipped-item">
+                  {t('translation.settings.skippedItem', { text: x.text.trim().replace(/\s+/g, ' ').slice(0, 80), reason: t(`translation.skip.${x.reason}`), language: t(`translation.skip.into.${x.target}`) })}
+                </Text>
+              ))}
+              <View style={styles.row}>
+                <Button
+                  kind="secondary"
+                  label={t('translation.settings.skippedRetry')}
+                  onPress={() => {
+                    forgetStockFailures();
+                    setShowSkipped(false);
+                    translationSettingsChanged();
+                  }}
+                  testID="settings-bg-skipped-retry"
+                />
+              </View>
+            </View>
+          ) : null}
           {status ? (
             <Text style={muted} maxFontSizeMultiplier={2} testID="settings-bg-status">
               {status}
             </Text>
           ) : null}
-          {progress.done < progress.total ? (
+          {progress.done + progress.impossible < progress.total ? (
             <View style={styles.row}>
               <Button
                 kind="secondary"

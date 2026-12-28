@@ -280,8 +280,15 @@ Ollama is asked for a strict JSON answer `{"lang", "text"}`, its code coming bac
 and its CSRF token. 401 when not logged in, 412 with a session cookie but no CSRF token, 403 when the administrator
 turned translations off, 503 `notConfigured` with no source, 413 over the length limit (2,000 characters by
 default), 429 over the user's own daily limit (1,000 by default, counted apart from the friends' quota; also 120
-requests per minute), 502/503/504 when the source fails. **No text is stored or logged.** CORS: any origin, no
-credentials (the web app served elsewhere with an app password); `OPTIONS` answers the preflight. Limits can be
+requests per minute), 502/503/504 when the source fails (`textOnly: true` when this Nextcloud's translation ran and
+failed on that text only, or ran longer than 50 s: the app counts it against that comment, and this Nextcloud's
+translation is not set aside for the next texts), 422 `languageNotOffered` when its translation does not offer the
+language (or cannot detect it) and no Ollama is set. **No text is stored or logged.** CORS: any origin, no
+credentials (the web app served elsewhere with an app password, also « WebDAV » storage settings: the server is the
+part of the address before `/remote.php`); `OPTIONS` answers the preflight without login (allows `Authorization`,
+`Content-Type`, `OCS-APIRequest`, `X-Requested-With`, `Cache-Control`, `Pragma`; `GET, POST, OPTIONS`), and
+Nextcloud's own refusals before the route (401 for a wrong app password, its rate limit's 429, a throttle) carry
+`Access-Control-Allow-Origin: *` too (`lib/Middleware/HostedCorsMiddleware.php`). Limits can be
 changed with `PUT api/v1/translate/settings` (`ownDaily`, `daily`, `maxChars`).
 
 What Nextcloud offers: Nextcloud 28 and 29 have only translation providers (`ITranslationManager`); Nextcloud 30 and

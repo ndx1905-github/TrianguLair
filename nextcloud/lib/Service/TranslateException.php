@@ -15,7 +15,7 @@ namespace OCA\TrianguLair\Service;
  * text).
  */
 class TranslateException extends \RuntimeException {
-	/** @param array{url?: string, model?: string, status?: int, nextcloudError?: string} $detail */
+	/** @param array{url?: string, model?: string, status?: int, nextcloudError?: string, textOnly?: bool} $detail */
 	public function __construct(
 		public readonly string $error,
 		public readonly int $status,

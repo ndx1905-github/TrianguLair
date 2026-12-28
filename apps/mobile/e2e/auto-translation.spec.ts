@@ -15,13 +15,16 @@
  * - any other language: a friend's Spanish comment gets both a French and an English version in
  *   the background; a French reader sees French for it (« de l’espagnol ») and for the English one
  *   (« de l’anglais »); an English reader sees English for the Spanish one and the English
- *   original as it is.
+ *   original as it is;
+ * - a comment my server refuses every time does not hold the queue: the others are translated,
+ *   it is tried again later (10 min, then 20 min), then given up, « 1 impossible (error) » with
+ *   « See » the list, and never sent again.
  *
  * The background queue is on by default: the tests that count requests exactly turn it off.
  */
 import type { Page, Route } from '@playwright/test';
 
-import { demo, expect, manageCard, openMap, openPin, savedOnDevice, test } from './helpers';
+import { NOW, demo, expect, manageCard, openMap, openPin, savedOnDevice, test } from './helpers';
 
 const OLLAMA = 'http://127.0.0.1:11434';
 const LEAS = { id: demo(10), lat: 48.8612, lon: 2.3811 };
@@ -151,6 +154,45 @@ test.describe('a French reader', () => {
     await page.goto('/settings/translation');
     await expect(page.getByTestId('settings-bg-progress')).toHaveText(/^\d+ \/ \d+ commentaires traduits$/, { timeout: 30_000 });
   });
+});
+
+test('a comment that keeps failing is given up (« impossible »), and the queue goes on with the others', async ({ page }) => {
+  test.setTimeout(240_000);
+  const BAD = 'Une adresse que mon serveur refuse de traduire, à chaque fois.';
+  const asked = await mockOllama(page, { 'translation.background': JSON.stringify({ on: true, targets: [] }) });
+  // My server refuses this text only (HTTP 422): the others are translated.
+  await page.context().route(`${OLLAMA}/**`, async (r: Route) => {
+    if (r.request().method() !== 'OPTIONS' && (JSON.parse(r.request().postData() ?? '{}') as { prompt?: string }).prompt === BAD) {
+      asked.prompts.push(BAD);
+      return r.fulfill({ status: 422, headers: cors, contentType: 'application/json', body: '{"error":"refused"}' });
+    }
+    return r.fallback();
+  });
+  await openMap(page);
+  await openPin(page, MINE.id, MINE.lat, MINE.lon);
+  const card = page.getByTestId('place-card').filter({ visible: true });
+  await manageCard(card);
+  await card.getByTestId('comment').fill(BAD);
+  await card.getByTestId('comment').blur();
+  const tries = () => asked.prompts.filter((p) => p === BAD).length;
+  await expect.poll(tries, { timeout: 90_000 }).toBeGreaterThanOrEqual(1);
+  // Tried again later only (10 min, then 20 min): the clock moves on.
+  const start = NOW.getTime();
+  await page.clock.setSystemTime(start + 11 * 60_000);
+  await expect.poll(tries, { timeout: 90_000 }).toBeGreaterThanOrEqual(2);
+  await page.clock.setSystemTime(start + 40 * 60_000);
+  await expect.poll(tries, { timeout: 90_000 }).toBeGreaterThanOrEqual(3);
+  // Other comments were translated meanwhile.
+  expect(asked.prompts.filter((p) => p !== BAD).length).toBeGreaterThan(1);
+  await page.waitForTimeout(1000);
+  await savedOnDevice(page);
+  await page.goto('/settings/translation');
+  await expect(page.getByTestId('settings-bg-progress')).toHaveText(/^\d+ \/ \d+ comments translated, 1 impossible \(error\)$/, { timeout: 30_000 });
+  await page.getByTestId('settings-bg-skipped-toggle').click();
+  await expect(page.getByTestId('settings-bg-skipped-item')).toHaveText(`“${BAD}” (into English): error`);
+  const n = tries();
+  await page.waitForTimeout(3000);
+  expect(tries()).toBe(n);
 });
 
 const RODIN = { id: demo(11), lat: 48.8553, lon: 2.3158 };

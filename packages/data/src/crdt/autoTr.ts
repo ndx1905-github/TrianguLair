@@ -9,6 +9,9 @@
  *   document is sealed to my own devices.
  * - `c\n<comment hash>\n<language>` → JSON `{"d": device, "x": expiry ms}`: a device of mine is
  *   translating it (the other devices skip it until the expiry). Removed when done.
+ * - `f\n<comment hash>\n<language>` → JSON `{"n": failures, "r": reason, "at": ms, "nx": next try
+ *   ms, "g": 1 when given up}`: the background queue failed on it (every device waits, and shows the
+ *   same « non traduisible » count). Removed when it is translated.
  *
  * Nothing here changes a comment: translations are kept beside the originals. The meaning of the
  * values belongs to the app (apps/mobile/src/translation/stock.ts); this module bounds and stores
@@ -18,7 +21,7 @@
 import type { DataDoc } from './doc.ts';
 
 export const AUTO_TR_ROOT = 'autoTr';
-/** At most this many entries (translations and claims); the app drops the oldest first. */
+/** At most this many entries (translations, claims and failures); the app drops the oldest first. */
 export const MAX_AUTO_TR = 6000;
 export const MAX_AUTO_TR_KEY_CHARS = 200;
 export const MAX_AUTO_TR_VALUE_CHARS = 12_000;
@@ -26,7 +29,7 @@ export const MAX_AUTO_TR_VALUE_CHARS = 12_000;
 const validKey = (k: string): boolean => {
   if (k.length === 0 || k.length > MAX_AUTO_TR_KEY_CHARS) return false;
   const parts = k.split('\n');
-  return parts.length === 3 && (parts[0] === 'r' || parts[0] === 'c') && !!parts[1] && !!parts[2];
+  return parts.length === 3 && (parts[0] === 'r' || parts[0] === 'c' || parts[0] === 'f') && !!parts[1] && !!parts[2];
 };
 
 /** Every entry (key → JSON text); values of other types are left out. */
