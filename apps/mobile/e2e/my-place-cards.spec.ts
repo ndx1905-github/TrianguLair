@@ -28,6 +28,39 @@ test('a What\'s new entry about my place opens my place\'s card, never "Add to m
   await expect(card.getByTestId('card-google-discreet')).toHaveCount(0);
 });
 
+test('a place in doubt: one question, two answers and « Later », the checks on one small line, nothing repeated below', async ({ page }) => {
+  await openMap(page);
+  await expect(page.getByTestId('closure-notice')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('closure-notice-later').click();
+  await openWhatsNew(page);
+  await page.getByTestId('whatsnew-item-closure').click();
+  const card = page.getByTestId('place-card').filter({ visible: true });
+  await expect(card).toContainText('Chez Paulette');
+  const box = card.getByTestId('closure-maybe');
+  await expect(box).toBeVisible();
+  await expect(box.getByTestId('closure-question')).toHaveText('Is it closed? Nothing is removed without you.');
+  await expect(box.getByTestId('closure-confirm')).toHaveText('It is closed');
+  await expect(box.getByTestId('closure-still-open')).toHaveText('It is open');
+  await expect(box.getByTestId('closure-later')).toHaveText('Later');
+  await expect(box.getByRole('button')).toHaveCount(3);
+  // « Check: OpenStreetMap – Google Maps », one line, inside the box.
+  await expect(box.getByTestId('card-check-links')).toHaveText(/^Check:\s*OpenStreetMap\s*–\s*Google Maps$/);
+  await expect(box.getByTestId('card-check-osm')).toHaveAttribute('role', 'link');
+  await expect(box.getByTestId('card-check-google')).toHaveAttribute('role', 'link');
+  // Nothing repeated under it: no « Closed or gone », no « I saw it open », no second set of links, no « Got it ».
+  await expect(card.getByTestId('card-existence-section')).toHaveCount(0);
+  await expect(card.getByTestId('card-saw-open')).toHaveCount(0);
+  await expect(card.getByTestId('card-check-links')).toHaveCount(1);
+  await expect(card.getByTestId('closure-ack')).toHaveCount(0);
+  await expect(card).not.toContainText('Still open');
+  await expect(card).not.toContainText('Closed or gone');
+  // « Later » only folds the question: the place stays in doubt, the checks stay.
+  await box.getByTestId('closure-later').click();
+  await expect(box.getByTestId('closure-question')).toHaveCount(0);
+  await expect(box.getByTestId('closure-confirm')).toHaveCount(0);
+  await expect(box.getByTestId('card-check-links')).toBeVisible();
+});
+
 test('a place of the base map that is already one of my places opens my card ("In my places")', async ({ page }) => {
   await openMap(page);
   const q = new URLSearchParams({ poi: '1', name: 'Trattoria Da Lucia', lat: '48.8591004', lon: '2.3621507', cat: 'amenity=restaurant', osm: 'node/9123456702' });

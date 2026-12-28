@@ -395,7 +395,8 @@ Signals detected:
 
 | Source | Signal | Reliability |
 | --- | --- | --- |
-| OpenStreetMap | Object deleted from the database | High |
+| OpenStreetMap | Object deleted from the database: only when the OSM API answers 410 Gone for it (or shows it `visible: false`). An element an Overpass answer leaves out is asked to the OSM API; an empty, partial or failed answer, an OSM API error, timeout or rate limit, or a 404 says nothing (the check is inconclusive, the place keeps its state and is asked again at the next run) | High |
+| OpenStreetMap | Moved or redrawn: deleted (410), and an object with the same name and kind of place stands within 50 m (a node merged into its building, a place redrawn under a new id). Not a closure: the card shows « Déplacé ou redessiné sur OpenStreetMap » with « Relier au nouveau » (one tap, Undo; never linked by itself) | — |
 | OpenStreetMap | Tag switched to a lifecycle prefix: `disused:shop`, `was:amenity`, `abandoned:` | High |
 | OpenStreetMap | Name or category changed at the same location (new business) | Medium |
 | OpenStreetMap | Opening hours removed | Low |
@@ -408,11 +409,11 @@ What happens next:
 
 1. The place gets a "maybe closed" badge on the map and in the list, with the reason and the date of the signal.
 2. When the app is opened, a grouped notice (at most once a month) lists the places concerned.
-3. The user confirms "closed", "still open" or "moved" (with the new address), or answers "Got it" (the flag is seen, nothing changes). Every answer is stored with a fingerprint of the OSM tags the signals come from (main, lifecycle and construction tags, name, hours, `opening_date`, `end_date`; not `check_date` or notes): the same flag is never raised again until those tags change. "I saw it open" answers it too.
+3. The card asks one question with two answers, « Il est fermé » / « Il est ouvert », and a discreet « Plus tard » (folds the question, nothing stored), above one small line « Vérifier : OpenStreetMap – Google Maps »; nothing else is repeated below it. For a temporary closure the question is « Est-il toujours fermé ? », and « Il est fermé » answers it without changing anything (as "Got it" did). "Moved" (with the new address) stays possible. Every answer is stored with a fingerprint of the OSM tags the signals come from (main, lifecycle and construction tags, name, hours, `opening_date`, `end_date`; not `check_date` or notes): the same flag is never raised again until those tags change. "I saw it open" answers it too.
 4. A closed place stays in the history with its comments, hidden by default through the status filter; it is removed from public lists.
 5. If the information comes from a user and not from OSM, the app offers to correct it in OpenStreetMap, which benefits everyone.
 
-Technical side: the app itself queries the Overpass API, in small batches of identifiers when the app is opened, at most once a month per place; a very light load for OSM services.
+Technical side: the app itself queries the Overpass API, in small batches of identifiers when the app is opened, at most once a month per place; a very light load for OSM services. "Not found in OpenStreetMap" flags raised before 0.9.0-beta.66 (from an element missing in an Overpass answer, never confirmed) are checked again at once: they go, with their What's new and "To handle" entries, as soon as OpenStreetMap answers the element is there; a closure I confirmed stays.
 
 ### Existence of a place
 

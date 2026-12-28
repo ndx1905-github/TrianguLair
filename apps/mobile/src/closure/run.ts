@@ -14,6 +14,7 @@ import {
   dueCandidates,
   assessmentWith,
   falseFlagPatch,
+  hasUnconfirmedAbsence,
   isFlagSettled,
   MAX_BATCHES_PER_RUN,
   mergeResolutions,
@@ -178,12 +179,18 @@ export async function checkPlaces(
     const found: Detection[] = [];
     // My answers now: one given while OpenStreetMap was asked (on the card, or synced) wins.
     const latest = loadResolutions(store);
+    // Places whose "not found" flag of an older version OpenStreetMap now contradicts.
+    const cleared: string[] = [];
     store.repo.transaction(() => {
       for (const r of results) {
         const p = byRef.get(`${r.ref.type}/${r.ref.id}`);
         if (!p) continue;
+        // Nothing could be said (Overpass did not return it, the OSM API did not answer): the
+        // place stays as it is, its last check date too, and is asked again next time.
+        if (r.inconclusive) continue;
         const assessment = assessmentWith(r, latest[p.id]);
         store.repo.updatePlaceOsmData(p.id, patchFromResult(r, assessment));
+        if (hasUnconfirmedAbsence(p) && (r.observation.kind === 'present' || r.observation.kind === 'remapped') && assessment.status !== 'maybe_closed') cleared.push(p.id);
         if (assessment.status === 'maybe_closed') {
           const saveId = store.repo.getMySaveForPlace(p.id)?.id;
           found.push({ placeId: p.id, ...(saveId && { saveId }), name: p.name, signals: assessment.signals });
@@ -192,6 +199,14 @@ export async function checkPlaces(
     });
     // "May no longer exist according to OpenStreetMap" in What's new, dated now.
     recordDetections(store, found, 'check', Date.parse(results[0]?.checkedAt ?? '') || Date.now());
+    // The flag was computed by the app, never mine: its What's new and "To handle" entries go
+    // with it; other flags OpenStreetMap no longer raises are marked handled.
+    try {
+      if (cleared.length > 0) closureLogOf(store).removePlaces(cleared);
+      markHandled(store, latest);
+    } catch (e) {
+      console.warn('Could not update the closed-place news', e);
+    }
   });
   return results;
 }

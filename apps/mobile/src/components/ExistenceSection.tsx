@@ -14,7 +14,7 @@ import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-nati
 import type { PlaceRecord, SaveRecord } from '@triangulair/data';
 import { isOpenAt } from '@triangulair/osm';
 
-import { readSignals } from '../closure/glue';
+import { closureCardShown, readSignals } from '../closure/glue';
 import { osmDate, signalDate } from '../closure/labels';
 import { resolveClosure } from '../closure/run';
 import { useData } from '../data/DataProvider';
@@ -56,6 +56,8 @@ function shownExistence(input: ExistenceInput): Existence | null {
  * in doubt, or "OpenStreetMap – Google Maps" when it simply exists.
  */
 export function existenceShowsChecks(place: PlaceRecord, friendSaves: readonly Pick<SaveRecord, 'seenOpenAt'>[]): boolean {
+  // The doubtful-place box (ClosureSection) has its own « Vérifier : OpenStreetMap – Google Maps ».
+  if (closureCardShown(place)) return true;
   const input = existenceInputOf(place, friendSaves);
   const k = shownExistence(input)?.kind;
   return isDoubtful(input) || k === 'exists' || k === 'notOnOsm';
@@ -75,6 +77,9 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
   const e = shownExistence(input);
   const mine = !!save;
   if (!e && !sawNow) return null;
+  // The doubtful-place box above already says it, asks, and links the checks: nothing repeated here
+  // (no « Fermé ou disparu » + « Je l'ai vu ouvert » under « Il est fermé » / « Il est ouvert »).
+  if (closureCardShown(place)) return null;
   const text = (x: Existence): string => {
     switch (x.kind) {
       case 'exists':
@@ -94,8 +99,8 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
     }
   };
   const link = (label: string, url: string, testID: string) => (
-    <Pressable onPress={() => void Linking.openURL(url)} accessibilityRole="link" testID={testID}>
-      <Text style={{ color: c.accent, fontSize: 14, textDecorationLine: 'underline' }} maxFontSizeMultiplier={2}>
+    <Pressable onPress={() => void Linking.openURL(url)} accessibilityRole="link" hitSlop={8} testID={testID}>
+      <Text style={{ color: c.textMuted, fontSize: 13, textDecorationLine: 'underline' }} maxFontSizeMultiplier={2}>
         {label}
       </Text>
     </Pressable>
@@ -180,10 +185,19 @@ export function ExistenceSection({ place, save, friendSaves }: Props) {
         </View>
       )}
       {doubtful && (
-        // Plain links to check it before answering: nothing is sent beyond opening them.
+        // Plain links to check it before answering, one small line « Vérifier : OpenStreetMap –
+        // Google Maps » (as the existence line and the doubtful-place box): nothing is sent beyond opening them.
         <View style={styles.wrap} testID="card-check-links">
-          {link(t('existence.checkGoogle'), googleMapsSearchUrl(place), 'card-check-google')}
-          {osmObjectUrl(place) && link(t('existence.checkOsm'), osmObjectUrl(place)!, 'card-check-osm')}
+          <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2}>
+            {t('closure.check')}
+          </Text>
+          {osmObjectUrl(place) && link(t('existence.osm'), osmObjectUrl(place)!, 'card-check-osm')}
+          {osmObjectUrl(place) && (
+            <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2}>
+              {t('existence.linkSep')}
+            </Text>
+          )}
+          {link(t('existence.googleMaps'), googleMapsSearchUrl(place), 'card-check-google')}
         </View>
       )}
       {sawNow && (
