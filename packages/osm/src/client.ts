@@ -28,7 +28,7 @@ export interface OsmClientConfig extends ClientIdentity {
   photonLanguages?: string[];
   /** Set false to never call the OSM editing API (deletions then stay "not found"). */
   confirmDeletions?: boolean;
-  closure?: Pick<ClosureCheckerOptions, 'maxDeletionChecks' | 'successorRadius' | 'now'>;
+  closure?: Pick<ClosureCheckerOptions, 'maxDeletionChecks' | 'successorRadius' | 'remapRadius' | 'now'>;
   /** Advanced: extra HttpClient options (clock, retries). */
   http?: Partial<HttpClientOptions>;
 }

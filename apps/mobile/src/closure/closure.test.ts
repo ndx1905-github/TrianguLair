@@ -12,8 +12,9 @@ import { createFixtureFetch } from '../osm/fixtureFetch';
 import { loadFixtures } from '../osm/fixtures';
 import { TAGS } from '../theme/tags';
 import { closureTagsHash } from '@triangulair/osm';
-import { answeredNow, checkInputOf, dueCandidates, mergeResolutions, RESOLUTIONS_KEY, falseFlagPatch, isDueOnCardOpen, isTemporary, noticeFor, openSignals, parseResolutions, patchFromResolution, patchFromResult, readSignals, reopeningOf, signalsSince, tagsHashOf } from './glue';
+import { answeredNow, checkInputOf, closureCardShown, dueCandidates, hasUnconfirmedAbsence, remapTargetOf, mergeResolutions, RESOLUTIONS_KEY, falseFlagPatch, isDueOnCardOpen, isTemporary, noticeFor, openSignals, parseResolutions, patchFromResolution, patchFromResult, readSignals, reopeningOf, signalsSince, tagsHashOf } from './glue';
 import { osmDate, signalText } from './labels';
+import { relinkRemapped } from './remap';
 import { applySyncedAnswers, clearFalseFlags, closureLogOf, loadResolutions, migrateResolutions, myOsmPlaces, recordDetections, resolveClosure, runDueChecks } from './run';
 import { getSetting, setSetting } from '../data/deviceSettings';
 import { SqliteStateStore } from '@triangulair/sync';
@@ -282,5 +283,99 @@ describe('false closure flags of older versions (a former use next to an active 
     expect(closureLogOf(store).entries().map((e) => e.placeId)).toEqual(['osm:node/502']);
     // Nothing left to clear the next time.
     expect(clearFalseFlags(myOsmPlaces(store.repo), mutate)).toEqual([]);
+  });
+});
+
+describe('"Not found in OpenStreetMap" flags of older versions (an empty or failed answer is never "absent")', () => {
+  const notFound: ClosureSignal = { code: 'not_found', reliability: 'high', source: 'osm', detail: 'No longer in OpenStreetMap', observedAt: '2026-12-23T19:12:00Z' };
+  const CHECK = new Date('2026-12-28T10:00:00Z');
+  const tags = { amenity: 'restaurant', name: 'Le Comptoir Fictif', opening_hours: 'Mo-Sa 12:00-14:30,19:00-22:30' };
+  const el = (type: 'node' | 'way', id: number, extra: Record<string, unknown> = {}) => ({ type, id, lat: 48.8601, lon: 2.3502, version: 3, timestamp: '2026-04-02T10:00:00Z', tags, ...extra });
+
+  /** Overpass returns only 601; the OSM API: 602 there (200), 603 failing (500), 605 gone (410) and re-mapped as way 9001. */
+  function fetchFake(calls: string[]) {
+    return async (url: string, init?: RequestInit): Promise<Response> => {
+      calls.push(url);
+      const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (url.includes('interpreter')) {
+        const q = decodeURIComponent(String(init?.body ?? '').replace(/^data=/, '').replace(/\+/g, ' '));
+        if (q.includes('around:')) return ok({ elements: [{ type: 'way', id: 9001, center: { lat: 48.86025, lon: 2.35035 }, tags: { ...tags, building: 'yes' } }] });
+        return ok({ osm3s: { timestamp_osm_base: '2026-12-28T09:59:00Z' }, elements: q.includes('601') ? [el('node', 601)] : [] });
+      }
+      if (url.endsWith('/node/602.json')) return ok({ elements: [el('node', 602)] });
+      if (url.endsWith('/node/603.json')) return new Response('oops', { status: 500 });
+      if (url.endsWith('/node/605.json')) return new Response('', { status: 410 });
+      if (url.endsWith('/node/605/history.json')) return ok({ elements: [el('node', 605), { type: 'node', id: 605, version: 4, visible: false, timestamp: '2026-12-22T08:00:00Z' }] });
+      return new Response('no fixture', { status: 599 });
+    };
+  }
+
+  it('checked again at once; cleared when OpenStreetMap has it (200), kept when it cannot tell, my "closed" kept; re-mapped proposes a link', async () => {
+    const SQL = await initSqlJs();
+    let n = 0;
+    const store = DataStore.open({ driver: new SqlJsDriver(new SQL.Database()), meId: 'ed25519:test-owner', actor: 'ee'.repeat(16), newId: () => `id${++n}` });
+    const mutate = <T,>(fn: (s: DataStore) => T): T => fn(store);
+    const pt = { type: 'Point' as const, coordinates: [2.3502, 48.8601] as [number, number] };
+    for (const id of [601, 602, 603, 604, 605]) {
+      store.putSave({ place: { osm: { type: 'node', id }, name: 'Le Comptoir Fictif', category: 'amenity=restaurant', geometry: pt } });
+      // Flagged by the 23 December run, checked then (the monthly check would wait until January).
+      store.repo.updatePlaceOsmData(`osm:node/${id}`, { status: 'maybe_closed', closedSignals: [notFound], osmTags: tags, osmSyncedAt: Date.parse('2026-12-23T19:12:00Z') });
+    }
+    // 604: I confirmed it closed: my answer stays, the place is not checked.
+    resolveClosure(store.repo.getPlace('osm:node/604')!, 'closed', mutate, new Date('2026-12-24T09:00:00Z'));
+    recordDetections(store, [601, 602, 603, 605].map((id) => ({ placeId: `osm:node/${id}`, name: 'Le Comptoir Fictif', signals: [notFound] })), 'check', Date.parse('2026-12-23T19:12:00Z'));
+    expect(closureLogOf(store).entries()).toHaveLength(4);
+
+    const places = myOsmPlaces(store.repo);
+    expect(dueCandidates(places, CHECK).map((c) => c.placeId).sort()).toEqual(['osm:node/601', 'osm:node/602', 'osm:node/603', 'osm:node/605']);
+
+    const calls: string[] = [];
+    const osm = createOsmClient({
+      userAgent: 'TrianguLair-tests/0.0.1 (+https://github.com/ndx1905-github/TrianguLair)',
+      fetch: fetchFake(calls) as never,
+      platform: 'web',
+      endpoints: { overpass: ['https://overpass.test/api/interpreter'], osmApi: 'https://osmapi.test' },
+      rateLimits: { overpass: { minIntervalMs: 0, maxConcurrent: 4 }, osmApi: { minIntervalMs: 0, maxConcurrent: 4 } },
+      http: { maxRetryDelayMs: 0 },
+      closure: { now: () => CHECK },
+    });
+    expect(await runDueChecks(store.repo, osm, mutate, new AbortController().signal, CHECK)).toBe(4);
+
+    // Returned by Overpass, and present in the OSM API (200): the app's flag goes, What's new too.
+    for (const id of ['osm:node/601', 'osm:node/602']) {
+      expect(store.repo.getPlace(id)).toMatchObject({ status: 'open', closedSignals: [] });
+      expect(store.repo.getPlace(id)!.osmSyncedAt).toBe(CHECK.getTime());
+    }
+    // The OSM API failed: nothing said, nothing changed, asked again on the next run.
+    expect(store.repo.getPlace('osm:node/603')).toMatchObject({ status: 'maybe_closed' });
+    expect(readSignals(store.repo.getPlace('osm:node/603')!).map((s) => s.code)).toEqual(['not_found']);
+    // My "closed" stays.
+    expect(store.repo.getPlace('osm:node/604')!.status).toBe('closed');
+    expect(store.closureAnswers()['osm:node/604']?.decision).toBe('closed');
+    // Deleted (410) and the same restaurant some 20 m away as a building: moved or redrawn, not closed.
+    const moved = store.repo.getPlace('osm:node/605')!;
+    expect(moved.status).toBe('open');
+    expect(readSignals(moved).map((s) => s.code)).toEqual(['remapped']);
+    expect(remapTargetOf(moved)).toMatchObject({ ref: { type: 'way', id: 9001 }, name: 'Le Comptoir Fictif' });
+    expect(closureCardShown(moved)).toBe(false);
+    // What's new: the false flags are gone; the undecided one stays.
+    expect(closureLogOf(store).entries().map((e) => e.placeId).sort()).toEqual(['osm:node/603']);
+    expect(dueCandidates(myOsmPlaces(store.repo), CHECK).map((c) => c.placeId)).toEqual(['osm:node/603']);
+
+    // Nothing moves by itself: my save is still on the deleted node until I tap « Relier au nouveau ».
+    expect(store.repo.getMySaveForPlace('osm:node/605')).toBeTruthy();
+    const r = relinkRemapped(moved, mutate);
+    expect(r).toMatchObject({ to: 'osm:way/9001', name: 'Le Comptoir Fictif' });
+    expect(store.repo.getMySaveForPlace('osm:way/9001')).toBeTruthy();
+    expect(store.repo.getMySaveForPlace('osm:node/605')).toBeFalsy();
+  });
+
+  it('the card box: one question, the checks, nothing for a place that is not in doubt', () => {
+    expect(closureCardShown(rec({ status: 'maybe_closed', closedSignals: [notFound] }))).toBe(true);
+    expect(closureCardShown(rec({ status: 'maybe_closed', closedSignals: [{ ...notFound, acknowledged: true }] }))).toBe(false);
+    expect(closureCardShown(rec({ status: 'open', closedSignals: [] }))).toBe(false);
+    expect(hasUnconfirmedAbsence(rec({ status: 'maybe_closed', closedSignals: [notFound] }))).toBe(true);
+    expect(hasUnconfirmedAbsence(rec({ status: 'closed', closedSignals: [notFound] }))).toBe(false);
+    expect(remapTargetOf(rec({ closedSignals: [{ ...notFound, code: 'remapped', data: { type: 'way', id: 'x', name: 'A', lat: '1', lon: '2' } }] }))).toBeNull();
   });
 });
