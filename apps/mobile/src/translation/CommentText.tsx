@@ -29,7 +29,8 @@ import { ownerName } from '../sync/ownerName';
 import { shareWithComment, useTranslationSettingsVersion } from './agent';
 import { useMaybeSync } from '../sync/SyncProvider';
 import { translationCache } from './cache';
-import { classifyLanguage, detectLanguageLocally } from './detect';
+import { classifyLanguage, detectLanguageLocally, sourceShouldDetect } from './detect';
+import { undeterminedLang } from './failures';
 import { commentHash } from './hash';
 import { fromLanguage, languageName, readerLanguage, sameLanguage } from './languages';
 import { onDeviceAvailability, translateOnDevice, type OnDeviceAvailability } from './onDevice';
@@ -95,36 +96,43 @@ export function CommentText({
   const [avail, setAvail] = useState<OnDeviceAvailability | null>(null);
   const [state, setState] = useState<State>({ kind: 'idle' });
   const [original, setOriginal] = useState(false);
+  // A language the device cannot place (Basque, a mixed text…), long enough: the translation source detects it.
+  const detectable = !shown.translated && !source && sourceShouldDetect(text);
+  // The language the source found here (« Traduit automatiquement du basque »).
+  const [found, setFound] = useState<string | null>(null);
   // Translated already by one of my devices (synced in my document).
-  const syncedHit = useMemo(
-    () =>
-      data && !shown.translated && (source ? !sameLanguage(source, reader) : classifyLanguage(text).kind === 'other')
-        ? syncedTranslation((k) => data.store.autoTrEntry(k), text, reader)
-        : null,
-    [data, data?.version, text, reader, source, shown.translated], // eslint-disable-line react-hooks/exhaustive-deps
-  );
+  const syncedHit = useMemo(() => {
+    if (!data || shown.translated || !(source ? !sameLanguage(source, reader) : classifyLanguage(text).kind === 'other' || detectable)) return null;
+    const hit = syncedTranslation((k) => data.store.autoTrEntry(k), text, reader);
+    // The source found it in my language after all: the original, as it is.
+    return hit && !sameLanguage(hit.source, reader) ? hit : null;
+  }, [data, data?.version, text, reader, source, shown.translated, detectable]); // eslint-disable-line react-hooks/exhaustive-deps
   const synced = syncedHit?.text ?? null;
   // Named in « Translated automatically from Spanish » (the source's detection when the device could not tell).
-  const fromLang = original0 ?? syncedHit?.source ?? null;
+  const fromLang = original0 ?? syncedHit?.source ?? found;
   useEffect(() => (placeId ? markVisible(placeId) : undefined), [placeId]);
 
   useEffect(() => {
     setAvail(null);
-    const cached = !shown.translated && source && !sameLanguage(source, reader) ? (synced ?? translationCache().peek(text, reader)) : null;
+    setFound(null);
+    const cached = !shown.translated && (source ? !sameLanguage(source, reader) : detectable) ? (synced ?? (source ? translationCache().peek(text, reader) : null)) : null;
     setState(cached ? { kind: 'done', text: cached, auto: true } : { kind: 'idle' });
-    if (shown.translated || !source || sameLanguage(source, reader) || cached) return;
+    if (shown.translated || (!source && !detectable) || (source && sameLanguage(source, reader)) || cached) return;
     let live = true;
     let cancel: (() => void) | null = null;
-    if (Platform.OS === 'web') void onDeviceAvailability(source, reader).then((a) => live && setAvail(a));
+    if (Platform.OS === 'web' && source) void onDeviceAvailability(source, reader).then((a) => live && setAvail(a));
     if (autoTranslateComments()) {
       void (async () => {
-        const hit = await translationCache().get(text, reader);
+        // A text the device cannot place is not cached on this device (its language is not known here).
+        const hit = source ? await translationCache().get(text, reader) : null;
         if (!live) return;
         if (hit) {
           setState({ kind: 'done', text: hit, auto: true });
           return;
         }
-        const req = { text, source, target: reader, author };
+        // Unknown here: the source detects the language ('') and tells it.
+        let detected: string | null = null;
+        const req = { text, source: source ?? '', target: reader, author, onDetected: (l: string) => void (detected = l) };
         const provider = await chooseProvider(req);
         if (!live || !provider) return;
         setState({ kind: 'working', progress: null, auto: true });
@@ -136,6 +144,22 @@ export function CommentText({
           const out = (await job.promise).trim();
           if (!live) return;
           if (!out) return setState({ kind: 'idle' });
+          if (!source) {
+            const d = detected as string | null;
+            // The source cannot tell, or it is my language after all: the original stays.
+            if (!d || undeterminedLang(d) || sameLanguage(d, reader)) return setState({ kind: 'idle' });
+            setFound(d);
+            const to = primaryLang(reader);
+            if (data && provider.scope === 'mine' && (to === 'fr' || to === 'en')) {
+              try {
+                data.mutate((st) => st.editAutoTr({ [readKey(commentHash(text), to)]: readValue(out, d, Date.now()) }));
+                if (placeId) shareWithComment(data, sync?.controller()?.communityService() ?? null, author, placeId, text, to, out);
+              } catch {
+                // My document is full or read-only here.
+              }
+            }
+            return setState({ kind: 'done', text: out, auto: true, via: provider.id });
+          }
           // A friend's server's translation is not cached under my own (its label names the server).
           if (provider.scope === 'mine') {
             await translationCache().set(text, reader, out);
@@ -162,7 +186,7 @@ export function CommentText({
       live = false;
       cancel?.();
     };
-  }, [text, source, reader, shown.translated, author, settings, synced]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [text, source, reader, shown.translated, author, settings, synced, detectable]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const translate = async () => {
     if (!source) return;

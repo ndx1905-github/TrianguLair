@@ -202,12 +202,16 @@ export class BackgroundTranslator<T = BackgroundItem> {
     this.set({ kind: 'off' });
   }
 
-  /** Something changed (a comment edited, back online): look again soon. */
-  nudge(): void {
+  /**
+   * Something changed (a comment edited, back online): look again soon. `urgent` (comments that
+   * just became readable, on screen first): the pause between two comments is cut short too; a
+   * failing source or the quota still wait.
+   */
+  nudge(urgent = false): void {
     if (!this.running || this.ctrl || this.busy) return;
     const s = this.stateNow;
     // Between two comments the pause is kept, and a failing server is not asked again sooner.
-    if ((s.kind === 'idle' && s.remaining > 0) || (s.kind === 'paused' && (s.reason === 'error' || s.reason === 'quota'))) return;
+    if ((s.kind === 'idle' && s.remaining > 0 && !urgent) || (s.kind === 'paused' && (s.reason === 'error' || s.reason === 'quota'))) return;
     this.schedule(0);
   }
 

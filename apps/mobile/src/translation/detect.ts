@@ -6,11 +6,14 @@
  *    download is never started for this).
  * 2. Otherwise a small heuristic: common words of the main European languages (English, French,
  *    German, Spanish, Italian, Portuguese, Dutch) and a few letters only one of them uses. It
- *    answers only when one language clearly wins (null for "Super pizza !").
+ *    answers only when one language clearly wins (null for "Super pizza !"), and not when one of
+ *    the other European languages of european.ts (Catalan, Basque, Polish, Swedish…) comes close.
  *
  * The author can correct the result in manage mode; it is a hint for readers and their browser.
  */
 import { normalizeLangTag } from '@triangulair/data';
+
+import { EXTRA_LANGS, cyrillicLang, scoreExtra } from './european';
 
 /** Languages the heuristic knows. */
 export const HEURISTIC_LANGS = ['en', 'fr', 'de', 'es', 'it', 'pt', 'nl'] as const;
@@ -54,12 +57,27 @@ export function heuristicScores(text: string): Record<string, number> {
   return scores;
 }
 
-/** The heuristic's answer: a language when one clearly wins (at least 2 points, twice the next one), else null. */
+/** How many of this file's word lists have a word (european.ts counts such a shared word as a fraction). */
+function coreShare(w: string): number {
+  return (INDEX.get(w)?.length ?? 0) + (FR_EXTRA.has(w) ? 1 : 0) + (EN_EXTRA.has(w) ? 1 : 0);
+}
+
+/** Scores of the other European languages (european.ts), highest first (exported for tests). */
+export function extraRanked(text: string): [string, number][] {
+  const s = scoreExtra(text, coreShare);
+  return EXTRA_LANGS.map((l) => [l, s[l]] as [string, number]).sort((a, b) => b[1] - a[1]);
+}
+
+/**
+ * The heuristic's answer: a language when one clearly wins (at least 2 points, twice the next one,
+ * and no language of european.ts close to it), else null.
+ */
 export function detectLanguageLocally(text: string): string | null {
   const ranked = Object.entries(heuristicScores(text)).sort((a, b) => b[1] - a[1]);
   const [best, second] = ranked;
   if (!best || best[1] < 2) return null;
   if (second && second[1] * 2 > best[1]) return null;
+  if ((extraRanked(text)[0]?.[1] ?? 0) * 2 > best[1]) return null;
   return best[0];
 }
 
@@ -183,10 +201,15 @@ export function detectFrEn(text: string): 'fr' | 'en' | null {
  * - `fr` / `en`: `detectFrEn` is sure;
  * - `other`: another language with enough confidence, with its code when the device can tell
  *   (`lang`, else null: the translation source detects it): the common words of German, Spanish,
- *   Italian, Portuguese and Dutch (one clearly ahead of French and English, at least 2 words), or
- *   a non-Latin script (Cyrillic, Greek, Arabic, Hebrew, Devanagari, Thai, Hangul, kana, Han);
+ *   Italian, Portuguese and Dutch, or of the other European languages of european.ts (Catalan,
+ *   Basque, Galician, Breton, Occitan, Corsican, Polish, Czech, Swedish, Hungarian, Turkish…), one
+ *   clearly ahead of every other language, French and English included, with at least 2 words; or
+ *   a non-Latin script (Greek, the Cyrillic languages told by their letters, Arabic, Hebrew,
+ *   Devanagari, Thai, Hangul, kana, Han);
  * - `unknown`: too short (fewer than 2 words, or fewer than 2 letters of a script without spaces)
- *   or ambiguous (mixed, or no language ahead).
+ *   or ambiguous (mixed, like Basque with Spanish words, or no language clearly ahead). An unknown
+ *   comment of at least 3 words is left to the translation source, which detects its language
+ *   (`sourceShouldDetect`).
  */
 export type LangClass = { kind: 'fr' | 'en'; lang: 'fr' | 'en' } | { kind: 'other'; lang: string | null } | { kind: 'unknown'; lang: null };
 
@@ -203,12 +226,6 @@ const SCRIPTS: [RegExp, string | null][] = [
   // Cyrillic: Russian, Ukrainian, Bulgarian, Serbian… only a few letters tell (else the source detects it).
   [/\p{Script=Cyrillic}/gu, null],
 ];
-
-function cyrillicLang(t: string): string | null {
-  if (/[іїєґ]/iu.test(t)) return 'uk';
-  if (/[ыэъё]/iu.test(t)) return 'ru';
-  return null;
-}
 
 export function classifyLanguage(text: string): LangClass {
   const unknown: LangClass = { kind: 'unknown', lang: null };
@@ -231,17 +248,41 @@ export function classifyLanguage(text: string): LangClass {
     if (spaced ? words < 2 : best.n < 2) return unknown;
     return { kind: 'other', lang };
   }
-  const fe = detectFrEn(t);
-  if (fe) return { kind: fe, lang: fe };
   const words = wordsOf(t);
-  if (words.length < 2) return unknown;
   const { fr, en, s } = frEnScores(t, words);
-  const ranked = HEURISTIC_LANGS.filter((l) => l !== 'fr' && l !== 'en')
+  const core = HEURISTIC_LANGS.filter((l) => l !== 'fr' && l !== 'en')
     .map((l) => [l, s[l] ?? 0] as const)
     .sort((a, b) => b[1] - a[1]);
-  const [best, second] = ranked;
+  const [eBest, eSecond] = extraRanked(t);
+  const e = eBest?.[1] ?? 0;
+  // Another European language (Catalan, Basque, Polish…) clearly ahead of every other one.
+  if (eBest && words.length >= 2 && e >= 2 && e >= 1.5 * Math.max(eSecond?.[1] ?? 0, core[0]?.[1] ?? 0, fr, en)) return { kind: 'other', lang: eBest[0] };
+  const fe = detectFrEn(t);
+  if (fe) {
+    // French or English, unless one of those languages comes close (mixed or ambiguous: the source tells).
+    const mine = fe === 'fr' ? fr : en;
+    if (e >= 1.5 && e * 1.5 > mine) return unknown;
+    return { kind: fe, lang: fe };
+  }
+  if (words.length < 2) return unknown;
+  const [best, second] = core;
   if (!best || best[1] < 2) return unknown;
-  // Clearly ahead of the next language, French and English included.
-  if (Math.max(second?.[1] ?? 0, fr, en) * 1.5 > best[1] && Math.max(second?.[1] ?? 0, fr, en) > 0.75) return unknown;
+  // Clearly ahead of the next language, French, English and the others of european.ts included.
+  const next = Math.max(second?.[1] ?? 0, fr, en, e);
+  if (next * 1.5 > best[1] && next > 0.75) return unknown;
   return { kind: 'other', lang: best[0] };
+}
+
+/** Words it takes before a comment of unknown language is sent to the translation source to detect. */
+export const MIN_WORDS_FOR_SOURCE = 3;
+
+/**
+ * Whether the translation source should detect the language of this comment: the device cannot
+ * tell (`classifyLanguage` unknown: an unlisted language, or mixed) and it has at least
+ * MIN_WORDS_FOR_SOURCE words of 2 letters or more ("Super pizza !" is not sent for that).
+ */
+export function sourceShouldDetect(text: string): boolean {
+  if (classifyLanguage(text).kind !== 'unknown') return false;
+  const t = text.normalize('NFC').trim().slice(0, 5000);
+  return t.split(/[^\p{L}'’]+/u).filter((w) => (w.match(/\p{L}/gu) ?? []).length >= 2).length >= MIN_WORDS_FOR_SOURCE;
 }

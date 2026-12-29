@@ -20,12 +20,12 @@ import { useStorage } from '../storage/StorageProvider';
 import { useSync } from '../sync/SyncProvider';
 import { useI18n } from '../i18n';
 import { BackgroundTranslator, ItemError, type BackgroundState } from './background';
-import { itemErrorOf, sourceFailure } from './failures';
+import { itemErrorOf, sourceFailure, undeterminedLang, unknownLanguageRoute } from './failures';
 import { detectFrEn, detectLanguage } from './detect';
 import { backgroundSettings, stockDeviceId, stockPaused } from './settings';
 import { OwnerServerError, ownerServerProvider } from './ownerServer';
 import { activeSource, chooseProvider, commentAuthorProvider, registerTranslationProvider, setMyServerStatus } from './providers';
-import { asLabel, autoTrToPrune, buildStock, claimKey, claimValue, claimedElsewhere, failKey, failureValue, nextUtcDay, parseFailure, quotaReached, readKey, readValue, type CommunityMineInput, type FrEn, type SkippedItem, type StockItem } from './stock';
+import { asLabel, autoTrToPrune, buildStock, claimKey, claimValue, claimedElsewhere, failKey, failureValue, nextUtcDay, knownSource, newReadable, parseFailure, quotaReached, readKey, readValue, type CommunityMineInput, type FrEn, type SkippedItem, type StockItem } from './stock';
 import { onVisibleChange, placeViews, visiblePlaces } from './visible';
 import { conceptOf, labelLang, tagLabel } from '../tags/concepts';
 import { autoAttachments, autoProposalEntry, proposalsToWithdraw } from './suggestions';
@@ -186,6 +186,8 @@ export function shareWithComment(d: Data, communities: Communities | null, autho
 
 /** Languages the translation source found for originals of unknown language (item key → code), until saved. */
 const detectedLangs = new Map<string, string>();
+/** The same by text (hash → code), for this session: the second version of a text is not detected again. */
+const detectedByHash = new Map<string, string>();
 
 /** Keeps one translation beside its original (never in place of it), and drops the claim. */
 function saveStockItem(d: Data, communities: Communities | null, item: StockItem, text: string, device: string, found: string | null = null): void {
@@ -212,6 +214,11 @@ function saveStockItem(d: Data, communities: Communities | null, item: StockItem
           const lang = have ?? item.target;
           // Another language detected (here or by the source): its code is kept with the original.
           const origLang = item.other && item.detected && !cur.commentLang ? (item.source ?? found) : null;
+          // Found by the source to be in the target language itself: no version, only its language.
+          if (origLang && primaryLang(origLang) === item.target) {
+            d.mutate((st) => st.updateSave(item.placeId!, { commentLang: origLang }));
+            return;
+          }
           d.mutate((st) => st.updateSave(item.placeId!, { commentTr: { [lang]: text.slice(0, 5000) }, commentTrAuto: { [lang]: item.hash }, ...(origLang && { commentLang: origLang }) }));
         }
       }
@@ -245,6 +252,9 @@ function mySaves(repo: NonNullable<ReturnType<typeof useMaybeData>>['repo']): Sa
   const ids = repo.db.all<{ id: string }>(`SELECT id FROM saves WHERE owner_id = ? AND deleted_at IS NULL AND comment <> '' ORDER BY updated_at DESC`, [repo.meId]);
   return ids.map((r) => repo.getSave(r.id)).filter((s): s is SaveRecord => !!s);
 }
+
+/** The others' items of the last look (`newReadable`). */
+let seenReadable: Set<string> | null = null;
 
 export function TranslationAgent() {
   const data = useMaybeData();
@@ -377,12 +387,29 @@ export function TranslationAgent() {
         // Longer than my server takes: never sent (it would refuse it every time).
         const max = activeSource() === 'my-server' ? myServer.maxChars() : null;
         if (max !== null && item.text.length > max) throw new ItemError('tooLong', true);
-        // Another language the device could not name: the browser's detector, else the source detects it ('').
-        const source = item.source ?? (await detectLanguage(item.text)) ?? '';
+        // Another language the device could not name (or a mixed text): the browser's detector,
+        // else the source detects it ('') and tells its code, kept with the original.
+        const source = knownSource(item, (k) => dataRef.current?.store.autoTrEntry(k), detectedByHash) ?? (await detectLanguage(item.text)) ?? '';
         if (source && !item.source) detectedLangs.set(item.key, source);
-        // A tag name of uncertain language already in the target language: kept as it is.
+        // Already in the target language (a tag name of uncertain language, a text the source placed): kept as it is.
         if (source && primaryLang(source) === item.target) return item.text;
-        const req = { text: item.text, source, target: item.target, author: item.author, signal, onDetected: (l: string) => void detectedLangs.set(item.key, l) };
+        let undetermined = false;
+        const onDetected = (l: string) => {
+          if (undeterminedLang(l)) {
+            undetermined = true;
+            return;
+          }
+          detectedLangs.set(item.key, l);
+          detectedByHash.set(item.hash, l);
+        };
+        const req = { text: item.text, source, target: item.target, author: item.author, signal, onDetected };
+        if (!source) {
+          // Unknown here: the active source detects it; without a working one, the queue waits; one
+          // that cannot detect (the browser's translator): « non traduisible : langue inconnue ».
+          const route = unknownLanguageRoute(activeSource(), usable);
+          if (route instanceof ItemError) throw route;
+          if (route === 'wait') throw new Error('no translator');
+        }
         const provider = await chooseProvider(req);
         if (!provider) {
           // The browser's translator works for French and English but takes nothing for this one: its
@@ -392,8 +419,12 @@ export function TranslationAgent() {
           throw new Error('no translator');
         }
         try {
-          return (await provider.translate(req)).trim();
+          const out = (await provider.translate(req)).trim();
+          // The source says it cannot tell the language: « non traduisible : langue inconnue ».
+          if (undetermined) throw new ItemError('unknownLang', true);
+          return out;
         } catch (e) {
+          if (e instanceof ItemError) throw e;
           if (e instanceof OwnerServerError && e.problem === 'limit') quotaUntil = nextUtcDay(Date.now());
           throw itemErrorOf(e, source) ?? e;
         }
@@ -420,6 +451,7 @@ export function TranslationAgent() {
       if (keys.length) d.mutate((st) => st.editAutoTr(Object.fromEntries(keys.map((k) => [k, null]))));
     };
     w.start();
+    seenReadable = null;
     const offVisible = onVisibleChange(() => w.nudge());
     return () => {
       offVisible();
@@ -429,11 +461,31 @@ export function TranslationAgent() {
     };
   }, [ready, settings, locale]);
 
-  // A comment edited, or back online: look again.
+  // A comment edited, or back online: look again. Comments by others that just became readable (a
+  // friend's places after a storage change, a sync) enter the queue at once, places on screen
+  // first (the pause between two comments is cut short; the quota and a failing source still wait).
   const version = data?.version;
+  const repo = data?.repo;
   useEffect(() => {
-    worker.current?.nudge();
-  }, [version]);
+    const w = worker.current;
+    if (!w) return;
+    const t = setTimeout(() => {
+      const d = dataRef.current;
+      let urgent = false;
+      if (d && activeSource()) {
+        try {
+          const stock = planStock(d, syncRef.current.controller()?.communityService() ?? null, locale, stockDeviceId());
+          const n = newReadable(seenReadable, stock.items);
+          urgent = n.fresh && seenReadable !== null;
+          seenReadable = n.keys;
+        } catch {
+          // planned again at the next step
+        }
+      }
+      w.nudge(urgent);
+    }, 500);
+    return () => clearTimeout(t);
+  }, [version, repo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Friends' automatic translations of my comments: attached on their own, beside the original
   // (never over a version of mine), so they go with my comment under its own visibility.
