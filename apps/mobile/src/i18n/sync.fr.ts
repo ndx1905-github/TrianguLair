@@ -29,7 +29,9 @@ export const syncFr: Messages = {
   'sync.note.open': 'Détails',
   'sync.note.fix': 'Reconnecter',
 
-  'sync.friend.nothingForMe': 'Rien de ses lieux ne s’ouvre sur cet appareil : il ou elle ne partage encore rien avec vous, ou n’a pas encore accepté votre réponse et la clé de son invitation n’est pas ici. Ouvrez une fois l’app sur l’appareil où vous avez répondu, puis synchronisez.',
+  'sync.friend.nothingShared': '{name} ne partage encore aucun lieu avec vous. Rien à faire de votre côté : ses lieux apparaîtront ici dès qu’il ou elle en partagera.',
+  'sync.friend.keysElsewhere': 'La clé qui ouvre ses lieux n’est encore que sur « {device} ». Ouvrez TrianguLair une fois sur « {device} » : elle arrivera ici toute seule, avec ses lieux.',
+  'sync.friend.keysElsewhereUnnamed': 'La clé qui ouvre ses lieux n’est encore que sur votre autre appareil. Ouvrez-y TrianguLair une fois : elle arrivera ici toute seule, avec ses lieux.',
   'sync.friend.waiting': 'Pas encore lu',
   'sync.friend.ok': 'Mis à jour {when}',
   'sync.friend.updatedAgo': 'Mis à jour {when}',

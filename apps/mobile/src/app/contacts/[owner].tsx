@@ -23,7 +23,8 @@ import { BlockSection } from '../../privacy/BlockSection';
 import { FriendOnMap } from '../../sync/FriendOnMap';
 import { OfferSpaceButton } from '../../hosted/HostOffers';
 import { FriendNotifySwitch } from '../../notify/FriendNotifySwitch';
-import { friendNote } from '../../sync/problems';
+import { friendNoteText } from '../../sync/noteText';
+import { friendNote, opensNothingHere } from '../../sync/problems';
 import { useSync } from '../../sync/SyncProvider';
 
 function ContactScreen() {
@@ -65,9 +66,10 @@ function ContactScreen() {
     );
   }
   const label = c.name || shortKey(owner);
-  // Read, but nothing of theirs opens here (sync/problems.ts `nothing-for-me`).
+  // Read, but nothing of theirs opens here (sync/problems.ts `nothing-for-me`, `keys-elsewhere`).
   const line = sync.snapshot?.friends.find((f) => f.owner === owner);
-  const nothingForMe = !!line?.follow && friendNote(line.problem, line.lastSuccess, Date.now(), line.keptAt, line.access).id === 'nothing-for-me';
+  const note = line?.follow ? friendNote(line.problem, line.lastSuccess, Date.now(), line.keptAt, line.access, line.elsewhere) : null;
+  const nothingHere = note && opensNothingHere(note) ? note : null;
   const lists = repo.lists().map((l) => ({ id: l.id, name: l.name }));
   const shareOn = c.share.kind !== 'none';
 
@@ -115,9 +117,9 @@ function ContactScreen() {
           </Muted>
         )}
       </View>
-      {nothingForMe && (
-        <Banner tone="warning" testID="contact-nothing-for-me">
-          {t('sync.friend.nothingForMe')}
+      {nothingHere && (
+        <Banner tone={nothingHere.tone === 'info' ? 'info' : 'warning'} testID={`contact-${nothingHere.id}`}>
+          {friendNoteText(nothingHere, label, t)}
         </Banner>
       )}
       {!c.checkable && (

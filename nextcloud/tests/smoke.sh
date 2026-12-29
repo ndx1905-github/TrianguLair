@@ -1032,14 +1032,14 @@ if [ -n "${TL_E2E_APP:-}" ]; then
   # (parallel writes), a second device paired, which publishes, removed (key change), the recovery kit.
   owner -X PUT -d '{"enabled":true}' "$API/hosting/admin" -o /dev/null
   hinvs=""
-  for who in 'Sam (le neveu) Lee' Sam Ben Cy; do
+  for who in 'Sam (le neveu) Lee' Sam Ben Cy 'Sam K' 'Ben K'; do
     u=$(owner -X POST -d "{\"label\":\"$who\",\"days\":7}" "$API/hosting/invites" | jq -r '.invite.url // empty')
     hinvs="$hinvs${hinvs:+,}${u#*#}"
   done
   if (cd "$TL_E2E_APP" && TL_NC_URL="$BASE" TL_NC_USER="$ADMIN" TL_NC_APPPW="$apppw" TL_HOSTED_INVITE="$hinvs" npx vitest run src/devices/hostedPairing.nextcloud.test.ts); then
-    ok "end to end: a hosted guest publishes, adds a device, removes it, restores with the recovery kit; a new device shows the friends' places"
+    ok "end to end: a hosted guest publishes, adds a device, removes it, restores with the recovery kit; a new device shows the friends' places, also a friend who still seals to my earlier key"
   else
-    ko "end to end: a hosted guest publishes, adds a device, removes it, restores with the recovery kit; a new device shows the friends' places"
+    ko "end to end: a hosted guest publishes, adds a device, removes it, restores with the recovery kit; a new device shows the friends' places, also a friend who still seals to my earlier key"
   fi
   # The web app on another origin than this Nextcloud, in a browser (TL_E2E_WEB: a web export,
   # Playwright's Chromium installed): a hosted guest's new device pairs by pasting the codes, another

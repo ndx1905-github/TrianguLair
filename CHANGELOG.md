@@ -7,6 +7,14 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A hosted friend's second device showed none of the inviter's places** (user report on 0.9.0-beta.66: the inviter's page said « Rien de ses lieux ne s'ouvre sur cet appareil… », and opening the app on the first device changed nothing). Reproduced with the whole history (an invitation with a space on my Nextcloud, the friend joins and answers, the answer becomes a friend request, accepted or not, days of use, a device added, also with the answer given on 0.9.0-beta.64). Two causes:
+  - **A key that reached a device later never opened anything**: a friend's packs that none of my keys opened were remembered as such, and every later pass stopped at their unchanged index (same ETag, or same content) before looking at the packs again. A device that read the inviter once without the key (paired while the first device still ran an older app, the invitation key not yet in my vault) stayed empty until the inviter published a change. The packs are now tried again as soon as my keys for that friend change, also when their index did not.
+  - **A new device had only my current key**: after a key change (a device removed), a friend whose app has not read my new certificate yet still seals to my earlier key, which only my older devices kept. My earlier keys now travel in my vault (encrypted, vault value `sharing-keys-previous`), and every friend is read with them.
+- **Self-heal**: each pass of every device writes again what my other devices miss in my vault (invitation keys of links I answered, earlier keys) when the vault's copy lacks some of it, also when another device wrote its own view over it. Each device also says which friends it opens and which it cannot (`friends-reach`), and reading a friend from their page uses the same keys as a sync pass.
+- **The friend's page and Settings › Sync say it in plain words**: « La clé qui ouvre ses lieux n'est encore que sur « Téléphone ». Ouvrez TrianguLair une fois sur « Téléphone » : elle arrivera ici toute seule, avec ses lieux. » when another device of mine opens them, else « Léa ne partage encore aucun lieu avec vous. Rien à faire de votre côté : ses lieux apparaîtront ici dès qu'il ou elle en partagera. »
+
 ## [0.9.0-beta.66] - 2026-12-28
 
 Fixed: false "not found in OpenStreetMap" flags from partial Overpass answers (cleared automatically), simpler closure card; translation through my Nextcloud from any origin, translation queue no longer stalls on bad items.

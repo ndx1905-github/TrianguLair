@@ -234,9 +234,12 @@ describe('SyncController', () => {
     expect(store.repo.db.all<{ n: number }>(`SELECT count(*) AS n FROM saves WHERE owner_id = ?`, [a.created.record.owner])[0]!.n).toBe(1);
     expect(b2.snapshot().friends.find((f) => f.owner === a.created.record.owner)?.access).toEqual({ packs: expect.any(Number), readable: expect.any(Number) });
     expect(b2.snapshot().friends.find((f) => f.owner === a.created.record.owner)!.access!.readable).toBeGreaterThan(0);
-    // Without that key, the friend's line says why there is nothing (« Rien de ses lieux ne s'ouvre sur cet appareil »).
-    expect(friendNote(null, Date.now(), Date.now(), null, { packs: 2, readable: 0 })).toMatchObject({ id: 'nothing-for-me', key: 'sync.friend.nothingForMe', tone: 'warning' });
-    expect(friendNote(null, Date.now(), Date.now(), null, { packs: 2, readable: 1 }).id).toBe('ok');
+    // Without a key that opens them: no device of mine opens them (nothing shared with me, nothing
+    // to do), or another one does (its name: open the app there once, the key comes by itself).
+    expect(friendNote(null, Date.now(), Date.now(), null, { packs: 2, readable: 0 })).toMatchObject({ id: 'nothing-for-me', key: 'sync.friend.nothingShared', tone: 'info' });
+    expect(friendNote(null, Date.now(), Date.now(), null, { packs: 2, readable: 0 }, 'Phone')).toMatchObject({ id: 'keys-elsewhere', key: 'sync.friend.keysElsewhere', params: { device: 'Phone' }, tone: 'warning' });
+    expect(friendNote(null, Date.now(), Date.now(), null, { packs: 2, readable: 0 }, '')).toMatchObject({ id: 'keys-elsewhere', key: 'sync.friend.keysElsewhereUnnamed' });
+    expect(friendNote(null, Date.now(), Date.now(), null, { packs: 2, readable: 1 }, 'Phone').id).toBe('ok');
     // A later pass of the second device keeps the vault value (it is not this device's to drop).
     await b2.refresh();
     expect(store.repo.db.all<{ n: number }>(`SELECT count(*) AS n FROM saves WHERE owner_id = ? AND deleted_at IS NULL`, [a.created.record.owner])[0]!.n).toBe(1);

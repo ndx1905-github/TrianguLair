@@ -22,7 +22,8 @@ export function noteText(n: Note, s: SyncStatus, t: T, locale: string, now: numb
 
 export function friendNoteText(n: Note, name: string, t: T): string {
   const ageMs = typeof n.params?.['ageMs'] === 'number' ? (n.params['ageMs'] as number) : null;
-  return t(n.key, { name, ...(ageMs !== null && { when: agoText(ageMs, t) }) });
+  const device = typeof n.params?.['device'] === 'string' ? (n.params['device'] as string) : null;
+  return t(n.key, { name, ...(ageMs !== null && { when: agoText(ageMs, t) }), ...(device !== null && { device }) });
 }
 
 /** Help paragraph for my storage's note on the sync status screen. */

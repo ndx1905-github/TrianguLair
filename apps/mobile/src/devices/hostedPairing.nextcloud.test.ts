@@ -254,4 +254,58 @@ describe.skipIf(!NC)('a hosted guest adds a device, on a real Nextcloud', () => 
     expect(theirs(b, ben.created.record.owner)).toEqual(['osm:node/2']);
     expect(theirs(b, cy.created.record.owner)).toEqual(['osm:node/3']);
   }, 300_000);
+
+  it('a new device reads a friend who still seals to my earlier key (my key changed, their app did not read it yet)', async () => {
+    const person = async (name: string) => {
+      const cfg = await hostedGuest(name);
+      const created = createIdentity({ primary: true });
+      const rot = rotateStoredSharingKey(created.record, created.secrets, { location: cfg.readUrl }, { kind: 'primary' });
+      const d = await device(name, { record: created.record, deviceKeys: created.secrets.deviceKeys, sharingKey: rot.sealedForThisDevice, syncKeys: null, primaryIdentity: created.secrets.primaryIdentity, recoveryCopy: encodeRecoveryCopy(rot.vaultCopy, rot.cert) }, cfg);
+      return { cfg, created, d };
+    };
+    const sam = await person('Sam K');
+    const ben = await person('Ben K');
+    ben.d.store.putSave({ place: place(5, 'Ben’s') });
+    for (const x of [sam, ben]) await x.d.ctl.refresh();
+    // Ben shares with Sam without following them: his app never reads Sam's certificate again.
+    await ben.d.ctl.addContact({ location: sam.cfg.readUrl, owner: sam.created.record.owner, name: 'Sam', follow: false, share: true });
+    await sam.d.ctl.addContact({ location: ben.cfg.readUrl, owner: ben.created.record.owner, name: 'Ben', follow: true, share: false });
+    for (const x of [ben, sam]) await x.d.ctl.refresh();
+    const theirs = (d: Dev, owner: string) => d.store.repo.db.all<{ place_id: string }>(`SELECT place_id FROM saves WHERE owner_id = ? AND deleted_at IS NULL`, [owner]).map((r) => r.place_id);
+    expect(theirs(sam.d, ben.created.record.owner)).toEqual(['osm:node/5']);
+
+    // Sam's key changes (a device removed); Ben's app publishes again, still sealed to the earlier key.
+    const a = sam.d;
+    const rot = rotateStoredSharingKey(a.record, { deviceKeys: a.deviceKeys, sharingKey: a.sharingKey, primaryIdentity: a.primaryIdentity }, { newKey: true }, { kind: 'primary' });
+    a.sharingKey = rot.sealedForThisDevice;
+    await a.ctl.declareLost(rot, { cancelInvitations: false });
+    ben.d.store.putSave({ place: place(6, 'Ben’s second') });
+    await ben.d.ctl.refresh();
+    await a.ctl.refresh();
+    expect(theirs(a, ben.created.record.owner).sort()).toEqual(['osm:node/5', 'osm:node/6']);
+
+    // Sam's new device: only the current key comes with the approval, the earlier one through the vault.
+    const storage = reach(sam.cfg);
+    const sender = new QrSender({
+      storage,
+      location: sam.cfg.readUrl,
+      sharing: async () => (await openSyncKeys(a.record, { deviceKeys: a.deviceKeys, sharingKey: a.sharingKey, syncKeys: a.syncKeys })).sharing,
+      certify: async (pub: { device: string; box: string }) => issueDeviceCert(masterIdentity(a.record, { deviceKeys: a.deviceKeys, sharingKey: a.sharingKey, primaryIdentity: a.primaryIdentity }, { kind: 'primary' }), pub),
+      register: (cert: Parameters<SyncController['addDevice']>[0], name: string) => a.ctl.addDevice(cert, name),
+    });
+    const receiver = new QrReceiver({ readAdapter: reader, writeAdapter: (c) => reach(c) }, 'laptop');
+    const offer = receiver.state;
+    if (offer.phase !== 'showing') throw new Error(offer.phase);
+    sender.scanned(offer.offer);
+    await sender.approve({ kind: 'primary' });
+    const shown = sender.state;
+    if (shown.phase !== 'showing') throw new Error(shown.phase);
+    await receiver.scanned(shown.reply);
+    const r = receiver.state;
+    if (r.phase !== 'approved') throw new Error(`${r.phase} ${JSON.stringify(r)}`);
+    const j = joinedIdentity(r.joined, Date.now());
+    const b = await device('laptop', { record: j.record, deviceKeys: j.secrets.deviceKeys, sharingKey: j.secrets.sharingKey, syncKeys: null, primaryIdentity: null, recoveryCopy: null }, r.joined.storage as HostedConfig);
+    await b.ctl.refresh();
+    expect(theirs(b, ben.created.record.owner).sort()).toEqual(['osm:node/5', 'osm:node/6']);
+  }, 300_000);
 });
