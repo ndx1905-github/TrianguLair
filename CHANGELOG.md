@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.69] - 2026-12-29
+
+Translation of comments in any language: European and regional languages detected on the device, unknown or mixed ones detected by the translation source; newly readable friends' comments translated first.
+
 ### Fixed
 
 - **A friend's comment in a language the device could not place stayed untranslated** (user report on 0.9.0-beta.68: « Ostatu sinplea : pizza, plato combinado, entsaladak… », Basque with Spanish words, showed on the card without « Traduit automatiquement… »). The background translation only took comments the device classified as French, English or another known language; an « unknown » one was skipped.
