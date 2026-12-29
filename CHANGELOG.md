@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.70] - 2026-12-29
+
+Add screen: OpenStreetMap – Google Maps links for places from the base map or the search.
+
 - **Add screen**: a place from the base map or the search shows « OpenStreetMap – Google Maps » (the OpenStreetMap link opens the object, to check or update it).
 
 ## [0.9.0-beta.69] - 2026-12-29
