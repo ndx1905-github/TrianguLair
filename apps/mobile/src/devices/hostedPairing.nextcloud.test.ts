@@ -270,7 +270,7 @@ describe.skipIf(!NC)('a hosted guest adds a device, on a real Nextcloud', () => 
     // Ben shares with Sam without following them: his app never reads Sam's certificate again.
     await ben.d.ctl.addContact({ location: sam.cfg.readUrl, owner: sam.created.record.owner, name: 'Sam', follow: false, share: true });
     await sam.d.ctl.addContact({ location: ben.cfg.readUrl, owner: ben.created.record.owner, name: 'Ben', follow: true, share: false });
-    for (const x of [ben, sam]) await x.d.ctl.refresh();
+    for (const x of [ben, sam, ben, sam]) await x.d.ctl.refresh();
     const theirs = (d: Dev, owner: string) => d.store.repo.db.all<{ place_id: string }>(`SELECT place_id FROM saves WHERE owner_id = ? AND deleted_at IS NULL`, [owner]).map((r) => r.place_id);
     expect(theirs(sam.d, ben.created.record.owner)).toEqual(['osm:node/5']);
 
@@ -280,8 +280,7 @@ describe.skipIf(!NC)('a hosted guest adds a device, on a real Nextcloud', () => 
     a.sharingKey = rot.sealedForThisDevice;
     await a.ctl.declareLost(rot, { cancelInvitations: false });
     ben.d.store.putSave({ place: place(6, 'Ben’s second') });
-    await ben.d.ctl.refresh();
-    await a.ctl.refresh();
+    for (const x of [ben.d, a, ben.d, a]) await x.ctl.refresh();
     expect(theirs(a, ben.created.record.owner).sort()).toEqual(['osm:node/5', 'osm:node/6']);
 
     // Sam's new device: only the current key comes with the approval, the earlier one through the vault.
