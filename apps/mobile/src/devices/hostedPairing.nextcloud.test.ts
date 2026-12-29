@@ -270,7 +270,13 @@ describe.skipIf(!NC)('a hosted guest adds a device, on a real Nextcloud', () => 
     // Ben shares with Sam without following them: his app never reads Sam's certificate again.
     await ben.d.ctl.addContact({ location: sam.cfg.readUrl, owner: sam.created.record.owner, name: 'Sam', follow: false, share: true });
     await sam.d.ctl.addContact({ location: ben.cfg.readUrl, owner: ben.created.record.owner, name: 'Ben', follow: true, share: false });
-    for (const x of [ben, sam, ben, sam]) await x.d.ctl.refresh();
+    // A pass of its own (`refresh` joins a pass already under way, such as the one a change starts after 3 s).
+    const pass = async (d: Dev) => {
+      await d.ctl.refresh();
+      await d.ctl.refresh();
+    };
+    await ben.d.ctl.publishNow();
+    await pass(sam.d);
     const theirs = (d: Dev, owner: string) => d.store.repo.db.all<{ place_id: string }>(`SELECT place_id FROM saves WHERE owner_id = ? AND deleted_at IS NULL`, [owner]).map((r) => r.place_id);
     expect(theirs(sam.d, ben.created.record.owner)).toEqual(['osm:node/5']);
 
@@ -280,8 +286,11 @@ describe.skipIf(!NC)('a hosted guest adds a device, on a real Nextcloud', () => 
     a.sharingKey = rot.sealedForThisDevice;
     await a.ctl.declareLost(rot, { cancelInvitations: false });
     ben.d.store.putSave({ place: place(6, 'Ben’s second') });
-    for (const x of [ben.d, a, ben.d, a]) await x.ctl.refresh();
+    await ben.d.ctl.publishNow();
+    await pass(a);
     expect(theirs(a, ben.created.record.owner).sort()).toEqual(['osm:node/5', 'osm:node/6']);
+    // Still sealed to the earlier key: Ben's app never read Sam's new certificate.
+    expect(ben.d.ctl.snapshot().friends.find((f) => f.owner === sam.created.record.owner)?.follow).toBe(false);
 
     // Sam's new device: only the current key comes with the approval, the earlier one through the vault.
     const storage = reach(sam.cfg);
@@ -304,7 +313,7 @@ describe.skipIf(!NC)('a hosted guest adds a device, on a real Nextcloud', () => 
     if (r.phase !== 'approved') throw new Error(`${r.phase} ${JSON.stringify(r)}`);
     const j = joinedIdentity(r.joined, Date.now());
     const b = await device('laptop', { record: j.record, deviceKeys: j.secrets.deviceKeys, sharingKey: j.secrets.sharingKey, syncKeys: null, primaryIdentity: null, recoveryCopy: null }, r.joined.storage as HostedConfig);
-    await b.ctl.refresh();
+    await pass(b);
     expect(theirs(b, ben.created.record.owner).sort()).toEqual(['osm:node/5', 'osm:node/6']);
   }, 300_000);
 });
