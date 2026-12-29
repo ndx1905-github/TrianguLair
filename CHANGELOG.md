@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.67] - 2026-12-29
+
+Fixed: a newly added device could stay without a friend's places (places retried when keys change, older keys and invitation keys shared through the vault, self-heal); clearer friend-page messages.
+
 ### Fixed
 
 - **A hosted friend's second device showed none of the inviter's places** (user report on 0.9.0-beta.66: the inviter's page said « Rien de ses lieux ne s'ouvre sur cet appareil… », and opening the app on the first device changed nothing). Reproduced with the whole history (an invitation with a space on my Nextcloud, the friend joins and answers, the answer becomes a friend request, accepted or not, days of use, a device added, also with the answer given on 0.9.0-beta.64). Two causes:
