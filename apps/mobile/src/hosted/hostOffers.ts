@@ -72,6 +72,38 @@ export function staleOffers(offers: MyOffers, contacts: readonly { owner: string
   });
 }
 
+/** The read address of a space on that server (`<server>/index.php/apps/triangulair/hosted/<id>/pub/`): my offer was taken. */
+export function isHostedOn(server: string, location: string | undefined): boolean {
+  if (!location) return false;
+  const base = `${server.replace(/\/+$/, '')}/index.php/apps/triangulair/hosted/`;
+  return location.startsWith(base) && /^[a-z0-9]{20}\/pub\/$/.test(location.slice(base.length));
+}
+
+/** Friends who took the space I offered (owner → that server), on this device: « Accepté » while they stay there. */
+const ACCEPTED_KEY = 'host-offers-accepted';
+
+export function acceptedOffers(): Record<string, string> {
+  return readJson<Record<string, string>>(ACCEPTED_KEY, {});
+}
+
+export function markOfferAccepted(owner: string, server: string): void {
+  setSetting(ACCEPTED_KEY, JSON.stringify({ ...acceptedOffers(), [owner]: server }));
+}
+
+/**
+ * What a friend's page says of my offer: none (the button), « Offert » (waiting: they had no
+ * storage, or they have one and choose), or « Accepté » (they took it: their read address is a
+ * space on the server I offered).
+ */
+export function offerView(o: { owner: string; checkable: boolean; location?: string | undefined; offers: MyOffers; accepted: Record<string, string>; storageless: boolean; now: number }): 'none' | 'sent' | 'sentAsk' | 'accepted' {
+  // Only an offer made while they had no storage (`storageless`), or one my app saw taken: a friend
+  // who was already on my server (a hosted friend invitation) and gets another offer still chooses.
+  const server = o.accepted[o.owner] ?? (o.storageless ? o.offers[o.owner]?.host.server : undefined);
+  if (o.checkable && typeof server === 'string' && isHostedOn(server, o.location)) return 'accepted';
+  if (hasLiveOffer(o.offers, o.owner, o.now)) return o.checkable ? 'sentAsk' : 'sent';
+  return 'none';
+}
+
 // ------------------------------------------------------------------ friend side
 
 /** Offers I handled (applied, accepted, ignored), by token: never asked again, on any of my devices (marks in my document). */

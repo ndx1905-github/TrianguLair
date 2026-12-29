@@ -229,6 +229,38 @@ class HostingController extends Controller {
 		return self::cors(new DataResponse(['invite' => ['token' => $i['token'], 'expiresAt' => $i['expiresAt']]], Http::STATUS_CREATED));
 	}
 
+	/**
+	 * A space I offered to a friend (its invitation token, which my app minted and keeps): still
+	 * open, or redeemed, with the read address of the guest's space (my app then reads my friend's
+	 * index there, verified for their key, and stops waiting for their note).
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	#[UserRateLimit(limit: 600, period: 3600)]
+	#[FrontpageRoute(verb: 'POST', url: '/api/v1/hosting/friend/status')]
+	public function friendStatus(string $token = ''): DataResponse {
+		$uid = $this->uid();
+		if ($uid === null) {
+			return self::cors(new DataResponse(['error' => 'notLoggedIn'], Http::STATUS_UNAUTHORIZED));
+		}
+		if (!$this->mayCall()) {
+			return self::cors(new DataResponse(['error' => 'csrf'], Http::STATUS_PRECONDITION_FAILED));
+		}
+		$s = $this->hosting->friendInviteStatus($uid, $token);
+		if ($s['state'] === 'redeemed' && isset($s['guestId'])) {
+			return self::cors(new DataResponse(['state' => 'redeemed', 'readUrl' => $this->guestUrls($s['guestId'])['readUrl']]));
+		}
+		return self::cors(new DataResponse(['state' => $s['state']]));
+	}
+
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonRateLimit(limit: 120, period: 60)]
+	#[FrontpageRoute(verb: 'OPTIONS', url: '/api/v1/hosting/friend/status')]
+	public function preflightFriendStatus(): Response {
+		return self::preflightResponse('POST, OPTIONS', 'Authorization, Content-Type, X-Requested-With');
+	}
+
 	#[PublicPage]
 	#[NoCSRFRequired]
 	#[AnonRateLimit(limit: 120, period: 60)]

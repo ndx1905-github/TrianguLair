@@ -127,6 +127,44 @@ export async function mintHostedInvite(t: HostTarget, days?: number): Promise<In
   }
 }
 
+/** Where a space I offered stands on my server: open, redeemed (with its read address), or unknown. */
+export type OfferStatus = { state: 'open' | 'unknown' } | { state: 'redeemed'; readUrl: string };
+
+export function parseOfferStatus(v: unknown, server: string): OfferStatus | null {
+  const o = v as Record<string, unknown> | null;
+  if (!o || typeof o !== 'object') return null;
+  if (o['state'] === 'open' || o['state'] === 'unknown') return { state: o['state'] };
+  if (o['state'] !== 'redeemed' || typeof o['readUrl'] !== 'string') return null;
+  // Only a guest's read address on my own server (`<server>/index.php/apps/triangulair/hosted/<id>/pub/`).
+  const m = /^(https?:\/\/.+?)\/index\.php\/apps\/triangulair\/hosted\/[a-z0-9]{20}\/pub\/$/.exec(o['readUrl']);
+  if (!m || m[1] !== server.replace(/\/+$/, '')) return null;
+  return { state: 'redeemed', readUrl: o['readUrl'] };
+}
+
+/** Asks my server whether the space I offered (its token) was taken; null: it does not know (an older app, offline). */
+export async function fetchOfferStatus(t: HostTarget, token: string): Promise<OfferStatus | null> {
+  if (t.kind !== 'user' || !TOKEN.test(token)) return null;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+    try {
+      const res = await t.fetch(`${t.url}/status`, {
+        method: 'POST',
+        headers: { ...t.headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+        cache: 'no-store',
+        signal: ctrl.signal,
+      });
+      if (!res.ok) return null;
+      return parseOfferStatus(await res.json(), t.server);
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return null;
+  }
+}
+
 const apiOf = (server: string) => `${server.replace(/\/+$/, '')}${APP}/api/v1`;
 
 /** Gives an unused hosted invitation back (best effort): it no longer counts against anyone's credits. */

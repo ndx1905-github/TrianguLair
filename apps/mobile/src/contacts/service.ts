@@ -93,6 +93,8 @@ export interface ContactView {
   verified: boolean;
   /** They publish (a certified read address): their index can be checked and their places read. */
   checkable: boolean;
+  /** Their certified read address, when they have one. */
+  location?: string;
   /** "I see their places". */
   follow: boolean;
   /** "They see my places". */
@@ -701,7 +703,9 @@ class Service implements ContactsService {
     if (!p) throw new LinkProblemError('no-longer-works');
     const bytes = createInvitationResponse(p.received, this.port.device(), this.port.sharingCert(), { now: this.date() });
     const owner = p.received.owner;
-    const shareBack = choice.shareBack && this.port.canPublish();
+    // Without a storage yet, sharing back is recorded now and starts with my first publication
+    // (« Les vôtres lui seront visibles quand vous aurez connecté un stockage »).
+    const shareBack = choice.shareBack;
     const verified = !!choice.verified || p.faceToFace;
     this.port.addContact(p.index, { follow: true, ...(shareBack && { share: true }), verified });
     this.setName(owner, choice.name);
@@ -845,6 +849,7 @@ class Service implements ContactsService {
         // The mark is also in the vault record (my other devices, a device restored with the kit).
         verified: !!loc.verified[c.owner] || c.verified,
         checkable: c.sharingCert.location !== undefined,
+        ...(c.sharingCert.location !== undefined && { location: c.sharingCert.location }),
         follow: c.policy.follow,
         share: scopeOf(c.policy.share),
         rotation: c.sharingCert.rotation,
@@ -948,7 +953,7 @@ class Service implements ContactsService {
   }
 
   refresh(): void {
-    const contacts = this.port.contacts().map((c) => ({ owner: c.owner, rotation: c.sharingCert.rotation }));
+    const contacts = this.port.contacts().map((c) => ({ owner: c.owner, rotation: c.sharingCert.rotation, located: c.sharingCert.location !== undefined }));
     const r = keyNotices(this.local.state.keys, contacts, this.records().retired_owners, this.now());
     const changed = JSON.stringify(r.next) !== JSON.stringify(this.local.state.keys) || r.notices.length > 0;
     if (!changed) return;

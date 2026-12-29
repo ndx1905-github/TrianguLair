@@ -7,13 +7,14 @@ import { useRouter, type Href } from 'expo-router';
 
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
+import { useContacts } from './ContactsProvider';
 import { FriendLastUpdate } from './FriendLastUpdate';
 import { friendStatus } from './model';
 import type { ContactView } from './service';
 import { Strong, TrustBadge, shortKey } from './ui';
 
-function summary(t: (k: string, p?: Record<string, string | number>) => string, c: ContactView): string {
-  const s = t(`friend.status.${friendStatus(c)}`);
+function summary(t: (k: string, p?: Record<string, string | number>) => string, c: ContactView, iPublish: boolean): string {
+  const s = t(`friend.status.${friendStatus(c, iPublish)}`);
   // A restriction set in the friend's details ("only some lists") stays visible.
   return c.share.kind === 'lists' ? `${s} · ${t('contacts.summary.they.lists', { count: c.share.lists.length })}` : s;
 }
@@ -22,6 +23,8 @@ export function ContactRow({ c }: { c: ContactView }) {
   const { t } = useI18n();
   const ui = useUiColors();
   const router = useRouter();
+  // Without a storage of mine, nothing of mine reaches them yet (even with « they see my places » on).
+  const iPublish = useContacts()?.canInvite() ?? true;
   const name = c.name || shortKey(c.owner);
   return (
     <Pressable
@@ -37,7 +40,7 @@ export function ContactRow({ c }: { c: ContactView }) {
       </View>
       <FriendLastUpdate owner={c.owner} testID={`contact-${c.owner.slice(8, 16)}-update`} />
       <Text style={{ color: ui.textMuted, fontSize: 14 }} maxFontSizeMultiplier={2} testID={`contact-${c.owner.slice(8, 16)}-status`}>
-        {summary(t, c)}
+        {summary(t, c, iPublish)}
       </Text>
     </Pressable>
   );

@@ -597,12 +597,24 @@ code=$(curl -sS -o /dev/null -w '%{http_code}' -b "$TMP/sess" -H 'X-Requested-Wi
 appf -X POST -d "{}" "$API/hosting/friend" -o "$TMP/fi.json"
 ftok=$(jq -r '.invite.token // empty' "$TMP/fi.json")
 [ ${#ftok} -ge 32 ] && ok "friend invite: a single-use token for the owner's friend" || ko "friend invite: $(cat "$TMP/fi.json")"
+appf -X POST -d "{\"token\":\"$ftok\"}" "$API/hosting/friend/status" -o "$TMP/fst.json"
+check "friend invite status: open until redeemed (app password)" jq -e '.state == "open" and (has("readUrl") | not)' "$TMP/fst.json"
+cors OPTIONS "$API/hosting/friend/status" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization, content-type'
+check "friend invite status: CORS preflight from the owner's app (any origin)" sh -c "grep -Eq '^HTTP/[0-9.]+ 204' $TMP/c && grep -i '^access-control-allow-methods:' $TMP/c | grep -q POST"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -b "$TMP/sess" -H 'X-Requested-With: XMLHttpRequest' -H 'Content-Type: application/json' -X POST -d "{\"token\":\"$ftok\"}" "$API/hosting/friend/status")
+[ "$code" = 412 ] && ok "friend invite status: the browser's session without its CSRF token refused (412)" || ko "friend invite status: session without token answered $code"
+code=$(anon -o /dev/null -w '%{http_code}' -H 'X-Requested-With: XMLHttpRequest' -X POST -d "{\"token\":\"$ftok\"}" "$API/hosting/friend/status")
+[ "$code" = 401 ] && ok "friend invite status: not without an account (401)" || ko "friend invite status: anonymous answered $code"
 cors OPTIONS "$API/join/accept" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type, x-requested-with'
 check "join: CORS preflight from the invitee's app (any origin)" sh -c "grep -Eq '^HTTP/[0-9.]+ 204' $TMP/c && grep -i '^access-control-allow-methods:' $TMP/c | grep -q POST"
 curl -sS -D "$TMP/c" -o "$TMP/ga.json" -H "Origin: $FRIEND" -H 'Content-Type: application/json' -X POST -d "{\"token\":\"$ftok\",\"name\":\"Alex\"}" "$API/join/accept"
 check "join: accepted from another origin, ACAO *, no credentials" acao_is_star
 gA=$(jq -r '.guest.guestId // empty' "$TMP/ga.json"); tA=$(jq -r '.guest.token // empty' "$TMP/ga.json")
 HA="$BASE/index.php/apps/triangulair/hosted/$gA"
+appf -X POST -d "{\"token\":\"$ftok\"}" "$API/hosting/friend/status" -o "$TMP/fst.json"
+check "friend invite status: redeemed, with the guest's read address" jq -e --arg u "$HA/pub/" '.state == "redeemed" and .readUrl == $u' "$TMP/fst.json"
+appf -X POST -d '{"token":"Nope0123456789Nope0123456789Nope0"}' "$API/hosting/friend/status" -o "$TMP/fst.json"
+check "friend invite status: an unknown token is unknown" jq -e '.state == "unknown"' "$TMP/fst.json"
 ga() { curl -sS -H "X-TrianguLair-Token: $tA" -H 'Content-Type: application/json' "$@"; }
 ga "$HA/invite" -o "$TMP/as.json"
 check "guest A: may host, 3 credits" jq -e '.canHost == true and .credits == 3' "$TMP/as.json"
@@ -1040,6 +1052,14 @@ if [ -n "${TL_E2E_APP:-}" ]; then
     ok "end to end: a hosted guest publishes, adds a device, removes it, restores with the recovery kit; a new device shows the friends' places, also a friend who still seals to my earlier key"
   else
     ko "end to end: a hosted guest publishes, adds a device, removes it, restores with the recovery kit; a new device shows the friends' places, also a friend who still seals to my earlier key"
+  fi
+  # A friend accepted without storage takes the space I offered (apps/mobile
+  # src/hosted/friendStorage.nextcloud.test.ts): my request for their address (a drop), their note,
+  # their address adopted and their places read without any action; my server's status of the offer.
+  if (cd "$TL_E2E_APP" && TL_NC_URL="$BASE" TL_NC_USER="$ADMIN" TL_NC_APPPW="$apppw" npx vitest run src/hosted/friendStorage.nextcloud.test.ts); then
+    ok "end to end: a friend accepted without storage takes the space I offered; my app learns their address and reads their places by itself"
+  else
+    ko "end to end: a friend accepted without storage takes the space I offered; my app learns their address and reads their places by itself"
   fi
   # The web app on another origin than this Nextcloud, in a browser (TL_E2E_WEB: a web export,
   # Playwright's Chromium installed): a hosted guest's new device pairs by pasting the codes, another

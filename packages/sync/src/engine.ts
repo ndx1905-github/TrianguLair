@@ -14,7 +14,9 @@
 import type { TranslateShare } from './translate-share.ts';
 import {
   cancelAllInvitations,
+  indexAnchor,
   verifyIndex,
+  verifySharingCert,
   type CancelledInvitation,
   type DeviceCert,
   type DeviceSigner,
@@ -254,6 +256,28 @@ export class SyncEngine {
   addContact(index: SignedIndex, policy: { share?: SharePolicy; follow?: boolean; verified?: boolean }): void {
     this.book.addContact(index, policy, this.nowMs());
     this.saveBook();
+  }
+
+  /**
+   * A contact who had no read address now has one (address-notes.ts): `index` is their index, read
+   * and verified at the address their newer certificate certifies. It becomes their anchor and
+   * certificate, and they are followed (« I see their places » could not be on without an address).
+   * False when they are not a live contact, already have an address, or the index is older.
+   */
+  adoptContactAddress(index: SignedIndex): boolean {
+    const c = this.book.contact(index.owner);
+    if (!c || c.policy.removed || c.sharingCert.location !== undefined) return false;
+    const cert = indexAnchor(index).sharing_cert;
+    if (cert.location === undefined || cert.rotation <= c.sharingCert.rotation) return false;
+    try {
+      verifySharingCert(cert, { expectedOwner: c.owner, lastSeen: c.sharingCert, retiredOwners: this.book.retiredOwners() });
+    } catch {
+      return false;
+    }
+    this.book.noteIndex(index);
+    if (!c.policy.follow) this.book.setPolicy(index.owner, { follow: true }, this.nowMs());
+    this.saveBook();
+    return true;
   }
 
   setPolicy(owner: string, patch: { share?: SharePolicy; follow?: boolean }): void {

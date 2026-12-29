@@ -67,6 +67,7 @@ export const nextcloudFr: Messages = {
   'hosting.parentShared': 'Le dossier « TrianguLair » ou son dossier des invités est partagé. Ce dossier contient les espaces de vos invités : ne le partagez pas (seul « Mes lieux » est partagé, par TrianguLair lui-même).',
   'hostOffer.offer': 'Offrir un espace sur mon Nextcloud',
   'hostOffer.sent': 'Offert : son application le prend à sa prochaine mise à jour (valable 30 jours).',
+  'hostOffer.accepted': 'Accepté : {name} utilise l’espace offert sur votre Nextcloud.',
   'hostOffer.sentAsk': 'Offert : cette personne a déjà un stockage, elle choisira (valable 30 jours).',
   'hostOffer.failed': 'Impossible d’offrir un espace maintenant (plus d’invitations avec stockage, ou votre serveur n’a pas répondu).',
   'hostOffer.all': { one: 'À tous mes amis sans stockage ({count})', other: 'À tous mes amis sans stockage ({count})' },

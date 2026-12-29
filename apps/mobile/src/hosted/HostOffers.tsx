@@ -25,17 +25,20 @@ import { useNextcloud } from '../nextcloud/state';
 import { Muted } from '../storage/components';
 import { useStorage } from '../storage/StorageProvider';
 import { useMaybeSync } from '../sync/SyncProvider';
-import { fetchHostState, friendHostTarget, mintHostedInvite, redeemHostedInvite, releaseHostedInvite, type HostState, type HostTarget } from './friendHost';
+import { fetchHostState, fetchOfferStatus, friendHostTarget, mintHostedInvite, redeemHostedInvite, releaseHostedInvite, type HostState, type HostTarget } from './friendHost';
 import { PENDING_KEY, pendingChanged } from './HostedStorage';
 import {
   OFFER_DAYS,
+  acceptedOffers,
   friendsToHost,
   handledTokens,
-  hasLiveOffer,
+  isHostedOn,
   markHandled,
+  markOfferAccepted,
   myOffers,
   offerAction,
   offerExpiry,
+  offerView,
   onWaitingChanged,
   saveMyOffers,
   saveWaiting,
@@ -97,17 +100,22 @@ function saveSent(): void {
   setSetting(SENT_KEY, JSON.stringify(sentToStorageless));
 }
 
-export function OfferSpaceButton({ owner, checkable }: { owner: string; checkable: boolean }) {
+export function OfferSpaceButton({ owner, checkable, location, name }: { owner: string; checkable: boolean; location?: string | undefined; name: string }) {
   const { t } = useI18n();
   const { target, state, refresh } = useFriendHost();
   const ctl = useMaybeSync()?.controller() ?? null;
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<'sent' | 'failed' | null>(() => (hasLiveOffer(myOffers(), owner, Date.now()) ? 'sent' : null));
+  const [result, setResult] = useState<'sent' | 'failed' | null>(null);
+  // « Accepté » once they took it (their address is a space on my server, or my server said so).
+  loadSent();
+  const view = offerView({ owner, checkable, location, offers: myOffers(), accepted: acceptedOffers(), storageless: !!sentToStorageless[owner], now: Date.now() });
+  const sent = result === 'sent' || view === 'sent' || view === 'sentAsk';
+  if (view === 'accepted') return <Muted testID="offer-space-accepted">{t('hostOffer.accepted', { name })}</Muted>;
   // Only the host offers spaces to friends: a hosted guest's server is not theirs to offer.
-  if (!target || target.kind === 'guest' || !state || !ctl || (!state.canHost && result !== 'sent')) return null;
+  if (!target || target.kind === 'guest' || !state || !ctl || (!state.canHost && !sent)) return null;
   return (
     <View style={{ gap: 6 }} testID="offer-space">
-      {result !== 'sent' && (
+      {!sent && (
         <Button
           kind="primary"
           label={t('hostOffer.offer')}
@@ -123,7 +131,7 @@ export function OfferSpaceButton({ owner, checkable }: { owner: string; checkabl
           testID="offer-space-button"
         />
       )}
-      {result === 'sent' && <Muted testID="offer-space-sent">{checkable ? t('hostOffer.sentAsk') : t('hostOffer.sent')}</Muted>}
+      {sent && <Muted testID="offer-space-sent">{checkable ? t('hostOffer.sentAsk') : t('hostOffer.sent')}</Muted>}
       {result === 'failed' && <Muted testID="offer-space-failed">{t('hostOffer.failed')}</Muted>}
     </View>
   );
@@ -179,6 +187,7 @@ function readApplied(): { owner?: unknown; at?: unknown } | null {
 
 export function HostOffersRunner() {
   const sync = useMaybeSync();
+  const nc = useNextcloud();
   const svc = useContacts();
   const identity = useIdentity();
   const storage = useStorage();
@@ -210,6 +219,20 @@ export function HostOffersRunner() {
         // Host's side: offers expired, or taken (the friend without storage now publishes).
         loadSent();
         const mine = myOffers();
+        // Taken: my server knows it before my friend's note arrives (an older app, a note not yet
+        // read): their address there, verified for their key, is adopted; « Accepté » then.
+        const target = friendHostTarget(storage.state.current, { urls: nc.urls, loggedIn: !!nc.config?.user });
+        for (const [owner, o] of Object.entries(mine)) {
+          const c = svc!.contact(owner);
+          if (!c) continue;
+          if (c.checkable) {
+            if (sentToStorageless[owner] && isHostedOn(o.host.server, c.location)) markOfferAccepted(owner, o.host.server);
+            continue;
+          }
+          if (!target || o.expires <= now) continue;
+          const st = await fetchOfferStatus(target, o.host.token);
+          if (st?.state === 'redeemed' && (await ctl.adoptFriendAddress(owner, st.readUrl).catch(() => false))) markOfferAccepted(owner, o.host.server);
+        }
         const stale = staleOffers(mine, svc!.contacts(), now, sentToStorageless);
         for (const owner of stale) {
           await ctl.removeHostOffer(owner);
@@ -246,7 +269,7 @@ export function HostOffersRunner() {
         busy.current = false;
       }
     })();
-  }, [ready, sync, snapshot, svc, storage, identity]);
+  }, [ready, sync, snapshot, svc, storage, identity, nc]);
   return null;
 }
 

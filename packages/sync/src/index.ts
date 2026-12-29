@@ -49,6 +49,26 @@ export {
   type InviteHost,
 } from './invite-inbox.ts';
 export {
+  ADDRESS_DIR,
+  ADDRESS_DROPS_PREF,
+  ADDRESS_NOTE_VERSION,
+  ADDRESS_REQUEST_VERSION,
+  AddressNoteError,
+  addressNoteMark,
+  addressRequestPath,
+  checkAddressNote,
+  dropAddressNote,
+  openAddressNote,
+  openAddressRequest,
+  parseAddressDrops,
+  planAddressDrops,
+  readAddressInbox,
+  sealAddressNote,
+  sealAddressRequest,
+  type AddressDropEntry,
+  type ReceivedAddressNote,
+} from './address-notes.ts';
+export {
   DEVICES_KEY,
   VALUES_KEY,
   MAX_DEVICE_NAME,

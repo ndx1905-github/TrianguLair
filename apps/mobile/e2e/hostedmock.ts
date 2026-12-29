@@ -1,7 +1,8 @@
 /**
  * The hosted side of the TrianguLair Nextcloud app for the end-to-end tests (lib/Service/
  * HostingService.php, answered by Playwright, registered after e2e/ncmock.ts so it answers first):
- * the owner's friend invitations (`api/v1/hosting/friend`), the join routes (`join/info`,
+ * the owner's friend invitations (`api/v1/hosting/friend`, and `…/status`: taken, with the space's read
+ * address), the join routes (`join/info`,
  * `join/accept`, `join/release`, single use) and the guests' storage (`hosted/<id>/files|list|pub|
  * invite`, token in `X-TrianguLair-Token`, ETags, If-Match / If-None-Match). One state shared by
  * every context passed (the host's and the friend's browsers). Not the server: its own tests are
@@ -30,6 +31,8 @@ export interface HostedMock {
   /** Open invitations (tokens). */
   open: Set<string>;
   redeemed: string[];
+  /** Redeemed invitations' guests, by token (`hosting/friend/status`). */
+  redeemedBy: Map<string, string>;
   released: string[];
   guests: Map<string, Guest>;
   seen: string[];
@@ -39,7 +42,7 @@ const alnum = (n: number) => randomBytes(n * 2).toString('base64').replace(/[^A-
 const guestId = () => randomBytes(20).toString('hex').replace(/[^a-z0-9]/g, '').slice(0, 20);
 
 export async function mockHosting(contexts: BrowserContext[], o: { owner?: string } = {}): Promise<HostedMock> {
-  const st: HostedMock = { open: new Set(), redeemed: [], released: [], guests: new Map(), seen: [] };
+  const st: HostedMock = { open: new Set(), redeemed: [], redeemedBy: new Map(), released: [], guests: new Map(), seen: [] };
   const json = (route: Route, status: number, body?: unknown) => route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: body === undefined ? '' : JSON.stringify(body) });
   const tokenOf = (route: Route) => {
     try {
@@ -55,10 +58,16 @@ export async function mockHosting(contexts: BrowserContext[], o: { owner?: strin
     const m = req.method();
     const api = `${APP}/api/v1`;
     const hosted = /^\/index\.php\/apps\/triangulair\/hosted\/([a-z0-9]{20})\/(files|pub|list|invite)(?:\/(.*))?$/.exec(p);
-    const mine = p === `${api}/hosting/friend` || p.startsWith(`${api}/join/`) || !!hosted;
+    const mine = p === `${api}/hosting/friend` || p === `${api}/hosting/friend/status` || p.startsWith(`${api}/join/`) || !!hosted;
     if (!mine) return route.fallback();
     if (m === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
     st.seen.push(`${m} ${p}`);
+    if (p === `${api}/hosting/friend/status`) {
+      const t = tokenOf(route);
+      const id = st.redeemedBy.get(t);
+      if (id) return json(route, 200, { state: 'redeemed', readUrl: `${NC}${APP}/hosted/${id}/pub/` });
+      return json(route, 200, { state: st.open.has(t) ? 'open' : 'unknown' });
+    }
     if (p === `${api}/hosting/friend`) {
       if (m === 'GET') return json(route, 200, { canHost: true, credits: null });
       const token = alnum(43);
@@ -79,6 +88,7 @@ export async function mockHosting(contexts: BrowserContext[], o: { owner?: strin
       const id = guestId();
       const g: Guest = { token: alnum(43), files: new Map() };
       st.guests.set(id, g);
+      st.redeemedBy.set(t, id);
       return json(route, 201, { guest: { guestId: id, token: g.token, owner: o.owner ?? 'Dominique', quota: 100 * 1024 * 1024 } });
     }
     if (!hosted) return json(route, 404);

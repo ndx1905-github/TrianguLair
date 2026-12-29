@@ -26,6 +26,9 @@ import {
   ready,
   toB64Url,
   verifyIndex,
+  FormatError,
+  RollbackError,
+  SignatureError,
   type DeviceCert,
   type DeviceSigner,
   type KeyPair,
@@ -106,10 +109,23 @@ import {
   pingDecision,
   type NotifyDropEntry,
   type PingState,
+  ADDRESS_DROPS_PREF,
+  AddressNoteError,
+  addressNoteMark,
+  addressRequestPath,
+  checkAddressNote,
+  dropAddressNote,
+  openAddressRequest,
+  parseAddressDrops,
+  planAddressDrops,
+  readAddressInbox,
+  sealAddressNote,
+  sealAddressRequest,
+  type AddressDropEntry,
 } from '@triangulair/sync';
 import { MB, cacheCapMb } from '../photos/model';
 
-import { engineSyncPort, type SyncPort } from '../contacts/port';
+import { engineSyncPort, fetchVerifiedIndex, type SyncPort } from '../contacts/port';
 import { slotFiles } from '../devices/channel';
 import { JOURNAL_KEY, addEntry, diffSaves, markReverted, ownSaves, revertChange, type JournalEntry, type SaveMap } from '../devices/journal';
 import { MAX_CONTACT_NAME, VALUE_CONTACT_NAMES, VALUE_FRIENDS_REACH, VALUE_PREVIOUS_SHARING_KEYS, VALUE_PROFILE, VALUE_RECEIVED_INVITATIONS, VALUE_STORAGE } from '../devices/sessions';
@@ -166,6 +182,13 @@ const SELF_KEY = 'app:device-listed';
 /** Something signed into my vault copy that no successful publication has carried yet. */
 const PING_DROP_FAILED = 'notify:drop-failed';
 const PING_STATE = 'notify:ping:';
+/** A friend without storage gets one (sync address-notes.ts): when a drop could not be made, and my notes sent, by friend. */
+const ADDRESS_DROP_FAILED = 'address:drop-failed';
+const ADDRESS_SENT = 'address:sent:';
+/** Friends I answered without storage whose « they see my places » was turned on when I got one (once each). */
+const ADDRESS_SHARED = 'address:shared:';
+/** My friends' requests are looked for at most this often (and once after each start or change of my certificate). */
+const ADDRESS_SCAN_MS = 15 * 60_000;
 const UNPUBLISHED_KEY = 'app:vault-unpublished';
 /** The sync package's own key for my vault records (SyncEngine BOOK_KEY), reset by an identity change. */
 const BOOK_KEY = 'vault:records';
@@ -535,6 +558,9 @@ export class SyncController implements StorageMoveHooks {
       if (opts.publish && engine.own && this.movedFrom) await this.clearMovedIndex(engine, this.movedFrom);
       if (opts.publish && engine.own) await this.beforePublish(engine);
       if (opts.publish && engine.own) await this.reconcileNotifyDrops(engine).catch((e) => console.warn('Ping drops not updated', e));
+      // A friend who had no storage told me their address: read in this pass, their drop goes.
+      if (engine.own) await this.readAddressNotes(engine).catch((e) => console.warn('Address notes not read', e));
+      if (opts.publish && engine.own) await this.reconcileAddressDrops(engine).catch((e) => console.warn('Address drops not updated', e));
       // People (and followed lists) with nothing in my cache yet: their first places are one grouped entry.
       const firstRead = this.unread([...engine.book.following().map((c) => c.owner), ...engine.book.followedLists().map((l) => l.id)]);
       const before = this.journalBase(engine);
@@ -548,6 +574,8 @@ export class SyncController implements StorageMoveHooks {
       const published = opts.publish && report.own && !report.wiped && !report.problems.some((p) => p.about === 'own');
       if (published) await this.sendPings(engine).catch((e) => console.warn('Pings not sent', e));
       await this.clearPings(engine).catch(() => undefined);
+      // My storage is new (or changed): the friends who still lack my address get it.
+      if (engine.own && !report.wiped) await this.sendAddressNotes(engine).catch((e) => console.warn('Address notes not sent', e));
       return report;
     });
   }
@@ -621,6 +649,173 @@ export class SyncController implements StorageMoveHooks {
       }
       this.d.state.set(key, next);
     }
+  }
+
+  // ------------------------------------------------------------------ a friend without storage gets one (sync address-notes.ts)
+
+  /** My address drops, one per contact without a read address (my document: all my devices read the same). */
+  addressDrops(): Record<string, AddressDropEntry> {
+    return parseAddressDrops(this.d.store.accountPrefs()[ADDRESS_DROPS_PREF]?.v);
+  }
+
+  /**
+   * Before a publication: a drop and its request (`addr/<name>.bin`, sealed to them) for each
+   * contact without a read address; those of contacts who have one now (or are removed) go. A drop
+   * that cannot be made (a storage without drops) is tried again after an hour.
+   */
+  private async reconcileAddressDrops(engine: SyncEngine): Promise<void> {
+    const cfg = this.d.access.config();
+    const w = this.d.access.writeAdapter();
+    const own = engine.own;
+    if (!cfg || !w || !own) return;
+    const drops = this.addressDrops();
+    const plan = planAddressDrops(engine.book.contacts().map((c) => ({ owner: c.owner, location: c.sharingCert.location })), drops);
+    const failedAt = this.d.state.get<number>(ADDRESS_DROP_FAILED) ?? 0;
+    const create = this.now() - failedAt < 3600_000 ? [] : plan.create;
+    if (create.length === 0 && plan.remove.length === 0) return;
+    await listsReady();
+    const mine = (await this.d.loadKeys()).sharing.keyPair;
+    const keyOf = (owner: string): Uint8Array | null => {
+      const r = engine.book.records.contacts.find((c) => c.owner === owner);
+      return r ? parseKey('x25519', r.sharing_cert.key) : null;
+    };
+    const next = { ...drops };
+    for (const owner of plan.remove) {
+      const e = next[owner]!;
+      await removeDrop(cfg, e.drop);
+      for (const f of await own.storage.list(inboxPrefix(e.id)).catch(() => [])) await own.storage.delete(f.path).catch(() => undefined);
+      const k = keyOf(owner);
+      if (k) await w.delete(addressRequestPath(mine, k)).catch(() => undefined);
+      delete next[owner];
+    }
+    for (const owner of create) {
+      const k = keyOf(owner);
+      if (!k) continue;
+      const id = newLinkId();
+      const r = await makeDropResult(cfg, id, { quiet: true });
+      if (!r.ok) {
+        this.d.state.set(ADDRESS_DROP_FAILED, this.now());
+        break;
+      }
+      try {
+        await w.put(addressRequestPath(mine, k), sealAddressRequest(r.drop, k), { contentType: 'application/octet-stream' });
+      } catch {
+        await removeDrop(cfg, r.drop);
+        break;
+      }
+      next[owner] = { id, drop: r.drop };
+    }
+    this.d.store.editAccountPrefs({ [ADDRESS_DROPS_PREF]: Object.keys(next).length ? JSON.stringify(next) : null }, this.now());
+  }
+
+  /**
+   * The notes in my address drops: a friend's certificate (theirs, newer, with an address), then
+   * their index read and verified at that address, which becomes their anchor (they are followed).
+   * A note that does not verify goes; one whose address does not answer yet is read again later.
+   * Returns the friends whose address I adopted.
+   */
+  private async readAddressNotes(engine: SyncEngine): Promise<string[]> {
+    const own = engine.own;
+    const drops = Object.entries(this.addressDrops());
+    if (!own || drops.length === 0) return [];
+    await listsReady();
+    const mine = (await this.d.loadKeys()).sharing.keyPair;
+    const adopted: string[] = [];
+    for (const [owner, e] of drops) {
+      const c = engine.book.contact(owner);
+      if (!c || c.sharingCert.location) continue;
+      let notes;
+      try {
+        notes = await readAddressInbox(own.storage, e.id, mine);
+      } catch {
+        continue; // my storage does not answer now
+      }
+      for (const n of notes) {
+        let handled = true;
+        try {
+          const cert = checkAddressNote(n.cert, c, engine.book.retiredOwners());
+          const index = await fetchVerifiedIndex((l) => this.readAdapter(l), cert.location, owner);
+          if (engine.adoptContactAddress(index)) adopted.push(owner);
+        } catch (err) {
+          // Not theirs, older, forged: dropped. Their storage unreachable or not published yet: later.
+          handled = err instanceof AddressNoteError || err instanceof SignatureError || err instanceof FormatError || err instanceof RollbackError;
+        }
+        if (handled) await dropAddressNote(own.storage, e.id, n.file).catch(() => undefined);
+        if (adopted.includes(owner)) break;
+      }
+    }
+    if (adopted.length) this.d.onChange();
+    return adopted;
+  }
+
+  private addressScan: { at: number; rotation: number } | null = null;
+
+  /**
+   * After a pass, once I have a read address: each friend whose index holds a request for me
+   * (`addr/<name>.bin`: they accepted me without storage) gets my current certificate in their
+   * drop, once per drop and certificate (a marker on this device), until an upload is taken.
+   */
+  private async sendAddressNotes(engine: SyncEngine): Promise<void> {
+    const k = await this.d.loadKeys();
+    const cert = k.sharing.cert;
+    if (cert.location === undefined) return;
+    const now = this.now();
+    if (this.addressScan && this.addressScan.rotation === cert.rotation && now - this.addressScan.at < ADDRESS_SCAN_MS) return;
+    this.addressScan = { at: now, rotation: cert.rotation };
+    await listsReady();
+    const mine = k.sharing.keyPair;
+    for (const c of engine.book.contacts()) {
+      const location = c.sharingCert.location;
+      if (!location) continue;
+      const key = `${ADDRESS_SENT}${c.owner}`;
+      let drop;
+      let theirs: Uint8Array;
+      try {
+        theirs = parseKey('x25519', c.sharingCert.key);
+        const file = (await this.readAdapter(location).get(addressRequestPath(mine, theirs), { maxBytes: 4096 }))?.data;
+        if (!file) {
+          this.d.state.delete(key);
+          continue;
+        }
+        drop = openAddressRequest(file, mine);
+      } catch {
+        continue; // none for me, unreachable now
+      }
+      // They accepted me while I had no storage: my answer promised they would see my places once I
+      // had one, but apps before 0.9.0-beta.68 recorded « they see my places » off. Turned on once,
+      // and published before the note goes (the next pass, right after).
+      if (c.policy.share === false && c.policy.follow && !this.d.state.get<boolean>(`${ADDRESS_SHARED}${c.owner}`)) {
+        this.d.state.set(`${ADDRESS_SHARED}${c.owner}`, true);
+        engine.setPolicy(c.owner, { share: true });
+        this.addressScan = null;
+        this.scheduler.localChange();
+        continue;
+      }
+      const mark = addressNoteMark(drop, cert);
+      if (this.d.state.get<string>(key) === mark) continue;
+      const up = await uploadToDrop(drop, newInboxFile(now), sealAddressNote(cert, theirs));
+      if (up) this.d.state.set(key, mark);
+      else this.addressScan = null; // not taken: again at the next pass
+    }
+  }
+
+  /**
+   * A friend I offered a space to took it (my server says so, hosted/HostOffers.tsx): their index
+   * at that space's read address, verified for them, becomes their anchor; then a pass reads them.
+   */
+  async adoptFriendAddress(owner: string, location: string): Promise<boolean> {
+    const ok = await this.exclusive(async () => {
+      const engine = await this.engineReady();
+      const c = engine.book.contact(owner);
+      if (!c || c.sharingCert.location) return false;
+      const index = await fetchVerifiedIndex((l) => this.readAdapter(l), location, owner);
+      return engine.adoptContactAddress(index);
+    });
+    if (ok) {
+      this.d.onChange();
+      void this.refresh().catch(() => undefined);
+    }
+    return ok;
   }
 
   /** Pings in my drops are read by my opening the app: they go. */

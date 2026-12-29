@@ -37,6 +37,8 @@ return [
 		['name' => 'hosting#friendState', 'url' => '/api/v1/hosting/friend', 'verb' => 'GET'],
 		['name' => 'hosting#friendInvite', 'url' => '/api/v1/hosting/friend', 'verb' => 'POST'],
 		['name' => 'hosting#preflightFriend', 'url' => '/api/v1/hosting/friend', 'verb' => 'OPTIONS'],
+		['name' => 'hosting#friendStatus', 'url' => '/api/v1/hosting/friend/status', 'verb' => 'POST'],
+		['name' => 'hosting#preflightFriendStatus', 'url' => '/api/v1/hosting/friend/status', 'verb' => 'OPTIONS'],
 		// Account requests of visitors without an account (public), and the administrators' side.
 		['name' => 'hosting#requestOpen', 'url' => '/api/v1/request/open', 'verb' => 'GET'],
 		['name' => 'hosting#requestCreate', 'url' => '/api/v1/request', 'verb' => 'POST'],
