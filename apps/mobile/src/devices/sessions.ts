@@ -106,6 +106,18 @@ export const VALUE_CONTACT_NAMES = 'contact-names';
  * mine needs it (beta.64 report: a hosted guest's new device listed their friends, without places).
  */
 export const VALUE_RECEIVED_INVITATIONS = 'invitations-received';
+/**
+ * My earlier sharing key pairs (after a key change: a device removed or declared lost). A friend
+ * whose app has not read my new certificate yet still seals my places to one of them, and a device
+ * added since got only my current key (its approval package): it reads that friend with these.
+ */
+export const VALUE_PREVIOUS_SHARING_KEYS = 'sharing-keys-previous';
+/**
+ * For each device of mine (device id → owners), the friends whose places it opens (`seen`) and
+ * those whose places none of its keys opens (`missing`): a friend's page on one device names the
+ * device that opens their places when this one cannot.
+ */
+export const VALUE_FRIENDS_REACH = 'friends-reach';
 /** Longest contact name kept in the vault value (what the contact screens accept). */
 export const MAX_CONTACT_NAME = 80;
 

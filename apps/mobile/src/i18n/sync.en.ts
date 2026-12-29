@@ -29,7 +29,9 @@ export const syncEn: Messages = {
   'sync.note.open': 'Details',
   'sync.note.fix': 'Reconnect',
 
-  'sync.friend.nothingForMe': 'Nothing of theirs opens on this device: they share nothing with you yet, or they have not accepted your answer and the key of their invitation is not here. Open the app on the device where you answered once, then sync again.',
+  'sync.friend.nothingShared': '{name} is not sharing any place with you yet. Nothing to do on your side: their places show up here as soon as they share some.',
+  'sync.friend.keysElsewhere': 'The key that opens their places is only on “{device}” so far. Open TrianguLair once on “{device}”: it comes here by itself, with their places.',
+  'sync.friend.keysElsewhereUnnamed': 'The key that opens their places is only on your other device so far. Open TrianguLair there once: it comes here by itself, with their places.',
   'sync.friend.waiting': 'Not read yet',
   'sync.friend.ok': 'Updated {when}',
   'sync.friend.updatedAgo': 'Updated {when}',

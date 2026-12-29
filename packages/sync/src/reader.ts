@@ -10,7 +10,8 @@
  *    read from (a master-signed redirect is followed, only to the address it
  *    certifies);
  * 3. only packs I have not seen are downloaded (by content hash); packs that
- *    none of my keys opens are remembered as such (until my keys change);
+ *    none of my keys opens are remembered as such (until my keys change: then
+ *    they are tried again, also when the index itself did not change);
  * 4. the readable places are the union of the packs I can open: what is no
  *    longer readable (deleted, private again, my access removed) is erased
  *    from my cache (spec "Removing someone");
@@ -268,11 +269,17 @@ export class FriendReader {
       : { location: t.location, etag: null, path: indexPath(), hash: null, checkedAt: 0, packs: structuredClone(prev?.packs ?? {}), items: structuredClone(prev?.items ?? {}), lastSuccess: prev?.lastSuccess ?? null, lastError: null };
     const L = this.limits;
     const budget = new ByteBudget(L.friendReadBytes, 'read', opts.pass);
+    // My keys for this friend. A pack that none of my keys opened is retried once they change (an
+    // invitation key or an older key of mine that reached this device later through my vault), also
+    // when their index did not change: the packs are what changed for me, not the index.
+    const keys = [...this.o.keys(), ...(t.extraKeys ?? [])];
+    const kfp = fingerprint(keys.map((k) => formatKey('x25519', k.publicKey)));
+    const retry = st.hash !== null && Object.values(st.packs).some((p) => p.notFor !== undefined && p.notFor !== kfp);
     try {
       let location = t.location;
       let adapter = this.o.readAdapter(location);
       const fresh = this.nowMs() - st.checkedAt < (this.o.fullCheckMs ?? 600_000);
-      let f = await fetchHighestIndex(adapter, READ_MAJORS, fresh && st.etag ? { [st.path]: st.etag } : {}, { maxBytes: L.indexBytes });
+      let f = await fetchHighestIndex(adapter, READ_MAJORS, fresh && st.etag && !retry ? { [st.path]: st.etag } : {}, { maxBytes: L.indexBytes });
       if (!f.changed) {
         st.lastSuccess = this.nowMs();
         st.lastError = null;
@@ -310,7 +317,7 @@ export class FriendReader {
       st.etag = f.etag;
       st.path = f.path;
       st.checkedAt = this.nowMs();
-      if (hash === st.hash) {
+      if (hash === st.hash && !retry) {
         st.lastSuccess = this.nowMs();
         st.lastError = null;
         this.o.state.set(this.key(t.owner), st);
@@ -318,8 +325,6 @@ export class FriendReader {
       }
 
       // Packs.
-      const keys = [...this.o.keys(), ...(t.extraKeys ?? [])];
-      const kfp = fingerprint(keys.map((k) => formatKey('x25519', k.publicKey)));
       const listed = index.packs.filter((p) => p.file.startsWith('packs/'));
       const need = listed.filter((p) => {
         const s = st.packs[p.hash];

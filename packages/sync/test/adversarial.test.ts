@@ -351,6 +351,33 @@ describe('invitations', () => {
     expect(r.status).toBe('updated');
     expect([...friendSaves(carol, alice.user.owner).keys()]).toEqual(['osm:node/1']);
   });
+
+  it('a key that arrives later opens the packs, though the index did not change (ETag or full read)', async () => {
+    const w = new World();
+    const alice = addDevice(w, makeUser(w, 'alice'));
+    alice.store.putSave({ place: point(1, 'Shared') });
+    await alice.engine.sync();
+    const { invitation, fragment } = createInvitation(alice.signer, alice.user.sharing.cert);
+    alice.engine.addInvitation(invitation);
+    await alice.engine.sync();
+    const received = parseInvitationLink(`https://example.org/i#${fragment}`);
+    // Carol's second device: read once without the invitation key (it was still on her first device).
+    const carol = addDevice(w, makeUser(w, 'carol'));
+    const target = { owner: received.owner, location: received.location };
+    expect((await carol.engine.reader.read(target)).status).toBe('updated');
+    expect(carol.engine.reader.access(received.owner)).toMatchObject({ readable: 0 });
+    // Unchanged index, same ETag: without the key, nothing more is fetched.
+    expect((await carol.engine.reader.read(target)).status).toBe('unchanged');
+    // The key arrives (my vault): the unreadable packs are tried again at once.
+    const r = await carol.engine.reader.read({ ...target, extraKeys: [received.keyPair] });
+    expect(r.status).toBe('updated');
+    expect([...friendSaves(carol, alice.user.owner).keys()]).toEqual(['osm:node/1']);
+    expect(carol.engine.reader.access(received.owner)!.readable).toBeGreaterThan(0);
+    // Then unchanged again (nothing is downloaded at every pass).
+    const again = await carol.engine.reader.read({ ...target, extraKeys: [received.keyPair] });
+    expect(again.status).toBe('unchanged');
+    expect(again.downloaded.packs).toBe(0);
+  });
 });
 
 describe('incremental publication', () => {

@@ -24,6 +24,7 @@ import {
   packHash,
   parseKey,
   ready,
+  toB64Url,
   verifyIndex,
   type DeviceCert,
   type DeviceSigner,
@@ -111,7 +112,7 @@ import { MB, cacheCapMb } from '../photos/model';
 import { engineSyncPort, type SyncPort } from '../contacts/port';
 import { slotFiles } from '../devices/channel';
 import { JOURNAL_KEY, addEntry, diffSaves, markReverted, ownSaves, revertChange, type JournalEntry, type SaveMap } from '../devices/journal';
-import { MAX_CONTACT_NAME, VALUE_CONTACT_NAMES, VALUE_PROFILE, VALUE_RECEIVED_INVITATIONS, VALUE_STORAGE } from '../devices/sessions';
+import { MAX_CONTACT_NAME, VALUE_CONTACT_NAMES, VALUE_FRIENDS_REACH, VALUE_PREVIOUS_SHARING_KEYS, VALUE_PROFILE, VALUE_RECEIVED_INVITATIONS, VALUE_STORAGE } from '../devices/sessions';
 import { parseReceived, receivedKeysFor, type ReceivedInvitation } from '../contacts/local';
 import { asNextcloud, parseConfig, sameWriteTarget, type StorageConfig } from '../storage/config';
 import { keepNextcloudFields } from '../storage/nextcloudDetect';
@@ -238,6 +239,11 @@ export interface FriendLine {
   keptAt: number | null;
   /** Of the packs their index lists, how many my keys open (null before a first read; reader.ts `access`). */
   access: { packs: number; readable: number } | null;
+  /**
+   * Another device of mine opens their places (vault value `friends-reach`): its name ('' when it
+   * has none), or null. Said when none of their places opens on this device.
+   */
+  elsewhere: string | null;
 }
 
 export interface ControllerSnapshot {
@@ -291,6 +297,48 @@ export function vaultContactNames(engine: Pick<SyncEngine, 'value'>): Record<str
   const out: Record<string, string> = {};
   for (const [owner, name] of Object.entries(v as Record<string, unknown>)) {
     if (typeof name === 'string' && name.trim() && owner.startsWith('ed25519:')) out[owner] = name.trim().slice(0, MAX_CONTACT_NAME);
+  }
+  return out;
+}
+
+/** Earlier sharing key pairs kept in my vault, at most this many (`VALUE_PREVIOUS_SHARING_KEYS`). */
+const MAX_PREVIOUS_KEYS = 8;
+
+/** My earlier sharing key pairs of my vault value (`VALUE_PREVIOUS_SHARING_KEYS`), read defensively. */
+export function vaultPreviousKeys(engine: Pick<SyncEngine, 'value'>): KeyPair[] {
+  const v = engine.value<unknown>(VALUE_PREVIOUS_SHARING_KEYS)?.value;
+  if (!Array.isArray(v)) return [];
+  const out: KeyPair[] = [];
+  for (const x of v.slice(0, MAX_PREVIOUS_KEYS)) {
+    if (typeof x !== 'object' || x === null) continue;
+    const { pk, sk } = x as Record<string, unknown>;
+    if (typeof pk !== 'string' || typeof sk !== 'string') continue;
+    try {
+      out.push({ publicKey: fromB64Url(pk, 'pk', 32), secretKey: fromB64Url(sk, 'sk', 32) });
+    } catch {
+      // Damaged: left out.
+    }
+  }
+  return out;
+}
+
+export interface FriendsReach {
+  /** Friends whose places this device opens. */
+  seen: string[];
+  /** Friends whose index lists packs none of this device's keys opens. */
+  missing: string[];
+}
+
+/** My devices' friends reach (`VALUE_FRIENDS_REACH`: device id → owners), read defensively. */
+export function vaultFriendsReach(engine: Pick<SyncEngine, 'value'>): Record<string, FriendsReach> {
+  const v = engine.value<unknown>(VALUE_FRIENDS_REACH)?.value;
+  const out: Record<string, FriendsReach> = {};
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return out;
+  const owners = (x: unknown) => (Array.isArray(x) ? x.filter((o): o is string => typeof o === 'string' && o.startsWith('ed25519:') && o.length <= 128).slice(0, 2000) : []);
+  for (const [device, r] of Object.entries(v as Record<string, unknown>).slice(0, 64)) {
+    if (typeof r !== 'object' || r === null) continue;
+    const o = r as Record<string, unknown>;
+    out[device] = { seen: owners(o['seen']), missing: owners(o['missing']) };
   }
   return out;
 }
@@ -393,12 +441,8 @@ export class SyncController implements StorageMoveHooks {
       ...(write && { storage: write }),
       readAdapter: (loc) => this.readAdapter(loc),
       online: () => this.online,
-      // This device's invitation keys, and those my other devices put in the vault (read before my friends in a pass).
-      friendKeys: (owner) => {
-        const mine = this.keysFor(owner);
-        const fromVault = receivedKeysFor(vaultReceivedInvitations(engine, this.now()), owner, this.now());
-        return fromVault.length ? [...mine, ...fromVault] : mine;
-      },
+      // This device's invitation keys, and what my other devices put in the vault (read before my friends in a pass).
+      friendKeys: (owner) => this.friendKeysOf(engine, owner),
       media: this.media,
       friendsCacheBytes: cacheCapMb() * MB,
       // A storage hosted by a friend's Nextcloud takes no photos: they stay on this device (src/hosted).
@@ -420,6 +464,24 @@ export class SyncController implements StorageMoveHooks {
     const changed = this.engine !== e;
     this.engine = e;
     if (changed) this.d.onEngine?.();
+  }
+
+  /**
+   * The extra keys a friend is read with: the invitation keys of links this device answered, those my
+   * other devices answered (vault), and my earlier sharing keys from the vault that this engine does
+   * not hold (a device added after a key change got only the current one), without duplicates.
+   */
+  private friendKeysOf(engine: SyncEngine, owner: string, also: readonly KeyPair[] = []): KeyPair[] {
+    const now = this.now();
+    const seen = new Set(engine.keys().map((k) => toB64Url(k.publicKey)));
+    const out: KeyPair[] = [];
+    for (const k of [...also, ...this.keysFor(owner), ...receivedKeysFor(vaultReceivedInvitations(engine, now), owner, now), ...vaultPreviousKeys(engine)]) {
+      const pk = toB64Url(k.publicKey);
+      if (seen.has(pk)) continue;
+      seen.add(pk);
+      out.push(k);
+    }
+    return out;
   }
 
   /** Reloads the per-friend extra keys (a broken source reads with my keys only). */
@@ -616,13 +678,58 @@ export class SyncController implements StorageMoveHooks {
     if (name) put(VALUE_PROFILE, { name });
     const names = this.contactNames(engine);
     if (Object.keys(names).length) put(VALUE_CONTACT_NAMES, names);
+    // Values that gather what each of my devices holds: written whenever the vault's differs from
+    // the union (another device may have written its own view over this one's: what is missing goes
+    // out again at this device's next pass, the self-heal of a device that cannot open a friend).
+    const merged = (key: string, value: unknown) => {
+      const c = canonicalize(value as never);
+      const cur = engine.value(key);
+      if (cur && canonicalize(cur.value as never) === c) {
+        written[key] = c;
+        return;
+      }
+      engine.setValue(key, value);
+      const now = engine.value(key);
+      if (!now || canonicalize(now.value as never) !== c) return;
+      written[key] = c;
+      signed = true;
+    };
     // Answered invitations: this device's and those already in the vault (another device's), unexpired.
     if (this.d.receivedInvitations) {
       const now = this.now();
       const all = new Map<string, ReceivedInvitation>();
       for (const r of [...vaultReceivedInvitations(engine, now), ...(await this.d.receivedInvitations().catch(() => []))]) if (r.expires > now) all.set(r.link, r);
       const list = [...all.values()].sort((a, b) => (a.link < b.link ? -1 : 1));
-      if (list.length || engine.value(VALUE_RECEIVED_INVITATIONS)) put(VALUE_RECEIVED_INVITATIONS, list);
+      if (list.length || engine.value(VALUE_RECEIVED_INVITATIONS)) merged(VALUE_RECEIVED_INVITATIONS, list);
+    }
+    // Never in the way of the publication: these only help my other devices read my friends.
+    try {
+      // My earlier sharing keys (this device's and those already in the vault), not the current one.
+      const current = toB64Url(own.sharing.keyPair.publicKey);
+      const previous = new Map<string, { pk: string; sk: string }>();
+      for (const k of [...own.previousKeys, ...vaultPreviousKeys(engine)]) {
+        const pk = toB64Url(k.publicKey);
+        if (pk !== current && !previous.has(pk)) previous.set(pk, { pk, sk: toB64Url(k.secretKey) });
+      }
+      const keptKeys = [...previous.values()].slice(0, MAX_PREVIOUS_KEYS).sort((a, b) => (a.pk < b.pk ? -1 : 1));
+      if (keptKeys.length || engine.value(VALUE_PREVIOUS_SHARING_KEYS)) merged(VALUE_PREVIOUS_SHARING_KEYS, keptKeys);
+      // Which friends this device opens, and which it cannot (the others' entries kept, those of devices no longer listed dropped).
+      const myId = own.device.keys.id;
+      const listed = new Set(safe(() => engine.devices().map((x) => x.cert.device), [] as string[]));
+      const reach: Record<string, FriendsReach> = {};
+      for (const [dev, r] of Object.entries(vaultFriendsReach(engine))) if (dev !== myId && listed.has(dev)) reach[dev] = r;
+      const mine: FriendsReach = { seen: [], missing: [] };
+      for (const c of engine.book.following()) {
+        const a = safe(() => engine.reader.access(c.owner), null);
+        if (!a || a.packs === 0) continue;
+        (a.readable > 0 ? mine.seen : mine.missing).push(c.owner);
+      }
+      mine.seen.sort();
+      mine.missing.sort();
+      if (mine.seen.length || mine.missing.length) reach[myId] = mine;
+      if (Object.keys(reach).length || engine.value(VALUE_FRIENDS_REACH)) merged(VALUE_FRIENDS_REACH, Object.fromEntries(Object.entries(reach).sort(([a], [b]) => (a < b ? -1 : 1))));
+    } catch (e) {
+      console.warn('Earlier keys and friends reach not kept in the vault', e);
     }
     this.d.state.set(WRITTEN_KEY, written);
     // Until a publication succeeds, the vault goes out at every pass: the engine's "vault changed"
@@ -2165,7 +2272,9 @@ export class SyncController implements StorageMoveHooks {
       readFriend: (target) =>
         this.exclusive(async () => {
           const firstRead = this.unread([target.owner]);
-          const r = await base.readFriend(target);
+          // With the keys a pass reads them with (my other devices' invitation keys, my earlier keys).
+          await this.loadFriendKeys();
+          const r = await base.readFriend({ ...target, extraKeys: this.friendKeysOf(engine, target.owner, target.extraKeys ?? []) });
           this.friendProblems.set(target.owner, r.problem ?? null);
           // Read right after answering an invitation: their first places are in What's new too.
           if (engine.book.contact(target.owner)?.policy.follow) this.recordNews([r], firstRead);
@@ -2276,6 +2385,13 @@ export class SyncController implements StorageMoveHooks {
     let friends: FriendLine[] = [];
     if (e && !this.wiped) {
       try {
+        const me = e.own?.device.keys.id ?? this.built.get(e)?.device.keys.id;
+        const names = new Map(safe(() => e.devices(), [] as DeviceEntry[]).map((x) => [x.cert.device, x.name] as const));
+        const reach = Object.entries(safe(() => vaultFriendsReach(e), {} as Record<string, FriendsReach>)).filter(([dev]) => dev !== me && names.has(dev));
+        const elsewhere = (owner: string): string | null => {
+          const hit = reach.find(([, r]) => r.seen.includes(owner));
+          return hit ? (names.get(hit[0]) ?? '') : null;
+        };
         friends = e.contacts().map((c) => ({
           owner: c.owner,
           name: repo.getPerson(c.owner)?.displayName ?? '',
@@ -2287,6 +2403,7 @@ export class SyncController implements StorageMoveHooks {
           places: repo.db.get<{ n: number }>(`SELECT count(*) AS n FROM saves WHERE owner_id = ? AND deleted_at IS NULL`, [c.owner])?.n ?? 0,
           keptAt: this.d.state.get<number>(keptKey(c.owner)) ?? null,
           access: e.reader.access(c.owner),
+          elsewhere: elsewhere(c.owner),
         }));
       } catch {
         friends = [];
