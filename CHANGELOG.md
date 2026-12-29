@@ -7,6 +7,10 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta.68] - 2026-12-29
+
+Fixed: a friend accepted without storage who later gets one (offered space, first storage, move) now tells their friends the new address; hosts learn it from their Nextcloud too; offers show as accepted. Needs `occ upgrade`.
+
 ### Fixed
 
 - **A friend accepted without storage stayed « unverifiable » and unreadable after getting one** (user report on 0.9.0-beta.67: Hugo accepted Fred's request while Fred had no storage, then offered him a space on his Nextcloud; Fred's app took it and showed « Connecté : Hébergé par le Nextcloud d'un ami », but Fred's page on Hugo's side still said « Offert : son application le prend à sa prochaine mise à jour », « Fred n'avait pas de stockage quand vous avez accepté : sa clé n'a pas pu être vérifiée » and « Fred n'a pas encore de stockage : rien à lire »). Cause: a contact accepted without storage is kept with their sharing certificate only, without read address, and nothing ever brought the new one: a later storage (an offered space, a first storage, a move) is certified in a new certificate that only their own index carries, at an address the other side does not know, and the way a move is noticed (the old storage's signed redirect) has no old storage to start from. Hugo's app also took the offer down only once Fred « published », which it could not see. And Fred's own answer, made without storage, recorded « Hugo sees my places » off, although the answer screen says « Les vôtres lui seront visibles quand vous aurez connecté un stockage ».
