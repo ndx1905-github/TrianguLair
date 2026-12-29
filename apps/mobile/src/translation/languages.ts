@@ -6,8 +6,30 @@ import { normalizeLangTag, primaryLang } from '@triangulair/data';
 /** Offered in the pickers (others can still come from friends or files). */
 export const PICKER_LANGS = ['en', 'fr', 'es', 'de', 'it', 'pt', 'nl', 'ca', 'pl', 'sv', 'da', 'ja', 'zh', 'ko', 'ar', 'ru', 'tr', 'uk'] as const;
 
+/**
+ * Names of the European languages in French and English, the same on every engine (some have no
+ * `Intl.DisplayNames`, or name the regional ones differently): the EU's official languages, other
+ * common European ones and regional ones (Catalan, Basque, Galician, Breton, Occitan, Corsican).
+ */
+const EUROPEAN_NAMES: Record<string, [fr: string, en: string]> = {
+  bg: ['bulgare', 'Bulgarian'], hr: ['croate', 'Croatian'], cs: ['tchèque', 'Czech'], da: ['danois', 'Danish'],
+  nl: ['néerlandais', 'Dutch'], en: ['anglais', 'English'], et: ['estonien', 'Estonian'], fi: ['finnois', 'Finnish'],
+  fr: ['français', 'French'], de: ['allemand', 'German'], el: ['grec', 'Greek'], hu: ['hongrois', 'Hungarian'],
+  ga: ['irlandais', 'Irish'], it: ['italien', 'Italian'], lv: ['letton', 'Latvian'], lt: ['lituanien', 'Lithuanian'],
+  mt: ['maltais', 'Maltese'], pl: ['polonais', 'Polish'], pt: ['portugais', 'Portuguese'], ro: ['roumain', 'Romanian'],
+  sk: ['slovaque', 'Slovak'], sl: ['slovène', 'Slovenian'], es: ['espagnol', 'Spanish'], sv: ['suédois', 'Swedish'],
+  no: ['norvégien', 'Norwegian'], nb: ['norvégien', 'Norwegian'], nn: ['norvégien', 'Norwegian'], is: ['islandais', 'Icelandic'],
+  ca: ['catalan', 'Catalan'], eu: ['basque', 'Basque'], gl: ['galicien', 'Galician'], br: ['breton', 'Breton'],
+  oc: ['occitan', 'Occitan'], co: ['corse', 'Corsican'], cy: ['gallois', 'Welsh'], lb: ['luxembourgeois', 'Luxembourgish'],
+  sq: ['albanais', 'Albanian'], sr: ['serbe', 'Serbian'], bs: ['bosnien', 'Bosnian'], mk: ['macédonien', 'Macedonian'],
+  uk: ['ukrainien', 'Ukrainian'], be: ['biélorusse', 'Belarusian'], ru: ['russe', 'Russian'], tr: ['turc', 'Turkish'],
+};
+
 /** A language's name in the UI language (`fr` → "French" / "français"), or the tag itself. */
 export function languageName(tag: string, uiLocale: string): string {
+  const ui = primaryLang(uiLocale);
+  const named = (ui === 'fr' || ui === 'en') && !tag.includes('-') ? EUROPEAN_NAMES[primaryLang(tag)] : undefined;
+  if (named) return named[ui === 'fr' ? 0 : 1];
   try {
     const n = new Intl.DisplayNames([uiLocale], { type: 'language' }).of(tag);
     if (n) return n;

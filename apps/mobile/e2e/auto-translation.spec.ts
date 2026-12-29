@@ -16,6 +16,10 @@
  *   the background; a French reader sees French for it (« de l’espagnol ») and for the English one
  *   (« de l’anglais »); an English reader sees English for the Spanish one and the English
  *   original as it is;
+ * - a language the device cannot place (a friend's comment in Basque with Spanish words): my
+ *   server detects it (strict JSON with its code) and translates it, in the background for a
+ *   French reader and on the card for an English one: « Traduit automatiquement du basque »,
+ *   « Translated automatically from Basque »;
  * - a comment my server refuses every time does not hold the queue: the others are translated,
  *   it is tried again later (10 min, then 20 min), then given up, « 1 impossible (error) » with
  *   « See » the list, and never sent again.
@@ -250,6 +254,63 @@ test.describe('a comment in another language', () => {
       await expect(card.getByTestId('card-friend-comment-body-text')).toHaveText(EN_FRIEND);
       await expect(card.getByTestId('comment-translated-note')).toHaveCount(0);
       expect(asked.prompts).not.toContain(EN_FRIEND);
+    });
+  });
+});
+
+const GRAND_AMOUR = { id: demo(13), lat: 48.8746, lon: 2.3597 };
+const EU_FRIEND = 'Ostatu sinplea : pizza, plato combinado, entsaladak…';
+
+/** My Ollama server asked to detect a language (strict JSON): Basque, translated as "<TARGET>: <text>". */
+async function detectsBasque(page: Page, asked: { prompts: string[]; systems: string[] }): Promise<void> {
+  await page.context().route(`${OLLAMA}/**`, async (r: Route) => {
+    if (r.request().method() === 'OPTIONS') return r.fallback();
+    const body = JSON.parse(r.request().postData() ?? '{}') as { prompt: string; system: string; format?: string };
+    if (body.format !== 'json') return r.fallback();
+    asked.prompts.push(body.prompt);
+    asked.systems.push(body.system);
+    const target = /translate the text to (?:American |British )?([A-Z][a-z]+)/.exec(body.system)?.[1]?.toUpperCase().slice(0, 2) ?? '??';
+    const out = JSON.stringify({ lang: 'eu', text: `${target}: ${body.prompt}` });
+    return r.fulfill({ status: 200, contentType: 'application/x-ndjson', headers: cors, body: [{ response: out }, { response: '', done: true }].map((l) => JSON.stringify(l)).join('\n') + '\n' });
+  });
+}
+
+test.describe('a language the device cannot place (Basque with Spanish words)', () => {
+  test.describe('a French reader', () => {
+    test.use({ locale: 'fr-FR' });
+
+    test('the background queue asks my server to detect it; the card shows « Traduit automatiquement du basque »', async ({ page }) => {
+      test.setTimeout(180_000);
+      const asked = await mockOllama(page, { 'translation.background': JSON.stringify({ on: true, targets: [] }) });
+      await detectsBasque(page, asked);
+      await openMap(page);
+      const systemsFor = (text: string) => asked.prompts.flatMap((p, i) => (p === text ? [asked.systems[i]!] : []));
+      await expect.poll(() => systemsFor(EU_FRIEND).length, { timeout: 90_000 }).toBeGreaterThanOrEqual(1);
+      expect(systemsFor(EU_FRIEND)[0]).toContain('Find the language');
+      await openPin(page, GRAND_AMOUR.id, GRAND_AMOUR.lat, GRAND_AMOUR.lon);
+      const card = page.getByTestId('place-card').filter({ visible: true });
+      const body = card.getByTestId('card-friend-comment-body-text');
+      await expect(body).toHaveText(`FR: ${EU_FRIEND}`, { timeout: 30_000 });
+      await expect(card.getByTestId('comment-translated-note')).toHaveText('Traduit automatiquement du basque');
+      await card.getByTestId('comment-show-original').click();
+      await expect(body).toHaveText(EU_FRIEND);
+      // The English version reuses the language found: sent once more at most, never detected twice for French.
+      expect(systemsFor(EU_FRIEND).filter((s) => s.includes('to French')).length).toBe(1);
+    });
+  });
+
+  test.describe('an English reader', () => {
+    test.use({ locale: 'en-US' });
+
+    test('translated on the card by my server, which names the language', async ({ page }) => {
+      const asked = await mockOllama(page);
+      await detectsBasque(page, asked);
+      await openMap(page);
+      await openPin(page, GRAND_AMOUR.id, GRAND_AMOUR.lat, GRAND_AMOUR.lon);
+      const card = page.getByTestId('place-card').filter({ visible: true });
+      await expect(card.getByTestId('card-friend-comment-body-text')).toHaveText(`EN: ${EU_FRIEND}`);
+      await expect(card.getByTestId('comment-translated-note')).toHaveText('Translated automatically from Basque');
+      expect(asked.systems.at(-1)).toContain('Find the language');
     });
   });
 });

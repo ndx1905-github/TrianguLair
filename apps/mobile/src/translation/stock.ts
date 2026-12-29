@@ -21,8 +21,12 @@
  * version, and an original in any other language (Spanish, Dutch, Japanese…) stays as it is and
  * gets both, so two translations (two items, two units of the quota). The other language's code
  * comes from the device when it can tell (common words, script), else from the translation source
- * (`source: null`: it detects the language and the code is kept with the original). A comment of
- * unknown language (fewer than 2 words, mixed, ambiguous) is skipped; a tag name of uncertain
+ * (`source: null`: it detects the language and the code is kept with the original). A comment the
+ * device cannot place (an unlisted language, or mixed like Basque with Spanish words) is left to
+ * the translation source too when it has at least 3 words (detect.ts `sourceShouldDetect`): it
+ * gets both versions, the source detects its language (or says it cannot: « non traduisible :
+ * langue inconnue »), and a version found to be in the original's own language is the original.
+ * Shorter ones are skipped; a tag name of uncertain
  * language is translated into both (labels are short). The stock is planned again from the
  * comments themselves each time, so comments skipped by an older detector (another language) are
  * found again. A comment edited since its translation has a new hash: its translation is made
@@ -40,7 +44,7 @@
 import { MAX_COMMENT_TRANSLATIONS, normalizeLangTag, primaryLang, type CommentTranslations } from '@triangulair/data';
 
 import type { ItemFailure, SkipReason } from './background';
-import { classifyLanguage, detectFrEn } from './detect';
+import { classifyLanguage, detectFrEn, sourceShouldDetect } from './detect';
 import { commentHash } from './hash';
 
 export type FrEn = 'fr' | 'en';
@@ -83,8 +87,10 @@ const asFrEn = (l: string | null | undefined): FrEn | null => {
 
 /**
  * The language of an original for the automatic translation: its author's tag, else the
- * detector's (`classifyLanguage`); null when unknown (skipped). `other`: neither French nor English
- * (`source` null when only the translation source can tell which).
+ * detector's (`classifyLanguage`); unknown to the device but long enough (`sourceShouldDetect`):
+ * another language for the translation source to detect (`source` null); else null (skipped).
+ * `other`: neither French nor English, or not known to be (`source` null when only the translation
+ * source can tell which).
  */
 export function langOf(text: string, lang: string | null | undefined): { source: string | null; other: boolean; detected: boolean } | null {
   if (lang) {
@@ -93,7 +99,7 @@ export function langOf(text: string, lang: string | null | undefined): { source:
     return { source: p === 'fr' || p === 'en' ? p : lang, other: p !== 'fr' && p !== 'en', detected: false };
   }
   const c = classifyLanguage(text);
-  if (c.kind === 'unknown') return null;
+  if (c.kind === 'unknown') return sourceShouldDetect(text) ? { source: null, other: true, detected: true } : null;
   return { source: c.lang, other: c.kind === 'other', detected: true };
 }
 
@@ -404,6 +410,37 @@ export function buildStock(i: StockInput): Stock {
   return { items, done, impossible: skipped.length, skipped, total: done + skipped.length + items.length + claimed + waiting };
 }
 
+// ------------------------------------------------------------------ languages found by the source
+
+/**
+ * The original's language for a request of the queue: the item's, else one already found for the
+ * same text (`seen`: this session, hash → code; or kept with its other version), else null (the
+ * device's detector, then the translation source, tell).
+ */
+export function knownSource(
+  item: Pick<StockItem, 'source' | 'hash' | 'text' | 'target' | 'kind'>,
+  get: (key: string) => string | null | undefined,
+  seen: ReadonlyMap<string, string> = new Map(),
+): string | null {
+  if (item.source) return item.source;
+  const s = seen.get(item.hash);
+  if (s) return s;
+  if (item.kind === 'other') return syncedTranslation(get, item.text, otherLang(item.target))?.source ?? null;
+  return null;
+}
+
+/**
+ * Comments by others that just became readable (a friend's places after a storage change, a
+ * sync): `fresh` when the plan has one the previous look (`prev`, its keys) did not have. The queue
+ * then looks at once, places on screen first (agent.tsx).
+ */
+export function newReadable(prev: ReadonlySet<string> | null, items: readonly Pick<StockItem, 'key' | 'kind'>[]): { keys: Set<string>; fresh: boolean } {
+  const keys = new Set(items.filter((x) => x.kind === 'other').map((x) => x.key));
+  if (!prev) return { keys, fresh: keys.size > 0 };
+  for (const k of keys) if (!prev.has(k)) return { keys, fresh: true };
+  return { keys, fresh: false };
+}
+
 // ------------------------------------------------------------------ quota
 
 /** The share of my server's daily limit the background queue may use (the rest stays for reading). */
@@ -512,6 +549,8 @@ export function readerDisplay(
   const tag = versionIn(c.versions, r as FrEn);
   if (tag) return { kind: 'author', text: c.versions![tag]!, auto: !!c.autoVersions?.includes(tag), from };
   const mine = syncedTranslation(synced, c.text, r);
+  // The source found it in the reader's language after all: the original.
+  if (mine && mine.source && primaryLang(mine.source) === r) return { kind: 'original', text: c.text };
   if (mine) return { kind: 'mine-auto', text: mine.text, from: from ?? (mine.source ? normalizeLangTag(mine.source) : null) };
   return { kind: 'original', text: c.text };
 }

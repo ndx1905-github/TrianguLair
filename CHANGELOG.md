@@ -7,6 +7,17 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A friend's comment in a language the device could not place stayed untranslated** (user report on 0.9.0-beta.68: « Ostatu sinplea : pizza, plato combinado, entsaladak… », Basque with Spanish words, showed on the card without « Traduit automatiquement… »). The background translation only took comments the device classified as French, English or another known language; an « unknown » one was skipped.
+  - **The translation source detects it**: a comment the device cannot place (an unlisted language, or mixed) with at least 3 words is now always sent to the active source to detect and translate (my Nextcloud with `detect_language`, Ollama in strict JSON with the language's code), within the quota and the queue's rules; the code found is kept, and the second version reuses it. It is skipped only without a working source; a source that cannot tell (Ollama answers `"lang": "und"`, my Nextcloud then answers 422, the browser's translator needs a language) gives « non traduisible : langue inconnue » in the list. On the card itself (background queue off), my server or Ollama detects it the same way.
+  - **Comments that just became readable go first**: a friend's places appearing (after a storage change, a sync) put their comments in the queue at once, places on screen first, without waiting for the pause between two comments.
+  - **Label**: « Traduit automatiquement du basque · Voir l'original » / « Translated automatically from Basque · Show original ».
+
+### Added
+
+- **More European languages recognised on the device**: the official languages of the European Union, Norwegian, Icelandic, Welsh, Luxembourgish, Albanian, Turkish, Bosnian, Serbian, Macedonian, Belarusian, Ukrainian, Russian, and regional ones (Catalan, Basque, Galician, Breton, Occitan, Corsican), by common words, letters and spellings; Cyrillic languages told apart by their letters. Conservative: a mixed or close text goes to the translation source. Their names in French and English, with the right elision (« de l'islandais », « du néerlandais »).
+
 ## [0.9.0-beta.68] - 2026-12-29
 
 Fixed: a friend accepted without storage who later gets one (offered space, first storage, move) now tells their friends the new address; hosts learn it from their Nextcloud too; offers show as accepted. Needs `occ upgrade`.
