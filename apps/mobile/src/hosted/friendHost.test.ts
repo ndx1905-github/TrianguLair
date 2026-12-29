@@ -11,6 +11,7 @@ import type { HostedConfig, StorageConfig } from '../storage/config';
 import { guestTree, type HostedGuest } from './api';
 import {
   fetchHostState,
+  fetchOfferStatus,
   friendHostTarget,
   hostedPlan,
   hostedServer,
@@ -19,6 +20,7 @@ import {
   hostSwitchView,
   mintHostedInvite,
   parseHostState,
+  parseOfferStatus,
   redeemHostedInvite,
   releaseHostedInvite,
   rememberHostSwitch,
@@ -127,5 +129,34 @@ describe('the host\'s tree', () => {
   it('each guest\'s friends right under them; an inviter gone: at the top', () => {
     const list = [g('c', 'a', 3), g('a', null, 1), g('b', null, 2), g('d', 'c', 4), g('e', 'gone', 5)];
     expect(guestTree(list).map((x) => `${x.guest.label}:${x.depth}`)).toEqual(['a:0', 'c:1', 'd:2', 'b:0', 'e:0']);
+  });
+});
+
+describe('a space I offered: taken?', () => {
+  const PUB = `${SERVER}/index.php/apps/triangulair/hosted/${GUEST}/pub/`;
+
+  it('asks my server with my app password, the token in the body', async () => {
+    const calls: Call[] = [];
+    const t = friendHostTarget(nextcloud, noNc, fake(200, { state: 'redeemed', readUrl: PUB }, calls))!;
+    expect(await fetchOfferStatus(t, TOKEN)).toEqual({ state: 'redeemed', readUrl: PUB });
+    expect(calls[0]!.url).toBe(`${SERVER}/index.php/apps/triangulair/api/v1/hosting/friend/status`);
+    expect(calls[0]!.init.method).toBe('POST');
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ token: TOKEN });
+    expect((calls[0]!.init.headers as Record<string, string>)['Authorization']).toMatch(/^Basic /);
+  });
+
+  it('open, unknown, or an older server (404): nothing to adopt', async () => {
+    expect(await fetchOfferStatus(friendHostTarget(nextcloud, noNc, fake(200, { state: 'open' }))!, TOKEN)).toEqual({ state: 'open' });
+    expect(await fetchOfferStatus(friendHostTarget(nextcloud, noNc, fake(404, {}))!, TOKEN)).toBeNull();
+    // A hosted guest's server is not theirs: never asked.
+    expect(await fetchOfferStatus(friendHostTarget(hosted, noNc, fake(200, { state: 'redeemed', readUrl: PUB }))!, TOKEN)).toBeNull();
+  });
+
+  it('only a guest’s read address on my own server', () => {
+    expect(parseOfferStatus({ state: 'redeemed', readUrl: PUB }, SERVER)).toEqual({ state: 'redeemed', readUrl: PUB });
+    expect(parseOfferStatus({ state: 'redeemed', readUrl: 'https://evil.example/index.php/apps/triangulair/hosted/abcdefghij0123456789/pub/' }, SERVER)).toBeNull();
+    expect(parseOfferStatus({ state: 'redeemed', readUrl: `${SERVER}/remote.php/dav/files/x/` }, SERVER)).toBeNull();
+    expect(parseOfferStatus({ state: 'redeemed' }, SERVER)).toBeNull();
+    expect(parseOfferStatus(null, SERVER)).toBeNull();
   });
 });

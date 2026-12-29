@@ -352,7 +352,8 @@ describe('invitation by link and return link', () => {
     const inv = await alice.svc.createInvitation();
     const opened = await carol.svc.openInvitation(inv.link);
     const { link } = await carol.svc.answerInvitation(opened.token, { name: 'Alice', shareBack: true });
-    expect(carol.svc.contacts()[0]).toMatchObject({ share: { kind: 'none' }, follow: true }); // no storage: nothing to share back
+    // No storage: sharing back is recorded now, it starts with Carol's first publication.
+    expect(carol.svc.contacts()[0]).toMatchObject({ share: { kind: 'all' }, follow: true });
     await alice.svc.receiveAnswer(link);
     expect(alice.svc.answers(inv.id)!.rows[0]!.warnings).toEqual(['uncheckable']);
     await alice.svc.acceptAnswer(inv.id, carol.owner, { name: 'Carol', share: { kind: 'all' }, follow: true });

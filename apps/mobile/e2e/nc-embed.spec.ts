@@ -304,6 +304,7 @@ test('a space offered to a friend I already have, who has no storage: applied by
   await page.getByTestId('answers-request-accept').click({ timeout: 60_000 });
   await page.getByTestId('answers-see-places').click({ timeout: 60_000 });
   await expect(page.getByTestId('contact-badge')).toHaveText('Cannot be checked', { timeout: 30_000 });
+  const bobPage = page.url();
 
   // « Offer a space on my Nextcloud »: Bob's app takes it at its next pass, without a question.
   await page.getByTestId('offer-space-button').click();
@@ -319,6 +320,16 @@ test('a space offered to a friend I already have, who has no storage: applied by
   }).toPass({ timeout: 90_000 });
   await pageB.goto(`${NC_WEB}/storage`);
   await expect(pageB.getByTestId('hosted-storage-host')).toContainText('Dominique', { timeout: 60_000 });
+  // My app learns Bob's new address by itself (beta.67 report: it stayed « Offered… takes it at its next
+  // update », « Cannot be checked », « nothing to read »): my server says the offer was taken, his index
+  // there is verified for the key I accepted; his page says « Accepted », his places can be read.
+  await expect(async () => {
+    await page.goto(bobPage);
+    await expect(page.getByTestId('offer-space-accepted')).toContainText('Accepted', { timeout: 10_000 });
+  }).toPass({ timeout: 90_000 });
+  await expect(page.getByTestId('contact-badge')).toHaveText('Not verified');
+  await expect(page.getByTestId('contact-uncheckable')).toHaveCount(0);
+  await expect(page.getByTestId('contact-follow')).toHaveAttribute('aria-checked', 'true');
   expect(errorsB).toEqual([]);
   await other.close();
 });

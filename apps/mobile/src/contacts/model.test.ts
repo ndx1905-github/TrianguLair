@@ -136,6 +136,17 @@ describe('key notices', () => {
     expect(r.notices).toEqual([{ owner: 'm', kind: 'identity-moved', at: T0 }]);
     expect(r.next.rotations).toEqual({});
   });
+
+  it('the first read address of a friend who had none is not a key change', () => {
+    let r = keyNotices({ rotations: {} }, [{ owner: 'f', rotation: 0, located: false }], [], T0);
+    expect(r.next.unlocated).toEqual({ f: true });
+    r = keyNotices(r.next, [{ owner: 'f', rotation: 1, located: true }], [], T0);
+    expect(r.notices).toEqual([]);
+    expect(r.next).toEqual({ rotations: { f: 1 } });
+    // A later move is one again.
+    r = keyNotices(r.next, [{ owner: 'f', rotation: 2, located: true }], [], T0);
+    expect(r.notices.map((n) => n.kind)).toEqual(['key-changed']);
+  });
 });
 
 describe('share scope and local values', () => {
@@ -192,5 +203,7 @@ describe('friend status in plain words', () => {
     expect(friendStatus({ follow: false, share: { kind: 'all' }, checkable: true })).toBe('they-see');
     expect(friendStatus({ follow: false, share: { kind: 'all' }, checkable: false })).toBe('they-see-no-storage');
     expect(friendStatus({ follow: false, share: { kind: 'none' }, checkable: false })).toBe('nothing');
+    // Without a storage of mine, « they see my places » on (for my first publication) is not said yet.
+    expect(friendStatus({ follow: true, share: { kind: 'all' }, checkable: true }, false)).toBe('i-see');
   });
 });

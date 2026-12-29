@@ -243,6 +243,8 @@ export function inviteReducer(s: InviteState, e: InviteEvent): InviteState {
 export interface KeySnapshot {
   /** Sharing-certificate rotation last seen per contact. */
   rotations: Record<string, number>;
+  /** Contacts last seen without a read address (accepted before they had a storage). */
+  unlocated?: Record<string, true>;
 }
 
 /** `accepted`: "Sam accepted — see their places" (an answer accepted automatically). */
@@ -259,20 +261,24 @@ export interface KeyNotice {
  * Compares what I knew about each contact with what the vault holds now: a higher rotation is
  * "Marie changed her key" (a declaration of loss, a storage move: accepted automatically, spec
  * "Loss and theft"); an identity that moved away (`retired`) is "Marie changed her identity", and
- * its verified mark must be removed. First sight of a contact is not a change.
+ * its verified mark must be removed. First sight of a contact is not a change, nor is the first read
+ * address of a contact who had none (`located`: their first storage, not a new key).
  */
 export function keyNotices(
   prev: KeySnapshot,
-  contacts: readonly { owner: string; rotation: number }[],
+  contacts: readonly { owner: string; rotation: number; located?: boolean }[],
   retired: readonly string[],
   now: number,
 ): { notices: KeyNotice[]; next: KeySnapshot } {
   const notices: KeyNotice[] = [];
   const rotations: Record<string, number> = { ...prev.rotations };
+  const unlocated: Record<string, true> = {};
   for (const c of contacts) {
     const before = prev.rotations[c.owner];
-    if (before !== undefined && c.rotation > before) notices.push({ owner: c.owner, kind: 'key-changed', at: now });
+    const firstAddress = c.located === true && !!prev.unlocated?.[c.owner];
+    if (before !== undefined && c.rotation > before && !firstAddress) notices.push({ owner: c.owner, kind: 'key-changed', at: now });
     rotations[c.owner] = Math.max(before ?? c.rotation, c.rotation);
+    if (c.located === false) unlocated[c.owner] = true;
   }
   for (const owner of retired) {
     if (prev.rotations[owner] !== undefined) {
@@ -280,7 +286,7 @@ export function keyNotices(
       delete rotations[owner];
     }
   }
-  return { notices, next: { rotations } };
+  return { notices, next: { rotations, ...(Object.keys(unlocated).length && { unlocated }) } };
 }
 
 // ------------------------------------------------------------------ automatic acceptance
@@ -341,8 +347,12 @@ export type FriendStatus =
   | 'they-see-no-storage'
   | 'nothing';
 
-export function friendStatus(c: { follow: boolean; share: ShareScope; checkable: boolean }): FriendStatus {
-  const they = c.share.kind !== 'none';
+/**
+ * `iPublish`: I have a storage. Without one, « they see my places » can be on (recorded when I answered
+ * without storage, for my first publication) while they see nothing yet: said as « they don't see yours ».
+ */
+export function friendStatus(c: { follow: boolean; share: ShareScope; checkable: boolean }, iPublish = true): FriendStatus {
+  const they = c.share.kind !== 'none' && iPublish;
   if (c.follow && they) return 'friends';
   if (c.follow) return 'i-see';
   if (they) return c.checkable ? 'they-see' : 'they-see-no-storage';

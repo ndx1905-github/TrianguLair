@@ -527,6 +527,13 @@ A friend invitation can bring a space with it, so that a friend without storage 
   vous propose un espace sur son Nextcloud », **Accepter** (the usual change of storage: copied, verified, then
   switched) or **Ignorer** (the token is given back). Never moved without consent. An unused offer expires after 30
   days, which gives its credit back; my app takes the file down once it expired or the friend publishes.
+- **Was my offer taken?** `POST /api/v1/hosting/friend/status` (`{"token":"…"}`, the offer's token; an app password
+  or the browser's session with its CSRF token; CORS `*` without credentials, as `hosting/friend`) answers `open`
+  (not redeemed, not expired), `redeemed` with `readUrl`, the read address of the space it made
+  (`…/hosted/<id>/pub/`), or `unknown` (expired, given back, minted by someone else, or a guest since removed). Each
+  guest keeps the hash of the invitation they redeemed (`invite_hash`, migration `Version000905`). My app then reads
+  my friend's index there, verified for the identity I accepted, and records their address (their own app also tells
+  me, through a drop: SPEC "A friend without storage gets one"); the friend's page says « Accepté ».
 - Upgrading adds three columns (migration `Version000903`): `parent_guest` on invitations and guests, `credits` and
   `suspended` on guests. Guests hosted before get 3 credits.
 

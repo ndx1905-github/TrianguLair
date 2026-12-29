@@ -87,7 +87,9 @@ export function parseLocal(s: string | null): LocalState {
     const notices: KeyNotice[] = Array.isArray(o['notices'])
       ? (o['notices'] as unknown[]).filter((n): n is KeyNotice => isObj(n) && typeof n['owner'] === 'string' && (n['kind'] === 'key-changed' || n['kind'] === 'identity-moved' || n['kind'] === 'accepted') && typeof n['at'] === 'number').slice(-50)
       : [];
-    return { v: 1, names: strings(o['names']), verified, labels, keys: { rotations }, notices };
+    const unlocated: Record<string, true> = {};
+    if (isObj(keys) && isObj(keys['unlocated'])) for (const [k, v] of Object.entries(keys['unlocated'])) if (v === true) unlocated[k] = true;
+    return { v: 1, names: strings(o['names']), verified, labels, keys: { rotations, ...(Object.keys(unlocated).length && { unlocated }) }, notices };
   } catch {
     return structuredCloneish(EMPTY);
   }

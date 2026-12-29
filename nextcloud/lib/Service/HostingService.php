@@ -372,6 +372,7 @@ class HostingService {
 			'created_at' => $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT),
 			'last_active' => $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT),
 			'parent_guest' => $qb->createNamedParameter($parent ?: null),
+			'invite_hash' => $qb->createNamedParameter($row['token_hash']),
 			'credits' => $qb->createNamedParameter($this->defaultCredits(), IQueryBuilder::PARAM_INT),
 			'suspended' => $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT),
 		])->executeStatement();
@@ -380,6 +381,38 @@ class HostingService {
 			throw new HostingException('failed', 500);
 		}
 		return ['guestId' => $guestId, 'token' => $secret, 'owner' => $this->userManager->get($row['owner_uid'])?->getDisplayName() ?? '', 'quota' => (int)$row['quota']];
+	}
+
+	/**
+	 * Where an invitation I minted stands (a space offered to a friend I have): `open` (not redeemed,
+	 * not expired), `redeemed` with the guest who took it (their space not deleted), or `unknown`
+	 * (expired, given back, made by someone else, or a guest since removed). Only the owner asks.
+	 *
+	 * @return array{state: string, guestId?: string}
+	 */
+	public function friendInviteStatus(string $owner, string $token): array {
+		if (!self::validToken($token)) {
+			return ['state' => 'unknown'];
+		}
+		$hash = self::hash($token);
+		$qb = $this->db->getQueryBuilder();
+		$open = $qb->select('id')->from(self::INVITES)
+			->where($qb->expr()->eq('token_hash', $qb->createNamedParameter($hash)))
+			->andWhere($qb->expr()->eq('owner_uid', $qb->createNamedParameter($owner)))
+			->andWhere($qb->expr()->gt('expires_at', $qb->createNamedParameter(time(), IQueryBuilder::PARAM_INT)))
+			->executeQuery()->fetch();
+		if (is_array($open)) {
+			return ['state' => 'open'];
+		}
+		$qb = $this->db->getQueryBuilder();
+		$g = $qb->select('*')->from(self::GUESTS)
+			->where($qb->expr()->eq('invite_hash', $qb->createNamedParameter($hash)))
+			->andWhere($qb->expr()->eq('owner_uid', $qb->createNamedParameter($owner)))
+			->executeQuery()->fetch();
+		if (!is_array($g) || self::spaceDeleted($g)) {
+			return ['state' => 'unknown'];
+		}
+		return ['state' => 'redeemed', 'guestId' => (string)$g['guest_id']];
 	}
 
 	/** One credit of `$guestId` (same host), atomically; true for a guest without limit. */

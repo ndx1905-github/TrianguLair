@@ -104,7 +104,7 @@ function ContactScreen() {
       >
         <TrustBadge verified={c.verified} checkable={c.checkable} testID="contact-badge" />
       </View>
-      <OfferSpaceButton owner={c.owner} checkable={c.checkable} />
+      <OfferSpaceButton owner={c.owner} checkable={c.checkable} location={c.location} name={label} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         {c.lastSuccess !== null && (
           <Muted>

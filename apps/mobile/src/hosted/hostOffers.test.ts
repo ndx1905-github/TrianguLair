@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { clearSettings } from '../data/deviceSettings';
-import { friendsToHost, handledTokens, hasLiveOffer, markHandled, myOffers, offerAction, offerExpiry, OFFER_DAYS, saveMyOffers, saveWaiting, staleOffers, waitingOffers, type MyOffers } from './hostOffers';
+import { acceptedOffers, friendsToHost, handledTokens, hasLiveOffer, isHostedOn, markHandled, markOfferAccepted, offerView, myOffers, offerAction, offerExpiry, OFFER_DAYS, saveMyOffers, saveWaiting, staleOffers, waitingOffers, type MyOffers } from './hostOffers';
 
 const NOW = Date.parse('2026-12-26T12:00:00Z');
 const host = (token: string) => ({ server: 'https://cloud.example/nc', token });
@@ -43,6 +43,29 @@ describe('the host', () => {
     ];
     // b had no storage when offered and now publishes: taken. d had one: still theirs to answer.
     expect(staleOffers(offers, contacts, NOW, { a: true, b: true, d: false }).sort()).toEqual(['b', 'c', 'gone']);
+  });
+
+  it('a friend page says « Offert » while waiting, « Accepté » once their address is a space on my server', () => {
+    const SPACE = 'https://cloud.example/nc/index.php/apps/triangulair/hosted/abcdefghij0123456789/pub/';
+    expect(isHostedOn('https://cloud.example/nc', SPACE)).toBe(true);
+    expect(isHostedOn('https://cloud.example/nc/', SPACE)).toBe(true);
+    expect(isHostedOn('https://other.example', SPACE)).toBe(false);
+    expect(isHostedOn('https://cloud.example/nc', 'https://cloud.example/nc/index.php/apps/triangulair/hosted/abcdefghij0123456789/pub/x/')).toBe(false);
+    expect(isHostedOn('https://cloud.example/nc', undefined)).toBe(false);
+    const offers: MyOffers = { f: offer('F'.repeat(43)) };
+    const base = { owner: 'f', offers, accepted: {}, storageless: true, now: NOW };
+    // The reported case: they took it, but my app had not learnt their address: « Offert ».
+    expect(offerView({ ...base, checkable: false })).toBe('sent');
+    expect(offerView({ ...base, checkable: true, location: SPACE })).toBe('accepted');
+    // They connected a storage of their own instead: still theirs to answer.
+    expect(offerView({ ...base, checkable: true, location: 'https://elsewhere.example/tl/' })).toBe('sentAsk');
+    // Already on my server when I offered (a hosted friend invitation): another offer, still theirs to choose.
+    expect(offerView({ ...base, storageless: false, checkable: true, location: SPACE })).toBe('sentAsk');
+    // The offer taken down (taken): « Accepté » stays while they are on my server, not after they leave.
+    markOfferAccepted('f', 'https://cloud.example/nc');
+    expect(offerView({ ...base, offers: {}, accepted: acceptedOffers(), checkable: true, location: SPACE })).toBe('accepted');
+    expect(offerView({ ...base, offers: {}, accepted: acceptedOffers(), checkable: true, location: 'https://elsewhere.example/tl/' })).toBe('none');
+    expect(offerView({ ...base, offers: {}, checkable: false })).toBe('none');
   });
 
   it('keeps its offers on this device', () => {

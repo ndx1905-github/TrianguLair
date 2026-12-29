@@ -141,7 +141,8 @@ function ReceivedScreen() {
       }
       const r = await s.answerInvitation(token, {
         name: opened.name,
-        shareBack: s.canInvite(),
+        // Also without a storage: they see my places once I connect one (« friend.noStorage »).
+        shareBack: true,
         verified: opened.faceToFace,
         from: me.profile.name,
       });
