@@ -474,18 +474,39 @@ function AddScreen() {
               <Text style={[styles.rowMeta, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
                 {[picked.category ? categoryLabel(picked.category, tr) : null, picked.address].filter(Boolean).join(' · ')}
               </Text>
-              {/* A place of the base map or of the search: the discreet "Check on Google Maps", at its position. */}
-              <Pressable
-                onPress={() => void Linking.openURL(googleMapsSearchUrl({ name: picked.name, address: picked.address ?? null, lat: picked.lat, lon: picked.lon }))}
-                accessibilityRole="link"
-                hitSlop={8}
-                style={styles.check}
-                testID="card-google-discreet"
-              >
-                <Text style={{ color: c.textMuted, fontSize: 13, textDecorationLine: 'underline' }} maxFontSizeMultiplier={2}>
-                  {t('existence.checkGoogle')}
-                </Text>
-              </Pressable>
+              {/* A place of the base map or of the search: "OpenStreetMap – Google Maps", small, to check or
+                  update it (the OpenStreetMap link only when the place comes from OpenStreetMap). */}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                {picked.ref ? (
+                  <>
+                    <Pressable
+                      onPress={() => void Linking.openURL(`https://www.openstreetmap.org/${picked.ref!.type}/${picked.ref!.id}`)}
+                      accessibilityRole="link"
+                      hitSlop={8}
+                      style={styles.check}
+                      testID="add-osm-link"
+                    >
+                      <Text style={{ color: c.textMuted, fontSize: 13, textDecorationLine: 'underline' }} maxFontSizeMultiplier={2}>
+                        {t('existence.osm')}
+                      </Text>
+                    </Pressable>
+                    <Text style={{ color: c.textMuted, fontSize: 13 }} maxFontSizeMultiplier={2}>
+                      {t('existence.linkSep')}
+                    </Text>
+                  </>
+                ) : null}
+                <Pressable
+                  onPress={() => void Linking.openURL(googleMapsSearchUrl({ name: picked.name, address: picked.address ?? null, lat: picked.lat, lon: picked.lon }))}
+                  accessibilityRole="link"
+                  hitSlop={8}
+                  style={styles.check}
+                  testID="card-google-discreet"
+                >
+                  <Text style={{ color: c.textMuted, fontSize: 13, textDecorationLine: 'underline' }} maxFontSizeMultiplier={2}>
+                    {t(picked.ref ? 'existence.googleMaps' : 'existence.checkGoogle')}
+                  </Text>
+                </Pressable>
+              </View>
               {picked.friendsCount > 0 && (
                 <Text style={[styles.hint, { color: c.accent }]} maxFontSizeMultiplier={2}>
                   {t('add.friends', { count: picked.friendsCount })}

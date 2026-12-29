@@ -7,6 +7,8 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+- **Add screen**: a place from the base map or the search shows « OpenStreetMap – Google Maps » (the OpenStreetMap link opens the object, to check or update it).
+
 ## [0.9.0-beta.69] - 2026-12-29
 
 Translation of comments in any language: European and regional languages detected on the device, unknown or mixed ones detected by the translation source; newly readable friends' comments translated first.
