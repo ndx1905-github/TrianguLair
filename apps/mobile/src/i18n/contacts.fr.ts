@@ -146,6 +146,7 @@ export const contactsFr: Messages = {
   'contacts.badge.verified': 'Vérifié',
   'contacts.badge.unverified': 'Non vérifié',
   'contacts.badge.uncheckable': 'Invérifiable',
+  'contacts.badge.link': 'Vérifié par le lien',
   'contacts.summary.iSee': 'Vous voyez ses lieux',
   'contacts.summary.iDontSee': 'Vous ne voyez pas ses lieux',
   'contacts.summary.they.all': 'voit ce que vous partagez avec vos amis',
@@ -205,6 +206,7 @@ export const contactsFr: Messages = {
   'contacts.problem.malformed': 'Ce n’est pas un lien TrianguLair complet. Il a peut-être été coupé à la copie.',
   'contacts.problem.wrong-kind': 'C’est un autre type de lien (une invitation au lieu d’une réponse, ou l’inverse).',
   'contacts.problem.expired': 'Ce lien ne fonctionne plus : il a expiré.',
+  'contacts.problem.used': 'Ce lien a déjà été utilisé : il ne marche qu’une fois.',
   'contacts.problem.no-longer-works': 'Ce lien ne fonctionne plus.',
   'contacts.problem.not-genuine': 'Ce lien n’a pas pu être vérifié.',
   'contacts.problem.unreachable': 'Son stockage ne répond pas pour l’instant. Réessayez dans un moment.',
@@ -219,6 +221,7 @@ export const contactsFr: Messages = {
 
   // "Add a friend" (spec "Adding a friend").
   'contacts.notice.accepted': '{name} a accepté — voir ses lieux',
+  'contacts.notice.joined': '{name} a rejoint grâce à votre lien — voir ses lieux',
   'friend.title': 'Ajouter un ami',
   'friend.lead': 'Vous verrez ses lieux, il verra les vôtres, avec leurs photos. Vos lieux privés et les photos « Moi uniquement » ne sont jamais partagés.',
   'friend.qrLabel': 'QR code de votre invitation',
@@ -267,6 +270,7 @@ export const contactsFr: Messages = {
   'friend.status.they-see-no-storage': 'Il voit vos lieux — il ne partage rien pour l’instant (pas de stockage)',
   'friend.status.nothing': 'Aucun partage',
   'friend.verifyTitle': 'Vérifier (facultatif)',
+  'friend.viaLinkLead': 'Vérifié par le lien : vous êtes devenus amis par un lien à usage unique, qui relie vos deux clés. C’est aussi sûr que le moyen par lequel le lien a été envoyé. Pour en être encore plus sûr, comparez un code de sécurité avec {name} (facultatif).',
   'friend.verifyLead': 'Pour être sûr que c’est bien {name}, comparez avec lui un code de sécurité, par téléphone ou en face à face.',
   'friend.verifyOpen': 'Comparer le code de sécurité',
   'friend.advanced': 'Avancé : limiter ce qu’il voit',

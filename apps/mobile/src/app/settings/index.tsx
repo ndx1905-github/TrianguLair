@@ -13,6 +13,7 @@ import { useLayout } from '../../hooks/useLayout';
 import { useUiColors } from '../../hooks/useUiColors';
 import { useI18n } from '../../i18n';
 import { useReadyIdentity } from '../../identity/IdentityProvider';
+import { useGuestKitLevel } from '../../hosted/useGuestKitLevel';
 import { SECTION_ICONS, SETTINGS_SECTIONS } from '../../settings/sections';
 
 function SettingsHome() {
@@ -22,6 +23,8 @@ function SettingsHome() {
   const router = useRouter();
   const { t } = useI18n();
   const identity = useReadyIdentity();
+  // A hosted guest (no account on that server): the one line on why the kit matters.
+  const guestKit = useGuestKitLevel() !== 'none';
 
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
@@ -43,10 +46,10 @@ function SettingsHome() {
               </Text>
               <View style={styles.body}>
                 <Text style={[styles.title, { color: c.text }]} maxFontSizeMultiplier={2}>
-                  {identity.kitPending ? t('settings.kitReminder') : t('kit.verify')}
+                  {identity.kitPending ? (guestKit ? t('guestKit.todo') : t('settings.kitReminder')) : t('kit.verify')}
                 </Text>
                 <Text style={[styles.help, { color: c.textMuted }]} maxFontSizeMultiplier={2}>
-                  {identity.kitPending ? t('settings.kitReminderHelp') : t('kit.verifyHelp')}
+                  {identity.kitPending ? (guestKit ? t('guestKit.why') : t('settings.kitReminderHelp')) : t('kit.verifyHelp')}
                 </Text>
               </View>
               <Text style={[styles.chevron, { color: c.textMuted }]}>›</Text>

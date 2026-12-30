@@ -10,6 +10,7 @@ namespace OCA\TrianguLair\Migration;
 
 use OCA\TrianguLair\AppInfo\Application;
 use OCA\TrianguLair\Service\AccountRequestService;
+use OCA\TrianguLair\Service\HandoffService;
 use OCA\TrianguLair\Service\HostingService;
 use OCA\TrianguLair\Service\KeyService;
 use OCP\IConfig;
@@ -34,6 +35,7 @@ class Uninstall implements IRepairStep {
 		private HostingService $hosting,
 		private KeyService $keys,
 		private AccountRequestService $requests,
+		private HandoffService $handoffs,
 	) {
 	}
 
@@ -61,6 +63,12 @@ class Uninstall implements IRepairStep {
 			$this->requests->deleteAll();
 		} catch (\Throwable $e) {
 			$output->warning('TrianguLair: could not delete the account requests: ' . $e->getMessage());
+		}
+		// Invitations carried into an iPhone's Home Screen app (sealed, one hour): never kept.
+		try {
+			$this->handoffs->deleteAll();
+		} catch (\Throwable $e) {
+			$output->warning('TrianguLair: could not delete the invitation handoffs: ' . $e->getMessage());
 		}
 		$this->config->deleteAppFromAllUsers(Application::APP_ID);
 		$this->config->deleteAppValues(Application::APP_ID);

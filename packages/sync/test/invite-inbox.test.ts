@@ -31,12 +31,21 @@ import {
   openInviteAnswer,
   openInviteDrop,
   openInviteHost,
+  openInviteHostFile,
+  checkPreAcceptProof,
+  preAcceptProof,
+  preAnswerPath,
+  PRE_PROOF_BYTES,
   readInviteInbox,
   sealInviteAnswer,
   sealInviteDrop,
   sealInviteHost,
   withFriendRequest,
   withInviteDrop,
+  preAcceptedOf,
+  withPreAccepted,
+  linkVerifiedOf,
+  withLinkVerified,
   type DropTarget,
 } from '../src/index.ts';
 import { addDevice, makeUser, World } from './helpers.ts';
@@ -201,6 +210,98 @@ describe('a space on the inviter\'s server (invites/<id>.host.bin)', () => {
     for (const bad of [{ ...host, token: 'short' }, { ...host, server: 'javascript:alert(1)' }, { ...host, server: 'https://u:p@cloud.example' }]) {
       expect(() => sealInviteHost(bad, kp.publicKey)).toThrow(InviteDropError);
     }
+  });
+});
+
+describe('pre-accepted links (one-step hosted invitations)', () => {
+  const host = { server: 'https://cloud.example/nc', token: 'B'.repeat(43) };
+
+  it('the host file says pre-accepted, the guest name and used; an older reader still gets the space', () => {
+    const kp = generateX25519KeyPair();
+    const sealed = sealInviteHost(host, kp.publicKey, { pre: true, name: '  Léa\u0007  la\nnièce ' });
+    expect(openInviteHostFile(sealed, kp)).toEqual({ host, pre: true, name: 'Léa la nièce' });
+    expect(openInviteHost(sealed, kp)).toEqual(host);
+    expect(openInviteHostFile(sealInviteHost(host, kp.publicKey, { pre: true, used: true }), kp)).toEqual({ host, pre: true, used: true });
+    // Without extras: exactly the version-1 file of earlier apps.
+    expect(openInviteHostFile(sealInviteHost(host, kp.publicKey), kp)).toEqual({ host });
+    expect(openInviteHostFile(sealInviteHost(host, kp.publicKey, { name: 'x'.repeat(200) }), kp).name).toHaveLength(40);
+  });
+
+  it('the proof of the link secret: bound to the answer bytes and to the link, checked in constant time', () => {
+    const { keyPair } = anna();
+    const other = anna().keyPair;
+    const response = new Uint8Array(600).fill(7);
+    const proof = preAcceptProof(keyPair.secretKey, response);
+    expect(proof).toHaveLength(PRE_PROOF_BYTES);
+    expect(checkPreAcceptProof(keyPair.secretKey, response, proof)).toBe(true);
+    // Another link, another answer, a changed byte, no proof: refused.
+    expect(checkPreAcceptProof(other.secretKey, response, proof)).toBe(false);
+    const changed = response.slice();
+    changed[10] = 8;
+    expect(checkPreAcceptProof(keyPair.secretKey, changed, proof)).toBe(false);
+    const flipped = proof.slice();
+    flipped[0]! ^= 1;
+    expect(checkPreAcceptProof(keyPair.secretKey, response, flipped)).toBe(false);
+    expect(checkPreAcceptProof(keyPair.secretKey, response, undefined)).toBe(false);
+    expect(checkPreAcceptProof(keyPair.secretKey, response, proof.slice(0, 16))).toBe(false);
+    // Not the invitation's public key: knowing it is not holding the link.
+    expect(checkPreAcceptProof(keyPair.publicKey, response, preAcceptProof(keyPair.publicKey, response))).toBe(true);
+    expect(checkPreAcceptProof(keyPair.secretKey, response, preAcceptProof(keyPair.publicKey, response))).toBe(false);
+  });
+
+  it('the version-2 frame carries the proof, opens only where pre-accepted answers are read', () => {
+    const { keyPair } = anna();
+    const response = new Uint8Array(900).fill(3);
+    const proof = preAcceptProof(keyPair.secretKey, response);
+    const sealed = sealInviteAnswer({ response, from: 'Léa', proof }, keyPair.publicKey);
+    expect(openInviteAnswer(sealed, keyPair, { pre: true })).toEqual({ response, from: 'Léa', proof });
+    // An inbox (older apps, and this one) takes version 1 only.
+    expect(() => openInviteAnswer(sealed, keyPair)).toThrow(/invalid/);
+    // A plain answer opened where pre-accepted ones are read: no proof.
+    expect(openInviteAnswer(sealInviteAnswer({ response, from: 'Léa' }, keyPair.publicKey), keyPair, { pre: true })).toEqual({ response, from: 'Léa' });
+    expect(() => sealInviteAnswer({ response, proof: proof.slice(1) }, keyPair.publicKey)).toThrow(InviteDropError);
+    expect(() => sealInviteAnswer({ response: new Uint8Array(MAX_DROPPED_RESPONSE_BYTES), proof }, keyPair.publicKey)).toThrow(/tooLarge/);
+    expect(preAnswerPath('abcdEFGH12')).toBe('answers/abcdEFGH12.bin');
+    expect(() => preAnswerPath('../x')).toThrow(InviteDropError);
+  });
+});
+
+describe('pre-accepted invitations and "verified by the link" in my vault', () => {
+  const host = { server: 'https://cloud.example', token: 'C'.repeat(43) };
+
+  it('every device of mine knows the invitation is pre-accepted; switching it off sticks across a merge', () => {
+    const { invitation, records } = anna();
+    const now = Date.now();
+    const one = withPreAccepted(records, invitation.id, { host, name: ' Léa ' }, now);
+    expect(preAcceptedOf(one)).toEqual({ [invitation.id]: { host, name: 'Léa', at: now } });
+    for (const merged of [mergeBooks(one, records, { now }), mergeBooks(records, one, { now })]) expect(preAcceptedOf(merged)[invitation.id]?.host).toEqual(host);
+    const off = withPreAccepted(one, invitation.id, null, now + 5);
+    expect(preAcceptedOf(off)).toEqual({});
+    for (const merged of [mergeBooks(one, off, { now }), mergeBooks(off, one, { now })]) expect(preAcceptedOf(merged)).toEqual({});
+  });
+
+  it('refuses a bad space, entries dated beyond the clock; prunes invitations gone (cancelled)', () => {
+    const { invitation, records } = anna();
+    const now = Date.now();
+    expect(() => withPreAccepted(records, invitation.id, { host: { ...host, token: 'x' } }, now)).toThrow(InviteDropError);
+    const far = withPreAccepted(records, invitation.id, { host }, Number.MAX_SAFE_INTEGER - 10);
+    expect(preAcceptedOf(mergeBooks(records, far, { now }))).toEqual({});
+    const one = withPreAccepted(records, invitation.id, { host }, now);
+    const cancelled = withCancelledInvitation(one, invitation.id, now + 1);
+    expect(preAcceptedOf(mergeBooks(one, cancelled, { now: now + 2 }))).toEqual({});
+  });
+
+  it('"verified by the link": on, off, merged latest first', () => {
+    const { records } = anna();
+    const sam = 'ed25519:' + 'D'.repeat(43);
+    const now = Date.now();
+    const on = withLinkVerified(records, sam, true, now);
+    expect([...linkVerifiedOf(on)]).toEqual([sam]);
+    expect(withLinkVerified(on, sam, true, now + 1)).toBe(on);
+    const off = withLinkVerified(on, sam, false, now + 2);
+    expect([...linkVerifiedOf(off)]).toEqual([]);
+    for (const merged of [mergeBooks(on, off, { now }), mergeBooks(off, on, { now })]) expect([...linkVerifiedOf(merged)]).toEqual([]);
+    expect(withLinkVerified(records, sam, false, now)).toBe(records);
   });
 });
 

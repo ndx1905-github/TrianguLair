@@ -112,6 +112,34 @@ class WebController extends Controller {
 		return $r;
 	}
 
+	/**
+	 * The manifest of the Home Screen app added from an invitation opened in Safari: started on
+	 * that invitation (`<web>/i?h=<id>&k=<key>`, apps/mobile/src/install/handoff.ts), because a
+	 * Home Screen app does not share Safari's storage. Without a valid handoff: the usual manifest.
+	 */
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonRateLimit(limit: 30, period: 300)]
+	#[FrontpageRoute(verb: 'GET', url: '/web/invite.webmanifest')]
+	public function inviteManifest(string $h = '', string $k = ''): Response {
+		$file = $this->assets->find('manifest.webmanifest');
+		if ($file === null) {
+			return $this->notBuilt();
+		}
+		$manifest = json_decode($this->assets->read($file), true);
+		if (!is_array($manifest)) {
+			return $this->notBuilt();
+		}
+		if (preg_match('/^[A-Za-z0-9]{32,64}$/', $h) === 1 && preg_match('/^[A-Za-z0-9_-]{43}$/', $k) === 1) {
+			$manifest['start_url'] = $this->assets->basePath() . '/i?h=' . $h . '&k=' . $k;
+		}
+		$json = json_encode($manifest, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+		$r = $this->send($json === false ? '{}' : $json, 'application/manifest+json', false);
+		$r->addHeader('Cache-Control', 'no-store');
+		$r->addHeader('Referrer-Policy', 'no-referrer');
+		return $r;
+	}
+
 	#[PublicPage]
 	#[NoCSRFRequired]
 	#[FrontpageRoute(verb: 'GET', url: '/web/{path}', requirements: ['path' => '.*'], defaults: ['path' => ''])]
@@ -123,6 +151,9 @@ class WebController extends Controller {
 		// Whatever the order the routes were registered in.
 		if ($path === 'pair.webmanifest') {
 			return $this->pairManifest((string)$this->request->getParam('ref', ''));
+		}
+		if ($path === 'invite.webmanifest') {
+			return $this->inviteManifest((string)$this->request->getParam('h', ''), (string)$this->request->getParam('k', ''));
 		}
 		if ($path === '' || $path === 'index.html') {
 			return $this->index();

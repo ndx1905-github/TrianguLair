@@ -25,7 +25,7 @@ import type { NextcloudUrls } from '../nextcloud/env';
 import { refreshSessionToken, sessionFetch, sessionToken } from '../nextcloud/session';
 import type { HostedConfig, StorageConfig } from '../storage/config';
 import { nextcloudShape, notNextcloudReason } from '../storage/nextcloudDetect';
-import { acceptInvite } from './api';
+import { acceptInvite, fetchInviteInfo, JoinError } from './api';
 
 const APP = '/index.php/apps/triangulair';
 const TOKEN = /^[A-Za-z0-9]{32,64}$/;
@@ -141,9 +141,13 @@ export function parseOfferStatus(v: unknown, server: string): OfferStatus | null
   return { state: 'redeemed', readUrl: o['readUrl'] };
 }
 
-/** Asks my server whether the space I offered (its token) was taken; null: it does not know (an older app, offline). */
+/**
+ * Asks my server whether the space I offered (its token) was taken; null: it does not know (an
+ * older server, offline). A user asks `…/api/v1/hosting/friend/status`; a hosted guest, for the
+ * invitations it made within its credits, `…/hosted/<id>/invite/status` with its token.
+ */
 export async function fetchOfferStatus(t: HostTarget, token: string): Promise<OfferStatus | null> {
-  if (t.kind !== 'user' || !TOKEN.test(token)) return null;
+  if (!TOKEN.test(token)) return null;
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
@@ -179,6 +183,23 @@ export async function releaseHostedInvite(h: InviteHost, base?: FetchLike): Prom
     });
   } catch {
     // It expires with the invitation anyway.
+  }
+}
+
+/**
+ * Whether the space a link carries can still be taken (asked before anything is made on this
+ * device): `open`, `used` (someone already took it: the link was used), `gone` (expired, given
+ * back, or this server no longer hosts), or null when the server cannot be asked now.
+ */
+export async function hostedInviteState(h: InviteHost, base?: FetchLike): Promise<'open' | 'used' | 'gone' | null> {
+  try {
+    await fetchInviteInfo(apiOf(h.server), h.token, base);
+    return 'open';
+  } catch (e) {
+    if (!(e instanceof JoinError)) return null;
+    if (e.problem === 'usedInvite') return 'used';
+    if (e.problem === 'invalidInvite' || e.problem === 'hostingDisabled') return 'gone';
+    return null;
   }
 }
 

@@ -32,6 +32,8 @@ import { useReadyIdentity } from '../identity/IdentityProvider';
 import { ProtectCard } from '../identity/ProtectCard';
 import { FriendRequestBanner } from '../contacts/FriendRequestBanner';
 import { GuestKitBanner } from '../hosted/GuestKitBanner';
+import { SafariInstallBanner } from '../install/SafariBanner';
+import { LocationHelp } from '../location/LocationHelp';
 import { SpaceDeletedBanner } from '../hosted/SpaceDeleted';
 import { protectState } from '../identity/protect';
 import { isMemoryOnly } from '../session/memoryOnly';
@@ -382,6 +384,7 @@ function MapScreen() {
           </View>
         )}
         <GuestKitBanner style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }} />
+        <SafariInstallBanner style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }} />
         <SpaceDeletedBanner style={{ marginHorizontal: gutter, marginTop: 8, maxWidth: wide ? 460 : undefined }} />
         {/* A public computer's memory-only session has its own bar (session/PublicSession.tsx). */}
         {((persistence === 'memory' && !isMemoryOnly()) || OSM_FIXTURES) && (
@@ -405,9 +408,14 @@ function MapScreen() {
         <View style={{ marginHorizontal: gutter, marginTop: 8, alignSelf: 'flex-start' }}>
           <TrashUndo />
         </View>
-        {locate.notice && (
+        {(locate.notice === 'locate.denied' || locate.notice === 'locate.disabled') && (
+          <View style={{ marginHorizontal: gutter, marginTop: 8, alignSelf: 'flex-start', maxWidth: wide ? 460 : undefined }}>
+            <LocationHelp reason={locate.notice === 'locate.disabled' ? 'disabled' : 'denied'} onRetry={() => void locate.run()} onClose={locate.dismiss} />
+          </View>
+        )}
+        {locate.notice && locate.notice !== 'locate.denied' && locate.notice !== 'locate.disabled' && (
           <View style={{ marginHorizontal: gutter, marginTop: 8, alignSelf: 'flex-start', maxWidth: wide ? 460 : undefined }} pointerEvents="none">
-            <Banner tone={locate.notice === 'locate.stale' ? 'info' : 'warning'} testID="locate-notice">
+            <Banner tone={locate.notice === 'locate.stale' || locate.notice === 'locate.explain' ? 'info' : 'warning'} testID="locate-notice">
               {t(locate.notice)}
             </Banner>
           </View>

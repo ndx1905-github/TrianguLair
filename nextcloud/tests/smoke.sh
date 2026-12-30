@@ -148,6 +148,30 @@ curl -fsS "$W/pair.webmanifest?ref=AQID.abandon-ability-able-about-above-absent"
 check "pair manifest: start on the transfer" grep -q '"start_url": "/index.php/apps/triangulair/web/pair?ref=AQID.abandon-ability-able-about-above-absent"' "$TMP/m.json"
 check "pair manifest: same app id" grep -q '"id": "/index.php/apps/triangulair/web/"' "$TMP/m.json"
 
+# An invitation carried into an iPhone's Home Screen app (lib/Service/HandoffService.php): sealed
+# bytes kept one hour under a hashed id, given once; the manifest starts the app on it.
+HAPI="$BASE/index.php/apps/triangulair/api/v1"
+hblob="$(head -c 120 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=')"
+curl -sS -H 'Content-Type: application/json' -X POST -d "{\"blob\":\"$hblob\"}" "$HAPI/handoff" -o "$TMP/ho.json"
+hid=$(jq -r '.id // empty' "$TMP/ho.json")
+[ ${#hid} = 40 ] && ok "handoff: kept, an opaque id" || ko "handoff: create said $(cat "$TMP/ho.json")"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -X POST -d '{"blob":"not base64!"}' "$HAPI/handoff")
+[ "$code" = 400 ] && ok "handoff: junk refused (400)" || ko "handoff: junk answered $code"
+hk="$(printf 'k%.0s' $(seq 43))"
+curl -fsS "$W/invite.webmanifest?h=$hid&k=$hk" -o "$TMP/im.json"
+check "invite manifest: the Home Screen app starts on the invitation" grep -q "\"start_url\": \"/index.php/apps/triangulair/web/i?h=$hid&k=$hk\"" "$TMP/im.json"
+check "invite manifest: same app id" grep -q '"id": "/index.php/apps/triangulair/web/"' "$TMP/im.json"
+curl -fsS "$W/invite.webmanifest?h=bad&k=bad" -o "$TMP/im.json"
+check "invite manifest: a bad handoff gives the usual start" sh -c "! grep -q 'i?h=' '$TMP/im.json'"
+sql() { docker exec -u www-data "$NAME" php -r '$d = new PDO("sqlite:/var/www/html/data/nextcloud.db"); foreach ($d->query($argv[1])->fetchAll(PDO::FETCH_COLUMN) as $v) echo $v, "\n";' "$1"; }
+hstored=$(sql "select id_hash from oc_triangulair_handoff" 2>/dev/null)
+[ "$hstored" = "$(printf %s "$hid" | sha256sum | cut -d' ' -f1)" ] && ok "handoff: only the id's SHA-256 is stored" || ko "handoff: stored $hstored"
+curl -sS -D "$TMP/c" -H "Origin: $FRIEND" -H 'Content-Type: application/json' -X POST -d "{\"id\":\"$hid\"}" "$HAPI/handoff/take" -o "$TMP/ht.json"
+check "handoff: taken once, the same bytes, CORS *" sh -c "jq -e --arg b '$hblob' '.blob == \$b' '$TMP/ht.json' >/dev/null && grep -qi '^access-control-allow-origin: \*' '$TMP/c'"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -X POST -d "{\"id\":\"$hid\"}" "$HAPI/handoff/take")
+[ "$code" = 404 ] && ok "handoff: single use (second take 404)" || ko "handoff: second take answered $code"
+[ "$(sql "select count(*) from oc_triangulair_handoff" 2>/dev/null)" = 0 ] && ok "handoff: nothing left once taken" || ko "handoff: a row is left"
+
 # The page inside Nextcloud.
 curl -sS -c "$TMP/jar" -b "$TMP/jar" -o /dev/null "$BASE/login"
 code=$(curl -sS -o "$TMP/page.html" -w '%{http_code}' -u "$ADMIN:$PASS" "$BASE/index.php/apps/triangulair/")
@@ -521,6 +545,13 @@ gid=$(jq -r '.guest.guestId // empty' "$TMP/guest.json")
 gtok=$(jq -r '.guest.token // empty' "$TMP/guest.json")
 code=$(anon -o /dev/null -w '%{http_code}' -X POST -d "{\"token\":\"$itok\"}" "$API/join/accept")
 [ "$code" = 404 ] && ok "join: single use (second accept 404)" || ko "join: second accept answered $code"
+# Pre-accepted links: a used invitation says so (« Ce lien a déjà été utilisé »), not « invalid ».
+code=$(anon -o "$TMP/r" -w '%{http_code}' -X POST -d "{\"token\":\"$itok\"}" "$API/join/info")
+[ "$code" = 404 ] && jq -e '.error == "usedInvite"' "$TMP/r" >/dev/null && ok "join: a used invitation says it was used (info: 404 usedInvite)" || ko "join: info of a used invitation answered $code $(cat "$TMP/r")"
+code=$(anon -o "$TMP/r" -w '%{http_code}' -X POST -d "{\"token\":\"$itok\"}" "$API/join/accept")
+[ "$code" = 404 ] && jq -e '.error == "usedInvite"' "$TMP/r" >/dev/null && ok "join: accepting a used invitation again: 404 usedInvite" || ko "join: second accept said $(cat "$TMP/r")"
+code=$(anon -o "$TMP/r" -w '%{http_code}' -X POST -d '{"token":"Nope0123456789Nope0123456789Nope0"}' "$API/join/info")
+[ "$code" = 404 ] && jq -e '.error == "invalidInvite"' "$TMP/r" >/dev/null && ok "join: an unknown token stays invalidInvite (not used)" || ko "join: unknown token info answered $code $(cat "$TMP/r")"
 H="$BASE/index.php/apps/triangulair/hosted/$gid"
 T="X-TrianguLair-Token: $gtok"
 gstored=$(sql "select token_hash from oc_triangulair_guests" 2>/dev/null)
@@ -622,6 +653,13 @@ t1=$(ga -X POST -d "{}" "$HA/invite" | jq -r '.invite.token // empty')
 t2=$(ga -X POST -d "{}" "$HA/invite" | jq -r '.invite.token // empty')
 t3=$(ga -X POST -d "{}" "$HA/invite" | jq -r '.invite.token // empty')
 [ -n "$t1" ] && [ -n "$t2" ] && [ -n "$t3" ] && ok "guest A: three invitations with storage" || ko "guest A: minting failed"
+# Pre-accepted links made by a guest: their app asks who took the space (hosted/<id>/invite/status).
+ga -X POST -d "{\"token\":\"$t1\"}" "$HA/invite/status" -o "$TMP/gst.json"
+check "guest invite status: open until redeemed (the guest's token)" jq -e '.state == "open" and (has("readUrl") | not)' "$TMP/gst.json"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H 'X-TrianguLair-Token: Nope0123456789Nope0123456789Nope0' -H 'Content-Type: application/json' -X POST -d "{\"token\":\"$t1\"}" "$HA/invite/status")
+[ "$code" = 401 ] && ok "guest invite status: a wrong guest token is refused (401)" || ko "guest invite status: wrong token answered $code"
+cors OPTIONS "$HA/invite/status" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: x-triangulair-token, content-type'
+check "guest invite status: CORS preflight (the guest's app on any origin)" sh -c "grep -Eq '^HTTP/[0-9.]+ 204' $TMP/c && grep -i '^access-control-allow-methods:' $TMP/c | grep -q POST && grep -i '^access-control-allow-headers:' $TMP/c | grep -qi 'x-triangulair-token'"
 ga "$HA/invite" -o "$TMP/as.json"
 check "guest A: open invitations count, none left" jq -e '.canHost == false and .credits == 0' "$TMP/as.json"
 code=$(ga -o "$TMP/r" -w '%{http_code}' -X POST "$HA/invite")
@@ -640,6 +678,15 @@ gC=$(jq -r '.guest.guestId // empty' "$TMP/gc.json")
 [ -n "$gC" ] && [ "$(sql "select credits from oc_triangulair_guests where guest_id = '$gA'")" = 1 ] && ok "chain: A's guest C redeemed (1 left)" || ko "chain: C ($(cat "$TMP/gc.json"))"
 HB="$BASE/index.php/apps/triangulair/hosted/$gB"
 curl -sS -H "X-TrianguLair-Token: $tB" "$HB/invite" -o "$TMP/bs.json"
+ga -X POST -d "{\"token\":\"$t1\"}" "$HA/invite/status" -D "$TMP/c" -o "$TMP/gst.json"
+check "guest invite status: redeemed, with the new guest's read address" jq -e --arg u "$HB/pub/" '.state == "redeemed" and .readUrl == $u' "$TMP/gst.json"
+check "guest invite status: ACAO *, no credentials" acao_is_star
+curl -sS -H "X-TrianguLair-Token: $tB" -H 'Content-Type: application/json' -X POST -d "{\"token\":\"$t1\"}" "$HB/invite/status" -o "$TMP/gst.json"
+check "guest invite status: another guest's invitation is unknown to me" jq -e '.state == "unknown"' "$TMP/gst.json"
+# The redeemer's pre-accepted answer in its own space, read at its public address (answers/<id>.bin).
+printf 'sealed-answer' > "$TMP/pa"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "X-TrianguLair-Token: $tB" -H 'Content-Type: application/octet-stream' -T "$TMP/pa" "$HB/files/answers/AbCdEfGh12345678ABCDEF.bin")
+[ "$code" = 201 ] && curl -fsS "$HB/pub/answers/AbCdEfGh12345678ABCDEF.bin" | grep -q sealed-answer && ok "pre-accepted answer: written in the redeemer's space, read at its public address" || ko "pre-accepted answer: PUT answered $code"
 check "chain: B gets the default credits (3) for their own friends" jq -e '.canHost == true and .credits == 3' "$TMP/bs.json"
 ga -X POST -d '{"days":30}' "$HA/invite" -o "$TMP/m30.json"
 check "guest A: a space offered to a friend they have lasts 30 days" jq -e '.invite.expiresAt > (now + 29 * 86400)' "$TMP/m30.json"
@@ -1031,6 +1078,9 @@ owner -X PUT -d "$(kbody "$kblob" "$kkey" "$kowner")" "$K" -o /dev/null
 # uploads off) and with the browser session. Run when TL_E2E_APP names apps/mobile with its
 # node_modules installed (the CI job does).
 if [ -n "${TL_E2E_APP:-}" ]; then
+  # The checks above made wrong-token and unknown-token calls on purpose (guest routes, join,
+  # handoff): forgotten, so Nextcloud's brute force protection does not slow the end-to-end runs.
+  sql "delete from oc_bruteforce_attempts" >/dev/null 2>&1 || true
   # The app makes several links in a few minutes here (Nextcloud allows 20 per user every 10 minutes).
   occ config:system:set ratelimit.protection.enabled --value=false --type=boolean >/dev/null
   e2e_start=$(date +%s)
@@ -1071,9 +1121,9 @@ if [ -n "${TL_E2E_APP:-}" ]; then
     docker exec -d -u www-data "$NAME" php -S 127.0.0.1:11434 /tmp/tl-ollama-stub.php
     owner -X PUT -d '{"url":"http://127.0.0.1:11434","model":"stub:1"}' "$API/translate/settings" -o /dev/null
     if TL_HOSTED_INVITE="${cinv#*#}" bash "$(dirname "$0")/cross-origin.sh" "$PORT" "$TL_E2E_WEB" "$apppw" "docker exec -u www-data $NAME php occ"; then
-      ok "cross-origin: a hosted guest's device on another origin pairs by pasting the codes, another restores with the 12 words; my Nextcloud translates for the web app there (app password, no cookies)"
+      ok "cross-origin: a hosted guest's device on another origin pairs by pasting the codes, another restores with the 12 words; my Nextcloud translates for the web app there (app password, no cookies); a one-step hosted invitation: one screen, friends both ways with no tap, verified by the link"
     else
-      ko "cross-origin: a hosted guest's device on another origin pairs by pasting the codes, another restores with the 12 words; my Nextcloud translates for the web app there (app password, no cookies)"
+      ko "cross-origin: a hosted guest's device on another origin pairs by pasting the codes, another restores with the 12 words; my Nextcloud translates for the web app there (app password, no cookies); a one-step hosted invitation: one screen, friends both ways with no tap, verified by the link"
     fi
     docker exec "$NAME" sh -c 'pkill -f tl-ollama-stub || true' >/dev/null 2>&1
     # The browser test's wrong app password counts in the brute force protection: forgotten, so later logins are not slowed down.

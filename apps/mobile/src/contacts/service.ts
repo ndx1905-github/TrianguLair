@@ -17,6 +17,15 @@
  * Contacts: the two switches ("I see their places", "they see my places" with all / some lists /
  * nothing), the safety code (12 × 5 digits or QR) with a local "I compared it" mark, removal
  * (wraps gone and pack keys renewed at the next publication), key-change notices.
+ *
+ * Pre-accepted links (spec "Pre-accepted links", one-step hosted invitations): an invitation that
+ * carries a space on my server is pre-accepted by creating it (vault `ipre`, `invites/<id>.host.bin`
+ * says `pre`). The redeemer's app takes the space, answers with my places shared back and publishes
+ * its answer in its own new space (`answers/<id>.bin`) with a proof of the link secret. My app asks
+ * my server who took the single-use token (`pollPreAccepted`): `redeemed`, with the space's read
+ * address; reads the answer there and accepts it by itself when the proof verifies and the answer's
+ * certified address is that space (`autoAcceptDecision` with `preAccepted`). No friend request: an
+ * information « {name} joined with your link ». Both sides are marked "verified by the link".
  */
 import {
   checkInvitationIndex,
@@ -51,21 +60,31 @@ import {
   listsReady,
   newInboxFile,
   openInviteDrop,
-  openInviteHost,
   sealInviteAnswer,
   sealInviteHost,
   withCancelledInvitation,
   withFriendRequest,
+  checkPreAcceptProof,
+  linkVerifiedOf,
+  openInviteAnswer,
+  openInviteHostFile,
+  preAcceptProof,
+  preAcceptedOf,
+  preAnswerPath,
+  withLinkVerified,
+  withPreAccepted,
   type InviteHost,
+  type InviteHostFile,
 } from '@triangulair/sync';
 
 import { uploadToDrop } from './dropUpload';
-import { releaseHostedInvite } from '../hosted/friendHost';
+import { releaseHostedInvite, type OfferStatus } from '../hosted/friendHost';
 import { buildInvitationLink, buildReturnLink, findLink, LinkKindError, returnLinkBytes, withName } from './links';
 import { cleanName, LocalContacts, parseReceived, receivedKeysFor, type LocalKV, type ReceivedInvitation, type SecretKV } from './local';
 import {
   answerSet,
   autoAcceptDecision,
+  ANSWER_GRACE_MS,
   DAY_MS,
   DEFAULT_SCOPE,
   invitationPhase,
@@ -91,6 +110,8 @@ export interface ContactView {
   name: string;
   /** "I compared the safety code" (this device only). */
   verified: boolean;
+  /** Verified by a pre-accepted link (their key came with the link; the link secret proved who redeemed it). */
+  viaLink: boolean;
   /** They publish (a certified read address): their index can be checked and their places read. */
   checkable: boolean;
   /** Their certified read address, when they have one. */
@@ -116,6 +137,10 @@ export interface InvitationView {
   unsent: boolean;
   /** It carries a space on my server for my friend (hosted/friendHost.ts). */
   hosted: boolean;
+  /** Pre-accepted: whoever redeems that space becomes my friend without a friend request. */
+  preAccepted: boolean;
+  /** The guest's first name I typed (prefilled on their first screen). */
+  guestName: string;
 }
 
 export interface ReceivedAnswer {
@@ -147,6 +172,12 @@ export interface OpenedInvitation extends OpenedSummary {
   faceToFace: boolean;
   /** A space on the inviter's server comes with it (hosted/friendHost.ts): redeemed or given back when answering. */
   hosted?: InviteHost;
+  /** A pre-accepted link: taking that space makes us friends both ways, nothing to confirm on either side. */
+  preAccepted?: boolean;
+  /** My first name as the inviter typed it (prefill). */
+  guestName?: string;
+  /** Its space was already taken and the answer accepted: the link was used. */
+  used?: boolean;
 }
 
 /** "Sam wants to be your friend": an answer from afar to one of my invitations, not accepted nor refused yet. */
@@ -174,6 +205,11 @@ export interface AnswerChoice {
   verified?: boolean;
   /** My first name, as a hint in the return link ("Sam accepted"). */
   from?: string;
+  /**
+   * Answer a pre-accepted link as such (my space on the inviter's server is connected): my answer
+   * goes to that space with the proof of the link secret, and the inviter is "verified by the link".
+   */
+  preAccepted?: boolean;
 }
 
 export interface ContactsService {
@@ -193,6 +229,8 @@ export interface ContactsService {
   addFriendInvitation(from: string, host?: HostMint | null): Promise<{ id: string; link: string; expires: number }>;
   /** Adds (a mint) or takes back (null) the space an open invitation of mine carries; true when it carries one. */
   setInvitationHost(id: string, host: HostMint | null): Promise<boolean>;
+  /** The first name of the guest of a pre-accepted invitation of mine (prefilled on their screen). */
+  setGuestName(id: string, name: string): Promise<void>;
   /** Its link was shared or copied: the next "Add a friend" makes a new one. */
   markSent(id: string): void;
   invitations(): InvitationView[];
@@ -205,8 +243,8 @@ export interface ContactsService {
 
   // Invitee.
   openInvitation(text: string, opts?: { faceToFace?: boolean }): Promise<OpenedInvitation>;
-  /** `delivered`: the answer was dropped in their storage (no link to send back). */
-  answerInvitation(token: string, choice: AnswerChoice): Promise<{ link: string; delivered: boolean }>;
+  /** `delivered`: the answer was dropped in their storage (no link to send back); `preAccepted`: answered as a pre-accepted link (nothing to wait for). */
+  answerInvitation(token: string, choice: AnswerChoice): Promise<{ link: string; delivered: boolean; preAccepted: boolean }>;
   /** Invitation keys that still read `owner`'s places (until my answer is accepted or the link expires). */
   invitationKeysFor(owner: string): KeyPair[];
   /** The name I gave an invitation of mine (for the sync's "Your pending invitations were cancelled"). */
@@ -216,7 +254,10 @@ export interface ContactsService {
   friendRequests(): FriendRequest[];
   acceptRequest(invitationId: string, owner: string): Promise<void>;
   refuseRequest(invitationId: string, owner: string): Promise<void>;
-  /** Reads the inboxes of my invitations (answers dropped in my storage) into friend requests. */
+  /**
+   * Reads the answers to my pre-accepted links (accepted by themselves), then the inboxes of my
+   * invitations (answers dropped in my storage) into friend requests.
+   */
   pollRequests(): Promise<number>;
 
   // Contacts.
@@ -254,6 +295,10 @@ export interface ContactsServiceOptions {
   upload?: (drop: Parameters<typeof uploadToDrop>[0], file: string, bytes: Uint8Array) => Promise<boolean>;
   /** Gives an unused hosted invitation back (default: hosted/friendHost.ts). */
   releaseHost?: (h: InviteHost) => Promise<void>;
+  /** Who took the space a pre-accepted link of mine carries (my server; null: it cannot say now). */
+  offerStatus?: (h: InviteHost) => Promise<OfferStatus | null>;
+  /** A pre-accepted link of mine was redeemed and its answer accepted (What's new « {name} joined with your link »). */
+  onJoined?: (owner: string) => void;
 }
 
 /** Loads the received invitations from the secret store, then builds the service. */
@@ -271,6 +316,8 @@ interface Pending {
   index: SignedIndex;
   link: string;
   faceToFace: boolean;
+  /** `invites/<id>.host.bin` as the inviter published it (a space, pre-accepted, used). */
+  host?: InviteHostFile;
 }
 
 class Service implements ContactsService {
@@ -339,23 +386,29 @@ class Service implements ContactsService {
     if (!this.port.canPublish()) throw new LinkProblemError('needs-storage');
     const { invitation, fragment } = cryptoCreateInvitation(this.port.device(), this.port.sharingCert(), { now: this.date() });
     this.port.addInvitation(invitation);
+    this.local.update((s) => {
+      s.labels[invitation.id] = { name: cleanName(opts.name ?? ''), ...(opts.faceToFace && { faceToFace: true }), ...(opts.auto && { auto: true }) };
+    });
+    // A space for my friend makes the link pre-accepted: recorded before the publication, so the
+    // vault it publishes tells all my devices (best effort: without it, today's invitation).
+    if (opts.host) await this.attachHost(invitation.id, invitation.keyPair.publicKey, opts.host);
     try {
       // Spec: the index that lists the invitation is published before the link is shared.
       await this.port.publish();
     } catch (e) {
+      await this.detachHost(invitation.id);
       this.dropInvitation(invitation.id);
+      this.local.update((s) => {
+        delete s.labels[invitation.id];
+      });
       throw e;
     }
-    this.local.update((s) => {
-      s.labels[invitation.id] = { name: cleanName(opts.name ?? ''), ...(opts.faceToFace && { faceToFace: true }), ...(opts.auto && { auto: true }) };
-    });
     // Where the answer drops by itself (best effort: without it, the friend sends the return link).
     try {
       await this.port.makeInviteDrop?.(invitation.id, invitation.keyPair.publicKey, Date.parse(invitation.expires));
     } catch {
       // no drop
     }
-    if (opts.host) await this.attachHost(invitation.id, invitation.keyPair.publicKey, opts.host);
     this.emit();
     return { id: invitation.id, link: withName(buildInvitationLink(fragment), opts.from ?? ''), expires: Date.parse(invitation.expires) };
   }
@@ -374,15 +427,19 @@ class Service implements ContactsService {
     return r;
   }
 
-  /** Mints the space and publishes it sealed to the invitation key; best effort (without it: today's invitation). */
+  /**
+   * Mints the space and publishes it sealed to the invitation key, pre-accepted (spec "Pre-accepted
+   * links"); best effort (without it: today's invitation).
+   */
   private async attachHost(id: string, publicKey: Uint8Array, mint: HostMint): Promise<boolean> {
     if (!this.port.putInviteHost) return false;
     let h: InviteHost | null = null;
+    const guest = this.local.state.labels[id]?.guest ?? '';
     try {
       h = await mint();
       if (!h) return false;
       await listsReady();
-      await this.port.putInviteHost(id, sealInviteHost(h, publicKey));
+      await this.port.putInviteHost(id, sealInviteHost(h, publicKey, { pre: true, name: guest }));
     } catch {
       if (h) await this.releaseHost(h);
       return false;
@@ -391,16 +448,40 @@ class Service implements ContactsService {
     this.local.update((s) => {
       s.labels[id] = { ...(s.labels[id] ?? { name: '' }), host };
     });
+    // Every device of mine accepts the redeemer by itself (my vault).
+    this.port.updateRecords((r) => withPreAccepted(r, id, { host, ...(guest && { name: guest }) }, this.now()));
     return true;
+  }
+
+  /** The space a pre-accepted invitation of mine carries (my vault: the same on all my devices). */
+  private preOf(id: string): { host: InviteHost; name?: string } | undefined {
+    return preAcceptedOf(this.records())[id];
+  }
+
+  async setGuestName(id: string, name: string): Promise<void> {
+    const n = cleanName(name).slice(0, 40);
+    if ((this.local.state.labels[id]?.guest ?? '') === n) return;
+    this.local.update((s) => {
+      if (!s.labels[id]) return;
+      if (n) s.labels[id] = { ...s.labels[id]!, guest: n };
+      else delete s.labels[id]!.guest;
+    });
+    const pre = this.preOf(id);
+    const x = this.opened().find((o) => o.invitation.id === id);
+    if (!pre || !x || !this.port.putInviteHost) return;
+    await listsReady();
+    await this.port.putInviteHost(id, sealInviteHost(pre.host, x.invitation.keyPair.publicKey, { pre: true, name: n })).catch(() => undefined);
+    this.port.updateRecords((r) => withPreAccepted(r, id, { host: pre.host, ...(n && { name: n }) }, this.now()));
+    this.emit();
   }
 
   private async releaseHost(h: InviteHost): Promise<void> {
     await (this.o.releaseHost ?? releaseHostedInvite)(h).catch(() => undefined);
   }
 
-  /** The file taken down and the token given back (switch off, cancelled). */
+  /** The file taken down and the token given back (switch off, cancelled); no longer pre-accepted. */
   private async detachHost(id: string): Promise<void> {
-    const h = this.local.state.labels[id]?.host;
+    const h = this.local.state.labels[id]?.host ?? preAcceptedOf(this.records())[id]?.host;
     if (!h) return;
     await this.port.removeInviteHost?.(id).catch(() => undefined);
     await this.releaseHost(h);
@@ -410,6 +491,7 @@ class Service implements ContactsService {
         s.labels[id] = rest;
       }
     });
+    this.port.updateRecords((r) => withPreAccepted(r, id, null, this.now()));
   }
 
   async setInvitationHost(id: string, host: HostMint | null): Promise<boolean> {
@@ -424,6 +506,8 @@ class Service implements ContactsService {
     if (!x) return false;
     const ok = await this.attachHost(id, x.invitation.keyPair.publicKey, host);
     this.emit();
+    // My other devices learn it is pre-accepted with my vault.
+    if (ok && this.port.canPublish()) await this.port.publish().catch(() => undefined);
     return ok;
   }
 
@@ -485,7 +569,9 @@ class Service implements ContactsService {
       ...(x.accepted !== undefined && { accepted: x.accepted }),
       faceToFace: !!label?.faceToFace,
       unsent: !!label?.auto && !label.sent,
-      hosted: !!label?.host,
+      hosted: !!label?.host || !!this.preOf(inv.id),
+      preAccepted: !!this.preOf(inv.id),
+      guestName: label?.guest ?? this.preOf(inv.id)?.name ?? '',
     };
   }
 
@@ -519,8 +605,12 @@ class Service implements ContactsService {
     return this.receiveBytes(returnLinkBytes(text), findLink(text)?.name ?? '', opts);
   }
 
-  /** An answer, from a return link or dropped in my storage (`hint`: their name, a label only). */
-  private async receiveBytes(bytes: Uint8Array, hint: string, opts: { faceToFace?: boolean } = {}): Promise<ReceivedAnswer> {
+  /**
+   * An answer, from a return link or dropped in my storage (`hint`: their name, a label only).
+   * `pre`: read from the space that took a pre-accepted link of mine (`pollPreAccepted`), with the
+   * proof of the link secret already checked, and that space's read address.
+   */
+  private async receiveBytes(bytes: Uint8Array, hint: string, opts: { faceToFace?: boolean; pre?: { readUrl: string } } = {}): Promise<ReceivedAnswer> {
     let expired = false;
     for (const x of this.opened()) {
       let resp: InvitationResponse;
@@ -533,37 +623,50 @@ class Service implements ContactsService {
       if (resp.owner === this.owner) throw new LinkProblemError('own-link');
       if (isBlocked(resp.owner)) throw new LinkProblemError('blocked');
       const id = x.invitation.id;
-      this.port.updateRecords((r) => ({
-        ...r,
-        invitations: r.invitations.map((rec) => {
-          if (rec.id !== id) return rec;
-          const all = [...x.answers, bytes];
-          const kept = all.length > MAX_ANSWERS ? all.slice(all.length - MAX_ANSWERS) : all;
-          return invitationRecord(x.invitation, { answers: kept, ...(x.accepted !== undefined && { accepted: x.accepted }) });
-        }),
-      }));
+      // The same answer again (read once more, or from another way in): stored once.
+      if (!x.answers.some((a) => sameBytes(a, bytes))) {
+        this.port.updateRecords((r) => ({
+          ...r,
+          invitations: r.invitations.map((rec) => {
+            if (rec.id !== id) return rec;
+            const all = [...x.answers, bytes];
+            const kept = all.length > MAX_ANSWERS ? all.slice(all.length - MAX_ANSWERS) : all;
+            return invitationRecord(x.invitation, { answers: kept, ...(x.accepted !== undefined && { accepted: x.accepted }) });
+          }),
+        }));
+      }
       if (opts.faceToFace) {
         this.local.update((s) => {
           s.labels[id] = { ...(s.labels[id] ?? { name: '' }), faceToFace: true, faceToFaceOwner: resp.owner };
         });
       }
       this.emit();
-      const decision = this.decide(id, resp.owner, !!opts.faceToFace);
+      // Pre-accepted: my link is, and the answer comes from the very space its token made (its
+      // certified address), with the proof of the link secret (checked by the caller).
+      // The vault entry is unsigned (any device of mine writes it): it counts only for an
+      // invitation listed under my current certificate, never one a declaration of loss cancelled.
+      const pre = opts.pre !== undefined && !!this.preOf(id) && this.listed(x.invitation) && resp.location !== undefined && sameAddress(resp.location, opts.pre.readUrl);
+      const decision = this.decide(id, resp.owner, !!opts.faceToFace, pre);
       // A friend request on all my devices (vault), with their name hint, until I answer it.
       if (decision !== 'accept' && decision !== 'already') this.port.updateRecords((r) => withFriendRequest(r, id, resp.owner, { name: cleanName(hint) }, this.now()));
       if (decision === 'accept') {
         try {
-          const name = this.name(resp.owner) || hint || this.local.state.labels[id]?.name || '';
+          const name = this.name(resp.owner) || cleanName(hint) || this.local.state.labels[id]?.name || this.preOf(id)?.name || '';
           const checkable = this.collect(this.opened().find((i) => i.invitation.id === id)!).answers.find((a) => a.owner === resp.owner)?.location !== undefined;
+          // Verified by the link: my key came with it, and they proved they hold it.
+          if (pre) this.port.updateRecords((r) => withLinkVerified(r, resp.owner, true, this.now()));
           // acceptAnswer publishes (the answer goes to the vault with it).
-          await this.acceptAnswer(id, resp.owner, { name, share: DEFAULT_SCOPE, follow: checkable, verified: !!opts.faceToFace });
+          await this.acceptAnswer(id, resp.owner, { name, share: DEFAULT_SCOPE, follow: checkable, verified: !!opts.faceToFace || pre });
+          const kind = pre ? 'joined' : 'accepted';
           this.local.update((s) => {
-            s.notices = [...s.notices.filter((n) => !(n.owner === resp.owner && n.kind === 'accepted')), { owner: resp.owner, kind: 'accepted', at: this.now() }];
+            s.notices = [...s.notices.filter((n) => !(n.owner === resp.owner && (n.kind === 'accepted' || n.kind === 'joined'))), { owner: resp.owner, kind, at: this.now() }];
           });
+          if (pre) await this.afterPreAccepted(id, resp.owner);
           this.emit();
           return { invitationId: id, responder: resp.owner, decision, accepted: true };
         } catch {
           // Their index unreachable now, or the publication failed: the answer stays, accepted with one tap.
+          if (pre) this.port.updateRecords((r) => withLinkVerified(r, resp.owner, false, this.now()));
         }
       }
       // Spec: answers live in the recovery vault, so that every device of mine sees them.
@@ -579,8 +682,39 @@ class Service implements ContactsService {
     throw new LinkProblemError(expired ? 'expired' : 'not-mine');
   }
 
+  /**
+   * A pre-accepted link was redeemed and its answer accepted: single use (the drop goes, the host
+   * file says `used`, so a later opener is told at once), What's new, and their places now.
+   */
+  private async afterPreAccepted(id: string, owner: string): Promise<void> {
+    await this.port.removeInviteDrop?.(id).catch(() => undefined);
+    const pre = this.preOf(id);
+    const x = this.opened().find((o) => o.invitation.id === id);
+    if (pre && x && this.port.putInviteHost) {
+      await this.port.putInviteHost(id, sealInviteHost(pre.host, x.invitation.keyPair.publicKey, { pre: true, used: true })).catch(() => undefined);
+    }
+    this.o.onJoined?.(owner);
+    const c = this.port.contacts().find((k) => k.owner === owner);
+    if (c?.sharingCert.location && c.policy.follow) {
+      try {
+        await this.port.readFriend({ owner, location: c.sharingCert.location, anchor: c.anchor });
+      } catch {
+        // Read at the next sync.
+      }
+    }
+  }
+
+  /** Listed in my index now: made under my current certificate by a device not declared lost, not expired. */
+  private listed(inv: OwnerInvitation): boolean {
+    try {
+      return invitationStatus(inv, this.port.sharingCert(), this.date()) === 'listed';
+    } catch {
+      return false;
+    }
+  }
+
   /** The automatic-acceptance rules for an answer just stored (model.ts `autoAcceptDecision`). */
-  private decide(invitationId: string, responder: string, faceToFace: boolean): AutoAcceptDecision {
+  private decide(invitationId: string, responder: string, faceToFace: boolean, preAccepted = false): AutoAcceptDecision {
     const x = this.opened().find((i) => i.invitation.id === invitationId);
     if (!x) return 'confirm-expired';
     const answers = this.collect(x).answers.filter((a) => !isBlocked(a.owner));
@@ -593,6 +727,7 @@ class Service implements ContactsService {
       expires: Date.parse(x.invitation.expires),
       now: this.now(),
       faceToFace,
+      preAccepted,
     });
   }
 
@@ -671,8 +806,8 @@ class Service implements ContactsService {
     const existing = this.port.contacts().find((c) => c.owner === received.owner);
     const index = await this.port.fetchIndex(received.location, received.owner, existing?.anchor);
     checkInvitationIndex(received, index, { now: this.date(), ...(existing?.anchor && { lastSeen: existing.anchor }) });
-    this.pending.set(received.token, { received, index, link: f.link, faceToFace: !!opts.faceToFace });
-    const hosted = await this.hostOffer(received);
+    const host = await this.hostOffer(received);
+    this.pending.set(received.token, { received, index, link: f.link, faceToFace: !!opts.faceToFace, ...(host && { host }) });
     return {
       token: received.token,
       owner: received.owner,
@@ -681,35 +816,42 @@ class Service implements ContactsService {
       safety: safetyCode(this.owner, received.owner),
       name: this.name(received.owner) || f.name || '',
       faceToFace: !!opts.faceToFace,
-      ...(hosted && { hosted }),
+      ...(host && { hosted: host.host }),
+      ...(host?.pre && { preAccepted: true }),
+      ...(host?.name && { guestName: host.name }),
+      ...(host?.used && { used: true }),
     };
   }
 
   /** The space this invitation carries on the inviter's server (`invites/<id>.host.bin`), or undefined. */
-  private async hostOffer(received: CryptoReceived): Promise<InviteHost | undefined> {
+  private async hostOffer(received: CryptoReceived): Promise<InviteHostFile | undefined> {
     if (!this.port.readFile) return undefined;
     try {
       const file = await this.port.readFile(received.location, inviteHostPath(received.id), 4096);
       if (!file) return undefined;
       await listsReady();
-      return openInviteHost(file, received.keyPair);
+      return openInviteHostFile(file, received.keyPair);
     } catch {
       return undefined;
     }
   }
 
-  async answerInvitation(token: string, choice: AnswerChoice): Promise<{ link: string; delivered: boolean }> {
+  async answerInvitation(token: string, choice: AnswerChoice): Promise<{ link: string; delivered: boolean; preAccepted: boolean }> {
     const p = this.pending.get(token);
     if (!p) throw new LinkProblemError('no-longer-works');
     const bytes = createInvitationResponse(p.received, this.port.device(), this.port.sharingCert(), { now: this.date() });
     const owner = p.received.owner;
+    // A pre-accepted link answered from the space it carries (my storage now): the answer goes there.
+    const pre = !!choice.preAccepted && !!p.host?.pre && !p.host.used && this.port.canPublish() && !!this.port.putPreAnswer;
     // Without a storage yet, sharing back is recorded now and starts with my first publication
     // (« Les vôtres lui seront visibles quand vous aurez connecté un stockage »).
     const shareBack = choice.shareBack;
-    const verified = !!choice.verified || p.faceToFace;
+    // Verified by the link: their key came with it, read and checked at their certified address.
+    const verified = !!choice.verified || p.faceToFace || pre;
     this.port.addContact(p.index, { follow: true, ...(shareBack && { share: true }), verified });
     this.setName(owner, choice.name);
     if (verified) this.markVerified(owner, true);
+    if (pre && !p.faceToFace && !choice.verified) this.port.updateRecords((r) => withLinkVerified(r, owner, true, this.now()));
     // Keep the invitation key (secret store) to read their places until they accept my answer.
     const expires = Date.parse(p.received.expires);
     this.received = [...this.received.filter((r) => r.link !== p.link), { link: p.link, owner, expires }];
@@ -731,10 +873,30 @@ class Service implements ContactsService {
         // The next sync publishes; the inviter sees "unreachable" and retries meanwhile.
       }
     }
-    // After my publication: the inviter checks my index when accepting.
-    const delivered = await this.dropAnswer(p.received, bytes, choice.from ?? '');
+    // After my publication: the inviter checks my index when accepting. A pre-accepted answer
+    // first, in my own new space (with the proof of the link secret); the drop as well, so an
+    // inviter's app that cannot ask its server still gets it (as a friend request).
+    const preDelivered = pre ? await this.publishPreAnswer(p.received, bytes, choice.from ?? '') : false;
+    const delivered = (await this.dropAnswer(p.received, bytes, choice.from ?? '')) || preDelivered;
     this.emit();
-    return { link: withName(buildReturnLink(bytes), choice.from ?? ''), delivered };
+    return { link: withName(buildReturnLink(bytes), choice.from ?? ''), delivered, preAccepted: preDelivered };
+  }
+
+  /** My answer to a pre-accepted link, in my own storage (`answers/<id>.bin`, invite-inbox.ts). */
+  private async publishPreAnswer(received: CryptoReceived, response: Uint8Array, from: string): Promise<boolean> {
+    try {
+      await listsReady();
+      const proof = preAcceptProof(received.keyPair.secretKey, response);
+      await this.port.putPreAnswer!(received.id, sealInviteAnswer({ response, from, proof }, received.keyPair.publicKey));
+      // Taken down once the inviter no longer reads answers to it (`poll`).
+      const until = Date.parse(received.expires) + ANSWER_GRACE_MS;
+      this.local.update((s) => {
+        s.preAnswers = [...(s.preAnswers ?? []).filter((a) => a.id !== received.id), { id: received.id, until }];
+      });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** Drops my answer in the inviter's storage when their invitation has a drop (invite-inbox.ts). */
@@ -794,9 +956,56 @@ class Service implements ContactsService {
     return this.polling;
   }
 
+  /**
+   * The answers to my pre-accepted links: my server says who took each one's space (`redeemed`,
+   * with its read address); the answer is read there (`answers/<id>.bin`), its proof of the link
+   * secret checked, and accepted by itself (receiveBytes, `pre`). An answer whose proof does not
+   * verify is handled as any other (a friend request).
+   */
+  private async pollPreAccepted(): Promise<number> {
+    const status = this.o.offerStatus;
+    if (!status || !this.port.readFile) return 0;
+    let n = 0;
+    for (const x of this.opened()) {
+      const id = x.invitation.id;
+      const pre = this.preOf(id);
+      if (!pre || x.accepted !== undefined || this.now() >= Date.parse(x.invitation.expires) + ANSWER_GRACE_MS) continue;
+      const s = await status(pre.host).catch(() => null);
+      if (s?.state !== 'redeemed') continue;
+      let file: Uint8Array | null = null;
+      try {
+        file = await this.port.readFile(s.readUrl, preAnswerPath(id), 9000);
+      } catch {
+        continue; // not there yet, or unreachable now
+      }
+      if (!file) continue;
+      try {
+        await listsReady();
+        const a = openInviteAnswer(file, x.invitation.keyPair, { pre: true });
+        const proved = checkPreAcceptProof(x.invitation.keyPair.secretKey, a.response, a.proof);
+        await this.receiveBytes(a.response, a.from, proved ? { pre: { readUrl: s.readUrl } } : {});
+        n++;
+      } catch {
+        // Not an answer to this link, expired, blocked: left as it is (never accepted).
+      }
+    }
+    return n;
+  }
+
   private async poll(): Promise<number> {
     const p = this.port;
-    if (!p.inviteDropIds || !p.readInviteInbox || !p.dropInviteFile) return 0;
+    // My answers to pre-accepted links that nobody reads any more: removed from my storage.
+    const old = (this.local.state.preAnswers ?? []).filter((a) => a.until <= this.now());
+    if (old.length && p.removePreAnswer) {
+      for (const a of old) await p.removePreAnswer(a.id).catch(() => undefined);
+      this.local.update((s) => {
+        s.preAnswers = (s.preAnswers ?? []).filter((a) => a.until > this.now());
+      });
+    }
+    // Pre-accepted links first: an answer that came both ways is accepted, not asked.
+    const pre = await this.pollPreAccepted().catch(() => 0);
+    if (pre) this.emit();
+    if (!p.inviteDropIds || !p.readInviteInbox || !p.dropInviteFile) return pre;
     const ids = new Set(p.inviteDropIds());
     // Drops of invitations cancelled (on any of my devices) that could not be removed then: again.
     const cancelled = cancelledInvitationsOf(this.records());
@@ -826,7 +1035,7 @@ class Service implements ContactsService {
       }
     }
     if (n) this.emit();
-    return n;
+    return n + pre;
   }
 
   invitationKeysFor(owner: string): KeyPair[] {
@@ -841,6 +1050,7 @@ class Service implements ContactsService {
 
   contacts(): ContactView[] {
     const loc = this.local.state;
+    const viaLink = linkVerifiedOf(this.records());
     return this.port
       .contacts()
       .map((c) => ({
@@ -848,6 +1058,7 @@ class Service implements ContactsService {
         name: loc.names[c.owner] ?? '',
         // The mark is also in the vault record (my other devices, a device restored with the kit).
         verified: !!loc.verified[c.owner] || c.verified,
+        viaLink: viaLink.has(c.owner),
         checkable: c.sharingCert.location !== undefined,
         ...(c.sharingCert.location !== undefined && { location: c.sharingCert.location }),
         follow: c.policy.follow,
@@ -908,12 +1119,15 @@ class Service implements ContactsService {
 
   setVerified(owner: string, on: boolean): void {
     this.markVerified(owner, on);
+    // Compared by hand (or withdrawn): no longer only "by the link".
+    this.port.updateRecords((r) => withLinkVerified(r, owner, false, this.now()));
     this.emit();
   }
 
   async removeContact(owner: string): Promise<void> {
     this.port.removeContact(owner);
     this.markVerified(owner, false);
+    this.port.updateRecords((r) => withLinkVerified(r, owner, false, this.now()));
     this.received = this.received.filter((r) => r.owner !== owner);
     await this.o.secrets.set('invitations-received', JSON.stringify(this.received));
     this.emit();
@@ -970,3 +1184,15 @@ class Service implements ContactsService {
 }
 
 export type { KeyNotice, ShareScope };
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/** Two read addresses are the same space (a trailing slash aside). */
+function sameAddress(a: string, b: string): boolean {
+  const n = (x: string) => x.replace(/\/+$/, '');
+  return n(a) === n(b);
+}

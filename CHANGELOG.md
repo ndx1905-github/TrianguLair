@@ -7,6 +7,26 @@ All notable changes to TrianguLair are listed here. The format follows
 
 ## [Unreleased]
 
+Friend invitations with a space on my Nextcloud in one step: « J'envoie un lien et c'est tout ». The friend types a first name and lands on the map; friends both ways, nothing to accept on either side; the recovery kit later.
+
+### Added
+
+- **Pre-accepted links** (invitations made with « Héberger mon invité sur mon Nextcloud », also by a hosted guest within their credits; docs/SPEC.md "Pre-accepted links"): by creating the link, the inviter approves whoever redeems it. Single use, 7 days as before.
+  - **The friend's one screen**: « Sam vous invite », their first name or pseudonym (prefilled when the inviter typed one in the new « Son prénom (facultatif) » field) and « Continuer »; then the map with the inviter's places. Identity made silently, space made and connected, they follow the inviter and share back. No recovery kit step at that moment.
+  - **The inviter taps nothing**: their app asks their server who took the link's space and reads the answer there (`answers/<invitation id>.bin` in the friend's new space, with a proof of the link secret); it is accepted by itself only with the right secret, from that very space, once, in time. No friend request, no « Accepter »: What's new says « {name} a rejoint grâce à votre lien »; the friend's places come with their first publication; the hosting screen lists the new guest with their credits.
+  - **« Vérifié par le lien »** on both sides (the key came with the link, the link secret proved the redeemer); the safety code stays under « Vérifier (facultatif) » for the curious, and comparing it makes it « Vérifié ».
+  - **Used or expired**: « Ce lien a déjà été utilisé : il ne marche qu’une fois. Demandez-en un nouveau à {name}. » before anything is made, with « C’était vous ? » (add this device from the first one); an expired link says it expired.
+- **The recovery kit later, gently** (guests who joined in one step): a reminder in Réglages and an item « Enregistrez votre phrase de récupération » in What's new « À traiter », with one line on why (« Vous n’avez pas de compte sur ce serveur : si ce navigateur est effacé, ces 12 mots sont le seul moyen de retrouver vos lieux »); the reminder on the map comes once they have a place of their own, or after 3 days. The kit screen also offers a passkey when the browser supports PRF.
+- **iPhone and iPad: install first, then everything connects there**: iOS gives the Home Screen web app its own storage, so an invitation opened in Safari no longer makes anything there: « Installez d’abord TrianguLair sur votre écran d’accueil » with the three steps (Partager › Sur l’écran d’accueil › Ajouter). The installed app starts on the invitation by itself (a one-hour, single-use handoff kept sealed by the Nextcloud: the page's address and the manifest's `start_url` point at it), with « Copier mon invitation » / « Coller mon invitation » as a fallback; « Je ne peux pas installer » goes on in Safari after a warning. Any first launch in Safari shows the same screen (« Continuer dans Safari »). Set up in Safari already: a reminder on the map, « Pour ne rien perdre, installez l’app », with « Transférer vers l’app installée » (the usual adding of a device), and « Vous avez commencé dans Safari ? » in the installed app.
+- **Android**: on an invitation or a first launch in Chrome, Edge or Samsung Internet, « Installer TrianguLair » (one tap with the browser's prompt, else its menu steps); nothing is blocked, the installed app shares the browser's storage and opens connected. Firefox for Android is treated like iOS.
+- **Location help**: when the position is not allowed or location is off, a card with the steps of this platform only (iPhone Safari or Home Screen app, Android browser or installed app, desktop browser) and « Réessayer »; the first « Centrer sur moi » says in one line what the position is used for.
+- **Nextcloud app**: `api/v1/handoff` and `api/v1/handoff/take` (the invitation carried into an iPhone's installed app; needs `occ upgrade`: table `triangulair_handoff`), `web/invite.webmanifest`.
+- **Nextcloud app**: `join/info` and `join/accept` answer `usedInvite` for a token whose space was taken; `POST …/hosted/<guestId>/invite/status` tells a hosted guest who took an invitation they made (the same answers as `hosting/friend/status`).
+
+### Changed
+
+- Invitations without a space on my Nextcloud keep the friend request (« Accepter »): nothing binds their answer to one redemption. A friend who already has a storage gives the space back and answers as before.
+
 ## [0.9.0-beta.70] - 2026-12-29
 
 Add screen: OpenStreetMap – Google Maps links for places from the base map or the search.

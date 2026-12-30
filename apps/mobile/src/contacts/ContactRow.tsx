@@ -36,7 +36,7 @@ export function ContactRow({ c }: { c: ContactView }) {
     >
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
         <Strong>{name}</Strong>
-        <TrustBadge verified={c.verified} checkable={c.checkable} />
+        <TrustBadge verified={c.verified} checkable={c.checkable} viaLink={c.viaLink} />
       </View>
       <FriendLastUpdate owner={c.owner} testID={`contact-${c.owner.slice(8, 16)}-update`} />
       <Text style={{ color: ui.textMuted, fontSize: 14 }} maxFontSizeMultiplier={2} testID={`contact-${c.owner.slice(8, 16)}-status`}>

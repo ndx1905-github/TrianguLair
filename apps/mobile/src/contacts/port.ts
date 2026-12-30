@@ -85,6 +85,10 @@ export interface SyncPort {
   removeInviteHost?(invitationId: string): Promise<void>;
   /** A small file at someone's read address (anonymous), or null. */
   readFile?(location: string, path: string, maxBytes: number): Promise<Uint8Array | null>;
+  /** Publishes my answer to a pre-accepted link in my own storage (`answers/<id>.bin`, sealed to the invitation key). */
+  putPreAnswer?(invitationId: string, sealed: Uint8Array): Promise<void>;
+  /** Removes it (the inviter no longer reads it: past the invitation's expiry and grace period). */
+  removePreAnswer?(invitationId: string): Promise<void>;
 }
 
 export interface EngineSyncPortOptions {

@@ -102,7 +102,7 @@ function ContactScreen() {
           alignItems: 'center',
         }}
       >
-        <TrustBadge verified={c.verified} checkable={c.checkable} testID="contact-badge" />
+        <TrustBadge verified={c.verified} checkable={c.checkable} viaLink={c.viaLink} testID="contact-badge" />
       </View>
       <OfferSpaceButton owner={c.owner} checkable={c.checkable} location={c.location} name={label} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
@@ -165,9 +165,9 @@ function ContactScreen() {
       </Section>
 
       <Section title={t('friend.verifyTitle')}>
-        {!verifyOpen && !c.verified ? (
+        {!verifyOpen && (!c.verified || c.viaLink) ? (
           <>
-            <Muted>{t('friend.verifyLead', { name: label })}</Muted>
+            <Muted testID={c.viaLink ? 'contact-via-link' : undefined}>{t(c.viaLink ? 'friend.viaLinkLead' : 'friend.verifyLead', { name: label })}</Muted>
             <Button kind="secondary" label={t('friend.verifyOpen')} onPress={() => setVerifyOpen(true)} testID="contact-verify" />
           </>
         ) : (
@@ -190,7 +190,7 @@ function ContactScreen() {
             ) : (
               <Button kind="secondary" label={t('contacts.safetyQr')} onPress={() => setQr(true)} testID="contact-show-qr" />
             )}
-            <ToggleRow label={t('contacts.compared')} help={t('contacts.comparedHelp')} value={c.verified} onChange={(on) => svc.setVerified(owner, on)} testID="contact-verified" />
+            <ToggleRow label={t('contacts.compared')} help={t('contacts.comparedHelp')} value={c.verified && !c.viaLink} onChange={(on) => svc.setVerified(owner, on)} testID="contact-verified" />
           </>
         )}
       </Section>

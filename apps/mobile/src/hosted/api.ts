@@ -38,7 +38,8 @@ export interface InviteInfo {
   quota: number;
 }
 
-export type JoinProblem = 'invalidInvite' | 'hostingDisabled' | 'noCredits' | 'tooMany' | 'failed';
+/** `usedInvite`: the space of this single-use invitation was already taken (someone redeemed it). */
+export type JoinProblem = 'invalidInvite' | 'usedInvite' | 'hostingDisabled' | 'noCredits' | 'tooMany' | 'failed';
 
 export class JoinError extends Error {
   constructor(readonly problem: JoinProblem) {
@@ -69,7 +70,10 @@ async function post(api: string, path: string, body: unknown, f?: FetchLike): Pr
     // keep {}
   }
   if (res.status === 429) throw new JoinError('tooMany');
-  if (!res.ok) throw new JoinError(json['error'] === 'hostingDisabled' ? 'hostingDisabled' : json['error'] === 'noCredits' ? 'noCredits' : res.status === 404 ? 'invalidInvite' : 'failed');
+  if (!res.ok) {
+    const e = json['error'];
+    throw new JoinError(e === 'hostingDisabled' ? 'hostingDisabled' : e === 'noCredits' ? 'noCredits' : e === 'usedInvite' ? 'usedInvite' : res.status === 404 ? 'invalidInvite' : 'failed');
+  }
   return json;
 }
 

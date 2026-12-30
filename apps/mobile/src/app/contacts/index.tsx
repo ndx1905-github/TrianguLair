@@ -46,7 +46,7 @@ function ContactsScreen() {
         <View key={`${n.owner}-${n.kind}`} style={{ gap: 6 }} testID={`notice-${n.kind}`}>
           <Banner tone={n.kind === 'identity-moved' ? 'warning' : 'info'}>{t(`contacts.notice.${n.kind}`, { name: nameOf(n.owner) })}</Banner>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {n.kind === 'accepted' && (
+            {(n.kind === 'accepted' || n.kind === 'joined') && (
               <Button
                 label={t('friend.seePlaces')}
                 onPress={() => {

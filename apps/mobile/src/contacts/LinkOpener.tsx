@@ -49,14 +49,18 @@ function clearAddressBarHash(): void {
   }
 }
 
-export function LinkOpener({ route }: { route: LinkRoute }) {
+/**
+ * `initialUrl`: a link handed over another way (an invitation carried into the iPhone's installed
+ * app, install/handoff.ts), instead of the address bar's.
+ */
+export function LinkOpener({ route, initialUrl }: { route: LinkRoute; initialUrl?: string }) {
   const c = useUiColors();
   const router = useRouter();
   const identity = useIdentity();
   const svc = useContacts();
   const { open, loading } = useOpenLink();
   const native = Linking.useLinkingURL();
-  const [url] = useState(() => currentUrl(route, native));
+  const [url] = useState(() => initialUrl ?? currentUrl(route, native));
   const started = useRef(false);
 
   // The router keeps the fragment as a route parameter and writes it back to the address bar
@@ -79,8 +83,12 @@ export function LinkOpener({ route }: { route: LinkRoute }) {
     return !!b && shouldWarnIosLink(b, url);
   });
 
+  // An invitation before any identity: no "paste it into the installed app" card; the first launch
+  // says to install first, and carries the invitation there (app/welcome/invitation.tsx).
+  const inviteFirst = warn && classifyLink(url ?? '')?.kind === 'invitation' && identity.state.kind === 'none';
+  const warnNow = warn && !inviteFirst && identity.state.kind !== 'loading';
   useEffect(() => {
-    if (warn || loading || started.current) return;
+    if ((warn && !inviteFirst) || loading || started.current) return;
     const text = url ?? native ?? '';
     const found = classifyLink(text);
     const ready = identity.state.kind === 'ready' && identity.state.onboarding === 'done';
@@ -97,9 +105,9 @@ export function LinkOpener({ route }: { route: LinkRoute }) {
       router.replace('/open');
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [warn, loading, identity.state.kind, svc]);
+  }, [warn, inviteFirst, loading, identity.state.kind, svc]);
 
-  if (warn && url) return <IosLinkWarning link={url} onContinue={() => setWarn(false)} />;
+  if (warnNow && url) return <IosLinkWarning link={url} onContinue={() => setWarn(false)} />;
   return (
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: c.background }} testID="link-opener">
       <ActivityIndicator color={c.accent} />

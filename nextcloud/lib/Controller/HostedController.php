@@ -22,6 +22,7 @@ use OCP\AppFramework\Http\DataDisplayResponse;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Http\Response;
 use OCP\IRequest;
+use OCP\IURLGenerator;
 
 /**
  * A hosted guest's storage (lib/Service/HostingService.php), what `HostedAdapter` of
@@ -38,7 +39,10 @@ use OCP\IRequest;
  * - `GET hosted/{guestId}/invite`: may the guest's friend invitations carry a space on this server
  *   (`{canHost, credits}`: credits left, null without limit); `POST hosted/{guestId}/invite`: one
  *   such invitation, within the guest's credits (403 `noCredits`), sealed in their storage by
- *   their app. A suspended guest is refused everywhere (403 `suspended`), their read address too.
+ *   their app; `POST hosted/{guestId}/invite/status` (`{token}`): where one of those stands,
+ *   `open`, `redeemed` with the new guest's read address, or `unknown` (pre-accepted links: the
+ *   guest's app accepts by itself the answer it then finds in that space). A suspended guest is
+ *   refused everywhere (403 `suspended`), their read address too.
  * - A guest whose folder the host deleted by hand: 410 `spaceDeleted` everywhere (their app says
  *   « Votre espace a été supprimé par l'hébergeur » and offers to move elsewhere).
  * - Writes of one guest are made one at a time under their lock: a write waits for it (the app
@@ -56,6 +60,7 @@ class HostedController extends Controller {
 	public function __construct(
 		IRequest $request,
 		private HostingService $hosting,
+		private IURLGenerator $urlGenerator,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -121,6 +126,24 @@ class HostedController extends Controller {
 			return self::fail($e->error, $e->status);
 		}
 		return self::cors(new DataResponse(['invite' => ['token' => $i['token'], 'expiresAt' => $i['expiresAt']]], Http::STATUS_CREATED));
+	}
+
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonRateLimit(limit: 600, period: 3600)]
+	#[BruteForceProtection(action: 'triangulair-hosted')]
+	#[FrontpageRoute(verb: 'POST', url: '/hosted/{guestId}/invite/status')]
+	public function inviteStatus(string $guestId, string $token = ''): Response {
+		$g = $this->guest($guestId);
+		if ($g instanceof Response) {
+			return $g;
+		}
+		$s = $this->hosting->guestInviteStatus($g, $token);
+		if ($s['state'] === 'redeemed' && isset($s['guestId'])) {
+			$read = $this->urlGenerator->getAbsoluteURL('/index.php/apps/triangulair/hosted/' . $s['guestId'] . '/pub/');
+			return self::cors(new DataResponse(['state' => 'redeemed', 'readUrl' => $read]));
+		}
+		return self::cors(new DataResponse(['state' => $s['state']]));
 	}
 
 	private function fileResponse(array $g, string $path, bool $public): Response {

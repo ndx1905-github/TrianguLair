@@ -146,6 +146,7 @@ export const contactsEn: Messages = {
   'contacts.badge.verified': 'Verified',
   'contacts.badge.unverified': 'Not verified',
   'contacts.badge.uncheckable': 'Cannot be checked',
+  'contacts.badge.link': 'Verified by the link',
   'contacts.summary.iSee': 'You see their places',
   'contacts.summary.iDontSee': 'You don’t see their places',
   'contacts.summary.they.all': 'they see what you share with friends',
@@ -205,6 +206,7 @@ export const contactsEn: Messages = {
   'contacts.problem.malformed': 'This is not a complete TrianguLair link. It may have been cut when copied.',
   'contacts.problem.wrong-kind': 'This is another kind of link (an invitation instead of an answer, or the reverse).',
   'contacts.problem.expired': 'This link no longer works: it expired.',
+  'contacts.problem.used': 'This link was already used: it works only once.',
   'contacts.problem.no-longer-works': 'This link no longer works.',
   'contacts.problem.not-genuine': 'This link could not be verified.',
   'contacts.problem.unreachable': 'Their storage does not answer right now. Try again in a moment.',
@@ -219,6 +221,7 @@ export const contactsEn: Messages = {
 
   // "Add a friend" (spec "Adding a friend").
   'contacts.notice.accepted': '{name} accepted — see their places',
+  'contacts.notice.joined': '{name} joined with your link — see their places',
   'friend.title': 'Add a friend',
   'friend.lead': 'You will see their places, they will see yours, with their photos. Your private places and “Only me” photos are never shared.',
   'friend.qrLabel': 'Your invitation QR code',
@@ -267,6 +270,7 @@ export const contactsEn: Messages = {
   'friend.status.they-see-no-storage': 'They see your places — they share nothing yet (no storage)',
   'friend.status.nothing': 'Nothing shared',
   'friend.verifyTitle': 'Verify (optional)',
+  'friend.viaLinkLead': 'Verified by the link: you became friends through a single-use link, which ties your two keys together. It is as sure as the way the link was sent. To be even surer, compare a safety code with {name} (optional).',
   'friend.verifyLead': 'To be sure it really is {name}, compare a safety code with them, by phone or face to face.',
   'friend.verifyOpen': 'Compare the safety code',
   'friend.advanced': 'Advanced: limit what they see',

@@ -48,6 +48,7 @@ import {
   type TrustContext,
 } from './devices.ts';
 import { MAX_LINK_NAME, MAX_PERSONAL_LINKS, checkDrop, type DropTarget } from './personal-links.ts';
+import { checkInviteHost, type InviteHost } from './invite-inbox.ts';
 
 /** What a contact may read: everything I share with friends, nothing, or only the places of some of my lists. */
 export type SharePolicy = boolean | { lists: string[] };
@@ -167,7 +168,105 @@ type AppPart = {
    * past the longest an invitation lasts with its answer grace period.
    */
   icancel?: Record<string, number>;
+  /**
+   * My pre-accepted invitations (one-step hosted invitations, invite-inbox.ts), by invitation id:
+   * the space they carry (to ask my server who took it) and the guest's first name I typed, so
+   * that every device of mine accepts the redeemer's answer by itself. Switched off: `{ at, off }`.
+   */
+  ipre?: Record<string, PreAcceptEntry>;
+  /** Contacts verified by a pre-accepted link (theirs or mine), by owner; `off` once that no longer holds. */
+  vlink?: Record<string, LinkVerifiedEntry>;
 };
+
+/** A pre-accepted invitation of mine, or `{ at, off }` once it no longer is (the switch turned off). */
+export type PreAcceptEntry = { host: InviteHost; name?: string; at: number } | { at: number; off: true };
+
+/** "Verified by the link" (a pre-accepted link: the key came with the link, the link secret proved the redeemer). */
+export interface LinkVerifiedEntry {
+  at: number;
+  off?: true;
+}
+
+/** Longest guest name kept with a pre-accepted invitation. */
+export const MAX_PRE_NAME = 40;
+
+function checkedPre(e: unknown, maxAt: number): PreAcceptEntry | undefined {
+  const x = e as Record<string, unknown> | undefined;
+  if (!x || typeof x !== 'object' || !Number.isSafeInteger(x['at']) || (x['at'] as number) < 0 || (x['at'] as number) > maxAt) return undefined;
+  const at = x['at'] as number;
+  if (x['off'] === true) return { at, off: true };
+  try {
+    const host = checkInviteHost(x['host']);
+    const name = typeof x['name'] === 'string' ? x['name'].trim().slice(0, MAX_PRE_NAME) : '';
+    return { host, ...(name && { name }), at };
+  } catch {
+    return undefined;
+  }
+}
+
+function checkedLinkVerified(e: unknown, maxAt: number): LinkVerifiedEntry | undefined {
+  const x = e as Record<string, unknown> | undefined;
+  if (!x || typeof x !== 'object' || !Number.isSafeInteger(x['at']) || (x['at'] as number) < 0 || (x['at'] as number) > maxAt) return undefined;
+  return { at: x['at'] as number, ...(x['off'] === true && { off: true }) };
+}
+
+/** My pre-accepted invitations that still are (switched-off ones left out). */
+export function preAcceptedOf(r: VaultRecords): Record<string, { host: InviteHost; name?: string; at: number }> {
+  const out: Record<string, { host: InviteHost; name?: string; at: number }> = {};
+  for (const [id, raw] of Object.entries(appPart(r).ipre ?? {})) {
+    const e = checkedPre(raw, Number.MAX_SAFE_INTEGER);
+    if (e && !('off' in e)) out[id] = e;
+  }
+  return out;
+}
+
+/**
+ * Records one of my invitations as pre-accepted (its space and the guest's name), or, with `null`,
+ * as no longer (`{ at, off }`, so that a merge does not bring it back). Entries of invitations no
+ * longer in the vault are pruned.
+ */
+export function withPreAccepted(r: VaultRecords, id: string, e: { host: InviteHost; name?: string } | null, now = Date.now()): VaultRecords {
+  const part = appPart(r);
+  const all: Record<string, PreAcceptEntry> = {};
+  for (const [k, raw] of Object.entries(part.ipre ?? {})) {
+    const v = checkedPre(raw, Number.MAX_SAFE_INTEGER);
+    if (v) all[k] = v;
+  }
+  const cur = all[id];
+  if (!e && (!cur || 'off' in cur)) return r;
+  const at = Math.max(now, (cur?.at ?? 0) + 1);
+  const live = new Set(r.invitations.map((i) => i.id));
+  const ipre: Record<string, PreAcceptEntry> = {};
+  for (const [k, v] of Object.entries(all)) if (live.has(k)) ipre[k] = v;
+  const name = (e?.name ?? '').trim().slice(0, MAX_PRE_NAME);
+  ipre[id] = e ? { host: checkInviteHost(e.host), ...(name && { name }), at } : { at, off: true };
+  return withApp(r, { ...part, ipre });
+}
+
+/** The contacts verified by a pre-accepted link (owners). */
+export function linkVerifiedOf(r: VaultRecords): Set<string> {
+  const out = new Set<string>();
+  for (const [owner, raw] of Object.entries(appPart(r).vlink ?? {})) {
+    const e = checkedLinkVerified(raw, Number.MAX_SAFE_INTEGER);
+    if (e && !e.off) out.add(owner);
+  }
+  return out;
+}
+
+/** Notes (or withdraws) "verified by the link" for a contact. */
+export function withLinkVerified(r: VaultRecords, owner: string, on: boolean, now = Date.now()): VaultRecords {
+  const part = appPart(r);
+  const cur = checkedLinkVerified(part.vlink?.[owner], Number.MAX_SAFE_INTEGER);
+  if (!on && (!cur || cur.off)) return r;
+  if (on && cur && !cur.off) return r;
+  const vlink: Record<string, LinkVerifiedEntry> = {};
+  for (const [k, raw] of Object.entries(part.vlink ?? {})) {
+    const v = checkedLinkVerified(raw, Number.MAX_SAFE_INTEGER);
+    if (v) vlink[k] = v;
+  }
+  vlink[owner] = { at: Math.max(now, (cur?.at ?? 0) + 1), ...(!on && { off: true }) };
+  return withApp(r, { ...part, vlink });
+}
 
 /** How long a cancelled invitation's tombstone is kept (an invitation lasts at most 7 days, then the answer grace period). */
 export const CANCELLED_KEEP_MS = 30 * 24 * 3600 * 1000;
@@ -474,11 +573,26 @@ export function mergeBooks(a: VaultRecords, b: VaultRecords, ctx: TrustContext =
     const e = laterRequest(checkedRequest(qa[k], maxAt), checkedRequest(qb[k], maxAt));
     if (e) freq[k] = e;
   }
+  const pra = appPart(a).ipre ?? {};
+  const prb = appPart(b).ipre ?? {};
+  const ipre: Record<string, PreAcceptEntry> = {};
+  for (const k of [...new Set([...Object.keys(pra), ...Object.keys(prb)])].sort()) {
+    const e = laterEntry(checkedPre(pra[k], maxAt), checkedPre(prb[k], maxAt));
+    if (e) ipre[k] = e;
+  }
+  const vla = appPart(a).vlink ?? {};
+  const vlb = appPart(b).vlink ?? {};
+  const vlink: Record<string, LinkVerifiedEntry> = {};
+  for (const k of [...new Set([...Object.keys(vla), ...Object.keys(vlb)])].sort()) {
+    const e = laterEntry(checkedLinkVerified(vla[k], maxAt), checkedLinkVerified(vlb[k], maxAt));
+    if (e) vlink[k] = e;
+  }
   // Cancelled invitations: the union of tombstones; their records never come back from a merge.
   const nowMs = ctx.now ?? Date.now();
   const icancel = checkedCancels(appPart(a).icancel, maxAt, nowMs);
   for (const [k, at] of Object.entries(checkedCancels(appPart(b).icancel, maxAt, nowMs))) icancel[k] = Math.max(at, icancel[k] ?? 0);
   const kept = Object.keys(icancel).length > 0 ? { ...merged, invitations: merged.invitations.filter((i) => !(i.id in icancel)) } : merged;
+  const livePre = pruneTo(ipre, kept);
   return mergeDeviceParts(
     withApp(kept, {
       version: 1,
@@ -491,11 +605,21 @@ export function mergeBooks(a: VaultRecords, b: VaultRecords, ctx: TrustContext =
       ...(Object.keys(idrops).length && { idrops }),
       ...(Object.keys(freq).length && { freq }),
       ...(Object.keys(icancel).length && { icancel }),
+      ...(Object.keys(livePre).length && { ipre: livePre }),
+      ...(Object.keys(vlink).length && { vlink }),
     }),
     a,
     b,
     ctx,
   );
+}
+
+/** Pre-accepted entries of invitations still in the vault. */
+function pruneTo(ipre: Record<string, PreAcceptEntry>, r: VaultRecords): Record<string, PreAcceptEntry> {
+  const live = new Set(r.invitations.map((i) => i.id));
+  const out: Record<string, PreAcceptEntry> = {};
+  for (const [k, v] of Object.entries(ipre)) if (live.has(k)) out[k] = v;
+  return out;
 }
 
 /**

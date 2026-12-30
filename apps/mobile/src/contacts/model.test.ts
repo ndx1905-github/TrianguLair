@@ -188,6 +188,19 @@ describe('automatic acceptance (spec "Adding a friend")', () => {
   it('accepts an answer scanned face to face, even with other answers', () => {
     expect(autoAcceptDecision({ ...base, responders: ['sam', 'eve'], faceToFace: true })).toBe('accept');
   });
+  it('a pre-accepted link (proof of its secret, from the space it made): accepted, but only once, in time, alone', () => {
+    expect(autoAcceptDecision({ ...base, preAccepted: true })).toBe('accept');
+    // Replayed after the acceptance: nothing more (the same person), or never (someone else).
+    expect(autoAcceptDecision({ ...base, preAccepted: true, accepted: 'sam' })).toBe('already');
+    expect(autoAcceptDecision({ ...base, preAccepted: true, responders: ['eve', 'sam'], accepted: 'eve' })).toBe('accepted-other');
+    // Expired, or opened after expiry: asked.
+    expect(autoAcceptDecision({ ...base, preAccepted: true, now: 10 * DAY_MS })).toBe('confirm-expired');
+    expect(autoAcceptDecision({ ...base, preAccepted: true, openedAfterExpiry: true })).toBe('confirm-expired');
+    // Two people answered the same link: never chosen for me.
+    expect(autoAcceptDecision({ ...base, preAccepted: true, responders: ['sam', 'eve'] })).toBe('choose');
+    // Without the proof: today's friend request.
+    expect(autoAcceptDecision({ ...base, preAccepted: false })).toBe('confirm');
+  });
   it('is single-use: nothing more once an answer was accepted', () => {
     expect(autoAcceptDecision({ ...base, accepted: 'sam' })).toBe('already');
     expect(autoAcceptDecision({ ...base, responders: ['eve', 'sam'], accepted: 'eve' })).toBe('accepted-other');

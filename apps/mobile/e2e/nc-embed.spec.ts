@@ -18,6 +18,8 @@ import { NC, NC_BUILD, NC_WEB, mockNextcloud } from './ncmock';
 test.skip(!existsSync(join(NC_BUILD, 'index.html')) && process.env['E2E_NC'] !== '1', 'web app for Nextcloud not built');
 
 let dav: MiniDav;
+/** A friend's row in Friends & lists (contacts/ContactRow.tsx). */
+const FRIEND_ROW = /^contact-[A-Za-z0-9_-]{8}$/;
 test.beforeEach(async () => {
   dav = await startMiniDav();
 });
@@ -142,7 +144,7 @@ test('a new browser of an existing account (keys kept in Nextcloud): its places,
   await other.close();
 });
 
-test('a friend invitation with a space on my Nextcloud: the friend joins with storage, no import offer, the answer can be checked', async ({ page, context, browser }) => {
+test('a friend invitation with a space on my Nextcloud is pre-accepted: one screen, the map, friends both ways with no tap, verified by the link, the kit later', async ({ page, context, browser }) => {
   test.setTimeout(240_000);
   // Dominique: an account of this Nextcloud, hosting allowed (e2e/hostedmock.ts answers the hosting routes).
   await mockNextcloud(context, dav, { lang: 'en', displayName: 'Dominique', keys: { admin: true, enabled: true } });
@@ -151,7 +153,10 @@ test('a friend invitation with a space on my Nextcloud: the friend joins with st
   const errorsB = await preparePage(pageB);
   // Sam: a visitor without an account, on the address of Dominique's links.
   await mockNextcloud(other, dav, { lang: 'en', anonymous: true });
-  const hosting = await mockHosting([context, other]);
+  // Someone else who got the link later (a third browser).
+  const third = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  await mockNextcloud(third, dav, { lang: 'en', anonymous: true });
+  const hosting = await mockHosting([context, other, third]);
 
   await page.goto(`${NC}/index.php/apps/triangulair/`);
   const a = page.frameLocator('#tl');
@@ -166,6 +171,12 @@ test('a friend invitation with a space on my Nextcloud: the friend joins with st
   await expect(page.getByTestId('invite-host')).toContainText('Host my guest on my Nextcloud');
   await expect.poll(() => [...dav.files.keys()].some((k) => /\/TrianguLair\/invites\/[^/]+\.host\.bin$/.test(k)), { timeout: 30_000 }).toBe(true);
   expect(hosting.open.size).toBe(1);
+  // Pre-accepted: single use, and my friend's first name for their screen (optional).
+  await expect(page.getByTestId('invite-single-use')).toContainText('Single-use link');
+  await page.getByTestId('invite-guest-name').fill('Sam');
+  const hostFile = () => [...dav.files.entries()].find(([k]) => /\/TrianguLair\/invites\/[^/]+\.host\.bin$/.test(k))?.[1];
+  const hostBefore = hostFile();
+  await expect.poll(() => hostFile() !== hostBefore, { timeout: 30_000 }).toBe(true);
   // The link itself is the usual one: the space is not in it.
   const link = (await page.getByTestId('invite-link').textContent())!;
   expect(link).toMatch(/\/i#[A-Za-z0-9_-]+(~[^/]*)?$/);
@@ -185,29 +196,62 @@ test('a friend invitation with a space on my Nextcloud: the friend joins with st
     }).observe(document, { childList: true, subtree: true });
   });
   await pageB.goto(`${NC_WEB}/i#${link.split('#')[1]!}`);
+  // One screen: « Dominique invites you », the first name Dominique typed, « Continue ».
   await expect(pageB.getByTestId('welcome-invite-ok')).toBeVisible({ timeout: 60_000 });
-  await pageB.getByTestId('welcome-invite-name').fill('Sam');
+  await expect(pageB.getByTestId('welcome-invite-name')).toHaveValue('Sam');
+  await expect(pageB.getByTestId('invite-continue')).toHaveText('Continue');
+  await expect(pageB.getByTestId('welcome-invite-paste')).toHaveCount(0);
   await pageB.getByTestId('invite-continue').click();
-  // Accepted by itself: the space made and connected, then the answer with Sam's places shared back.
-  await expect(pageB.getByTestId('received-answered')).toBeVisible({ timeout: 120_000 });
-  expect(hosting.redeemed.length).toBe(1);
+  // Then the map: the space made and connected, the answer with Sam's places shared back, no kit step.
+  await expect.poll(() => hosting.redeemed.length, { timeout: 120_000 }).toBe(1);
   const guest = [...hosting.guests.values()][0]!;
   await expect.poll(() => [...guest.files.keys()].some((k) => k.endsWith('index.json')), { timeout: 60_000 }).toBe(true);
-  const returnLink = (await pageB.getByTestId('received-return-link').textContent())!;
+  // The pre-accepted answer, in Sam's own space.
+  await expect.poll(() => [...guest.files.keys()].some((k) => /^answers\/[A-Za-z0-9_-]+\.bin$/.test(k)), { timeout: 60_000 }).toBe(true);
+  await expect(pageB).toHaveURL(new RegExp(`${NC_WEB.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/?$`), { timeout: 60_000 });
+  await expect(pageB.getByTestId('open-add')).toBeVisible({ timeout: 60_000 });
+  await expect(pageB.getByTestId('kit-words')).toHaveCount(0);
+  await expect(pageB.getByTestId('received-answered')).toHaveCount(0);
+  await expect(pageB.getByTestId('empty-import-offer')).toHaveCount(0);
+  // No reminder on the map yet; Settings and What's new ask gently, with the one line on why.
+  await expect(pageB.getByTestId('guest-kit-banner')).toHaveCount(0);
+  await pageB.goto(`${NC_WEB}/settings`);
+  await expect(pageB.getByTestId('settings-kit-reminder')).toContainText('Save your recovery phrase', { timeout: 60_000 });
+  await expect(pageB.getByTestId('settings-kit-reminder')).toContainText('if this browser is cleared');
+  await pageB.goto(`${NC_WEB}/whatsnew`);
+  await expect(pageB.getByTestId('whatsnew-kit-save')).toContainText('Save your recovery phrase', { timeout: 60_000 });
+  // Sam's side: Dominique followed, verified by the link.
+  await pageB.goto(`${NC_WEB}/contacts`);
+  await pageB.getByTestId(FRIEND_ROW).first().click({ timeout: 60_000 });
+  await expect(pageB.getByTestId('contact-badge')).toHaveText('✓ Verified by the link', { timeout: 30_000 });
   await pageB.goto(`${NC_WEB}/storage`);
   await expect(pageB.getByTestId('hosted-storage-host')).toContainText('Dominique', { timeout: 60_000 });
-  await pageB.goto(`${NC_WEB}/`);
-  await expect(pageB.getByTestId('open-add')).toBeVisible({ timeout: 60_000 });
-  await expect(pageB.getByTestId('empty-import-offer')).toHaveCount(0);
 
-  // Dominique opens the answer (a friend request): it names Sam's storage, so Sam can be checked
-  // (« Not verified » until they compare their codes, never « Cannot be checked »).
-  await page.goto(`${NC_WEB}/r#${returnLink.split('#')[1]!}`);
-  await expect(page.getByTestId('answers-screen')).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByTestId('answers-request-text')).toHaveText('Sam wants to be your friend', { timeout: 30_000 });
-  await page.getByTestId('answers-request-accept').click();
-  await page.getByTestId('answers-see-places').click({ timeout: 60_000 });
-  await expect(page.getByTestId('contact-badge')).toHaveText('Not verified', { timeout: 30_000 });
+  // Dominique: nothing to tap. Her app finds the answer by itself (her server says who took the
+  // space): Sam is a friend, verified by the link; no friend request; What's new says Sam joined.
+  await expect(async () => {
+    await page.goto(`${NC_WEB}/contacts`);
+    await expect(page.getByTestId(FRIEND_ROW)).toHaveCount(1, { timeout: 15_000 });
+  }).toPass({ timeout: 150_000, intervals: [2000] });
+  await expect(page.getByTestId('notice-joined')).toContainText('Sam joined with your link');
+  await expect(page.getByTestId('friend-request')).toHaveCount(0);
+  await page.getByTestId(FRIEND_ROW).first().click();
+  await expect(page.getByTestId('contact-badge')).toHaveText('✓ Verified by the link', { timeout: 30_000 });
+  await expect(page.getByTestId('contact-via-link')).toBeVisible();
+  await page.goto(`${NC_WEB}/whatsnew`);
+  await expect(page.getByTestId('whatsnew-item-joined')).toContainText('Sam joined with your link', { timeout: 30_000 });
+  await expect(page.getByTestId('whatsnew-friend-requests')).toHaveCount(0);
+  // Single use: the link opened again in another browser says it was used, before anything is made.
+  const pageC = await third.newPage();
+  await preparePage(pageC);
+  await pageC.goto(`${NC_WEB}/i#${link.split('#')[1]!}`);
+  await expect(pageC.getByTestId('welcome-invite-problem')).toContainText('already used', { timeout: 60_000 });
+  await expect(pageC.getByTestId('welcome-invite-used-you')).toBeVisible();
+  await expect(pageC.getByTestId('invite-continue')).toHaveCount(0);
+  expect(hosting.redeemed.length).toBe(1);
+  await third.close();
+  await page.goto(`${NC_WEB}/contacts`);
+  await page.getByTestId(FRIEND_ROW).first().click();
 
   // A space offered to a friend who already has a storage: asked in What's new, never moved without consent.
   await page.getByTestId('offer-space-button').click();
@@ -248,9 +292,11 @@ test('a hosted guest adds a second device by pasting the codes (beta.64 report: 
   await pageB.goto(`${NC_WEB}/i#${link.split('#')[1]!}`);
   await pageB.getByTestId('welcome-invite-name').fill('Sam', { timeout: 60_000 });
   await pageB.getByTestId('invite-continue').click();
-  await expect(pageB.getByTestId('received-answered')).toBeVisible({ timeout: 120_000 });
+  // A pre-accepted link: the space taken, then the map (no kit step).
+  await expect.poll(() => hosting.redeemed.length, { timeout: 120_000 }).toBe(1);
   const guest = [...hosting.guests.values()][0]!;
   await expect.poll(() => [...guest.files.keys()].some((k) => k === 'vault.bin'), { timeout: 60_000 }).toBe(true);
+  await expect.poll(() => [...guest.files.keys()].some((k) => k.startsWith('answers/')), { timeout: 60_000 }).toBe(true);
 
   // The new device shows its code; the first one has no drop (hosted space) and takes it pasted.
   await pageC.goto(`${NC_WEB}/welcome/device`);
@@ -332,4 +378,97 @@ test('a space offered to a friend I already have, who has no storage: applied by
   await expect(page.getByTestId('contact-follow')).toHaveAttribute('aria-checked', 'true');
   expect(errorsB).toEqual([]);
   await other.close();
+});
+
+const IPHONE_SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+
+test('iPhone: the invitation in Safari only says to install; the installed app starts on it and connects everything', async ({ page, context, browser }) => {
+  test.setTimeout(240_000);
+  await mockNextcloud(context, dav, { lang: 'en', displayName: 'Dominique', keys: { admin: true, enabled: true } });
+  // Sam's Safari tab, then the app added to the Home Screen: two storages (iOS gives the
+  // installed web app its own), emulated by two contexts; the installed one has `navigator.standalone`.
+  const safari = await browser.newContext({ userAgent: IPHONE_SAFARI, viewport: { width: 390, height: 844 }, serviceWorkers: 'block', permissions: ['clipboard-read', 'clipboard-write'] });
+  const installed = await browser.newContext({ userAgent: IPHONE_SAFARI, viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  await installed.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true, configurable: true }));
+  for (const ctx of [safari, installed]) await mockNextcloud(ctx, dav, { lang: 'en', anonymous: true });
+  const hosting = await mockHosting([context, safari, installed]);
+
+  await page.goto(`${NC}/index.php/apps/triangulair/`);
+  await page.frameLocator('#tl').getByTestId('welcome-nc-continue').click({ timeout: 60_000 });
+  await expect.poll(() => [...dav.files.keys()].some((k) => k.endsWith('/TrianguLair/index.json')), { timeout: 60_000 }).toBe(true);
+  await page.goto(`${NC_WEB}/invite`);
+  await expect(page.getByTestId('invite-host')).toHaveAttribute('aria-checked', 'true', { timeout: 60_000 });
+  const link = (await page.getByTestId('invite-link').textContent())!;
+
+  // Safari: one screen, the three steps; nothing made (no identity, no space).
+  const s = await safari.newPage();
+  await preparePage(s);
+  await s.goto(`${NC_WEB}/i#${link.split('#')[1]!}`);
+  await expect(s.getByTestId('install-first')).toContainText('First install TrianguLair on your Home Screen', { timeout: 60_000 });
+  await expect(s.getByTestId('install-steps-1')).toContainText('Share');
+  await expect(s.getByTestId('install-steps-2')).toContainText('Add to Home Screen');
+  await expect(s.getByTestId('install-steps-3')).toContainText('Add');
+  await expect(s.getByTestId('invite-continue')).toHaveCount(0);
+  // The installed app will start on the invitation: the page's address and its manifest point at a handoff.
+  await expect.poll(() => hosting.handoffs.size, { timeout: 30_000 }).toBe(1);
+  await expect.poll(() => new URL(s.url()).search, { timeout: 30_000 }).toMatch(/^\?h=[A-Za-z0-9]{40}&k=[A-Za-z0-9_-]{43}$/);
+  const start = s.url();
+  expect(start).not.toContain(link.split('#')[1]!.slice(0, 20));
+  const manifest = await s.locator('link[rel="manifest"]').getAttribute('href');
+  expect(manifest).toContain(`/invite.webmanifest${new URL(start).search}`);
+  // The fallback: « Copy my invitation ».
+  await s.getByTestId('install-copy').click();
+  expect(await s.evaluate(() => navigator.clipboard.readText())).toContain('/i#');
+  expect(hosting.redeemed).toEqual([]);
+  expect(await s.evaluate(() => Object.keys(localStorage).filter((k) => /identity/i.test(k)).length)).toBe(0);
+
+  // The installed app, opened from the Home Screen at its start address: one screen, then the map.
+  const a = await installed.newPage();
+  await preparePage(a);
+  await a.goto(start);
+  await expect(a.getByTestId('welcome-invite-ok')).toBeVisible({ timeout: 60_000 });
+  await expect(a.getByTestId('install-first')).toHaveCount(0);
+  await a.getByTestId('welcome-invite-name').fill('Sam');
+  await a.getByTestId('invite-continue').click();
+  await expect.poll(() => hosting.redeemed.length, { timeout: 120_000 }).toBe(1);
+  await expect(a.getByTestId('open-add').filter({ visible: true })).toBeVisible({ timeout: 60_000 });
+  // Single use: the handoff was taken; the address no longer holds it.
+  expect(hosting.handoffs.size).toBe(0);
+  expect(new URL(a.url()).search).toBe('');
+  // Dominique taps nothing.
+  await expect(async () => {
+    await page.goto(`${NC_WEB}/contacts`);
+    await expect(page.getByTestId(FRIEND_ROW)).toHaveCount(1, { timeout: 15_000 });
+  }).toPass({ timeout: 150_000, intervals: [2000] });
+  await safari.close();
+  await installed.close();
+});
+
+test('iPhone: the installed app without a handoff offers « Paste my invitation »; a first launch in Safari says to install first', async ({ browser }) => {
+  const installed = await browser.newContext({ userAgent: IPHONE_SAFARI, viewport: { width: 390, height: 844 }, serviceWorkers: 'block', permissions: ['clipboard-read', 'clipboard-write'] });
+  await installed.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true, configurable: true }));
+  await mockNextcloud(installed, dav, { lang: 'en', anonymous: true });
+  const a = await installed.newPage();
+  await preparePage(a);
+  await a.goto(`${NC_WEB}/welcome`);
+  await expect(a.getByTestId('paste-invitation-go')).toHaveText('Paste my invitation', { timeout: 60_000 });
+  await a.evaluate(() => navigator.clipboard.writeText('nothing to see'));
+  await a.getByTestId('paste-invitation-go').click();
+  await expect(a.getByTestId('paste-invitation-none')).toBeVisible();
+  await a.getByTestId('paste-invitation-safari').click();
+  await expect(a).toHaveURL(/\/welcome\/device/);
+  await installed.close();
+
+  // A first launch in Safari: install first, « Continue in Safari » (confirmed) goes on; the map then keeps the banner.
+  const safari = await browser.newContext({ userAgent: IPHONE_SAFARI, viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  await mockNextcloud(safari, dav, { lang: 'en', anonymous: true });
+  const s = await safari.newPage();
+  await preparePage(s);
+  await s.goto(`${NC_WEB}/welcome`);
+  await expect(s.getByTestId('install-first')).toBeVisible({ timeout: 60_000 });
+  await s.getByTestId('install-here').click();
+  await expect(s.getByTestId('install-here')).toHaveCount(0);
+  await s.getByTestId('install-here-yes').click();
+  await expect(s.getByTestId('welcome-start')).toBeVisible();
+  await safari.close();
 });

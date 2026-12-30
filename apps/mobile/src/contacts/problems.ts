@@ -16,6 +16,8 @@ export type LinkProblem =
   | 'wrong-kind'
   /** Past its expiry (invitation), or answers are no longer opened (7 days after it). */
   | 'expired'
+  /** A single-use (pre-accepted) link whose space someone already took. */
+  | 'used'
   /** The owner's index does not list it: cancelled, withdrawn, cancelled by a key change, or forged. */
   | 'no-longer-works'
   /** Signed by another key than the link names, or by a device declared lost. */

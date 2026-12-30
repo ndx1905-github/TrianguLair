@@ -79,12 +79,38 @@ test('in the installed app, links open directly; "Copied a link?" never on the m
   await expect(page.getByTestId('open-screen')).toBeVisible();
 });
 
-test('in the installed app, a fresh install’s first screen offers to paste a copied link', async ({ page }) => {
+test('in the installed app, a fresh install’s first screen offers « Paste my invitation » (any copied link opens)', async ({ page }) => {
   await installedApp(page);
   await page.goto('/?demoSeed=0');
-  const ask = page.getByTestId('clipboard-ios-ask');
-  await expect(ask).toContainText('Copied a TrianguLair link?', { timeout: 30_000 });
+  const paste = page.getByTestId('paste-invitation-go');
+  await expect(paste).toHaveText('Paste my invitation', { timeout: 30_000 });
+  await expect(page.getByTestId('paste-invitation-safari')).toHaveText('Started in Safari?');
   await page.evaluate((t) => navigator.clipboard.writeText(`Follow my list: ${t}`), `https://friends.example.net/l#${LIST}`);
-  await page.getByTestId('clipboard-ios-paste').click();
+  await paste.click();
   await expect(page.getByTestId('open-notice-setup-first')).toBeVisible({ timeout: 30_000 });
+});
+
+test('in iPhone Safari, a first launch says to install first; « Continue in Safari » goes on after a warning', async ({ page }) => {
+  await page.goto('/?demoSeed=0');
+  await expect(page.getByTestId('install-first')).toContainText('First install TrianguLair on your Home Screen', { timeout: 30_000 });
+  await expect(page.getByTestId('install-steps-2')).toContainText('Add to Home Screen');
+  await page.getByTestId('install-here').click();
+  await expect(page.getByTestId('install-here-confirm')).toContainText('this browser only');
+  await page.getByTestId('install-here-yes').click();
+  await expect(page.getByTestId('welcome-start')).toBeVisible();
+});
+
+test('set up in Safari already: the map keeps « So you lose nothing, install the app » with the transfer', async ({ page }) => {
+  await openMap(page);
+  const banner = page.getByTestId('safari-install-banner');
+  await expect(banner).toContainText('So you lose nothing, install the app', { timeout: 30_000 });
+  await page.getByTestId('safari-install-transfer').click();
+  await expect(page).toHaveURL(/\/devices\/add/);
+});
+
+test('in the installed app, no such banner', async ({ page }) => {
+  await installedApp(page);
+  await openMap(page);
+  await page.waitForTimeout(1000);
+  await expect(page.getByTestId('safari-install-banner')).toHaveCount(0);
 });
