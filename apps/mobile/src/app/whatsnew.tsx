@@ -40,6 +40,7 @@ import { ProposedTranslations, useProposals } from '../translation/ProposedTrans
 import { useCommunities } from '../community/CommunityList';
 import { guestTodos, type GuestTodo } from '../community/guestTodo';
 import { HostOfferTodos, useWaitingOffers } from '../hosted/HostOffers';
+import { useGuestKitLevel } from '../hosted/useGuestKitLevel';
 import { usePersonalTodo } from '../osmLink/usePersonalTodo';
 import { useMaybeIdentityState } from '../identity/IdentityProvider';
 import type { Href } from 'expo-router';
@@ -125,6 +126,30 @@ function KitVerifyItem() {
         </Text>
         <Text style={{ color: c.textMuted, fontSize: 14 }} maxFontSizeMultiplier={2}>
           {t('kit.verifyHelp')}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
+/** « Enregistrez votre phrase de récupération »: a hosted guest whose kit is not saved (hosted/pending.ts). */
+function KitSaveItem() {
+  const c = useUiColors();
+  const { t } = useI18n();
+  const router = useRouter();
+  return (
+    <Pressable
+      onPress={() => router.push('/kit')}
+      style={({ pressed }) => [styles.item, { borderColor: c.border, backgroundColor: pressed ? c.surfaceAlt : c.surface }]}
+      accessibilityRole="button"
+      testID="whatsnew-kit-save"
+    >
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={{ color: c.text, fontSize: 15, fontWeight: '600' }} maxFontSizeMultiplier={2}>
+          {t('guestKit.todo')}
+        </Text>
+        <Text style={{ color: c.textMuted, fontSize: 14 }} maxFontSizeMultiplier={2}>
+          {t('guestKit.why')}
         </Text>
       </View>
     </Pressable>
@@ -249,7 +274,8 @@ function WhatsNewScreen() {
   const personal = usePersonalTodo();
   const idState = useMaybeIdentityState();
   const kitCheck = idState?.kind === 'ready' && idState.kitUnverified;
-  const todoCount = todo.length + requests + proposals + guest.length + hostOffers + (personal.count > 0 ? 1 : 0) + (kitCheck ? 1 : 0);
+  const kitSave = useGuestKitLevel() !== 'none';
+  const todoCount = todo.length + requests + proposals + guest.length + hostOffers + (personal.count > 0 ? 1 : 0) + (kitCheck ? 1 : 0) + (kitSave ? 1 : 0);
   const owners = useMemo(() => [...new Set(entries.filter((e) => !isOwnEntry(e) && e.kind !== 'mapDeleted').map((e) => e.owner))], [entries]);
   const shown = useMemo(() => filterEntries(entries, { type, owner }), [entries, type, owner]);
   const now = Date.now();
@@ -296,6 +322,8 @@ function WhatsNewScreen() {
         return t('wn.mapDeleted', { map: e.name || t('community.unnamed') });
       case 'hostedBy':
         return t('wn.hostedBy', { name });
+      case 'joined':
+        return t('wn.joined', { name });
       case 'osmFound':
         return t('whatsNew.osmFound', { count: e.count ?? e.placeIds?.length ?? 0, names: e.name ?? '' });
     }
@@ -438,6 +466,7 @@ function WhatsNewScreen() {
             <Text style={[styles.day, { color: c.textMuted }]} accessibilityRole="header" maxFontSizeMultiplier={2}>
               {t('wn.todo', { count: todoCount })}
             </Text>
+            {kitSave && <KitSaveItem />}
             {kitCheck && <KitVerifyItem />}
             <FriendRequests />
             <HostOfferTodos />

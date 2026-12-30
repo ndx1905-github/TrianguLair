@@ -37,7 +37,7 @@ import type { FriendReport, SyncStateStore } from '@triangulair/sync';
 import { ClosureEventLog } from '../closure/events';
 import { shortHash } from '../data/accountSettings';
 
-export type WhatsNewKind = 'places' | 'added' | 'comment' | 'status' | 'photo' | 'followed' | 'key' | 'moved' | 'identity' | 'closure' | 'closureImport' | 'osmFound' | 'mapDeleted' | 'hostedBy';
+export type WhatsNewKind = 'places' | 'added' | 'comment' | 'status' | 'photo' | 'followed' | 'key' | 'moved' | 'identity' | 'closure' | 'closureImport' | 'osmFound' | 'mapDeleted' | 'hostedBy' | 'joined';
 
 export interface WhatsNewEntry {
   id: string;
@@ -134,11 +134,12 @@ export function needsAction(e: Pick<WhatsNewEntry, 'kind' | 'id' | 'answered'>, 
  * informational ones) plus what waits for me elsewhere in What's new's "To handle" section (friend
  * requests, proposed translations, suggestions without an account on maps I moderate).
  */
-export function attentionCount(o: { log: number; friendRequests?: number; proposals?: number; guestSuggestions?: number; personal?: number; kitCheck?: boolean }): number {
+export function attentionCount(o: { log: number; friendRequests?: number; proposals?: number; guestSuggestions?: number; personal?: number; kitCheck?: boolean; kitSave?: boolean }): number {
   const n = (x: number | undefined) => (Number.isFinite(x) && x! > 0 ? Math.floor(x!) : 0);
   // `personal`: one item « N lieux marqués personnels à vérifier » (osmLink/personal.ts), counted once.
   // `kitCheck`: « Vérifiez votre phrase de récupération » (app/kit.tsx), one item until checked.
-  return n(o.log) + n(o.friendRequests) + n(o.proposals) + n(o.guestSuggestions) + (n(o.personal) > 0 ? 1 : 0) + (o.kitCheck ? 1 : 0);
+  // `kitSave`: a hosted guest's « Enregistrez votre phrase de récupération », one item until saved.
+  return n(o.log) + n(o.friendRequests) + n(o.proposals) + n(o.guestSuggestions) + (n(o.personal) > 0 ? 1 : 0) + (o.kitCheck ? 1 : 0) + (o.kitSave ? 1 : 0);
 }
 
 export interface RecordContext {
@@ -490,6 +491,13 @@ export class WhatsNewLog {
     this.kv.set(LOG_KEY, [e, ...this.friendEntries()].slice(0, MAX_ENTRIES));
   }
 
+  /** Someone took a pre-accepted link of mine and is my friend now (contacts/service.ts): one informational entry. */
+  joined(owner: string, now: number): void {
+    if (this.friendEntries().some((e) => e.kind === 'joined' && e.owner === owner)) return;
+    const e: WhatsNewEntry = { id: `${now.toString(36)}-${owner}-joined`, owner, kind: 'joined', at: now };
+    this.kv.set(LOG_KEY, [e, ...this.friendEntries()].slice(0, MAX_ENTRIES));
+  }
+
   /** Someone I no longer follow: their news go too. */
   forget(owner: string): void {
     this.kv.set(LOG_KEY, this.friendEntries().filter((e) => e.owner !== owner));
@@ -513,7 +521,7 @@ export function matchesType(e: WhatsNewEntry, type: WhatsNewType): boolean {
     case 'photos':
       return e.kind === 'photo';
     case 'people':
-      return e.kind === 'key' || e.kind === 'moved' || e.kind === 'identity';
+      return e.kind === 'key' || e.kind === 'moved' || e.kind === 'identity' || e.kind === 'joined';
     case 'closures':
       return isOwnEntry(e);
   }

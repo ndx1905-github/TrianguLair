@@ -66,6 +66,7 @@ import {
   dropInviteFile,
   inviteDropPath,
   inviteHostPath,
+  preAnswerPath,
   hostOfferPath,
   openHostOffer,
   sealHostOffer,
@@ -2133,6 +2134,12 @@ export class SyncController implements StorageMoveHooks {
     this.d.onChange();
   }
 
+  /** What's new: « {name} joined with your link » (a pre-accepted link of mine redeemed, contacts/service.ts). */
+  noteJoined(owner: string): void {
+    this.whatsNew.joined(owner, this.now());
+    this.d.onChange();
+  }
+
   pendingGuestJoins(mapId: string): GuestJoin[] {
     return this.guestJoins.get(mapId) ?? [];
   }
@@ -2526,6 +2533,15 @@ export class SyncController implements StorageMoveHooks {
       readFile: async (location, path, maxBytes) => {
         await listsReady();
         return (await this.readAdapter(location).get(path, { maxBytes }))?.data ?? null;
+      },
+      putPreAnswer: async (id, sealed) => {
+        const w = this.d.access.writeAdapter();
+        if (!w) throw new Error('no storage');
+        await w.put(preAnswerPath(id), sealed, { contentType: 'application/octet-stream' });
+      },
+      removePreAnswer: async (id) => {
+        const w = this.d.access.writeAdapter();
+        if (w) await w.delete(preAnswerPath(id)).catch(() => undefined);
       },
     };
     this.portCache = { engine, port };

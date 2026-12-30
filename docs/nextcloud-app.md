@@ -500,10 +500,20 @@ A friend invitation can bring a space with it, so that a friend without storage 
   and publishes it next to its index, at `invites/<invitation id>.host.bin`, sealed (`crypto_box_seal`) to the
   friend invitation's key: only a holder of the link opens it. The link itself is unchanged (still under 200
   characters). Turning the switch off, or cancelling the invitation, removes the file and gives the token back.
-- **The friend**: "Accept" also redeems it (`POST …/api/v1/join/accept`, with their first name as the space's label)
-  when they have no storage: their space is made and connected without a question, their app publishes at once (their
-  places are shared back), the recovery kit is asked for (a guest's keys are never on the server), and the import
-  offer never shows. A friend who already has a storage gives it back (`POST …/api/v1/join/release`), so it does not
+- **Pre-accepted, one step** (SPEC "Pre-accepted links"): such a link is accepted in advance. « Lien à usage
+  unique », and an optional « Son prénom » prefilled on the friend's screen (in the sealed host file, with `pre`).
+- **The friend**: one screen, their first name and « Continuer », which also redeems it (`POST …/api/v1/join/accept`,
+  with their first name as the space's label) when they have no storage: their space is made and connected without a
+  question, their app publishes at once (their places are shared back) and publishes its answer in that new space
+  (`answers/<invitation id>.bin`, sealed to the invitation key, with a proof of the link secret); then the map. The
+  recovery kit is asked later (Settings, What's new, then the map once they have a place: a guest's keys are never on
+  the server), and the import offer never shows. A token already redeemed answers `404 usedInvite` (join/info and
+  join/accept), so the screen says « Ce lien a déjà été utilisé » before anything is made.
+- **The inviter**: nothing to tap. At each sync their app asks who took the space (`…/hosting/friend/status` below,
+  or for a guest `POST …/hosted/<guestId>/invite/status` with their token: the same answers, for the invitations they
+  minted), reads the answer at that space's read address and accepts it by itself when its proof verifies and its
+  certified address is that space; What's new says « {name} a rejoint grâce à votre lien », both sides read « Vérifié
+  par le lien ». A friend who already has a storage gives it back (`POST …/api/v1/join/release`), so it does not
   count against anyone's credits. Every refusal (no credits left, expired, hosting off) leaves the ordinary invitation.
   The join routes answer CORS `*` without credentials: the friend's app may run on another address.
 - **Credits** (anti-squat): each guest starts with **Invitations with storage per guest** (Administration › Sharing ›
@@ -534,6 +544,9 @@ A friend invitation can bring a space with it, so that a friend without storage 
   guest keeps the hash of the invitation they redeemed (`invite_hash`, migration `Version000905`). My app then reads
   my friend's index there, verified for the identity I accepted, and records their address (their own app also tells
   me, through a drop: SPEC "A friend without storage gets one"); the friend's page says « Accepté ».
+- **A guest's invitations, taken?** `POST …/hosted/<guestId>/invite/status` (`{"token":"…"}`, the guest's token in
+  `X-TrianguLair-Token`, CORS `*`): `open`, `redeemed` with `readUrl`, or `unknown` (not one they minted, expired,
+  given back, its space deleted). No new column (the guests' `parent_guest` and `invite_hash`).
 - Upgrading adds three columns (migration `Version000903`): `parent_guest` on invitations and guests, `credits` and
   `suspended` on guests. Guests hosted before get 3 credits.
 

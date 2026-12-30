@@ -28,10 +28,24 @@
  *   while accepting (their space, connected without a question); a friend with a storage gives it
  *   back. Apps that do not know the file never read it.
  *
- * Bytes of the sealed plaintext (version 1):
- *   0  1  version = 1
+ * - **A pre-accepted link** (one-step hosted invitations, docs/SPEC.md "Pre-accepted links"): the
+ *   host file also says `pre` (whoever redeems the space is accepted without a friend request) and
+ *   may carry the guest's first name typed by the inviter (`name`). Once the space is taken and the
+ *   answer accepted, the inviter rewrites it with `used`, so that a later opener is told at once
+ *   that the link was already used. Older apps read the server and token only.
+ * - **The pre-accepted answer** lives in the redeemer's own new space, at
+ *   `answers/<invitation id>.bin` (PRE_ANSWERS_DIR): the same sealed frame, version 2, with a proof
+ *   of the link secret (`preAcceptProof`). The inviter finds that space through its own server
+ *   (the status of the single-use token: `redeemed` with the space's read address), reads the file
+ *   there, and accepts the answer by itself only if the proof verifies and the answer's certified
+ *   address is that space. Version-2 frames are never dropped in an inbox (older inviter apps would
+ *   delete them as junk).
+ *
+ * Bytes of the sealed plaintext (version 1; version 2 adds the proof):
+ *   0  1  version = 1 (2)
  *   1  1  length n of the name hint (UTF-8, at most MAX_HINT_BYTES)
  *   2  n  name hint
+ *   (v2)  32 bytes: proof of the link secret over the return-link bytes (`preAcceptProof`)
  *   …     return-link bytes (the rest)
  */
 import _sodium from 'libsodium-wrappers-sumo';
@@ -41,6 +55,12 @@ import { DROP_MAX_BYTES, MAX_INBOX_FILES, checkDrop, inboxPrefix, isInboxFile, t
 
 export const INVITE_DROP_VERSION = 1;
 export const INVITE_ANSWER_VERSION = 1;
+/** A pre-accepted answer (with the proof of the link secret): only in the redeemer's own space. */
+export const PRE_ANSWER_VERSION = 2;
+/** Bytes of the proof of the link secret. */
+export const PRE_PROOF_BYTES = 32;
+/** Where a redeemer publishes its pre-accepted answer, in its own space (`answers/<invitation id>.bin`). */
+export const PRE_ANSWERS_DIR = 'answers';
 /** Where my invitations' drops are published (read address), one file per invitation. */
 export const INVITES_DIR = 'invites';
 /** A name hint in a dropped answer (the same bound as the link's `~name`, with UTF-8 room). */
@@ -113,6 +133,11 @@ const HOST_TOKEN_RE = /^[A-Za-z0-9]{32,64}$/;
 /** `invites/<id>.host.bin`: the space offered with this invitation (sealed to the invitation key). */
 export const inviteHostPath = (invitationId: string): string => `${INVITES_DIR}/${checkId(invitationId)}.host.bin`;
 
+/** A well-formed space (server address and token), or InviteDropError. */
+export function checkInviteHost(h: unknown): InviteHost {
+  return checkHost(h);
+}
+
 function checkHost(h: unknown): InviteHost {
   const o = h as Record<string, unknown> | null;
   if (!o || typeof o !== 'object' || typeof o['token'] !== 'string' || !HOST_TOKEN_RE.test(o['token']) || typeof o['server'] !== 'string' || o['server'].length > 300) throw new InviteDropError('invalid');
@@ -126,12 +151,37 @@ function checkHost(h: unknown): InviteHost {
   return { server: url.href.replace(/\/+$/, ''), token: o['token'] };
 }
 
-export function sealInviteHost(host: InviteHost, invitationPublicKey: Uint8Array): Uint8Array {
-  return sodium().crypto_box_seal(enc.encode(JSON.stringify({ v: INVITE_HOST_VERSION, host: checkHost(host) })), invitationPublicKey);
+/** Longest first name the inviter may type for the guest of a pre-accepted link (UTF-16 units). */
+export const MAX_GUEST_NAME = 40;
+
+/** What `invites/<id>.host.bin` says beyond the space (one-step hosted invitations). */
+export interface InviteHostExtras {
+  /** Pre-accepted: whoever redeems the space becomes my friend without a friend request. */
+  pre?: boolean;
+  /** The guest's first name typed by the inviter (prefilled on the guest's first screen; a label). */
+  name?: string;
+  /** The space was taken and the answer accepted: a later opener is told the link was already used. */
+  used?: boolean;
 }
 
-/** The space offered in `invites/<id>.host.bin`, opened with the invitation key pair. Throws InviteDropError. */
-export function openInviteHost(bytes: Uint8Array, invitation: KeyPair): InviteHost {
+export interface InviteHostFile extends InviteHostExtras {
+  host: InviteHost;
+}
+
+function guestName(n: unknown): string {
+  // eslint-disable-next-line no-control-regex
+  return typeof n === 'string' ? n.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_GUEST_NAME) : '';
+}
+
+export function sealInviteHost(host: InviteHost, invitationPublicKey: Uint8Array, extras: InviteHostExtras = {}): Uint8Array {
+  const name = guestName(extras.name);
+  // Extra fields only: an older app reads `v` and `host`, and ignores them.
+  const body = { v: INVITE_HOST_VERSION, host: checkHost(host), ...(extras.pre && { pre: 1 }), ...(name && { name }), ...(extras.used && { used: 1 }) };
+  return sodium().crypto_box_seal(enc.encode(JSON.stringify(body)), invitationPublicKey);
+}
+
+/** `invites/<id>.host.bin` with what it says beyond the space (pre-accepted, the guest's name, used). Throws InviteDropError. */
+export function openInviteHostFile(bytes: Uint8Array, invitation: KeyPair): InviteHostFile {
   if (!(bytes instanceof Uint8Array) || bytes.length > 4096) throw new InviteDropError('tooLarge');
   let raw: unknown;
   try {
@@ -139,9 +189,15 @@ export function openInviteHost(bytes: Uint8Array, invitation: KeyPair): InviteHo
   } catch {
     throw new InviteDropError('notForMe');
   }
-  const o = raw as { v?: unknown; host?: unknown } | null;
+  const o = raw as { v?: unknown; host?: unknown; pre?: unknown; name?: unknown; used?: unknown } | null;
   if (!o || o.v !== INVITE_HOST_VERSION) throw new InviteDropError('invalid');
-  return checkHost(o.host);
+  const name = guestName(o.name);
+  return { host: checkHost(o.host), ...(o.pre === 1 && { pre: true }), ...(name && { name }), ...(o.used === 1 && { used: true }) };
+}
+
+/** The space offered in `invites/<id>.host.bin`, opened with the invitation key pair. Throws InviteDropError. */
+export function openInviteHost(bytes: Uint8Array, invitation: KeyPair): InviteHost {
+  return openInviteHostFile(bytes, invitation).host;
 }
 
 function hintBytes(name: string): Uint8Array {
@@ -155,22 +211,67 @@ function hintBytes(name: string): Uint8Array {
   return b;
 }
 
-/** An answer to drop: the return-link bytes and my first name, sealed to the invitation key. Throws InviteDropError('tooLarge'). */
-export function sealInviteAnswer(a: { response: Uint8Array; from?: string }, invitationPublicKey: Uint8Array): Uint8Array {
+// ---------------------------------------------------------------------------------------------
+// Proof of the link secret (pre-accepted links). Both sides hold the invitation's X25519 secret
+// key: the inviter derives it from the seed in the vault record, the redeemer from the link. A key
+// is derived from it for this use only, then a keyed BLAKE2b over the exact return-link bytes, so
+// the proof cannot be moved to another answer. It shows that the answer was made by someone who
+// holds the link (not only its public key), and nothing more: the link is a bearer secret.
+
+const PROOF_KEY_CTX = 'TrianguLair-preaccept-key-v1\n';
+const PROOF_CTX = 'TrianguLair-preaccept-v1\n';
+
+function proofKey(invitationSecretKey: Uint8Array): Uint8Array {
+  if (!(invitationSecretKey instanceof Uint8Array) || invitationSecretKey.length !== 32) throw new InviteDropError('invalid');
+  return sodium().crypto_generichash(32, enc.encode(PROOF_KEY_CTX), invitationSecretKey);
+}
+
+/** The proof of the link secret for these return-link bytes (32 bytes). */
+export function preAcceptProof(invitationSecretKey: Uint8Array, response: Uint8Array): Uint8Array {
+  const msg = new Uint8Array([...enc.encode(PROOF_CTX), ...response]);
+  return sodium().crypto_generichash(PRE_PROOF_BYTES, msg, proofKey(invitationSecretKey));
+}
+
+/** Whether `proof` is the proof of the link secret for `response` (constant-time comparison). */
+export function checkPreAcceptProof(invitationSecretKey: Uint8Array, response: Uint8Array, proof: Uint8Array | undefined): boolean {
+  if (!(proof instanceof Uint8Array) || proof.length !== PRE_PROOF_BYTES || !(response instanceof Uint8Array) || response.length === 0) return false;
+  try {
+    return sodium().memcmp(preAcceptProof(invitationSecretKey, response), proof);
+  } catch {
+    return false;
+  }
+}
+
+/** Where a redeemer's pre-accepted answer lives in its own space. */
+export const preAnswerPath = (invitationId: string): string => `${PRE_ANSWERS_DIR}/${checkId(invitationId)}.bin`;
+
+/**
+ * An answer to drop: the return-link bytes and my first name, sealed to the invitation key; with
+ * `proof`, the version-2 frame of a pre-accepted answer (for `answers/<id>.bin` only, never an
+ * inbox). Throws InviteDropError('tooLarge').
+ */
+export function sealInviteAnswer(a: { response: Uint8Array; from?: string; proof?: Uint8Array }, invitationPublicKey: Uint8Array): Uint8Array {
   const hint = hintBytes(a.from ?? '');
-  if (a.response.length === 0 || a.response.length > MAX_DROPPED_RESPONSE_BYTES) throw new InviteDropError('tooLarge');
-  const plain = new Uint8Array(2 + hint.length + a.response.length);
-  plain[0] = INVITE_ANSWER_VERSION;
+  const proof = a.proof;
+  if (proof !== undefined && (!(proof instanceof Uint8Array) || proof.length !== PRE_PROOF_BYTES)) throw new InviteDropError('invalid');
+  const extra = proof ? PRE_PROOF_BYTES : 0;
+  if (a.response.length === 0 || a.response.length > MAX_DROPPED_RESPONSE_BYTES - extra) throw new InviteDropError('tooLarge');
+  const plain = new Uint8Array(2 + hint.length + extra + a.response.length);
+  plain[0] = proof ? PRE_ANSWER_VERSION : INVITE_ANSWER_VERSION;
   plain[1] = hint.length;
   plain.set(hint, 2);
-  plain.set(a.response, 2 + hint.length);
+  if (proof) plain.set(proof, 2 + hint.length);
+  plain.set(a.response, 2 + hint.length + extra);
   const sealed = sodium().crypto_box_seal(plain, invitationPublicKey);
   if (sealed.length > DROP_MAX_BYTES) throw new InviteDropError('tooLarge');
   return sealed;
 }
 
-/** A dropped answer opened with the invitation key pair. Throws InviteDropError. */
-export function openInviteAnswer(bytes: Uint8Array, invitation: KeyPair): { response: Uint8Array; from: string } {
+/**
+ * An answer opened with the invitation key pair: a dropped one (version 1), or with `pre`, also a
+ * pre-accepted one (version 2, with its proof, still to check). Throws InviteDropError.
+ */
+export function openInviteAnswer(bytes: Uint8Array, invitation: KeyPair, opts: { pre?: boolean } = {}): { response: Uint8Array; from: string; proof?: Uint8Array } {
   if (!(bytes instanceof Uint8Array) || bytes.length > DROP_MAX_BYTES) throw new InviteDropError('tooLarge');
   let plain: Uint8Array;
   try {
@@ -178,16 +279,18 @@ export function openInviteAnswer(bytes: Uint8Array, invitation: KeyPair): { resp
   } catch {
     throw new InviteDropError('notForMe');
   }
-  if (plain.length < 3 || plain[0] !== INVITE_ANSWER_VERSION) throw new InviteDropError('invalid');
+  const v = plain[0];
+  if (plain.length < 3 || !(v === INVITE_ANSWER_VERSION || (opts.pre && v === PRE_ANSWER_VERSION))) throw new InviteDropError('invalid');
   const n = plain[1]!;
-  if (n > MAX_HINT_BYTES || plain.length <= 2 + n) throw new InviteDropError('invalid');
+  const extra = v === PRE_ANSWER_VERSION ? PRE_PROOF_BYTES : 0;
+  if (n > MAX_HINT_BYTES || plain.length <= 2 + n + extra) throw new InviteDropError('invalid');
   let from: string;
   try {
     from = dec.decode(plain.subarray(2, 2 + n));
   } catch {
     from = '';
   }
-  return { response: plain.slice(2 + n), from };
+  return { response: plain.slice(2 + n + extra), from, ...(extra && { proof: plain.slice(2 + n, 2 + n + extra) }) };
 }
 
 export interface DroppedAnswer {

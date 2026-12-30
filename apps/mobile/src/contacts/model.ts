@@ -247,8 +247,11 @@ export interface KeySnapshot {
   unlocated?: Record<string, true>;
 }
 
-/** `accepted`: "Sam accepted — see their places" (an answer accepted automatically). */
-export type KeyNoticeKind = 'key-changed' | 'identity-moved' | 'accepted';
+/**
+ * `accepted`: "Sam accepted — see their places" (an answer accepted automatically); `joined`: "Sam
+ * joined with your link" (a pre-accepted link redeemed: nothing to do).
+ */
+export type KeyNoticeKind = 'key-changed' | 'identity-moved' | 'accepted' | 'joined';
 
 export interface KeyNotice {
   owner: string;
@@ -316,14 +319,22 @@ export interface AutoAcceptInput {
   now: number;
   /** Scanned from their screen, face to face: who they are is not in doubt. */
   faceToFace: boolean;
+  /**
+   * A pre-accepted link (one-step hosted invitations): the answer proved the link secret and comes
+   * from the space made with the link's single-use token. By creating the link I approved whoever
+   * redeems it, so it is accepted without a friend request; still once, and never late.
+   */
+  preAccepted?: boolean;
 }
 
 /**
  * Spec "Adding a friend": an answer is accepted without asking only when it was scanned face to
- * face. From afar (a return link, or an answer dropped in my storage), it becomes a friend request
- * ("Sam wants to be your friend — Accept / Refuse") that stays until I answer it, on all my devices.
- * A link is single-use: once an answer is accepted, a later one is never accepted automatically
- * (the "first answer may be an impostor" warning shows instead).
+ * face, or when it answers a pre-accepted link of mine with the proof of its secret (spec
+ * "Pre-accepted links"). From afar otherwise (a return link, or an answer dropped in my storage),
+ * it becomes a friend request ("Sam wants to be your friend — Accept / Refuse") that stays until I
+ * answer it, on all my devices. A link is single-use: once an answer is accepted, a later one is
+ * never accepted automatically (the "first answer may be an impostor" warning shows instead); an
+ * expired link, or several people answering, always ask.
  */
 export function autoAcceptDecision(i: AutoAcceptInput): AutoAcceptDecision {
   if (i.accepted === i.responder) return 'already';
@@ -331,7 +342,8 @@ export function autoAcceptDecision(i: AutoAcceptInput): AutoAcceptDecision {
   if (i.openedAfterExpiry || i.now >= i.expires) return 'confirm-expired';
   if (i.faceToFace) return 'accept';
   const others = i.responders.filter((r) => r !== i.responder);
-  return others.length > 0 ? 'choose' : 'confirm';
+  if (others.length > 0) return 'choose';
+  return i.preAccepted ? 'accept' : 'confirm';
 }
 
 // ------------------------------------------------------------------ status in plain words

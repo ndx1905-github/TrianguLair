@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Text, TextInput } from 'react-native';
+import { ActivityIndicator, Text, TextInput } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
 
 import { Banner, Button } from '../../components/ui';
@@ -17,6 +17,8 @@ import { Frame } from '../../firstLaunch/Frame';
 import { markInvited } from '../../firstLaunch/emptyOffer';
 import { useI18n } from '../../i18n';
 import { useIdentity } from '../../identity/IdentityProvider';
+import { hostedInviteState } from '../../hosted/friendHost';
+import { markOneStepJoin } from '../../hosted/pending';
 
 /**
  * "I received a link" (spec "Three entry points", "Adding a friend", "Opening any link"): paste the
@@ -27,6 +29,12 @@ import { useIdentity } from '../../identity/IdentityProvider';
  * whole first launch; on a phone the app lock step still follows (it may be on by default). Any other link is
  * recognized too: a link from my other device opens "I already have TrianguLair", a public page
  * opens, and a list or an answer says to set the app up first.
+ *
+ * A pre-accepted link (one-step hosted invitations, spec "Pre-accepted links"): the only screen is
+ * « {name} vous invite », my first name (prefilled when the inviter typed one) and « Continuer »;
+ * then the map with their places, my space made and connected, our friendship both ways, with
+ * nothing to confirm on either side. The recovery kit waits (gentle reminders, hosted/pending.ts).
+ * A link whose space someone already took says so before anything is made on this device.
  */
 export default function InvitationEntry() {
   const { state, secrets, create, prepare } = useIdentity();
@@ -42,6 +50,8 @@ export default function InvitationEntry() {
   const [ok, setOk] = useState<CheckedLink | null>(null);
   const [notice, setNotice] = useState<OpenNotice | null>(null);
   const { open } = useOpenLink();
+  /** A pre-accepted link (one step): nothing to accept, only my first name. */
+  const pre = !!ok?.host?.pre;
 
   const check = async (value: string) => {
     setBusy(true);
@@ -56,8 +66,15 @@ export default function InvitationEntry() {
       }
       const r = await checkInvitationText(value);
       const hint = linkName(value);
+      // Single use: a link whose space was taken is refused here, before any identity is made.
+      if (r.host?.pre && (r.host.used || (await hostedInviteState(r.host.host)) === 'used')) {
+        setInviter(hint);
+        setProblem('used');
+        return;
+      }
       await secrets?.set('pending-invitation', withName(r.link, hint));
       setInviter(hint);
+      if (r.host?.pre && r.host.name) setMyName((n) => n || r.host!.name!);
       setOk(r);
       void prepare().catch(() => {});
     } catch (e) {
@@ -86,6 +103,8 @@ export default function InvitationEntry() {
       // comes with the invitation: app/invite/received.tsx). They see their friend's places: no
       // import offer, ever (firstLaunch/emptyOffer.ts).
       markInvited();
+      // One step: the recovery kit is asked later, gently (hosted/pending.ts guestKitLevel).
+      if (pre) markOneStepJoin(Date.now());
       await create({ name: myName.trim(), avatar: null }, 'done');
       setAcceptOnOpen(true);
       router.replace('/');
@@ -96,6 +115,36 @@ export default function InvitationEntry() {
   };
 
   if (state.kind === 'ready' && !creating) return <Redirect href="/" />;
+  if (pre && ok) {
+    return (
+      <Frame
+        title={inviter ? t('preInvite.title', { name: inviter }) : t('preInvite.titleSomeone')}
+        lead={t('preInvite.lead')}
+        testID="welcome-invitation-screen"
+        actions={<Button label={t('common.continue')} onPress={() => void acceptAndCreate()} disabled={creating} testID="invite-continue" />}
+      >
+        <Banner testID="welcome-invite-ok">{inviter ? t('friend.invites', { name: inviter }) : t('friend.invitesSomeone')}</Banner>
+        <Text style={{ color: c.text, fontSize: 15, fontWeight: '700' }} maxFontSizeMultiplier={2} nativeID="welcome-invite-name-label">
+          {t('preInvite.name')}
+        </Text>
+        <TextInput
+          value={myName}
+          onChangeText={setMyName}
+          accessibilityLabel={t('preInvite.name')}
+          accessibilityLabelledBy="welcome-invite-name-label"
+          autoComplete="given-name"
+          maxLength={80}
+          onSubmitEditing={() => void acceptAndCreate()}
+          style={{ borderWidth: 1, borderRadius: 10, padding: 12, fontSize: 16, color: c.text, borderColor: c.border, backgroundColor: c.surface }}
+          testID="welcome-invite-name"
+        />
+        <Text style={{ color: c.textMuted, fontSize: 14 }} maxFontSizeMultiplier={2}>
+          {inviter ? t('preInvite.nameHelp', { name: inviter }) : t('preInvite.nameHelpSomeone')}
+        </Text>
+        {creating && <ActivityIndicator color={c.accent} />}
+      </Frame>
+    );
+  }
   return (
     <Frame
       title={t('invite.title')}
@@ -118,7 +167,18 @@ export default function InvitationEntry() {
         busy={busy}
         testID="welcome-invite"
       />
-      {problem && <ProblemBanner problem={problem} testID="welcome-invite-problem" />}
+      {problem === 'used' ? (
+        <>
+          <Banner tone="warning" testID="welcome-invite-problem">
+            {inviter ? t('preInvite.used', { name: inviter }) : t('preInvite.usedSomeone')}
+          </Banner>
+          <Text style={{ color: c.textMuted, fontSize: 14 }} maxFontSizeMultiplier={2} testID="welcome-invite-used-you">
+            {t('preInvite.usedYou')}
+          </Text>
+        </>
+      ) : (
+        problem && <ProblemBanner problem={problem} testID="welcome-invite-problem" />
+      )}
       {notice && <OpenNoticeView notice={notice} testID="welcome-invite-problem" />}
       {ok && (
         <>

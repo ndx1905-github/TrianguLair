@@ -13,6 +13,10 @@
  * remembered: "Host my guest on my Nextcloud". The same invitation then carries my friend's space;
  * turning it off takes the space back. A guest without credits left reads "Your guest will choose
  * their own storage" instead (they can still invite).
+ *
+ * Such an invitation is pre-accepted (spec "Pre-accepted links"): whoever redeems it becomes my
+ * friend with nothing to confirm on either side. The screen says it is single-use, and takes my
+ * friend's first name (optional: prefilled on their only screen).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { IosPasteAsk } from '../../links/ClipboardLinkPrompt';
@@ -30,7 +34,7 @@ import { useUiColors } from '../../hooks/useUiColors';
 import { useI18n } from '../../i18n';
 import { useReadyIdentity } from '../../identity/IdentityProvider';
 import { linkOriginIsPlaceholder } from '../../links/origin';
-import { Muted, Section, StorageScreen } from '../../storage/components';
+import { Field, Muted, Section, StorageScreen } from '../../storage/components';
 import { StorageNeeded, useStorageForSharing } from '../../storage/useStorageForSharing';
 import { PendingInvitationRow } from '../../contacts/PendingInvitationRow';
 import { ToggleRow } from '../../firstLaunch/ToggleRow';
@@ -84,6 +88,13 @@ function AddFriendScreen() {
   }, [fresh, shownView]);
   const [hostOn, setHostOn] = useState(hostSwitchRemembered);
   const [hosted, setHosted] = useState(false);
+  /** My friend's first name for their screen (a pre-accepted link), saved when typing stops. */
+  const [guest, setGuest] = useState('');
+  useEffect(() => {
+    if (!svc || !inv || !hosted) return;
+    const id = setTimeout(() => void svc.setGuestName(inv.id, guest).catch(() => undefined), 600);
+    return () => clearTimeout(id);
+  }, [svc, inv, hosted, guest]);
   const mint = target ? () => mintHostedInvite(target) : null;
   const wantHost = hostsInvitee(view, hostOn);
   const busyHost = useRef(false);
@@ -149,6 +160,12 @@ function AddFriendScreen() {
               onChange={(v) => void toggleHost(v)}
               testID="invite-host"
             />
+          )}
+          {view === 'switch' && hostOn && hosted && (
+            <>
+              <Muted testID="invite-single-use">{t('hostedFriend.singleUse')}</Muted>
+              <Field label={t('hostedFriend.guestName')} help={t('hostedFriend.guestNameHelp')} value={guest} onChange={setGuest} testID="invite-guest-name" />
+            </>
           )}
           {view === 'noCredits' && <Muted testID="invite-host-none">{t('hostedFriend.noCredits')}</Muted>}
           <Muted>{t('friend.sameInvitation', { days, count: days })}</Muted>

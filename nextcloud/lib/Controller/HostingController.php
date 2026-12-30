@@ -285,7 +285,17 @@ class HostingController extends Controller {
 	public function joinInfo(string $token = ''): DataResponse {
 		$info = $this->hosting->inviteInfo($token);
 		if ($info === null) {
-			$r = new DataResponse(['error' => $this->hosting->enabled() ? 'invalidInvite' : 'hostingDisabled'], Http::STATUS_NOT_FOUND);
+			if (!$this->hosting->enabled()) {
+				$r = new DataResponse(['error' => 'hostingDisabled'], Http::STATUS_NOT_FOUND);
+				$r->throttle(['action' => 'info']);
+				return self::cors($r);
+			}
+			// Single use: a token whose space was taken says so (pre-accepted links: « Ce lien a
+			// déjà été utilisé »). A real token, so nothing to throttle.
+			if ($this->hosting->wasRedeemed($token)) {
+				return self::cors(new DataResponse(['error' => 'usedInvite'], Http::STATUS_NOT_FOUND));
+			}
+			$r = new DataResponse(['error' => 'invalidInvite'], Http::STATUS_NOT_FOUND);
 			$r->throttle(['action' => 'info']);
 			return self::cors($r);
 		}
@@ -302,7 +312,7 @@ class HostingController extends Controller {
 			$g = $this->hosting->accept($token, $name);
 		} catch (HostingException $e) {
 			$r = self::error($e);
-			if ($e->status === Http::STATUS_NOT_FOUND) {
+			if ($e->status === Http::STATUS_NOT_FOUND && $e->error !== 'usedInvite') {
 				$r->throttle(['action' => 'accept']);
 			}
 			return self::cors($r);

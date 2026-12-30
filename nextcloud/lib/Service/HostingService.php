@@ -324,6 +324,53 @@ class HostingService {
 	}
 
 	/** What the invitation screen shows, or null (unknown, used, expired, or hosting off). */
+	/**
+	 * Whether this token's space was taken (a guest made with it, still there): the invitation
+	 * was used, as opposed to expired, given back or never valid. Only someone holding the token
+	 * can ask, so it tells nothing to anyone else.
+	 */
+	public function wasRedeemed(string $token): bool {
+		if (!self::validToken($token)) {
+			return false;
+		}
+		$qb = $this->db->getQueryBuilder();
+		$g = $qb->select('guest_id')->from(self::GUESTS)
+			->where($qb->expr()->eq('invite_hash', $qb->createNamedParameter(self::hash($token))))
+			->setMaxResults(1)
+			->executeQuery()->fetch();
+		return is_array($g);
+	}
+
+	/**
+	 * Where an invitation a hosted guest made within their credits stands, for that guest's app
+	 * (pre-accepted links: who took the space): `open`, `redeemed` with the new guest's id, or
+	 * `unknown` (not theirs, expired, given back, its space deleted).
+	 */
+	public function guestInviteStatus(array $g, string $token): array {
+		if (!self::validToken($token)) {
+			return ['state' => 'unknown'];
+		}
+		$hash = self::hash($token);
+		$qb = $this->db->getQueryBuilder();
+		$open = $qb->select('id')->from(self::INVITES)
+			->where($qb->expr()->eq('token_hash', $qb->createNamedParameter($hash)))
+			->andWhere($qb->expr()->eq('parent_guest', $qb->createNamedParameter($g['guest_id'])))
+			->andWhere($qb->expr()->gt('expires_at', $qb->createNamedParameter(time(), IQueryBuilder::PARAM_INT)))
+			->executeQuery()->fetch();
+		if (is_array($open)) {
+			return ['state' => 'open'];
+		}
+		$qb = $this->db->getQueryBuilder();
+		$r = $qb->select('*')->from(self::GUESTS)
+			->where($qb->expr()->eq('invite_hash', $qb->createNamedParameter($hash)))
+			->andWhere($qb->expr()->eq('parent_guest', $qb->createNamedParameter($g['guest_id'])))
+			->executeQuery()->fetch();
+		if (!is_array($r) || self::spaceDeleted($r)) {
+			return ['state' => 'unknown'];
+		}
+		return ['state' => 'redeemed', 'guestId' => (string)$r['guest_id']];
+	}
+
 	public function inviteInfo(string $token): ?array {
 		$row = $this->enabled() ? $this->inviteRow($token) : null;
 		if ($row === null) {
@@ -346,14 +393,16 @@ class HostingService {
 	public function accept(string $token, ?string $name = null): array {
 		$row = $this->enabled() ? $this->inviteRow($token) : null;
 		if ($row === null) {
-			throw new HostingException('invalidInvite', 404);
+			// Single use: someone already took this space (`usedInvite`), or it is not valid any more.
+			throw new HostingException($this->enabled() && $this->wasRedeemed($token) ? 'usedInvite' : 'invalidInvite', 404);
 		}
 		$qb = $this->db->getQueryBuilder();
 		$deleted = $qb->delete(self::INVITES)
 			->where($qb->expr()->eq('id', $qb->createNamedParameter((int)$row['id'], IQueryBuilder::PARAM_INT)))
 			->executeStatement();
 		if ($deleted !== 1) {
-			throw new HostingException('invalidInvite', 404);
+			// Taken by a concurrent call a moment ago.
+			throw new HostingException('usedInvite', 404);
 		}
 		$parent = $row['parent_guest'] ?? null;
 		if ($parent !== null && $parent !== '' && !$this->consumeCredit($parent, $row['owner_uid'])) {

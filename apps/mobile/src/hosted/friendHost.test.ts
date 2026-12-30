@@ -148,8 +148,17 @@ describe('a space I offered: taken?', () => {
   it('open, unknown, or an older server (404): nothing to adopt', async () => {
     expect(await fetchOfferStatus(friendHostTarget(nextcloud, noNc, fake(200, { state: 'open' }))!, TOKEN)).toEqual({ state: 'open' });
     expect(await fetchOfferStatus(friendHostTarget(nextcloud, noNc, fake(404, {}))!, TOKEN)).toBeNull();
-    // A hosted guest's server is not theirs: never asked.
-    expect(await fetchOfferStatus(friendHostTarget(hosted, noNc, fake(200, { state: 'redeemed', readUrl: PUB }))!, TOKEN)).toBeNull();
+  });
+
+  it('a hosted guest asks its own route on the server that hosts it, with its token (the invitations it made)', async () => {
+    const calls: Call[] = [];
+    const t = friendHostTarget(hosted, noNc, fake(200, { state: 'redeemed', readUrl: PUB }, calls))!;
+    expect(await fetchOfferStatus(t, TOKEN)).toEqual({ state: 'redeemed', readUrl: PUB });
+    expect(calls[0]!.url).toMatch(/\/index\.php\/apps\/triangulair\/hosted\/[a-z0-9]{20}\/invite\/status$/);
+    expect((calls[0]!.init.headers as Record<string, string>)['X-TrianguLair-Token']).toBeTruthy();
+    expect(calls[0]!.init.credentials).toBe('omit');
+    // A server older than the route: nothing known.
+    expect(await fetchOfferStatus(friendHostTarget(hosted, noNc, fake(404, {}))!, TOKEN)).toBeNull();
   });
 
   it('only a guest’s read address on my own server', () => {

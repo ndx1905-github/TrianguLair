@@ -55,6 +55,7 @@ return [
 		['name' => 'hosted#listFiles', 'url' => '/hosted/{guestId}/list', 'verb' => 'GET'],
 		['name' => 'hosted#inviteState', 'url' => '/hosted/{guestId}/invite', 'verb' => 'GET'],
 		['name' => 'hosted#mintInvite', 'url' => '/hosted/{guestId}/invite', 'verb' => 'POST'],
+		['name' => 'hosted#inviteStatus', 'url' => '/hosted/{guestId}/invite/status', 'verb' => 'POST'],
 		['name' => 'hosted#publicFile', 'url' => '/hosted/{guestId}/pub/{path}', 'verb' => 'GET', 'requirements' => ['path' => '.+']],
 		['name' => 'hosted#preflight', 'url' => '/hosted/{guestId}/{path}', 'verb' => 'OPTIONS', 'requirements' => ['path' => '.*'], 'defaults' => ['path' => '']],
 		// "Share my Ollama with my friends": the public translate route (token) and the owner's side.

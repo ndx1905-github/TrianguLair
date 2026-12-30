@@ -3,8 +3,9 @@
  * HostingService.php, answered by Playwright, registered after e2e/ncmock.ts so it answers first):
  * the owner's friend invitations (`api/v1/hosting/friend`, and `…/status`: taken, with the space's read
  * address), the join routes (`join/info`,
- * `join/accept`, `join/release`, single use) and the guests' storage (`hosted/<id>/files|list|pub|
- * invite`, token in `X-TrianguLair-Token`, ETags, If-Match / If-None-Match). One state shared by
+ * `join/accept`, `join/release`, single use: `usedInvite` once taken) and the guests' storage
+ * (`hosted/<id>/files|list|pub|invite`, `invite/status`, token in `X-TrianguLair-Token`, ETags,
+ * If-Match / If-None-Match). One state shared by
  * every context passed (the host's and the friend's browsers). Not the server: its own tests are
  * nextcloud/tests/smoke.sh.
  */
@@ -74,7 +75,11 @@ export async function mockHosting(contexts: BrowserContext[], o: { owner?: strin
       st.open.add(token);
       return json(route, 201, { invite: { token, expiresAt: Math.floor(Date.now() / 1000) + 7 * 86400 } });
     }
-    if (p === `${api}/join/info`) return st.open.has(tokenOf(route)) ? json(route, 200, { invite: { owner: o.owner ?? 'Dominique', expiresAt: 0, quota: 100 * 1024 * 1024 } }) : json(route, 404, { error: 'invalidInvite' });
+    if (p === `${api}/join/info`) {
+      const t = tokenOf(route);
+      if (st.open.has(t)) return json(route, 200, { invite: { owner: o.owner ?? 'Dominique', expiresAt: 0, quota: 100 * 1024 * 1024 } });
+      return json(route, 404, { error: st.redeemedBy.has(t) ? 'usedInvite' : 'invalidInvite' });
+    }
     if (p === `${api}/join/release`) {
       const t = tokenOf(route);
       if (!st.open.delete(t)) return json(route, 404, { error: 'invalidInvite' });
@@ -83,7 +88,7 @@ export async function mockHosting(contexts: BrowserContext[], o: { owner?: strin
     }
     if (p === `${api}/join/accept`) {
       const t = tokenOf(route);
-      if (!st.open.delete(t)) return json(route, 404, { error: 'invalidInvite' });
+      if (!st.open.delete(t)) return json(route, 404, { error: st.redeemedBy.has(t) ? 'usedInvite' : 'invalidInvite' });
       st.redeemed.push(t);
       const id = guestId();
       const g: Guest = { token: alnum(43), files: new Map() };
@@ -97,6 +102,12 @@ export async function mockHosting(contexts: BrowserContext[], o: { owner?: strin
     const kind = hosted[2]!;
     const path = decodeURIComponent(hosted[3] ?? '');
     if (kind !== 'pub' && req.headers()['x-triangulair-token'] !== g.token) return json(route, 401, { error: 'unauthorized' });
+    if (kind === 'invite' && path === 'status') {
+      const t = tokenOf(route);
+      const id = st.redeemedBy.get(t);
+      if (id) return json(route, 200, { state: 'redeemed', readUrl: `${NC}${APP}/hosted/${id}/pub/` });
+      return json(route, 200, { state: st.open.has(t) ? 'open' : 'unknown' });
+    }
     if (kind === 'invite') return json(route, 200, { canHost: true, credits: 3 });
     if (kind === 'list') {
       const prefix = url.searchParams.get('prefix') ?? '';

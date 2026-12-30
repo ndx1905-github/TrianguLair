@@ -34,6 +34,11 @@ import {
   readInviteInbox,
   sealInviteDrop,
   withInviteDrop,
+  openInviteHostFile,
+  preAcceptProof,
+  preAnswerPath,
+  sealInviteAnswer,
+  clearInviteDrop,
   type DropTarget,
 } from '@triangulair/sync';
 
@@ -43,6 +48,7 @@ import { memoryKV, memorySecrets } from './local';
 import { engineSyncPort, type SyncPort } from './port';
 import { linkProblemOf } from './problems';
 import { createContactsService, type ContactsService } from './service';
+import type { OfferStatus } from '../hosted/friendHost';
 
 const SQL = await initSqlJs();
 const DAY = 24 * 60 * 60 * 1000;
@@ -81,6 +87,10 @@ const upload = async (d: DropTarget, file: string, bytes: Uint8Array) => {
   return true;
 };
 
+/** My server's side of the spaces my links carry (hosted/friendHost.ts fetchOfferStatus): token → state. */
+const server = new Map<string, OfferStatus>();
+const joined: string[] = [];
+
 async function user(w: World, name: string, opts: { storage?: boolean; clock?: { now: number }; friendKeys?: boolean; drops?: boolean } = {}): Promise<User> {
   const identity = identityFromPhrase(generateRecoveryPhrase());
   const keys = generateDeviceKeys();
@@ -116,7 +126,11 @@ async function user(w: World, name: string, opts: { storage?: boolean; clock?: {
         base.updateRecords((r) => withInviteDrop(r, id, { drop, expires }, clock.now));
         return true;
       },
-      removeInviteDrop: async (id) => base.updateRecords((r) => withInviteDrop(r, id, null, clock.now)),
+      removeInviteDrop: async (id) => {
+        // As the app's port: the drop file, the host file and the inbox go (sync clearInviteDrop).
+        if (storage) await clearInviteDrop(storage, id);
+        base.updateRecords((r) => withInviteDrop(r, id, null, clock.now));
+      },
       inviteDropIds: () => Object.entries(inviteDropsOf(base.records())).filter(([, e]) => !('removed' in e)).map(([id]) => id),
       readInviteInbox: (id, kp) => readInviteInbox(storage!, id, kp),
       dropInviteFile: (id, f) => dropInviteFile(storage!, id, f),
@@ -127,9 +141,24 @@ async function user(w: World, name: string, opts: { storage?: boolean; clock?: {
       removeInviteHost: async (id) => {
         await storage?.delete(inviteHostPath(id)).catch(() => undefined);
       },
+      putPreAnswer: async (id, sealed) => {
+        await storage!.put(preAnswerPath(id), sealed);
+      },
+      removePreAnswer: async (id) => {
+        await storage?.delete(preAnswerPath(id)).catch(() => undefined);
+      },
     };
   }
-  svc = await createContactsService({ port, local: memoryKV(), secrets: memorySecrets(), now: () => clock.now, upload, releaseHost: async (h) => void released.push(h.token) });
+  svc = await createContactsService({
+    port,
+    local: memoryKV(),
+    secrets: memorySecrets(),
+    now: () => clock.now,
+    upload,
+    releaseHost: async (h) => void released.push(h.token),
+    offerStatus: async (h) => server.get(h.token) ?? null,
+    onJoined: (owner) => void joined.push(`${name}:${owner}`),
+  });
   return { name, identity, owner: identity.owner, signer, sharing, store, engine, svc: svc!, clock };
 }
 
@@ -244,6 +273,180 @@ describe('an invitation that carries a space on my server (hosted friend invitat
     expect(alice.svc.invitations().find((i) => i.id === inv.id)?.hosted).toBe(false);
     const sam = await user(w, 'sam', { drops: true, storage: false });
     expect((await sam.svc.openInvitation(inv.link)).hosted).toBeUndefined();
+  });
+});
+
+describe('pre-accepted links (one-step hosted invitations)', () => {
+  let n = 0;
+  /** A space minted by my server for this link (the token single use, 'open' until taken). */
+  const mint = () => {
+    const token = `T${(++n).toString().padStart(3, '0')}`.padEnd(43, 'x');
+    server.set(token, { state: 'open' });
+    return async () => ({ server: 'https://cloud.example/nc', token });
+  };
+  /** The redeemer's app took the space: my server now says where it is. */
+  const redeem = (token: string, who: User) => server.set(token, { state: 'redeemed', readUrl: `https://${who.name}.example/tl/` });
+  const tokenOf = async (link: string, who: User) => (await who.svc.openInvitation(link)).hosted!.token;
+
+  async function invited(w: World, guestName = '') {
+    const alice = await user(w, 'alice', { drops: true });
+    alice.store.putSave({ place: point(11, 'Alice spot') });
+    await alice.engine.sync();
+    const inv = await alice.svc.addFriendInvitation('Alice', mint());
+    if (guestName) await alice.svc.setGuestName(inv.id, guestName);
+    // Sam: the space taken and connected (a storage at the redeemed address), then the answer.
+    const sam = await user(w, 'sam', { drops: true });
+    sam.store.putSave({ place: point(12, 'Sam spot') });
+    return { alice, inv, sam };
+  }
+
+  it('the redeemer is accepted by itself: friends both ways, verified by the link, no friend request, single use', async () => {
+    await listsReady();
+    const w = new World();
+    const { alice, inv, sam } = await invited(w, 'Sam the nephew');
+    expect(alice.svc.invitations().find((i) => i.id === inv.id)).toMatchObject({ hosted: true, preAccepted: true, guestName: 'Sam the nephew' });
+    const opened = await sam.svc.openInvitation(inv.link);
+    expect(opened).toMatchObject({ preAccepted: true, guestName: 'Sam the nephew' });
+    expect(opened.used).toBeUndefined();
+    redeem(opened.hosted!.token, sam);
+    const r = await sam.svc.answerInvitation(opened.token, { name: 'Alice', shareBack: true, from: 'Sam', preAccepted: true });
+    expect(r).toMatchObject({ delivered: true, preAccepted: true });
+    // Sam's side: Alice followed and shared back, verified by the link, her places shown already.
+    expect(sam.svc.contacts()).toMatchObject([{ owner: alice.owner, follow: true, share: { kind: 'all' }, verified: true, viaLink: true }]);
+    expect(friendPlaces(sam, alice.owner)).toEqual(['osm:node/11']);
+
+    // Alice's app at its next pass: nothing to tap.
+    expect(await alice.svc.pollRequests()).toBeGreaterThanOrEqual(1);
+    expect(alice.svc.friendRequests()).toEqual([]);
+    expect(alice.svc.contacts()).toMatchObject([{ owner: sam.owner, name: 'Sam', follow: true, share: { kind: 'all' }, verified: true, viaLink: true, checkable: true }]);
+    expect(alice.svc.notices()).toMatchObject([{ owner: sam.owner, kind: 'joined' }]);
+    expect(joined).toContain(`alice:${sam.owner}`);
+    expect(alice.svc.invitations().find((i) => i.id === inv.id)?.phase).toBe('accepted');
+    // His places, read right away.
+    expect(friendPlaces(alice, sam.owner)).toEqual(['osm:node/12']);
+    // The drop is gone; the host file now says the link was used.
+    expect(inviteDropsOf(alice.engine.book.records)[inv.id]).toMatchObject({ removed: true });
+    const eve = await user(w, 'eve', { drops: true, storage: false });
+    expect((await eve.svc.openInvitation(inv.link)).used).toBe(true);
+    // Read again (next passes, the drop, a replay): nothing more.
+    await alice.svc.pollRequests();
+    expect(alice.svc.contacts()).toHaveLength(1);
+    expect(alice.svc.answers(inv.id)!.rows).toHaveLength(1);
+    // The safety code is still there for the curious; comparing it by hand makes it "verified" plain.
+    expect(alice.svc.safetyCode(sam.owner)).toEqual(sam.svc.safetyCode(alice.owner));
+    alice.svc.setVerified(sam.owner, true);
+    expect(alice.svc.contact(sam.owner)).toMatchObject({ verified: true, viaLink: false });
+    // Sam's answer file goes once nobody reads it any more (expiry and the answers' grace period).
+    const samStorage = w.readAdapter('https://sam.example/tl/');
+    await sam.svc.pollRequests();
+    expect(await samStorage.get(preAnswerPath(inv.id))).not.toBeNull();
+    sam.clock.now += 15 * DAY;
+    await sam.svc.pollRequests();
+    expect(await samStorage.get(preAnswerPath(inv.id))).toBeNull();
+  });
+
+  it('only with the right secret: a proof made without the link is a friend request, never an acceptance', async () => {
+    await listsReady();
+    const w = new World();
+    const { alice, inv, sam } = await invited(w);
+    const opened = await sam.svc.openInvitation(inv.link);
+    redeem(opened.hosted!.token, sam);
+    await sam.svc.answerInvitation(opened.token, { name: 'Alice', shareBack: true, from: 'Sam', preAccepted: true });
+    // Replace the answer in Sam's space by the same answer with a proof made from another key.
+    const storage = w.readAdapter('https://sam.example/tl/');
+    const kp = (await import('@triangulair/crypto')).parseInvitationLink(findLink(inv.link)!.link, { now: new Date(alice.clock.now) }).keyPair;
+    const plain = (await import('@triangulair/sync')).openInviteAnswer((await storage.get(preAnswerPath(inv.id)))!.data, kp, { pre: true });
+    const forged = preAcceptProof(generateX25519KeyPair().secretKey, plain.response);
+    await storage.put(preAnswerPath(inv.id), sealInviteAnswer({ response: plain.response, from: 'Sam', proof: forged }, kp.publicKey));
+    // Only the space counts here: the dropped copy of the answer is taken away.
+    await clearInviteDrop(w.readAdapter('https://alice.example/tl/'), inv.id);
+    await alice.svc.pollRequests();
+    expect(alice.svc.contacts()).toEqual([]);
+    expect(alice.svc.friendRequests()).toMatchObject([{ owner: sam.owner }]);
+  });
+
+  it('bound to the space the token made: an answer from elsewhere, or before my server says so, is not accepted by itself', async () => {
+    await listsReady();
+    const w = new World();
+    const { alice, inv, sam } = await invited(w);
+    const opened = await sam.svc.openInvitation(inv.link);
+    // Not redeemed yet (my server says 'open'): nothing read.
+    await sam.svc.answerInvitation(opened.token, { name: 'Alice', shareBack: true, from: 'Sam', preAccepted: true });
+    await alice.svc.pollRequests();
+    // The drop (fallback) made a friend request; nothing accepted.
+    expect(alice.svc.contacts()).toEqual([]);
+    expect(alice.svc.friendRequests()).toHaveLength(1);
+    // My server says Mallory's space took the token, but the answer there is Sam's (another
+    // certified address): asked, not accepted.
+    const mallory = await user(w, 'mallory', { drops: true });
+    const kp = (await import('@triangulair/crypto')).parseInvitationLink(findLink(inv.link)!.link, { now: new Date(alice.clock.now) }).keyPair;
+    await w.readAdapter('https://mallory.example/tl/').put(preAnswerPath(inv.id), (await w.readAdapter('https://sam.example/tl/').get(preAnswerPath(inv.id)))!.data);
+    server.set(opened.hosted!.token, { state: 'redeemed', readUrl: 'https://mallory.example/tl/' });
+    await alice.svc.pollRequests();
+    expect(alice.svc.contacts()).toEqual([]);
+    expect(kp).toBeTruthy();
+    expect(mallory.svc.contacts()).toEqual([]);
+    // Then the real space: accepted (the request goes).
+    redeem(opened.hosted!.token, sam);
+    await alice.svc.pollRequests();
+    expect(alice.svc.contacts()).toMatchObject([{ owner: sam.owner, viaLink: true }]);
+    expect(alice.svc.friendRequests()).toEqual([]);
+  });
+
+  it('a second person with the link is never accepted (replay), and an expired link is refused', async () => {
+    await listsReady();
+    const w = new World();
+    const { alice, inv, sam } = await invited(w);
+    const opened = await sam.svc.openInvitation(inv.link);
+    redeem(opened.hosted!.token, sam);
+    await sam.svc.answerInvitation(opened.token, { name: 'Alice', shareBack: true, from: 'Sam', preAccepted: true });
+    await alice.svc.pollRequests();
+    expect(alice.svc.contacts()).toHaveLength(1);
+    // Eve kept the link: she answers too (her own storage, by hand). Never accepted: the warning.
+    const eve = await user(w, 'eve', { drops: true });
+    const o = await eve.svc.openInvitation(inv.link);
+    expect(o.used).toBe(true);
+    const e = await eve.svc.answerInvitation(o.token, { name: 'Alice', shareBack: true, from: 'Eve', preAccepted: true });
+    expect(e.preAccepted).toBe(false); // the link was used: not answered as pre-accepted
+    // The drop went with the acceptance: her answer can only come as a return link, opened by hand.
+    expect(e.delivered).toBe(false);
+    expect(await alice.svc.receiveAnswer(e.link)).toMatchObject({ decision: 'accepted-other', accepted: false });
+    await alice.svc.pollRequests();
+    expect(alice.svc.contacts().map((c) => c.owner)).toEqual([sam.owner]);
+    expect(alice.svc.invitations().find((i) => i.id === inv.id)?.phase).toBe('accepted-late');
+
+    // Another link, answered in time, read after it expired: asked, not accepted.
+    const w2 = new World();
+    const b = await invited(w2);
+    const o2 = await b.sam.svc.openInvitation(b.inv.link);
+    redeem(o2.hosted!.token, b.sam);
+    await b.sam.svc.answerInvitation(o2.token, { name: 'Alice', shareBack: true, from: 'Sam', preAccepted: true });
+    b.alice.clock.now += 8 * DAY;
+    await b.alice.svc.pollRequests();
+    expect(b.alice.svc.contacts()).toEqual([]);
+    // And opening it after expiry: the link is refused.
+    b.sam.clock.now += 8 * DAY;
+    expect(await problemOf(b.sam.svc.openInvitation(b.inv.link))).toBe('expired');
+  });
+
+  it('the host file of an older invitation (no pre flag) keeps today\'s flow', async () => {
+    await listsReady();
+    const w = new World();
+    const alice = await user(w, 'alice', { drops: true });
+    await alice.engine.sync();
+    const inv = await alice.svc.createInvitation({ host: mint() });
+    const storage = w.readAdapter('https://alice.example/tl/');
+    const kp = (await import('@triangulair/crypto')).parseInvitationLink(findLink(inv.link)!.link, { now: new Date(alice.clock.now) }).keyPair;
+    const file = openInviteHostFile((await storage.get(inviteHostPath(inv.id)))!.data, kp);
+    expect(file.pre).toBe(true);
+    const sam = await user(w, 'sam', { drops: true });
+    const opened = await sam.svc.openInvitation(inv.link);
+    // Answered without saying pre-accepted (e.g. a friend who already has a storage): a friend request.
+    const r = await sam.svc.answerInvitation(opened.token, { name: 'Alice', shareBack: true, from: 'Sam' });
+    expect(r.preAccepted).toBe(false);
+    await alice.svc.pollRequests();
+    expect(alice.svc.friendRequests()).toHaveLength(1);
+    expect(alice.svc.contacts()).toEqual([]);
   });
 });
 

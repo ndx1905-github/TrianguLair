@@ -234,10 +234,11 @@ export function SafetyCodeGrid({ groups, wide, testID }: { groups: string[]; wid
 }
 
 /** "Verified" (I compared the code) / "Not verified" / "Cannot be checked" (no storage). */
-export function TrustBadge({ verified, checkable, testID }: { verified: boolean; checkable: boolean; testID?: string }) {
+/** `viaLink`: verified by a pre-accepted link (« Vérifié par le lien »), not by comparing the code or face to face. */
+export function TrustBadge({ verified, checkable, viaLink = false, testID }: { verified: boolean; checkable: boolean; viaLink?: boolean; testID?: string }) {
   const c = useUiColors();
   const { t } = useI18n();
-  const kind = verified ? 'verified' : checkable ? 'unverified' : 'uncheckable';
+  const kind = verified ? (viaLink ? 'link' : 'verified') : checkable ? 'unverified' : 'uncheckable';
   const color = verified ? c.open : c.warning;
   return (
     <View style={[styles.badge, { borderColor: color }]} testID={testID} {...(Platform.OS === 'web' && { dataSet: { trust: kind } })}>
