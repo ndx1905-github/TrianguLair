@@ -76,7 +76,14 @@ test('one step: a hosted invitation is pre-accepted, friends both ways with no t
   await h.locator('input[name="password"]').fill(PASS);
   await h.locator('input[name="password"]').press('Enter');
   await h.waitForURL(/\/apps\/triangulair\/?$/, { timeout: 120_000 });
-  await h.frameLocator('#tl').getByTestId('welcome-nc-continue').click({ timeout: 120_000 });
+  try {
+    await h.frameLocator('#tl').getByTestId('welcome-nc-continue').click({ timeout: 120_000 });
+  } catch (e) {
+    // What the page shows, for the job's log (its screenshots may not be reachable).
+    console.log(`[host] at ${h.url()}:\n${(await h.locator('body').innerText().catch(() => '')).slice(0, 1500)}`);
+    console.log(`[host] frame:\n${(await h.frameLocator('#tl').locator('body').innerText({ timeout: 5000 }).catch(() => '(no frame)')).slice(0, 1500)}`);
+    throw e;
+  }
   await expect(h.frameLocator('#tl').getByTestId('open-add')).toBeVisible({ timeout: 120_000 });
   await importPlaces(h, places(join(dir, 'host.geojson'), [['Librairie Hôte Test', 2.3612, 48.8594], ['Atelier Hôte Test', 2.3497, 48.8571]]), 2);
 

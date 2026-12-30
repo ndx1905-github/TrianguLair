@@ -1078,6 +1078,9 @@ owner -X PUT -d "$(kbody "$kblob" "$kkey" "$kowner")" "$K" -o /dev/null
 # uploads off) and with the browser session. Run when TL_E2E_APP names apps/mobile with its
 # node_modules installed (the CI job does).
 if [ -n "${TL_E2E_APP:-}" ]; then
+  # The checks above made wrong-token and unknown-token calls on purpose (guest routes, join,
+  # handoff): forgotten, so Nextcloud's brute force protection does not slow the end-to-end runs.
+  sql "delete from oc_bruteforce_attempts" >/dev/null 2>&1 || true
   # The app makes several links in a few minutes here (Nextcloud allows 20 per user every 10 minutes).
   occ config:system:set ratelimit.protection.enabled --value=false --type=boolean >/dev/null
   e2e_start=$(date +%s)
