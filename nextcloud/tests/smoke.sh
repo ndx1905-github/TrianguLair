@@ -148,6 +148,30 @@ curl -fsS "$W/pair.webmanifest?ref=AQID.abandon-ability-able-about-above-absent"
 check "pair manifest: start on the transfer" grep -q '"start_url": "/index.php/apps/triangulair/web/pair?ref=AQID.abandon-ability-able-about-above-absent"' "$TMP/m.json"
 check "pair manifest: same app id" grep -q '"id": "/index.php/apps/triangulair/web/"' "$TMP/m.json"
 
+# An invitation carried into an iPhone's Home Screen app (lib/Service/HandoffService.php): sealed
+# bytes kept one hour under a hashed id, given once; the manifest starts the app on it.
+HAPI="$BASE/index.php/apps/triangulair/api/v1"
+hblob="$(head -c 120 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=')"
+curl -sS -H 'Content-Type: application/json' -X POST -d "{\"blob\":\"$hblob\"}" "$HAPI/handoff" -o "$TMP/ho.json"
+hid=$(jq -r '.id // empty' "$TMP/ho.json")
+[ ${#hid} = 40 ] && ok "handoff: kept, an opaque id" || ko "handoff: create said $(cat "$TMP/ho.json")"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -X POST -d '{"blob":"not base64!"}' "$HAPI/handoff")
+[ "$code" = 400 ] && ok "handoff: junk refused (400)" || ko "handoff: junk answered $code"
+hk="$(printf 'k%.0s' $(seq 43))"
+curl -fsS "$W/invite.webmanifest?h=$hid&k=$hk" -o "$TMP/im.json"
+check "invite manifest: the Home Screen app starts on the invitation" grep -q "\"start_url\": \"/index.php/apps/triangulair/web/i?h=$hid&k=$hk\"" "$TMP/im.json"
+check "invite manifest: same app id" grep -q '"id": "/index.php/apps/triangulair/web/"' "$TMP/im.json"
+curl -fsS "$W/invite.webmanifest?h=bad&k=bad" -o "$TMP/im.json"
+check "invite manifest: a bad handoff gives the usual start" sh -c "! grep -q 'i?h=' '$TMP/im.json'"
+sql() { docker exec -u www-data "$NAME" php -r '$d = new PDO("sqlite:/var/www/html/data/nextcloud.db"); foreach ($d->query($argv[1])->fetchAll(PDO::FETCH_COLUMN) as $v) echo $v, "\n";' "$1"; }
+hstored=$(sql "select id_hash from oc_triangulair_handoff" 2>/dev/null)
+[ "$hstored" = "$(printf %s "$hid" | sha256sum | cut -d' ' -f1)" ] && ok "handoff: only the id's SHA-256 is stored" || ko "handoff: stored $hstored"
+curl -sS -D "$TMP/c" -H "Origin: $FRIEND" -H 'Content-Type: application/json' -X POST -d "{\"id\":\"$hid\"}" "$HAPI/handoff/take" -o "$TMP/ht.json"
+check "handoff: taken once, the same bytes, CORS *" sh -c "jq -e --arg b '$hblob' '.blob == \$b' '$TMP/ht.json' >/dev/null && grep -qi '^access-control-allow-origin: \*' '$TMP/c'"
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -X POST -d "{\"id\":\"$hid\"}" "$HAPI/handoff/take")
+[ "$code" = 404 ] && ok "handoff: single use (second take 404)" || ko "handoff: second take answered $code"
+[ "$(sql "select count(*) from oc_triangulair_handoff" 2>/dev/null)" = 0 ] && ok "handoff: nothing left once taken" || ko "handoff: a row is left"
+
 # The page inside Nextcloud.
 curl -sS -c "$TMP/jar" -b "$TMP/jar" -o /dev/null "$BASE/login"
 code=$(curl -sS -o "$TMP/page.html" -w '%{http_code}' -u "$ADMIN:$PASS" "$BASE/index.php/apps/triangulair/")

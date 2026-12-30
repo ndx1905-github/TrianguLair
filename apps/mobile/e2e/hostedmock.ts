@@ -37,13 +37,15 @@ export interface HostedMock {
   released: string[];
   guests: Map<string, Guest>;
   seen: string[];
+  /** Invitations carried into an iPhone's installed app (`api/v1/handoff`): id → sealed bytes, given once. */
+  handoffs: Map<string, string>;
 }
 
 const alnum = (n: number) => randomBytes(n * 2).toString('base64').replace(/[^A-Za-z0-9]/g, '').slice(0, n);
 const guestId = () => randomBytes(20).toString('hex').replace(/[^a-z0-9]/g, '').slice(0, 20);
 
 export async function mockHosting(contexts: BrowserContext[], o: { owner?: string } = {}): Promise<HostedMock> {
-  const st: HostedMock = { open: new Set(), redeemed: [], redeemedBy: new Map(), released: [], guests: new Map(), seen: [] };
+  const st: HostedMock = { open: new Set(), redeemed: [], redeemedBy: new Map(), released: [], guests: new Map(), seen: [], handoffs: new Map() };
   const json = (route: Route, status: number, body?: unknown) => route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: body === undefined ? '' : JSON.stringify(body) });
   const tokenOf = (route: Route) => {
     try {
@@ -59,10 +61,23 @@ export async function mockHosting(contexts: BrowserContext[], o: { owner?: strin
     const m = req.method();
     const api = `${APP}/api/v1`;
     const hosted = /^\/index\.php\/apps\/triangulair\/hosted\/([a-z0-9]{20})\/(files|pub|list|invite)(?:\/(.*))?$/.exec(p);
-    const mine = p === `${api}/hosting/friend` || p === `${api}/hosting/friend/status` || p.startsWith(`${api}/join/`) || !!hosted;
+    const mine = p === `${api}/hosting/friend` || p === `${api}/hosting/friend/status` || p.startsWith(`${api}/join/`) || p.startsWith(`${api}/handoff`) || !!hosted;
     if (!mine) return route.fallback();
     if (m === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
     st.seen.push(`${m} ${p}`);
+    if (p === `${api}/handoff`) {
+      const blob = String((JSON.parse(req.postData() ?? '{}') as { blob?: unknown }).blob ?? '');
+      if (!/^[A-Za-z0-9_-]{40,2732}$/.test(blob)) return json(route, 400, { error: 'invalid' });
+      const id = alnum(40);
+      st.handoffs.set(id, blob);
+      return json(route, 201, { id, expiresAt: Math.floor(Date.now() / 1000) + 3600 });
+    }
+    if (p === `${api}/handoff/take`) {
+      const id = String((JSON.parse(req.postData() ?? '{}') as { id?: unknown }).id ?? '');
+      const blob = st.handoffs.get(id);
+      st.handoffs.delete(id);
+      return blob ? json(route, 200, { blob }) : json(route, 404, { error: 'notFound' });
+    }
     if (p === `${api}/hosting/friend/status`) {
       const t = tokenOf(route);
       const id = st.redeemedBy.get(t);

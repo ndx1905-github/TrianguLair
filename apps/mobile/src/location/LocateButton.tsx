@@ -3,16 +3,22 @@ import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
 
 import { useUiColors } from '../hooks/useUiColors';
 import { useI18n } from '../i18n';
+import { getSetting, setSetting } from '../data/deviceSettings';
 import { locateMe, type Fix } from './index';
 
 /** How long a "could not find you" notice stays. */
 const NOTICE_MS = 6_000;
 
-type NoticeKey = 'locate.denied' | 'locate.disabled' | 'locate.unavailable' | 'locate.stale';
+type NoticeKey = 'locate.denied' | 'locate.disabled' | 'locate.unavailable' | 'locate.stale' | 'locate.explain';
+
+/** Set once the one-line explanation was shown with the first request. */
+const EXPLAINED_KEY = 'locate-explained';
 
 /**
  * "Center on me": one position when pressed (no tracking), then `onFound`. The notice explains a
- * failure (permission, location off, no fix) or a stale position; the screen shows it.
+ * failure (permission, location off, no fix) or a stale position; the screen shows it. Not allowed
+ * or location off: it stays, with the platform's steps (LocationHelp) and « Réessayer ». The first
+ * request comes with one line on what the position is used for.
  */
 export function useLocate(onFound: (fix: Fix) => void) {
   const [busy, setBusy] = useState(false);
@@ -29,12 +35,15 @@ export function useLocate(onFound: (fix: Fix) => void) {
   const show = (key: NoticeKey | null) => {
     if (timer.current) clearTimeout(timer.current);
     setNotice(key);
-    if (key) timer.current = setTimeout(() => alive.current && setNotice(null), NOTICE_MS);
+    // Not allowed, location off: kept until « Réessayer » or « Fermer » (the steps take time).
+    if (key && key !== 'locate.denied' && key !== 'locate.disabled') timer.current = setTimeout(() => alive.current && setNotice(null), NOTICE_MS);
   };
   const run = useCallback(async () => {
     if (busy) return;
     setBusy(true);
-    show(null);
+    const first = getSetting(EXPLAINED_KEY) !== '1';
+    if (first) setSetting(EXPLAINED_KEY, '1');
+    show(first ? 'locate.explain' : null);
     try {
       const r = await locateMe();
       if (!alive.current) return;
@@ -49,7 +58,7 @@ export function useLocate(onFound: (fix: Fix) => void) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy, onFound]);
-  return { busy, notice, run };
+  return { busy, notice, run, dismiss: () => show(null) };
 }
 
 export function LocateButton({ busy, onPress }: { busy: boolean; onPress: () => void }) {

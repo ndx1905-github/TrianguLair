@@ -12,6 +12,7 @@ use OCA\TrianguLair\AppInfo\Application;
 use OCA\TrianguLair\Service\AccountRequestService;
 use OCA\TrianguLair\Service\FolderService;
 use OCA\TrianguLair\Service\HostingException;
+use OCA\TrianguLair\Service\HandoffService;
 use OCA\TrianguLair\Service\HostingService;
 use OCA\TrianguLair\Service\WebAssets;
 use OCP\AppFramework\Controller;
@@ -59,6 +60,7 @@ class HostingController extends Controller {
 		private WebAssets $assets,
 		private AccountRequestService $requests,
 		private FolderService $folders,
+		private HandoffService $handoffs,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -336,6 +338,46 @@ class HostingController extends Controller {
 	}
 
 	// ---------------------------------------------------------------- account requests
+
+	/**
+	 * An invitation carried into the web app installed on an iPhone's Home Screen
+	 * (lib/Service/HandoffService.php): the sealed bytes kept one hour, given once.
+	 */
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonRateLimit(limit: 20, period: 300)]
+	#[FrontpageRoute(verb: 'POST', url: '/api/v1/handoff')]
+	public function handoffCreate(string $blob = ''): DataResponse {
+		try {
+			$h = $this->handoffs->create($blob);
+		} catch (HostingException $e) {
+			return self::cors(self::error($e));
+		}
+		return self::cors(new DataResponse($h, Http::STATUS_CREATED));
+	}
+
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonRateLimit(limit: 30, period: 300)]
+	#[BruteForceProtection(action: 'triangulair-handoff')]
+	#[FrontpageRoute(verb: 'POST', url: '/api/v1/handoff/take')]
+	public function handoffTake(string $id = ''): DataResponse {
+		$sealed = $this->handoffs->take($id);
+		if ($sealed === null) {
+			$r = new DataResponse(['error' => 'notFound'], Http::STATUS_NOT_FOUND);
+			$r->throttle(['action' => 'handoff']);
+			return self::cors($r);
+		}
+		return self::cors(new DataResponse(['blob' => $sealed]));
+	}
+
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonRateLimit(limit: 120, period: 60)]
+	#[FrontpageRoute(verb: 'OPTIONS', url: '/api/v1/handoff/{action}', defaults: ['action' => ''])]
+	public function preflightHandoff(string $action = ''): Response {
+		return self::preflightResponse('POST, OPTIONS', 'Content-Type, X-Requested-With, Accept');
+	}
 
 	#[PublicPage]
 	#[NoCSRFRequired]

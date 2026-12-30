@@ -550,6 +550,24 @@ A friend invitation can bring a space with it, so that a friend without storage 
 - Upgrading adds three columns (migration `Version000903`): `parent_guest` on invitations and guests, `credits` and
   `suspended` on guests. Guests hosted before get 3 credits.
 
+### Invitations carried into an iPhone's installed app
+
+iOS gives a web app added to the Home Screen its own storage, apart from Safari's; links always open
+in Safari. An invitation opened in Safari therefore only says to install first, and is carried into
+the installed app (apps/mobile/src/install/handoff.ts, lib/Service/HandoffService.php):
+
+- `POST api/v1/handoff` (public, 20 per 5 minutes per address, CORS `*`): `{"blob":"…"}`, the
+  invitation link sealed in the browser with a random key (base64url, at most 2048 bytes); answers
+  `{"id":…}` (40 characters). Kept one hour under the id's SHA-256 (table `triangulair_handoff`,
+  migration `Version000906`), at most 500 at once.
+- `POST api/v1/handoff/take` (public, brute-force protected): `{"id":"…"}` gives the sealed bytes
+  once (deleted as they are given), else `404`.
+- `GET web/invite.webmanifest?h=<id>&k=<key>`: the app's manifest with `start_url`
+  `<web>/i?h=<id>&k=<key>`, so the Home Screen app starts on that invitation (the page's address is
+  set to it too). The key is in that address: this server could open the invitation within the
+  hour; its database alone cannot.
+- Rows are deleted when taken, after an hour, and with the app (uninstall step).
+
 ### Account requests
 
 A visitor of a public page served by this Nextcloud (a public list, a community map) can ask for a

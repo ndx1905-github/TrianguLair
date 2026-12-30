@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Text, TextInput } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
 
@@ -19,6 +19,12 @@ import { useI18n } from '../../i18n';
 import { useIdentity } from '../../identity/IdentityProvider';
 import { hostedInviteState } from '../../hosted/friendHost';
 import { markOneStepJoin } from '../../hosted/pending';
+import { createHandoff, pointInstallAt } from '../../install/handoff';
+import { InstallCard, InstallScreen, useInstallGuide } from '../../install/InstallScreen';
+import { installAdvice, platformOf } from '../../install/platform';
+import { currentBrowser } from '../../links/iosLinks';
+import { NEXTCLOUD_BUILD } from '../../nextcloud/env';
+import { useNextcloud } from '../../nextcloud/state';
 
 /**
  * "I received a link" (spec "Three entry points", "Adding a friend", "Opening any link"): paste the
@@ -35,6 +41,12 @@ import { markOneStepJoin } from '../../hosted/pending';
  * then the map with their places, my space made and connected, our friendship both ways, with
  * nothing to confirm on either side. The recovery kit waits (gentle reminders, hosted/pending.ts).
  * A link whose space someone already took says so before anything is made on this device.
+ *
+ * In a browser tab whose storage the installed app will not see (iPhone, iPad; install/platform.ts)
+ * the invitation does nothing here: « Installez d'abord TrianguLair sur votre écran d'accueil »,
+ * the invitation carried into the installed app (install/handoff.ts), where everything connects;
+ * « Je ne peux pas installer » at the bottom goes on here, with a warning. Where the installed app
+ * shares the tab's storage (Android's Chrome, Edge, Samsung Internet), installing is only offered.
  */
 export default function InvitationEntry() {
   const { state, secrets, create, prepare } = useIdentity();
@@ -49,9 +61,27 @@ export default function InvitationEntry() {
   const [problem, setProblem] = useState<LinkProblem | null>(null);
   const [ok, setOk] = useState<CheckedLink | null>(null);
   const [notice, setNotice] = useState<OpenNotice | null>(null);
+  /** Came with the link (a deep link): checking it shows a spinner, not the paste field. */
+  const [fromLink, setFromLink] = useState(false);
   const { open } = useOpenLink();
   /** A pre-accepted link (one step): nothing to accept, only my first name. */
   const pre = !!ok?.host?.pre;
+  const [advice] = useState(() => (typeof navigator !== 'undefined' && typeof window !== 'undefined' ? installAdvice(platformOf(currentBrowser())) : 'none'));
+  const steps = useInstallGuide();
+  /** « Je ne peux pas installer »: on here anyway. */
+  const [here, setHere] = useState(false);
+  const installFirst = advice === 'install-first' && !!steps && !here;
+  const nc = useNextcloud();
+  const handed = useRef(false);
+  // The installed app starts on this invitation (its start address points at a handoff).
+  useEffect(() => {
+    if (!installFirst || !ok || handed.current || !NEXTCLOUD_BUILD || !nc.urls) return;
+    handed.current = true;
+    const urls = nc.urls;
+    void createHandoff(urls.api, withName(ok.link, inviter))
+      .then((h) => h && pointInstallAt(urls.web, h))
+      .catch(() => undefined);
+  }, [installFirst, ok, nc.urls, inviter]);
 
   const check = async (value: string) => {
     setBusy(true);
@@ -90,6 +120,7 @@ export default function InvitationEntry() {
     void secrets.get('pending-invitation').then((l) => {
       if (l) {
         setText(l);
+        setFromLink(true);
         void check(l);
       }
     });
@@ -115,6 +146,17 @@ export default function InvitationEntry() {
   };
 
   if (state.kind === 'ready' && !creating) return <Redirect href="/" />;
+  if (fromLink && busy && !ok && !problem && !notice) {
+    return (
+      <Frame title={t('invite.title')} testID="welcome-invitation-checking">
+        <ActivityIndicator color={c.accent} />
+      </Frame>
+    );
+  }
+  if (installFirst && ok && steps) {
+    return <InstallScreen steps={steps} invitation={withName(ok.link, inviter)} onHere={() => setHere(true)} hereLabel={t('install.cantInstall')} hereWarning={t('install.cantWarning')} />;
+  }
+  const card = advice === 'suggest' && steps ? <InstallCard steps={steps} /> : null;
   if (pre && ok) {
     return (
       <Frame
@@ -142,6 +184,7 @@ export default function InvitationEntry() {
           {inviter ? t('preInvite.nameHelp', { name: inviter }) : t('preInvite.nameHelpSomeone')}
         </Text>
         {creating && <ActivityIndicator color={c.accent} />}
+        {card}
       </Frame>
     );
   }
@@ -204,6 +247,7 @@ export default function InvitationEntry() {
           </Text>
         </>
       )}
+      {ok && card}
       <Frame.Note>{t('welcomeInvite.note')}</Frame.Note>
     </Frame>
   );

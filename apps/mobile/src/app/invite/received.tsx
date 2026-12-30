@@ -246,7 +246,11 @@ function ReceivedScreen() {
           {opened.faceToFace && <TrustBadge verified checkable testID="received-badge" />}
           {!svc?.canInvite() && (opened.hosted && !storage.state.current ? <Muted testID="received-hosted">{t('hostedFriend.included')}</Muted> : <Muted testID="received-no-storage">{t('friend.noStorage')}</Muted>)}
           {answerProblem && <ProblemBanner problem={answerProblem} testID="received-answer-problem" />}
-          <Button label={t('friend.accept')} onPress={() => void accept()} disabled={state.step === 'answering'} testID="received-answer" />
+          {answerProblem === 'used' ? (
+            <Button kind="secondary" label={t('received.toMap')} onPress={() => router.replace('/')} testID="received-map" />
+          ) : (
+            <Button label={t('friend.accept')} onPress={() => void accept()} disabled={state.step === 'answering'} testID="received-answer" />
+          )}
           {state.step === 'answering' && <ActivityIndicator color={c.accent} />}
           {preparing && <Muted testID="received-hosted-preparing">{t('hostedFriend.preparing')}</Muted>}
         </Card>

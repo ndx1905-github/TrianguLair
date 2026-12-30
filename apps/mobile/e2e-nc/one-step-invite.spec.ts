@@ -16,6 +16,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
+const IPHONE_SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+
 const NC = process.env['TL_NC_PUBLIC'] ?? '';
 const USER = process.env['TL_HOST_USER'] ?? '';
 const PASS = process.env['TL_HOST_PASS'] ?? '';
@@ -60,7 +62,7 @@ async function findOnMap(page: Page, query: string, name: string): Promise<void>
   await expect(page.getByTestId(`search-mine-${name}`).first()).toBeVisible({ timeout: 30_000 });
 }
 
-test('one step: a hosted invitation is pre-accepted, friends both ways with no tap, verified by the link, the kit later', async ({ browser }) => {
+test('one step: a hosted invitation is pre-accepted, friends both ways with no tap, verified by the link, the kit later; on an iPhone, installed first', async ({ browser }) => {
   test.skip(!NC || !USER || !PASS, 'nextcloud/tests/cross-origin.sh sets the servers up');
   const dir = mkdtempSync(join(tmpdir(), 'tl-one-step-'));
 
@@ -145,6 +147,43 @@ test('one step: a hosted invitation is pre-accepted, friends both ways with no t
   await expect(l.getByTestId('invite-continue')).toHaveCount(0);
 
   await late.close();
+
+  // iPhone: the next friend opens a new link in Safari: only the install screen; the real server
+  // carries the invitation into the installed app (handoff, manifest start_url), where it connects.
+  await h.goto(`${NC_WEB}/invite`);
+  await expect(h.getByTestId('invite-ready')).toBeVisible({ timeout: 120_000 });
+  const link2 = (await h.getByTestId('invite-link').textContent())!;
+  expect(link2).not.toBe(link);
+  const safari = await browser.newContext({ userAgent: IPHONE_SAFARI, viewport: { width: 390, height: 844 }, locale: 'en-US' });
+  const s = await safari.newPage();
+  await s.goto(link2);
+  await expect(s.getByTestId('install-first')).toBeVisible({ timeout: 120_000 });
+  await expect.poll(() => new URL(s.url()).search, { timeout: 60_000 }).toMatch(/^\?h=[A-Za-z0-9]{40}&k=[A-Za-z0-9_-]{43}$/);
+  const start = s.url();
+  // The manifest the Home Screen app is added with starts on that address.
+  const href = (await s.locator('link[rel="manifest"]').getAttribute('href'))!;
+  const manifest = (await (await safari.request.get(new URL(href, start).href)).json()) as { start_url: string };
+  expect(new URL(manifest.start_url, start).href).toBe(start);
+
+  const installed = await browser.newContext({ userAgent: IPHONE_SAFARI, viewport: { width: 390, height: 844 }, locale: 'en-US' });
+  await installed.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true, configurable: true }));
+  await offlineOsm(installed);
+  const a = await installed.newPage();
+  watch(a, 'installed');
+  await a.goto(start);
+  await expect(a.getByTestId('welcome-invite-ok')).toBeVisible({ timeout: 120_000 });
+  await a.getByTestId('welcome-invite-name').fill('Lou');
+  await a.getByTestId('invite-continue').click();
+  await expect(a.getByTestId('open-add').filter({ visible: true })).toBeVisible({ timeout: 180_000 });
+  // Taken once: the same start address in another browser finds nothing.
+  const again = await browser.newContext({ userAgent: IPHONE_SAFARI, viewport: { width: 390, height: 844 }, locale: 'en-US' });
+  await again.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true, configurable: true }));
+  const g = await again.newPage();
+  await g.goto(start);
+  await expect(g.getByTestId('paste-invitation-go')).toBeVisible({ timeout: 120_000 });
+  await again.close();
+  await installed.close();
+  await safari.close();
   await friend.close();
   await host.close();
 });

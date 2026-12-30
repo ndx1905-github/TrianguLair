@@ -34,6 +34,8 @@ import { isViewerPath } from '../viewer/link';
 import { Dock, DockProvider, useDockReserve, useShownTab } from '../nav/Dock';
 import { opensOnMapAtLaunch } from '../nav/launch';
 import { LandOnMap } from '../nav/LandOnMap';
+// Keeps the browser's install prompt from the start (install/prompt.ts).
+import '../install/prompt';
 
 /**
  * The public page (`/v#…`, app/v.tsx) opened in a browser: read-only, for anyone. It gets the

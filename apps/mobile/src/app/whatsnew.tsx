@@ -262,7 +262,17 @@ function WhatsNewScreen() {
   // Opening What's new is seeing what waits: the Nextcloud notification « New content to moderate » goes.
   useClearOnOpen();
 
-  const all = useMemo(() => sync.whatsNew(), [sync.snapshot]); // eslint-disable-line react-hooks/exhaustive-deps
+  const contacts = useContacts();
+  const contactsVersion = contacts?.version() ?? 0;
+  // « {name} a rejoint grâce à votre lien »: also from the contacts' notice (made where the answer
+  // was accepted), in case the log entry of that moment was overwritten by a pass running at once.
+  const all = useMemo(() => {
+    const log = sync.whatsNew();
+    const joined = (contacts?.notices() ?? [])
+      .filter((n) => n.kind === 'joined' && !log.some((e) => e.kind === 'joined' && e.owner === n.owner))
+      .map((n): WhatsNewEntry => ({ id: `${n.at.toString(36)}-${n.owner}-joined`, owner: n.owner, kind: 'joined', at: n.at }));
+    return joined.length ? [...joined, ...log].sort((a, b) => b.at - a.at) : log;
+  }, [sync.snapshot, contactsVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   const dismissed = useMemo(() => sync.whatsNewDismissed(), [sync.snapshot]); // eslint-disable-line react-hooks/exhaustive-deps
   // To handle (seen or not) at the top; everything else is the history, newest first.
   const todo = useMemo(() => all.filter((e) => needsAction(e, dismissed)), [all, dismissed]);

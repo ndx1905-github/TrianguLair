@@ -17,6 +17,7 @@ return [
 		// The web app itself, public (phones, friends opening a link). The manifest of an iPhone
 		// Home Screen app that opens on a device transfer comes before the catch-all route.
 		['name' => 'web#pairManifest', 'url' => '/web/pair.webmanifest', 'verb' => 'GET'],
+		['name' => 'web#inviteManifest', 'url' => '/web/invite.webmanifest', 'verb' => 'GET'],
 		['name' => 'web#file', 'url' => '/web/{path}', 'verb' => 'GET', 'requirements' => ['path' => '.*'], 'defaults' => ['path' => '']],
 		// The web app's JSON API.
 		['name' => 'api#config', 'url' => '/api/v1/config', 'verb' => 'GET'],
@@ -33,6 +34,10 @@ return [
 		['name' => 'hosting#joinAccept', 'url' => '/api/v1/join/accept', 'verb' => 'POST'],
 		['name' => 'hosting#joinRelease', 'url' => '/api/v1/join/release', 'verb' => 'POST'],
 		['name' => 'hosting#preflightJoin', 'url' => '/api/v1/join/{action}', 'verb' => 'OPTIONS'],
+		// An invitation carried into the web app installed on an iPhone's Home Screen (public).
+		['name' => 'hosting#handoffCreate', 'url' => '/api/v1/handoff', 'verb' => 'POST'],
+		['name' => 'hosting#handoffTake', 'url' => '/api/v1/handoff/take', 'verb' => 'POST'],
+		['name' => 'hosting#preflightHandoff', 'url' => '/api/v1/handoff/{action}', 'verb' => 'OPTIONS', 'defaults' => ['action' => '']],
 		// My friend invitations carry a space on this server (my app, app password or session).
 		['name' => 'hosting#friendState', 'url' => '/api/v1/hosting/friend', 'verb' => 'GET'],
 		['name' => 'hosting#friendInvite', 'url' => '/api/v1/hosting/friend', 'verb' => 'POST'],

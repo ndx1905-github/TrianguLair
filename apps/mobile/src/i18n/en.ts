@@ -12,6 +12,7 @@ import { personalLinksEn } from './personalLinks.en';
 import { photosEn } from './photos.en';
 import { privacyEn } from './privacy.en';
 import { pwaEn } from './pwa.en';
+import { installEn } from './install.en';
 import { baseMapEn } from './baseMap.en';
 import { viewerEn } from './viewer.en';
 import { translationEn } from './translation.en';
@@ -49,6 +50,7 @@ export const en: Messages = {
   ...privacyEn,
   // The installable web app (PWA), kept in its own file.
   ...pwaEn,
+  ...installEn,
   ...baseMapEn,
   ...viewerEn,
   ...translationEn,
